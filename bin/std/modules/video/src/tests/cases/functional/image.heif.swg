@@ -55,6 +55,7 @@ func referenceImage(name: string)->Image
     let first  = referenceImage("ffmpeg-hevc-main.mp4")
     let second = referenceImage("ffmpeg-hevc-sao-boundary-main.mp4")
     Swag.require(image.width == first.width * 2 - 8 and image.height == first.height - 4)
+
     // Chroma interpolation may blend across the tile seam. Compare points inside each tile.
     for x in [5, 28, 84]
     {
@@ -73,7 +74,7 @@ func referenceImage(name: string)->Image
     let path  = videoFixturePath("edited-hevc-clean-aperture.heic")
     let probe = expect Image.load(path, DecodeOptions{decodePixels: false})
     Swag.require(probe.width == 32 and probe.height == 24 and not probe.pixels.count)
-    let image = expect Image.load(path)
+    let image     = expect Image.load(path)
     var reference = referenceImage("ffmpeg-hevc-sao-boundary-main10.mp4")
     reference.orient(8)
     reference.crop(8, 24, 32, 24)
@@ -85,14 +86,14 @@ func referenceImage(name: string)->Image
     discard catch Image.load(path, DecodeOptions{maxPixels: 768}) as rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 
-    var bytes = expect File.readAllBytes(path)
+    var bytes    = expect File.readAllBytes(path)
     let aperture = Slice.findSubslice(bytes.toSlice(), "clap")
     Swag.require(aperture != U64.Max and aperture + 36 <= bytes.count)
-    bytes[aperture + 11] = 3 // Width denominator produces a fractional extent.
+    bytes[aperture + 11] = 3     // Width denominator produces a fractional extent.
     discard catch Image.decode(path, bytes.toSlice()) as rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
     bytes[aperture + 11] = 1
-    bytes[aperture + 35] = 0 // The vertical offset denominator is invalid.
+    bytes[aperture + 35] = 0     // The vertical offset denominator is invalid.
     discard catch Image.decode(path, bytes.toSlice()) as rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
@@ -101,7 +102,7 @@ func referenceImage(name: string)->Image
 #test
 {
     Heif.registerImageDecoder()
-    let path = videoFixturePath("edited-hevc-422-grid.hif")
+    let path  = videoFixturePath("edited-hevc-422-grid.hif")
     let image = expect Image.load(path)
     Swag.require(image.width == 248 and image.height == 156 and image.pixelFormat == .RGB8)
     Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0xFCD8DF19_u32)
@@ -124,6 +125,7 @@ func referenceImage(name: string)->Image
 #test
 {
     let path = videoFixturePath(OrientedPicture)
+
     // The advertised 64x64 item has inconsistent coded dimensions; the valid HEVC
     // thumbnail remains available, regardless of whether a minimum size was requested.
     let thumbnail = expect Heif.loadThumbnail(path, preferredSide: 64)

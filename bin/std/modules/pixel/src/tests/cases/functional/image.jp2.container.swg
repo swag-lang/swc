@@ -7,13 +7,13 @@ const NativeJp2Gray = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABD
 
 #test
 {
-    let bytes = expect Base64.decode(NativeJp2Gray)
+    let bytes  = expect Base64.decode(NativeJp2Gray)
     let stream = expect Jp2.readStream(bytes.toSlice(), {})
     Swag.require(stream.geometry.canvas.width() == 5 and stream.geometry.canvas.height() == 3)
     Swag.require(stream.geometry.count == 1 and stream.geometry.precisions[0] == 16)
     Swag.require(stream.coding.reversible and stream.coding.layers == 1)
     var input = Jp2.Cursor{stream.bytes, stream.tilesOffset}
-    let tile = expect Jp2.readTilePart(&input, &stream)
+    let tile  = expect Jp2.readTilePart(&input, &stream)
     Swag.require(tile.index == 0 and tile.data.count != 0)
     Swag.require((expect input.marker()) == 0xFFD9 and not input.remaining())
 

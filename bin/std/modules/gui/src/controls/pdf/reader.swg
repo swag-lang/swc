@@ -1,7 +1,7 @@
 #global public
 #global namespace Pdf
 
-using Core
+using Core, Pixel
 
 internal struct PageSource
 {
@@ -10,18 +10,6 @@ internal struct PageSource
     mediaBoxId:  u32
     cropBoxId:   u32
     rotate:      s64
-}
-
-// One document bookmark, in depth-first reading order.
-struct OutlineEntry
-{
-    public
-    {
-        title:     String                 // Owned bookmark title.
-        level:     u32                    // Hierarchy depth, starting at one.
-        pageIndex: u64 = Swag.U64.Max     // Zero-based destination page; Max denotes a group or an unresolved destination.
-        position:  Math.Point             // Destination in displayed page points, from its top-left corner.
-    }
 }
 
 // Owns a mapped PDF snapshot and decodes its pages on demand.
@@ -43,6 +31,7 @@ struct Reader
         region:           File.MappedRegion
         parser:           PdfParser
         sources:          Array!{PageSource}
+        destinations:     DestinationResolver
     }
 }
 
@@ -53,8 +42,7 @@ impl Reader
     // The source is released before returning, so it can be overwritten or replaced while pages
     // remain readable. Temporary disk storage lasts until the reader is released.
     // Page streams and resources are decoded only by [[Gui.Pdf.Reader.loadPage]]. Encryption and
-    // embedded executable content are not supported; embedded actions are ignored rather than
-    // executed.
+    // embedded executable content are unsupported. Link targets can be read separately as data.
     func open(fileName: string)->Reader fail
     {
         var file = #move try File.MappedFile.openSnapshot(fileName)
@@ -72,6 +60,16 @@ impl Reader
     // Returns the document's descriptive fields.
     mtd const metadata()->Metadata => .documentMetadata
 
+    // Returns the catalog's owned XMP packet without decoding page contents.
+    // An absent packet returns an empty array. A present stream is decoded to its original XML bytes.
+    mtd loadXmpPacket()->Array!{u8} fail
+    {
+        return try readXmpPacket(&.parser)
+    }
+
+    // Returns the owned base URI for relative link targets, or an empty string if none is set.
+    mtd uriBase()->String => readUriBase(&.parser)
+
     // Returns the number of pages found in the page tree.
     mtd const pageCount()->u64 => .sources.count
 
@@ -80,289 +78,35 @@ impl Reader
     // Direct destinations, named destinations, and local GoTo actions are resolved. Entries
     // without a usable local destination retain their hierarchy and have `pageIndex` set to `Swag.U64.Max`.
     // An absent outline returns an empty array; cycles in damaged outline and name trees are ignored.
-    mtd loadOutline()->Array!{OutlineEntry}
-    {
-        var result:       #returntype
-        var names:        HashTable!{String, u32}
-        var pendingNames: Array!{u32}
-        var visitedNames: HashTable!{u32, bool}
-        let catalog      = .parser.catalogId
-        let firstOutline = .parser.dict(.parser.dict(catalog, "Outlines"), "First")
-        if firstOutline == InvalidNode
-        {
-            return result
-        }
-
-        pendingNames.add(.parser.dict(.parser.dict(catalog, "Names"), "Dests"))
-        while pendingNames.count
-        {
-            let node = .parser.resolve(pendingNames.popBack())
-            if node == InvalidNode or visitedNames.contains(node)
-            {
-                continue
-            }
-
-            visitedNames[node] = true
-            let pairsId = .parser.dict(node, "Names")
-            if pairsId != InvalidNode and .parser.nodes[pairsId].kind == .Array
-            {
-                let pairs = .parser.nodes[pairsId].values
-                var index = 0_u64
-                while index + 1 < pairs.count
-                {
-                    let name = String.from(.parser.stringValue(pairs[index]))
-                    names[name] = pairs[index + 1]
-                    index       += 2
-                }
-            }
-
-            let kidsId = .parser.dict(node, "Kids")
-            if kidsId != InvalidNode and .parser.nodes[kidsId].kind == .Array
-            {
-                let kids = .parser.nodes[kidsId].values
-                for child in kids
-                {
-                    pendingNames.add(child)
-                }
-            }
-        }
-
-        var pages: HashTable!{u32, u64}
-        for source, index in .sources
-        {
-            pages[source.objectId] = index
-        }
-
-        var pending: Array!{{node: u32, level: u32}}
-        var visited: HashTable!{u32, bool}
-        pending.add({node: firstOutline, level: 1})
-        while pending.count
-        {
-            let item = pending.popBack()
-            let node = .parser.resolve(item.node)
-            if node == InvalidNode or visited.contains(node)
-            {
-                continue
-            }
-
-            visited[node] = true
-            var entry: OutlineEntry
-            entry.level = item.level
-            let title = .parser.stringValue(.parser.dict(node, "Title"))
-            if title.count >= 2 and title[0] == 0xFE and title[1] == 0xFF
-            {
-                entry.title = Text.decode(cast(const [..] u8, title[2 to]), .Utf16Be)
-            }
-            else
-            {
-                entry.title = Text.decode(cast(const [..] u8, title), .Windows1252)
-            }
-
-            var destination = .parser.dict(node, "Dest")
-            if destination == InvalidNode
-            {
-                let action = .parser.dict(node, "A")
-                if .parser.name(.parser.dict(action, "S")) == "GoTo"
-                {
-                    destination = .parser.dict(action, "D")
-                }
-            }
-
-            var resolved: HashTable!{u32, bool}
-            while destination != InvalidNode and not resolved.contains(destination)
-            {
-                resolved[destination] = true
-                let kind = .parser.nodes[destination].kind
-                if kind == .Array
-                {
-                    break
-                }
-
-                if kind == .Dictionary
-                {
-                    destination = .parser.dict(destination, "D")
-                }
-                else if kind == .Name or kind == .String
-                {
-                    let name  = .parser.nodes[destination].text
-                    let found = names.tryFind(name)
-                    destination = found ? .parser.resolve(found.value) : .parser.dict(.parser.dict(catalog, "Dests"), name.toString())
-                }
-                else
-                {
-                    destination = InvalidNode
-                }
-            }
-
-            if destination != InvalidNode and .parser.nodes[destination].kind == .Array
-            {
-                let values = .parser.nodes[destination].values
-                if values.count >= 2
-                {
-                    let page = pages.tryFind(.parser.resolve(values[0]))
-                    if page
-                    {
-                        entry.pageIndex = page.value
-                        let source = .sources[page.value]
-                        var boxErrorOutcome: Swag.Error
-                        var region: #decltype(expect pageBox(&.parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate))
-                        catch { region = try pageBox(&.parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate) } as boxErrorOutcome
-                        let boxError = boxErrorOutcome.value()
-                        if boxError == null
-                        {
-                            let mode = String.from(.parser.name(values[1]))
-                            var x    = region.box.x
-                            var y    = region.box.bottom()
-                            if (mode == "XYZ" or mode == "FitV" or mode == "FitBV" or mode == "FitR") and values.count > 2
-                            {
-                                x = cast(f32, .parser.number(values[2], x))
-                            }
-
-                            if mode == "XYZ" and values.count > 3
-                            {
-                                y = cast(f32, .parser.number(values[3], y))
-                            }
-                            else if (mode == "FitH" or mode == "FitBH") and values.count > 2
-                            {
-                                y = cast(f32, .parser.number(values[2], y))
-                            }
-                            else if mode == "FitR" and values.count > 5
-                            {
-                                y = cast(f32, .parser.number(values[5], y))
-                            }
-
-                            x -= region.box.x
-                            y -= region.box.y
-                            switch region.rotate
-                            {
-                            case 90:  entry.position = Math.Point{x: y, y: x}
-                            case 180: entry.position = Math.Point{region.box.width - x, y}
-                            case 270: entry.position = Math.Point{region.box.height - y, region.box.width - x}
-                            default:  entry.position = Math.Point{x, region.box.height - y}
-                            }
-
-                            if mode == "Fit" or mode == "FitB"
-                            {
-                                entry.position = {}
-                            }
-                        }
-                    }
-                }
-            }
-
-            if not entry.title.isEmpty()
-            {
-                result.add(#move entry)
-            }
-
-            let next  = .parser.dict(node, "Next")
-            let first = .parser.dict(node, "First")
-            if next != InvalidNode
-            {
-                pending.add({node: next, level: item.level})
-            }
-
-            if first != InvalidNode
-            {
-                pending.add({node: first, level: item.level + 1})
-            }
-        }
-
-        return result
-    }
+    mtd loadOutline()->Array!{OutlineEntry} => readOutline(&.parser, .sources.toSlice(), &.destinations)
 
     // Returns the label assigned to each page by the document.
     //
-    // Labels come from its `/PageLabels` number
-    // tree: each range a prefix and a decimal, Roman or alphabetic count from its own start, so a
-    // book's front matter reads `i`, `ii`, `iii` before page `1`. Returns an empty array when the
-    // document labels no page; a page before the first range is named by its position.
+    // Each range in the `/PageLabels` number tree can have a prefix and its own decimal, Roman or
+    // alphabetic numbering. Returns an empty array if the document has no labels. Pages preceding
+    // the first range use their one-based position.
     mtd loadPageLabels()->Array!{String}
     {
         var result: #returntype
-        let root = .parser.dict(.parser.catalogId, "PageLabels")
-        if root == InvalidNode
-        {
-            return result
-        }
-
-        // The ranges, in the order of the pages they start at.
-        var ranges:  Array!{PageLabelRange}
-        var pending: Array!{u32}
-        var visited: HashTable!{u32, bool}
-        pending.add(root)
-        while pending.count
-        {
-            let node = .parser.resolve(pending.popBack())
-            if node == InvalidNode or visited.contains(node) or visited.count > 4096
-            {
-                continue
-            }
-
-            visited[node] = true
-            let numsId = .parser.dict(node, "Nums")
-            if numsId != InvalidNode and .parser.nodes[numsId].kind == .Array
-            {
-                let pairs = .parser.nodes[numsId].values
-                var index = 0_u64
-                while index + 1 < pairs.count
-                {
-                    let start = .parser.integer(pairs[index], -1)
-                    if start >= 0
-                    {
-                        ranges.add(PageLabelRange{cast(u64, start), pairs[index + 1]})
-                    }
-
-                    index += 2
-                }
-            }
-
-            let kidsId = .parser.dict(node, "Kids")
-            if kidsId != InvalidNode and .parser.nodes[kidsId].kind == .Array
-            {
-                for child in .parser.nodes[kidsId].values
-                {
-                    pending.add(child)
-                }
-            }
-        }
-
+        let ranges = readPageLabelRanges(&.parser)
         if ranges.isEmpty()
         {
             return result
         }
 
-        ranges.sort(func(a, b: PageLabelRange)->s32 => a.start < b.start ? -1 : (a.start > b.start ? 1 : 0))
-
-        var range = Swag.U64.Max
-        for page in .sources.count
+        result.reserve(.sources.count)
+        var cursor: u64
+        for index in .sources.count
         {
-            while (range == Swag.U64.Max and ranges[0].start <= page) or (range != Swag.U64.Max and range + 1 < ranges.count and ranges[range + 1].start <= page)
+            let entry = #move readPageLabel(ranges.toSlice(), index, &cursor)
+            if entry.style == .Automatic
             {
-                range = range == Swag.U64.Max ? 0 : range + 1
-            }
-
-            if range == Swag.U64.Max
-            {
-                result.add(Format.toString("%", page + 1))
+                result.add(Format.toString("%", index + 1))
                 continue
             }
 
-            let node   = .parser.resolve(ranges[range].node)
-            let prefix = .parser.stringValue(.parser.dict(node, "P"))
-            var label: String
-            if prefix.count >= 2 and prefix[0] == 0xFE and prefix[1] == 0xFF
-            {
-                label = Text.decode(cast(const [..] u8, prefix[2 to]), .Utf16Be)
-            }
-            else
-            {
-                label = Text.decode(cast(const [..] u8, prefix), .Windows1252)
-            }
-
-            let first  = Math.max(.parser.integer(.parser.dict(node, "St"), 1), 1)
-            let number = cast(u64, first) + page - ranges[range].start
-            label += pageNumberText(.parser.name(.parser.dict(node, "S")), number)
+            var label = #move entry.prefix
+            label += pageNumberText(pageLabelStyleName(entry.style), entry.number)
             result.add(#move label)
         }
 
@@ -371,8 +115,9 @@ impl Reader
 
     // Decodes and returns the page at zero-based `index`.
     //
-    // The returned page owns all content it retains and remains valid after this reader is
-    // released. An out-of-range index reports [[Core.Errors.BadParameterError]].
+    // The returned page owns its content and remains valid after this reader is released.
+    // Use [[Gui.Pdf.Reader.loadPageLinks]] to read link annotations. An out-of-range index
+    // reports [[Core.Errors.BadParameterError]].
     mtd loadPage(index: u64)->Page fail
     {
         if index >= .sources.count
@@ -381,8 +126,49 @@ impl Reader
         }
 
         let source = .sources[index]
-        var result = #move try decodePage(&.parser, source.objectId, source.resourcesId, source.mediaBoxId, source.cropBoxId, source.rotate, .Complete)
-        return #move result
+        var page   = #move try decodePage(&.parser, source, .Complete)
+        return #move page
+    }
+
+    internal mtd loadPageWithLinks(index: u64)->Page fail
+    {
+        let source = .sources[index]
+        var page   = #move try decodePage(&.parser, source, .Complete, .sources.toSlice(), &.destinations)
+        return #move page
+    }
+
+    // Returns the page's owned link annotations without decoding its content.
+    //
+    // Direct and named local destinations become page-space positions. URI references and
+    // unsupported targets are exposed as data. An out-of-range index reports
+    // [[Core.Errors.BadParameterError]].
+    mtd loadPageLinks(index: u64)->Array!{PageLink} fail
+    {
+        if index >= .sources.count
+        {
+            fail Errors.BadParameterError{"PDF page index exceeds the document page count"}
+        }
+
+        let source = .sources[index]
+        let region = try pageBox(&.parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
+        return decodePageLinks(&.parser, source.objectId, region, .sources.toSlice(), &.destinations)
+    }
+
+    // Renders the page at zero-based `index` directly to an owned CPU image.
+    //
+    // Checks the raster limits in `options` before decoding the page content. Enable
+    // [[Gui.Pdf.RenderOptions.reduceJpeg2000Images]] to decode suitable JPEG 2000 images at
+    // the native resolution level required by the raster. The reader keeps these previews
+    // in a separate, bounded cache. When working with editable pages, call [[Gui.Pdf.Reader.loadPage]].
+    mtd renderPage(index: u64, options: RenderOptions = {})->Image fail
+    {
+        let size     = try .pageSize(index)
+        let bounds   = try checkRasterBounds(size.x, size.y, options)
+        let previous = .parser.jpxPreviewScale
+        .parser.jpxPreviewScale = options.reduceJpeg2000Images ? options.scale : 0_f32
+        defer .parser.jpxPreviewScale = previous
+        var page = #move try .loadPage(index)
+        return try renderPageRaster(&page, options, bounds)
     }
 
     // Returns the size of the page at zero-based `index`, in PDF points, without decoding it.
@@ -419,17 +205,10 @@ impl Reader
         }
 
         let source = .sources[index]
-        var page   = #move try decodePage(&.parser, source.objectId, source.resourcesId, source.mediaBoxId, source.cropBoxId, source.rotate, .TextOnly)
-        var text   = TextIndex.build(&page)
+        var page   = #move try decodePage(&.parser, source, .TextOnly)
+        var text   = TextIndex.build(&page, includeRuns: false)
         return #move text.text
     }
-}
-
-// One range of a `/PageLabels` number tree: the page it starts at and its label dictionary.
-internal struct PageLabelRange
-{
-    start: u64
-    node:  u32
 }
 
 // Formats `number` using a page-label range's numbering style.

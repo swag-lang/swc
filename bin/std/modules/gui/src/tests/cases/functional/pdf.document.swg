@@ -139,6 +139,31 @@ private func sampleDocument()->Document
     Swag.require(editedImageTransform.tx == 152 and editedImageTransform.ty == 56)
 }
 
+// Stream indexes are opt-in and address every object in both writer entry points.
+#test
+{
+    let source  = sampleDocument()
+    let classic = expect source.encode()
+    let table   = expect source.encode(.ClassicTable)
+    Swag.require(Slice.equals(classic.toSlice(), table.toSlice()))
+    Swag.require(Utf8.indexOf(cast(string, classic.toSlice()), "/Type /XRef") == Swag.U64.Max)
+
+    let bytes = expect source.encode(.Stream)
+    Swag.require(Utf8.indexOf(cast(string, bytes.toSlice()), "/Type /XRef") != Swag.U64.Max)
+    let decoded = expect Document.decode(bytes.toSlice())
+    Swag.require(decoded.metadata.title == "PDF round trip")
+    Swag.require(decoded.pages.count == 1 and decoded.pages[0].items.count == 3)
+    Swag.require(decoded.pages[0].items[0].textValue() == "Hello PDF")
+
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("pdf-xref-%{X016}.pdf", Guid64.random()).toString())
+    defer discard catch File.delete(fileName)
+    expect source.save(fileName, .Stream)
+    let saved = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(saved.toSlice(), bytes.toSlice()))
+    let loaded = expect Document.load(fileName)
+    Swag.require(loaded.pages.count == 1 and loaded.pages[0].items.count == 3)
+}
+
 // The file entry points use a mapped input and produce the same editable model.
 #test
 {
@@ -238,7 +263,7 @@ private func sampleDocument()->Document
 // Bilevel samples start a new byte on each row. A separate soft mask retains all alpha levels.
 #test
 {
-    const Width  = 9
+    const Width  = 25
     const Height = 3
     var gray      = Image.create(Width, Height, .Gray8)
     var grayAlpha = Image.create(Width, Height, .GrayAlpha8)
@@ -479,7 +504,7 @@ private func writeTemporaryPdf(tag: string, bytes: const [..] u8)->String fail
 // cross-reference section for the object it changed and points back at the section it
 // supersedes. Offsets and lengths are computed rather than spelled out, so the file stays
 // valid when the text in it changes.
-private func buildIncrementalPdf(word, updated: string)->Array!{u8}
+private func buildIncrementalPdf(word, updated: string, looseXrefRow: bool)->Array!{u8}
 {
     var result:  #returntype
     var offsets: [6] u64
@@ -526,7 +551,8 @@ private func buildIncrementalPdf(word, updated: string)->Array!{u8}
     appendObject(&result, offsets, 5, contentObject(updated).toString())
     let secondXref = result.count
     append(&result, "xref\n5 1\n")
-    append(&result, Format.toString("%{010} 00000 n \n", offsets[5]).toString())
+    let row = looseXrefRow ? "%\t0\tn\r\n" : "%{010} 00000 n \n"
+    append(&result, Format.toString(row, offsets[5]).toString())
     append(&result, Format.toString("trailer\n<< /Size 6 /Root 1 0 R /Prev % >>\nstartxref\n%\n%%EOF\n", firstXref, secondXref).toString())
     return result
 }
@@ -577,19 +603,22 @@ private func buildIncrementalPdf(word, updated: string)->Array!{u8}
 // differ at all.
 #test
 {
-    let bytes = buildIncrementalPdf("first", "second")
-    let path  = expect writeTemporaryPdf("update", bytes.toSlice())
-    defer discard catch File.delete(path.toString())
+    for looseXrefRow in [false, true]
+    {
+        let bytes = buildIncrementalPdf("first", "second", looseXrefRow)
+        let path  = expect writeTemporaryPdf("update", bytes.toSlice())
+        defer discard catch File.delete(path.toString())
 
-    var reader = expect Reader.open(path.toString())
-    Swag.require(reader.pageCount() == 1)
+        var reader = expect Reader.open(path.toString())
+        Swag.require(reader.pageCount() == 1)
 
-    // Both trailers deliberately omit the optional Info entry. The content object stays lazy.
-    Swag.require(not reader.parser.hasScanned)
-    Swag.require(reader.parser.objects.tryFind(5) == null)
-    Swag.require(reader.metadata().producer.isEmpty())
-    var page = expect reader.loadPage(0)
-    Swag.require(pageText(&page) == "second")
+        // Both trailers deliberately omit the optional Info entry. The content object stays lazy.
+        Swag.require(not reader.parser.hasScanned)
+        Swag.require(reader.parser.objects.tryFind(5) == null)
+        Swag.require(reader.metadata().producer.isEmpty())
+        var page = expect reader.loadPage(0)
+        Swag.require(pageText(&page) == "second")
+    }
 }
 
 // A clip that cannot cut the mark it bounds is not kept.
@@ -640,4 +669,26 @@ private func buildIncrementalPdf(word, updated: string)->Array!{u8}
     Swag.require(labels[0] == "1" and labels[1] == "i" and labels[2] == "ii")
     Swag.require(labels[3] == "A-1" and labels[4] == "A-2" and labels[5] == "AA" and labels[6] == "Cover")
     Swag.require(Pdf.pageNumberText("R", 1994) == "MCMXCIV" and Pdf.pageNumberText("a", 53) == "aaa")
+}
+
+// Date strings preserve their offset and original precision through both writer entry points.
+#test
+{
+    const Created  = "D:20261202175831+01'30'"
+    const Modified = "D:202612"
+    var source = Document.create()
+    source.metadata.creationDate     = Created
+    source.metadata.modificationDate = Modified
+    source.addPage(Page.create(320, 240))
+
+    let bytes   = expect source.encode()
+    let decoded = expect Document.decode(bytes.toSlice())
+    Swag.require(decoded.metadata.creationDate == Created and decoded.metadata.modificationDate == Modified)
+
+    let fileName = Testing.tempFilePath("pdf-dates-", ".pdf")
+    defer discard catch File.delete(fileName)
+    expect decoded.save(fileName)
+    var reader   = expect Reader.open(fileName)
+    let metadata = reader.metadata()
+    Swag.require(metadata.creationDate == Created and metadata.modificationDate == Modified)
 }

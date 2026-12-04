@@ -73,14 +73,24 @@ private impl NikonHeBits
     }
 
     #[Swag.Inline]
-    mtd skip(count: u32) fail
+    mtd readSigns(count: u32)->u32 fail
     {
-        if count > .source.count * 8 - .position
+        let at = .position
+        if count > .source.count * 8 - at
         {
             fail InvalidFormatError{"Nikon HE sign sub-packet is truncated"}
         }
 
+        let offset = cast(u32, at & 7)
+        let index  = at >> 3
+        var word   = cast(u32, .source[index]) << 8
+        if offset + count > 8
+        {
+            word |= .source[index + 1]
+        }
+
         .position += count
+        return word << offset
     }
 }
 
@@ -93,12 +103,67 @@ private struct NikonHePrecinct
     row:      u32
 }
 
-private func readNikonHeGroups(flags, codes: *NikonHeBits, groups: [*] u8, count: u32, mode: u8,
-                              level, aboveLevel: s32, hasAbove, raw: bool, layout: const *NikonHeLayout) fail
+private func readNikonHeNibbles(codes: *NikonHeBits, groups: [*] u8, count: u32) fail
 {
-    let vertical = hasAbove and (mode & 1) != 0
+    using Math.Simd
+
+    let size  = cast(u64, count) * 4
+    let start = codes.position
+    if size > codes.source.count * 8 - start
+    {
+        fail InvalidFormatError{"Nikon HE code group sub-packet is truncated"}
+    }
+
+    var source = codes.source.buffer + (start >> 3)
+
+    // A previous band can consume a high nibble in the first source byte.
+    var written: u32
+    if count and start & 4
+    {
+        groups[0] = source[0] & 15
+        source    += 1
+        written   = 1
+    }
+
+    let mask = splat(15_u8)
+    while count - written >= 16
+    {
+        let word  = cast(const *u64, source)[]
+        let bytes = cast #bit(U8x16, cast(U64x2, [word, 0_u64]))
+        let high  = cast #bit(U8x16, cast #bit(U16x8, bytes) >> 4) & mask
+        store(groups + written, interleaveLow(high, bytes & mask))
+        source  += 8
+        written += 16
+    }
+
+    while count - written >= 2
+    {
+        let packed = source[0]
+        groups[written]     = packed >> 4
+        groups[written + 1] = packed & 15
+        source              += 1
+        written             += 2
+    }
+
+    if written < count
+    {
+        groups[written] = source[0] >> 4
+    }
+
+    codes.position += size
+}
+
+private func readNikonHeGroups(flags, codes: *NikonHeBits, groups: [*] u8, count: u32, mode: u8, level, aboveLevel: s32, hasAbove, raw: bool, layout: const *NikonHeLayout) fail
+{
+    if raw and count >= 32 and layout.rawBits == 4 and layout.maxGroup >= 15
+    {
+        try readNikonHeNibbles(codes, groups, count)
+        return
+    }
+
+    let vertical     = hasAbove and (mode & 1) != 0
     let significance = (mode & 2) != 0
-    let floor = Math.max(level, aboveLevel)
+    let floor        = Math.max(level, aboveLevel)
     var insignificant: bool
     for group in count
     {
@@ -121,10 +186,10 @@ private func readNikonHeGroups(flags, codes: *NikonHeBits, groups: [*] u8, count
             }
             else
             {
-                let code = try codes.unary()
+                let code      = try codes.unary()
                 let threshold = prediction - level
-                let delta = code > threshold * 2 ? code - threshold :
-                            (code & 1) != 0 ? -(code + 1) / 2 : code / 2
+                let delta     = code > threshold * 2 ? code - threshold :
+                                (code & 1) != 0 ? -(code + 1) / 2 : code / 2
                 value = prediction + delta
             }
         }
@@ -149,8 +214,8 @@ private func(Shift: u64, Mask: u64) heSwapBitPairs(word: u64)->u64
 private func heSeparateCoefficients(word: u64)->u64
 {
     // Transpose sixteen four-bit planes into four sixteen-bit coefficients.
-    let first  = heSwapBitPairs!{3,  0x0A0A_0A0A_0A0A_0A0A_u64}(word)
-    let second = heSwapBitPairs!{6,  0x00CC_00CC_00CC_00CC_u64}(first)
+    let first  = heSwapBitPairs!{3, 0x0A0A_0A0A_0A0A_0A0A_u64}(word)
+    let second = heSwapBitPairs!{6, 0x00CC_00CC_00CC_00CC_u64}(first)
     let third  = heSwapBitPairs!{12, 0x0000_F0F0_0000_F0F0_u64}(second)
     return heSwapBitPairs!{24, 0x0000_0000_FF00_FF00_u64}(third)
 }
@@ -182,8 +247,7 @@ private func heBuildReplications()->[16] HeReplicatedBits
 
 private const HeReplications = #run heBuildReplications()
 
-private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits, target: [*] s32, groups: const [*] u8,
-                                    band: const *NikonHeBand, level: s32, layout: const *NikonHeLayout) fail
+private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits, target: [*] s32, groups: const [*] u8, band: const *NikonHeBand, level: s32, layout: const *NikonHeLayout) fail
 {
     for group in band.groups
     {
@@ -200,6 +264,7 @@ private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits
             {
                 Memory.clear(output, cast(u64, width) * #sizeof(s32))
             }
+
             continue
         }
 
@@ -215,6 +280,10 @@ private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits
             let bias = level ? 1_s32 << (level - 1) : 0_s32
         }
 
+        // Each nonzero coefficient consumes one sign, including padding in the last group.
+        const LowBits = 0x7FFF_7FFF_7FFF_7FFF_u64
+        let occupied = (((word & LowBits) + LowBits) | word) & ~LowBits
+        var signBits = word ? try signs.readSigns(cast(u32, Swag.countOnes(occupied))) : 0_u32
         for coefficient in width
         {
             let base = (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64
@@ -226,31 +295,23 @@ private func(Uniform: bool) readNikonHeCoefficients(content, signs: *NikonHeBits
             {
                 let value = base ? (cast(s32, base) << level) | bias : 0_s32
             }
-            let magnitude = value << layout.fracBits
-            output[coefficient] = magnitude and try signs.bit() ? -magnitude : magnitude
-        }
 
-        // The last group still carries sign bits for nonzero coefficients beyond the band.
-        for coefficient in width until 4
-        {
-            if (word >> ((3 - coefficient) * 16)) & 0xFFFF_u64
-            {
-                try signs.skip(1)
-            }
+            let magnitude = value << layout.fracBits
+            output[coefficient] = signBits & 0x8000 ? -magnitude : magnitude
+            signBits <<= cast(u32, base != 0)
         }
     }
 }
 
-private func unpackNikonHePacket(input: const [..] u8, layout: const *NikonHeLayout, state: *NikonHePrecinct,
-                                packetIndex: u32, planes: [*] s32, hasPrevious: bool)->u64 fail
+private func unpackNikonHePacket(input: const [..] u8, layout: const *NikonHeLayout, state: *NikonHePrecinct, packetIndex: u32, planes: [*] s32, hasPrevious: bool)->u64 fail
 {
     if input.count < 7
     {
         fail InvalidFormatError{"Nikon HE packet header is truncated"}
     }
 
-    let header    = (cast(u64, Tiff.rd32(input.buffer, false)) << 24) |
-                    (cast(u64, Tiff.rd16(input.buffer + 4, false)) << 8) | input[6]
+    let header = (cast(u64, Tiff.rd32(input.buffer, false)) << 24) |
+                 (cast(u64, Tiff.rd16(input.buffer + 4, false)) << 8) | input[6]
     let raw       = header >> 55 != 0
     let dataBytes = (header >> 35) & 0xF_FFFF_u64
     let codeBytes = (header >> 15) & 0xF_FFFF_u64
@@ -279,21 +340,20 @@ private func unpackNikonHePacket(input: const [..] u8, layout: const *NikonHeLay
         fail InvalidFormatError{"Nikon HE packet exceeds its precinct"}
     }
 
-    var flags   = NikonHeBits{source: input[7 until codeStart]}
-    var codes   = NikonHeBits{source: input[codeStart until dataStart]}
-    var content = NikonHeBits{source: input[dataStart until signStart]}
-    var signs   = NikonHeBits{source: input[signStart until end]}
+    var flags     = NikonHeBits{source: input[7 until codeStart]}
+    var codes     = NikonHeBits{source: input[codeStart until dataStart]}
+    var content   = NikonHeBits{source: input[dataStart until signStart]}
+    var signs     = NikonHeBits{source: input[signStart until end]}
     let component = packetIndex & 3
     let second    = packetIndex >= 4
     let hasAbove  = hasPrevious or (second and component == 2)
-    let row = planes + (cast(u64, component) * layout.height + state.row + (packetIndex >> 2)) * layout.width
+    let row       = planes + (cast(u64, component) * layout.height + state.row + (packetIndex >> 2)) * layout.width
     for index in first until last
     {
         let band   = &layout.bands[index]
         let level  = state.levels[index]
         let groups = state.groups + band.groupOffset
-        try readNikonHeGroups(&flags, &codes, groups, band.groups,
-                              state.modes[index], level, state.previous[index], hasAbove, raw, layout)
+        try readNikonHeGroups(&flags, &codes, groups, band.groups, state.modes[index], level, state.previous[index], hasAbove, raw, layout)
         state.previous[index] = level
         if layout.uniform
         {
@@ -324,17 +384,17 @@ internal func unpackNikonHeSlice(bytes: const [..] u8, layout: const *NikonHeLay
         }
 
         // Frame validation has already bounded this precinct and its declared body.
-        let data = bytes.buffer + offset
-        let size = (cast(u64, data[0]) << 16) | (cast(u64, data[1]) << 8) | data[2]
-        let quant = cast(s32, data[3])
+        let data   = bytes.buffer + offset
+        let size   = (cast(u64, data[0]) << 16) | (cast(u64, data[1]) << 8) | data[2]
+        let quant  = cast(s32, data[3])
         let refine = cast(s32, data[4])
         state.row = (firstRow + row) * 2
         for index in NikonHeBands
         {
-            let band           = &layout.bands[index]
-            let shift          = (3 - (index & 3)) * 2
-            let gain           = band.gain + (band.priority < refine ? 1 : 0)
-            state.modes[index] = (data[5 + index / 4] >> shift) & 3
+            let band  = &layout.bands[index]
+            let shift = (3 - (index & 3)) * 2
+            let gain  = band.gain + (band.priority < refine ? 1 : 0)
+            state.modes[index]  = (data[5 + index / 4] >> shift) & 3
             state.levels[index] = Math.clamp(quant - gain, 0, 15)
         }
 
@@ -344,6 +404,7 @@ internal func unpackNikonHeSlice(bytes: const [..] u8, layout: const *NikonHeLay
         {
             offset += try unpackNikonHePacket(bytes[offset until end], layout, &state, packetIndex, planes, row != 0)
         }
+
         offset = end
     }
 }

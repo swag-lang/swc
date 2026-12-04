@@ -32,133 +32,212 @@ private struct TagBinElement
     exact:         bool
 }
 
-// Raw TagBin arrays bypass per-value decoding, so validate closed enums in place,
-// including enums nested in raw structs and fixed arrays.
-private func hasValidClosedEnumValues(type: typeinfo, values: const [*] u8?, count: u64)->bool
+#[Swag.Inline]
+private func hasValidByteRange(input: const [*] u8, count: u64, minimum, maximum: u8)->bool
 {
-    if count == 0
+    const BlockSize = #sizeof(Math.Simd.U8x16)
+    let lower = Math.Simd.splat(minimum)
+    let upper = Math.Simd.splat(maximum)
+    var index = 0_u64
+    while count - index >= BlockSize
     {
-        return true
+        let block = Math.Simd.load(input + index)
+        if not Math.Simd.allTrue((block >= lower) & (block <= upper))
+        {
+            return false
+        }
+
+        index += BlockSize
     }
 
-    let valueData    = unwrap values
-    let resolvedType = Reflection.resolveAliases(type)
-    let valueSize    = cast(u64, resolvedType.sizeof)
-
-    if Reflection.isEnum(resolvedType)
+    while index < count
     {
-        if Reflection.hasAttribute(resolvedType, EnumFlags) or
-           Reflection.hasAttribute(resolvedType, Incomplete)
+        if input[index] < minimum or input[index] > maximum
         {
-            return true
+            return false
         }
 
-        for index in count
-        {
-            let valueAddress = cast(const *void, valueData + index * valueSize)
-            if not Reflection.hasDeclaredValue(resolvedType, valueAddress)
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    if Reflection.isStruct(resolvedType)
-    {
-        let typeStruct = assume cast(const *TypeInfoStruct, resolvedType)
-        for index in count
-        {
-            let value = valueData + index * valueSize
-            for &field in typeStruct.fields
-            {
-                if not field.pointedType
-                {
-                    return false
-                }
-
-                if not hasValidClosedEnumValues(field.pointedType, value + field.offset, 1)
-                {
-                    return false
-                }
-            }
-        }
-
-        return true
-    }
-
-    if Reflection.isStaticArray(resolvedType)
-    {
-        let typeArray = assume cast(const *TypeInfoArray, resolvedType)
-        for index in count
-        {
-            let value = valueData + index * valueSize
-            if not hasValidClosedEnumValues(typeArray.pointedType, value, typeArray.count)
-            {
-                return false
-            }
-        }
+        index += 1
     }
 
     return true
 }
 
-// Raw TagBin payloads bypass typed reads, so validate Boolean representations in place.
-private func hasValidBooleanValues(type: typeinfo, values: const [*] u8?, count: u64)->bool
+private func hasValidByteEnumValues(type: const *TypeInfoEnum, input: const [*] u8, count, stride: u64)->bool
 {
-    if count == 0
+    var members:     [4] u64
+    var firstValues: [4] u8
+    var distinct = 0_u64
+    var minimum  = 0xFF_u8
+    var maximum  = 0_u8
+    for &entry in type.values where entry.value
+    {
+        let value = cast(const *u8, entry.value)[]
+        let slot  = value >> 6
+        let bit   = 1_u64 << (value & 63)
+        if members[slot] & bit
+        {
+            continue
+        }
+
+        if distinct < firstValues.count
+        {
+            firstValues[distinct] = value
+        }
+
+        members[slot] |= bit
+        distinct      += 1
+        minimum       = Math.min(minimum, value)
+        maximum       = Math.max(maximum, value)
+    }
+
+    var index = 0_u64
+    if distinct and stride == 1
+    {
+        if distinct == cast(u64, maximum) - minimum + 1
+        {
+            return hasValidByteRange(input, count, minimum, maximum)
+        }
+
+        if distinct <= firstValues.count
+        {
+            const BlockSize = #sizeof(Math.Simd.U8x16)
+            let last = distinct - 1
+            let a    = Math.Simd.splat(firstValues[0])
+            let b    = Math.Simd.splat(firstValues[Math.min(1_u64, last)])
+            let c    = Math.Simd.splat(firstValues[Math.min(2_u64, last)])
+            let d    = Math.Simd.splat(firstValues[last])
+            while count - index >= BlockSize
+            {
+                let block = Math.Simd.load(input + index)
+                if not Math.Simd.allTrue((block == a) | (block == b) | (block == c) | (block == d))
+                {
+                    return false
+                }
+
+                index += BlockSize
+            }
+        }
+    }
+
+    while index < count
+    {
+        let value = input[index * stride]
+        if not (members[value >> 6] & (1_u64 << (value & 63)))
+        {
+            return false
+        }
+
+        index += 1
+    }
+
+    return true
+}
+
+// Validates each constrained field across the records in a raw sequence.
+private func(CheckEnums: bool) hasValidRawValues(type: typeinfo, values: const [*] u8?, count, stride: u64)->bool
+{
+    if not count
     {
         return true
     }
 
-    let valueData    = unwrap values
-    let resolvedType = Reflection.resolveAliases(type)
-    let valueSize    = cast(u64, resolvedType.sizeof)
-
-    if Reflection.isBool(resolvedType)
+    let data     = unwrap values
+    let resolved = Reflection.resolveAliases(type)
+    #static if CheckEnums
     {
-        for index in count
+        if Reflection.isEnum(resolved)
         {
-            if valueData[index * valueSize] > 1
+            if Reflection.hasAttribute(resolved, EnumFlags) or Reflection.hasAttribute(resolved, Incomplete)
+            {
+                return true
+            }
+
+            const MinIndexedCount = 32
+            let typeEnum = assume cast(const *TypeInfoEnum, resolved)
+            let rawType  = unwrap typeEnum.rawType
+            if count >= MinIndexedCount and rawType.sizeof == 1
+            {
+                return hasValidByteEnumValues(typeEnum, data, count, stride)
+            }
+
+            for index in count
+            {
+                if not Reflection.hasDeclaredValue(resolved, cast(const *void, data + index * stride))
+                {
+                    return false
+                }
+            }
+
+            return true
+        }
+    }
+    else
+    {
+        if Reflection.isBool(resolved)
+        {
+            if stride == 1
+            {
+                return hasValidByteRange(data, count, 0, 1)
+            }
+
+            for index in count
+            {
+                if data[index * stride] > 1
+                {
+                    return false
+                }
+            }
+
+            return true
+        }
+    }
+
+    if Reflection.isStruct(resolved)
+    {
+        let shape = assume cast(const *TypeInfoStruct, resolved)
+        for &field in shape.fields
+        {
+            if not field.pointedType or not hasValidRawValues!{CheckEnums}(field.pointedType, data + field.offset, count, stride)
             {
                 return false
             }
         }
-
-        return true
     }
-
-    if Reflection.isStruct(resolvedType)
+    else if Reflection.isStaticArray(resolved)
     {
-        let typeStruct = assume cast(const *TypeInfoStruct, resolvedType)
-        for index in count
+        let array   = assume cast(const *TypeInfoArray, resolved)
+        let element = Reflection.resolveAliases(array.pointedType)
+        let size    = cast(u64, element.sizeof)
+        if not array.count or not size
         {
-            let value = valueData + index * valueSize
-            for &field in typeStruct.fields
-            {
-                if not field.pointedType
-                {
-                    return false
-                }
+            return true
+        }
 
-                if not hasValidBooleanValues(field.pointedType, value + field.offset, 1)
-                {
-                    return false
-                }
+        #static if CheckEnums
+        {
+            if Reflection.isNative(element)
+            {
+                return true
+            }
+        }
+        else
+        {
+            if Reflection.isNative(element) and not Reflection.isBool(element)
+            {
+                return true
             }
         }
 
-        return true
-    }
+        if stride == resolved.sizeof
+        {
+            return hasValidRawValues!{CheckEnums}(element, data, count * array.count, size)
+        }
 
-    if Reflection.isStaticArray(resolvedType)
-    {
-        let typeArray = assume cast(const *TypeInfoArray, resolvedType)
+        // The array lies inside a wider record, so consecutive instances can have a gap.
         for index in count
         {
-            let value = valueData + index * valueSize
-            if not hasValidBooleanValues(typeArray.pointedType, value, typeArray.count)
+            if not hasValidRawValues!{CheckEnums}(element, data + index * stride, array.count, size)
             {
                 return false
             }
@@ -289,6 +368,8 @@ struct TagBinShape
     internal
     {
         fieldSlots:          HashTable!{string, u32}
+        planSlots:           Array!{u32}
+        mappedPlan:          const *Plan?
         slotsBuilt:          bool
         checkedPlan:         const *Plan?
         matchesPlan:         bool
@@ -1257,23 +1338,53 @@ private impl TagBin
         return false
     }
 
-    // Looks a field up by its canonical key. Marks the entry consumed and returns its
-    // range, or null for a missing field.
-    mtd findFieldRef(sec: *TagBinSection, val: TypeValue)->*TagBinFieldRef?
+    // Remaps one reader plan to the writer's slots when the same shape is read repeatedly.
+    mtd plannedSlot(sec: const *TagBinSection, plan: const *Plan, index: u64)->u32
     {
-        let key = wireFieldKey(val)
+        let shape = .shapes.storage() + sec.shapeId
+        if shape.mappedPlan != plan
+        {
+            shape.planSlots.resize(plan.fields.count)
+            for &field, fieldIndex in plan.fields
+            {
+                let found = shape.fieldSlots.tryFind(field.key.toString())
+                shape.planSlots[fieldIndex] = found ? found.value : NoShapeIndex
+            }
+
+            shape.mappedPlan = plan
+        }
+
+        return shape.planSlots[index]
+    }
+
+    // Looks up a field by its plan ordinal or its canonical key and marks it consumed.
+    mtd findFieldRef(sec: *TagBinSection, val: TypeValue, plan: const *Plan? = null, index = 0_u64)->*TagBinFieldRef?
+    {
         var field: *TagBinFieldRef?
         if sec.shape
         {
-            let slot = sec.shape.fieldSlots.tryFind(key)
-            if slot
+            var slot = NoShapeIndex
+            if plan
             {
-                field = sec.shapedFields.storage() + slot.value
+                slot = .plannedSlot(sec, plan, index)
+            }
+            else
+            {
+                let found = sec.shape.fieldSlots.tryFind(wireFieldKey(val))
+                if found
+                {
+                    slot = found.value
+                }
+            }
+
+            if slot != NoShapeIndex
+            {
+                field = sec.shapedFields.storage() + slot
             }
         }
         else
         {
-            let entry = sec.mapSeek.tryFind(key)
+            let entry = sec.mapSeek.tryFind(wireFieldKey(val))
             if entry
             {
                 field = &entry.value
@@ -1639,7 +1750,17 @@ impl TagBin
     }
 
     // Opens the field `val` and returns whether the stream contains it.
-    mtd beginElement(val: TypeValue)->bool fail
+    mtd beginElement(val: TypeValue)->bool fail => try .beginElementImpl(val)
+
+    // Opens a field already identified by a struct's compiled plan.
+    #[Swag.NoDoc]
+    mtd beginPlannedElement(plan: const *Plan, index: u64)->bool fail
+    {
+        let field = &plan.fields[index]
+        return try .beginElementImpl(field.value, plan, index, field.wireCrc)
+    }
+
+    private mtd beginElementImpl(val: TypeValue, plan: const *Plan? = null, planIndex = 0_u64, crc = 0_u32)->bool fail
     {
         Swag.assert(not .sections.isEmpty(), "Missing a previous 'beginSection' call")
 
@@ -1665,7 +1786,7 @@ impl TagBin
             Swag.assert(sec.posIndex < shape.fields.count)
             let index = sec.posIndex
             let sf    = shape.fields.storage() + index
-            Swag.assert(sf.key == wireFieldKey(val))
+            Swag.assert((plan and sec.plan == plan and planIndex == index) or sf.key == wireFieldKey(val))
             sec.posIndex += 1
 
             catch
@@ -1697,7 +1818,8 @@ impl TagBin
         // Shaped indexed path.
         if sec.shape
         {
-            let ent = .findFieldRef(sec, val)
+            let mappedPlan = plan and sec.plan == plan and not plan.hasCustom ? plan : null
+            let ent        = .findFieldRef(sec, val, mappedPlan, planIndex)
             if not ent
             {
                 .elemStack.add({})
@@ -1711,7 +1833,7 @@ impl TagBin
             defer #fail catch .endElement(val)
             try .enterElementPayload(sf.flags.has(.Compressed), val)
 
-            let exact = try .checkElementType(sf.crcType, val)
+            let exact = (mappedPlan and sf.crcType == crc) or (try .checkElementType(sf.crcType, val))
             .elemStack.backPtr().exact = exact and sec.plan and not sec.plan.hasCustom
             return true
         }
@@ -1797,203 +1919,127 @@ impl TagBin
     // Does nothing: TagBin values need no closing mark.
     mtd endValue() fail {}
 
-    // Opens a sequence of `typeElem` values, stores its element count in `countElem`, and returns whether it read the elements in bulk.
+    // Consumes the retained payload before reporting a value error, without writing into the target.
+    private mtd readRawSequence(elementType: typeinfo?, streamCount, retainedCount: u64)->const [..] u8 fail
+    {
+        if not Reflection.isPod(elementType)
+        {
+            fail SerializationError{"cannot load a raw array into a non-pod element type"}
+        }
+
+        let type = unwrap elementType
+        if not hasRawSequenceLayout(type)
+        {
+            fail SerializationError{"raw array element has no self-contained byte layout"}
+        }
+
+        let elementSize = cast(u64, type.sizeof)
+        if elementSize and streamCount > .remainingPayload() / elementSize
+        {
+            fail SerializationError{"raw sequence runs past the end of the stream"}
+        }
+
+        let byteCount = streamCount * elementSize
+        let byteLen   = try .stream.readVarint()
+        if byteLen != byteCount
+        {
+            fail SerializationError{"raw element layout changed"}
+        }
+
+        if byteCount > .remainingPayload()
+        {
+            fail SerializationError{"raw sequence runs past the end of its section"}
+        }
+
+        let retainedBytes = retainedCount * elementSize
+        let payload       = .stream.remainingBytes()[until retainedBytes]
+        .stream.advance(retainedBytes)
+        if not hasValidRawValues!{true}(type, payload.buffer, retainedCount, elementSize)
+        {
+            fail SerializationError{"serialized value is not a member of the requested enum"}
+        }
+
+        if not hasValidRawValues!{false}(type, payload.buffer, retainedCount, elementSize)
+        {
+            fail SerializationError{"serialized boolean is not 0 or 1"}
+        }
+
+        // Older files may hold more elements than the destination now has room for.
+        .stream.advance(byteCount - retainedBytes)
+        return payload
+    }
+
+    // Opens a sequence of `typeElem` values and returns whether it read the elements in bulk.
+    // Updates `countElem` on success.
     mtd beginSequence(typeElem: typeinfo?, data: *u8?, countElem: *u64)->bool fail
     {
-        let orgCount = countElem[]
-        if .convertValToArray
-        {
-            countElem[] = 1
-        }
-        else
-        {
-            let sig = try .stream.readNative!{u32}()
-            if sig != Write.TagBinSignature.Sequence
-            {
-                fail SerializationError{"stream is corrupted"}
-            }
-
-            // 0 for a dynamic array, > 0 for a static array
-            countElem[] = try .stream.readVarint()
-
-            // Every element takes at least one byte, so a count beyond the remaining
-            // bytes is corrupt. Checking here keeps a hostile count from driving the
-            // allocations below.
-            if countElem[] > .remainingPayload()
-            {
-                fail SerializationError{"sequence count runs past the end of the stream"}
-            }
-        }
-
-        // If we need a value conversion, we must read element by element
         if .convertValToArray
         {
             .convertValToArray = false
+            countElem[]        = 1
             return false
         }
 
-        // If we need a type conversion, we must read element by element
+        let sequence = try .stream.readNative!{u32}()
+        if sequence != Write.TagBinSignature.Sequence
+        {
+            fail SerializationError{"stream is corrupted"}
+        }
+
+        let streamCount = try .stream.readVarint()
+        if streamCount > .remainingPayload()
+        {
+            fail SerializationError{"sequence count runs past the end of the stream"}
+        }
+
+        let layout = try .stream.readNative!{u32}()
+        if layout != Write.TagBinSignature.Raw and layout != Write.TagBinSignature.UnRaw
+        {
+            fail SerializationError{"stream is corrupted"}
+        }
+
         if .convertNextNative
         {
-            let sig = try .stream.readNative!{u32}()
-            if sig != Write.TagBinSignature.Raw and sig != Write.TagBinSignature.UnRaw
-            {
-                fail SerializationError{"stream is corrupted"}
-            }
-
-            if sig == Write.TagBinSignature.Raw
+            if layout == Write.TagBinSignature.Raw
             {
                 discard try .stream.readVarint()
             }
 
+            countElem[] = streamCount
             return false
         }
 
-        // Dynamic array
-        if Reflection.isDynamicArray(typeElem)
+        let dynamic       = Reflection.isDynamicArray(typeElem)
+        let elementType   = dynamic ? Reflection.dynamicArrayElementType(typeElem) : typeElem
+        let retainedCount = dynamic ? streamCount : Math.min(countElem[], streamCount)
+
+        // The layout on the wire is authoritative, even if the POD type since changed Final status.
+        if layout == Write.TagBinSignature.Raw
         {
-            let valueType = Reflection.dynamicArrayElementType(typeElem)
-
-            let sig = try .stream.readNative!{u32}()
-            if sig != Write.TagBinSignature.Raw and sig != Write.TagBinSignature.UnRaw
+            let payload = try .readRawSequence(elementType, streamCount, retainedCount)
+            if dynamic
             {
-                fail SerializationError{"stream is corrupted"}
+                Reflection.reserveDynamicArray(data, elementType, retainedCount)
+                let array = cast(*Array!{u8}, unwrap data)
+                if payload.count
+                {
+                    Memory.copyOverlapping(unwrap array.buffer, payload.buffer, payload.count)
+                }
+
+                array.count = retainedCount
+            }
+            else if payload.count
+            {
+                Memory.copyOverlapping(unwrap data, payload.buffer, payload.count)
             }
 
-            // The Raw/UnRaw signature records how the writer laid out the elements and is
-            // authoritative. Honor it rather than re-deriving from this build's
-            // isPodFinal(valueType): the two can legitimately disagree if the element type's
-            // 'Serialization.Final' status changed since the data was written (or it resolves
-            // differently across a module boundary). Trusting the local result instead would
-            // read raw bytes as framed values, or the reverse, and desync the whole stream.
-            if sig == Write.TagBinSignature.Raw
-            {
-                // Raw bytes can only be loaded in place if the element type is still a plain
-                // POD (same property the writer required to emit Raw). This stays robust to a
-                // 'Serialization.Final' toggle on a POD type, and fails cleanly rather than
-                // corrupting memory if the type became non-POD.
-                if not Reflection.isPod(valueType)
-                {
-                    fail SerializationError{"cannot load a raw array into a non-pod element type"}
-                }
-
-                let vt       = unwrap valueType
-                let elemSize = vt.sizeof
-
-                // Validate the payload against the remaining bytes before any
-                // allocation, so a corrupt count cannot request arbitrary memory.
-                if elemSize != 0 and countElem[] > .remainingPayload() / elemSize
-                {
-                    fail SerializationError{"raw sequence runs past the end of the stream"}
-                }
-
-                let byteCount = countElem[] * elemSize
-
-                // The stream also records the written byte length: a different
-                // one means the raw element layout changed since the write.
-                let byteLen = try .stream.readVarint()
-                if byteLen != byteCount
-                {
-                    fail SerializationError{"raw element layout changed"}
-                }
-
-                if byteCount > .remainingPayload()
-                {
-                    fail SerializationError{"raw sequence runs past the end of its section"}
-                }
-
-                Reflection.reserveDynamicArray(data, valueType, countElem[])
-                let bufArr = cast(*Array!{u8}, unwrap data)
-                if byteCount
-                {
-                    try .stream.readBytes(unwrap bufArr.buffer, byteCount)
-                }
-
-                if not hasValidClosedEnumValues(vt, bufArr.buffer, countElem[])
-                {
-                    fail SerializationError{"serialized value is not a member of the requested enum"}
-                }
-
-                if not hasValidBooleanValues(vt, bufArr.buffer, countElem[])
-                {
-                    fail SerializationError{"serialized boolean is not 0 or 1"}
-                }
-
-                bufArr.count = countElem[]
-                return true
-            }
-
-            return .readNumericRecords(valueType, data, countElem[], dynamicArray: true)
-        }
-        // Static array
-        else
-        {
-            let streamCount = countElem[]
-            countElem[] = Math.min(orgCount, streamCount)
-
-            let sig = try .stream.readNative!{u32}()
-            if sig != Write.TagBinSignature.Raw and sig != Write.TagBinSignature.UnRaw
-            {
-                fail SerializationError{"stream is corrupted"}
-            }
-
-            // Honor the stream's layout signature (see the dynamic-array case above).
-            if sig == Write.TagBinSignature.Raw
-            {
-                if not Reflection.isPod(typeElem)
-                {
-                    fail SerializationError{"cannot load a raw array into a non-pod element type"}
-                }
-
-                let te = unwrap typeElem
-                if te.sizeof != 0 and streamCount > .remainingPayload() / te.sizeof
-                {
-                    fail SerializationError{"raw sequence runs past the end of the stream"}
-                }
-
-                let byteLen = try .stream.readVarint()
-                if byteLen != streamCount * te.sizeof
-                {
-                    fail SerializationError{"raw element layout changed"}
-                }
-
-                if streamCount * te.sizeof > .remainingPayload()
-                {
-                    fail SerializationError{"raw sequence runs past the end of its section"}
-                }
-
-                if countElem[] and te.sizeof
-                {
-                    try .stream.readBytes(unwrap data, countElem[] * te.sizeof)
-                }
-
-                if not hasValidClosedEnumValues(te, data, countElem[])
-                {
-                    fail SerializationError{"serialized value is not a member of the requested enum"}
-                }
-
-                if not hasValidBooleanValues(te, data, countElem[])
-                {
-                    fail SerializationError{"serialized boolean is not 0 or 1"}
-                }
-
-                // The stream can hold more elements than the array does now; skip them
-                // so the next value starts at the right position.
-                if streamCount > countElem[]
-                {
-                    .stream.advance((streamCount - countElem[]) * te.sizeof)
-                }
-
-                return true
-            }
-
-            if orgCount == streamCount
-            {
-                return .readNumericRecords(typeElem, data, streamCount, dynamicArray: false)
-            }
+            countElem[] = retainedCount
+            return true
         }
 
-        return false
+        let treated = (dynamic or countElem[] == streamCount) and .readNumericRecords(elementType, data, streamCount, dynamic)
+        countElem[] = retainedCount
+        return treated
     }
 
     // Does nothing: a TagBin sequence needs no closing mark.

@@ -100,6 +100,17 @@ public impl FontCatalog
     // leave it intact. Adding a file invalidates previously borrowed face pointers and slices.
     mtd addFile(path: string)->u32 fail
     {
+        let count = try .appendFileFaces(path)
+        if count
+        {
+            .entries.sort(&compareFontCatalogFaces)
+        }
+
+        return count
+    }
+
+    private mtd appendFileFaces(path: string)->u32 fail
+    {
         let absolute = try Path.absolute(path)
         for &entry in .entries where Path.equals(entry.path.toString(), absolute.toString())
         {
@@ -116,7 +127,6 @@ public impl FontCatalog
         }
 
         .entries.add(pending.toSlice())
-        .entries.sort(&compareFontCatalogFaces)
         return count
     }
 
@@ -141,7 +151,12 @@ public impl FontCatalog
                 continue
             }
 
-            added += catch .addFile(entry.fullName) { continue }
+            added += catch .appendFileFaces(entry.fullName) { continue }
+        }
+
+        if added
+        {
+            .entries.sort(&compareFontCatalogFaces)
         }
 
         return added

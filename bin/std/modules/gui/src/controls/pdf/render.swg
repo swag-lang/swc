@@ -18,6 +18,11 @@ struct RenderOptions
         // rectangle renders the complete page. A viewer zooming into one part of a page renders
         // that part alone, so the cost of a deep zoom is the visible region, never the page.
         sourceRect: Math.Rectangle
+
+        // [[Gui.Pdf.Reader.renderPage]] may decode suitable JPEG 2000 images at the smallest
+        // native level that supplies the requested raster scale. The result can differ from
+        // sampling the full-resolution image. [[Gui.Pdf.Page.render]] uses its owned pixels.
+        reduceJpeg2000Images = false
     }
 }
 
@@ -115,6 +120,7 @@ internal struct RenderFontCache
     rasterizeAtDeviceSize: bool
     scanText:              bool
     glyphOutlines:         HashTable!{u64, LinePathList}
+    substituteAdvances:    HashTable!{u64, f32}
     outlineOrder:          Array!{u64}
 }
 
@@ -135,6 +141,7 @@ internal impl RenderFontCache
     mtd reset(count: u64)
     {
         .glyphOutlines.clear()
+        .substituteAdvances.clear()
         .embedded.clear()
         .embeddedResolved.clear()
         .substitute.clear()
@@ -201,7 +208,7 @@ private func baselineOffset(item: const *Item, font: *Font)->f32 => item.fontSiz
 //
 // Returns false when any code fails to reach a glyph, which leaves the whole run to the
 // substitute face rather than drawing a line with holes in it.
-private func drawEmbeddedRun(painter: *Painter, item: const *Item, resource: const *FontResource, font: *Font)->bool
+private func(Vertical: bool) drawEmbeddedRun(painter: *Painter, item: const *Item, resource: const *FontResource, font: *Font)->bool
 {
     if item.textCodes.isEmpty() or item.textCodes.count != item.textAdvances.count
     {
@@ -224,7 +231,20 @@ private func drawEmbeddedRun(painter: *Painter, item: const *Item, resource: con
         glyph.desc       = info.drawFont.getGlyphDescByIndex(mapped.index)
         glyph.glyphIndex = mapped.index
         glyph.cluster    = index
-        glyph.advanceX   = item.textAdvances[index] / info.scale
+        #static if Vertical
+        {
+            let offset = item.verticalOffsets.toSlice()[index]
+            glyph.offsetX = offset.x / info.scale
+            glyph.offsetY = offset.y / info.scale
+
+            // Painter applies the offset to a running pen. Return it to the column origin.
+            glyph.advanceX = -glyph.offsetX
+        }
+        else
+        {
+            glyph.advanceX = item.textAdvances[index] / info.scale
+        }
+
         shaped.glyphs.add(glyph)
     }
 
@@ -259,11 +279,35 @@ private func cacheGlyphOutline(fonts: *RenderFontCache, key: u64, face: *TypeFac
     return true
 }
 
+private func referenceSubstituteAdvance(fonts: *RenderFontCache, font: *Font, fontIndex, glyphIndex: u32)->f32
+{
+    let key = (cast(u64, fontIndex) << 32) | glyphIndex
+    if let hit = fonts.substituteAdvances.tryFind(key)
+    {
+        return hit.value
+    }
+
+    var advance: f32
+    var outcome: Swag.Error
+    catch { advance = try font.referenceGlyphAdvance(glyphIndex) } as outcome
+    if not outcome.isEmpty()
+    {
+        return font.getGlyphDescByIndex(glyphIndex).advanceX
+    }
+
+    if fonts.substituteAdvances.count < 4096
+    {
+        fonts.substituteAdvances.add(key, advance)
+    }
+
+    return advance
+}
+
 // Keep the substitute's fitted advance and baseline while scan converting its glyphs.
 private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, item: const *Item, face: *TypeFace, font: *Font, index: u32, shaped: const *ShapedRun, info: TextDrawInfo, transform: Transform2)->bool
 {
     let prefix = 0x8000_0000_0000_0000_u64 | (cast(u64, index) << 32)
-    for glyph in shaped.glyphs where glyph.desc.width != 0 and glyph.desc.height != 0
+    for glyph in shaped.glyphs
     {
         if not cacheGlyphOutline(fonts, prefix | glyph.glyphIndex, face, glyph.glyphIndex)
         {
@@ -280,19 +324,45 @@ private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, 
     {
         let step = Painter.advanceTextX(position, glyph.offsetX, glyph.advanceX, info)
         position = step.rightX
-        if not glyph.desc.width or not glyph.desc.height
+        let outline = &fonts.glyphOutlines.tryFind(prefix | glyph.glyphIndex)!.value
+        if not outline.count()
         {
             continue
         }
 
-        let outline = &fonts.glyphOutlines.tryFind(prefix | glyph.glyphIndex)!.value
-        var placed  = Transform2{scale, 0, 0, scale, step.glyphX, item.fontSize}
+        var placed = Transform2{scale, 0, 0, scale, step.glyphX, item.fontSize}
         placed.multiply(transform)
         painter.setTransform(placed)
         painter.fillPath(outline, item.fillColor, .NonZero)
     }
 
     return true
+}
+
+// Keeps the vertical positions while the substitute supplies upright glyphs.
+private func drawVerticalSubstitute(painter: *Painter, item: const *Item, resource: const *FontResource, font: *Font)
+{
+    let info = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
+    var shaped: ShapedRun
+    shaped.font = info.drawFont
+    shaped.glyphs.reserve(item.textCodes.count)
+    for code, index in item.textCodes
+    {
+        let offset = item.verticalOffsets.toSlice()[index]
+        let text   = resource.codeText(code)
+        var x      = offset.x / info.scale
+        Utf8.visitRunes(text.toString())
+        {
+            let glyphIndex = info.drawFont.glyphIndex(c)
+            let glyph      = ShapedGlyph{glyphIndex: glyphIndex, cluster: index,
+                                         desc: info.drawFont.getGlyphDescByIndex(glyphIndex),
+                                         offsetX: x, offsetY: offset.y / info.scale, advanceX: -x}
+            shaped.glyphs.add(glyph)
+            x += glyph.desc.advanceX
+        }
+    }
+
+    painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(item.fillColor))
 }
 
 // Draws a run with a substitute face, keeping every character on the position the document
@@ -305,7 +375,8 @@ private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, 
 // exactly that advance.
 private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item: const *Item, base: Transform2, resource: const *FontResource, face: *TypeFace, font: *Font, fontSlot: u32, preferOutline: bool)
 {
-    let info = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
+    let info        = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
+    let useOutlines = preferOutline and not info.snapPixels and not font.forceBold and not font.forceItalic
 
     // Authored or edited runs have no encoded codes yet. Their standard PDF metrics must
     // already govern the preview, just as they will after encoding and decoding the page.
@@ -350,11 +421,19 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         {
             let glyphIndex = info.drawFont.glyphIndex(c)
             var glyph: ShapedGlyph
-            glyph.desc       = info.drawFont.getGlyphDescByIndex(glyphIndex)
             glyph.glyphIndex = glyphIndex
             glyph.cluster    = index
-            glyph.advanceX   = glyph.desc.advanceX
-            group.natural    += glyph.desc.advanceX
+            if useOutlines
+            {
+                glyph.advanceX = referenceSubstituteAdvance(fonts, info.drawFont, fontSlot, glyphIndex)
+            }
+            else
+            {
+                glyph.desc     = info.drawFont.getGlyphDescByIndex(glyphIndex)
+                glyph.advanceX = glyph.desc.advanceX
+            }
+
+            group.natural += glyph.advanceX
             shaped.glyphs.add(glyph)
         }
 
@@ -362,7 +441,11 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         {
             // A code with no character at all still separates what surrounds it.
             var blank: ShapedGlyph
-            blank.desc     = info.drawFont.getGlyphDescByIndex(0)
+            if not useOutlines
+            {
+                blank.desc = info.drawFont.getGlyphDescByIndex(0)
+            }
+
             blank.cluster  = index
             blank.advanceX = group.declared
             shaped.glyphs.add(blank)
@@ -408,13 +491,18 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
     var transform = Transform2.createScale(condense, 1, 0, 0)
     transform.multiply(base)
     painter.setTransform(transform)
-    if preferOutline and not info.snapPixels and not font.forceBold and not font.forceItalic
+    if useOutlines
     {
         let fitted = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
         if fitted.drawFont == info.drawFont and drawSubstituteOutlines(painter, fonts, item, face, font, fontSlot, &shaped, fitted, transform)
         {
             painter.setTransform(base)
             return
+        }
+
+        for &glyph in shaped.glyphs
+        {
+            glyph.desc = info.drawFont.getGlyphDescByIndex(glyph.glyphIndex)
         }
     }
 
@@ -477,11 +565,9 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     // that size, then composite their cached coverage directly. Keep the scalable font for
     // skewed, rotated or very large draws, where a bitmap loses quality or costs too much.
     let effectiveSize = cast(f32, fontSize) * painter.textTransformScale()
+    let upright       = base.m12 == 0 and base.m21 == 0 and base.m11 > 0 and base.m22 > 0
     let bitmap        = fonts.rasterizeAtDeviceSize and
-                        base.m12 == 0 and
-                        base.m21 == 0 and
-                        base.m11 > 0 and
-                        base.m22 > 0 and
+                        upright and
                         fontSize <= 256 and
                         effectiveSize <= 256
     let mode     = bitmap ? FontRenderMode.Bitmap : FontRenderMode.Auto
@@ -499,12 +585,13 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
         index               = cast(u32, page.fonts.count) + face
     }
 
+    // Large or transformed glyphs can draw their contours directly on the CPU.
+    let vertical      = item.verticalOffsets.hasValues()
     let preferOutline = fonts.scanText and
+                        not vertical and
                         item.blend == .Alpha and
                         not item.hasMask and
-                        (base.m12 or base.m21) and
-                        effectiveSize >= 12 and
-                        effectiveSize <= 128
+                        (upright ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)
 
     if resource.programBytes().count
     {
@@ -517,7 +604,9 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
                 return
             }
 
-            if drawEmbeddedRun(painter, item, resource, font)
+            let drawn = vertical ? drawEmbeddedRun!{true}(painter, item, resource, font) :
+                        drawEmbeddedRun!{false}(painter, item, resource, font)
+            if drawn
             {
                 return
             }
@@ -525,7 +614,14 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     }
 
     let substitute = try fonts.substituteFace(fallbackFontFile, index, resource)
-    drawSubstitutedRun(painter, fonts, item, base, resource, substitute, cache.createFont(substitute, fontSize, mode), index, preferOutline)
+    let font       = cache.createFont(substitute, fontSize, mode)
+    if vertical
+    {
+        drawVerticalSubstitute(painter, item, resource, font)
+        return
+    }
+
+    drawSubstitutedRun(painter, fonts, item, base, resource, substitute, font, index, preferOutline)
 }
 
 private func pathPen(item: const *Item, scale: f32)->Pen
@@ -564,7 +660,8 @@ private func pathPen(item: const *Item, scale: f32)->Pen
     result.dashOffset     = item.strokeStyle.dashPhase
     if item.strokeStyle.dashPattern.count
     {
-        result.dashStyle = .Pattern
+        result.dashStyle        = .Pattern
+        result.dashFitPerimeter = false
         result.pattern.reserve(item.strokeStyle.dashPattern.count)
         for length in item.strokeStyle.dashPattern
         {
@@ -617,6 +714,38 @@ private func writeClipRegion(painter: *Painter, page: *Page, index: u32, pageToS
     painter.endClippingRegion()
 }
 
+private func permitsPointMagnification(item: const *Item, transform: Transform2, scale: f32)->bool
+{
+    if not item.image.permitsPointMagnification() or
+       item.blend != .Alpha or
+       item.hasMask or
+       item.fillColor.argb != Argb.White or
+       transform.m12 != 0 or
+       transform.m21 != 0 or
+       transform.m11 <= 0 or
+       transform.m22 <= 0
+    {
+        return false
+    }
+
+    let image  = unwrap item.imageValue()
+    let width  = Math.floor(transform.m11 * scale)
+    let height = Math.floor(transform.m22 * scale)
+    if not Math.isFinite(width) or
+       not Math.isFinite(height) or
+       width > 16_777_216.0 or
+       height > 16_777_216.0 or
+       width <= image.width or
+       height <= image.height
+    {
+        return false
+    }
+
+    // Using lower bounds for the integer destination dimensions keeps the smooth
+    // path for ambiguous subpixel placements close to the threshold.
+    return cast(u64, height) / 8 >= cast(u64, image.width) * cast(u64, image.height) / cast(u64, width)
+}
+
 // Draws the decoded items of a page through a painter, in paint order.
 //
 // This is the one drawing path: [[Pdf.Page.render]] runs it against an offline CPU target,
@@ -640,11 +769,9 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
 
-    // A page's rasters are photographs and scans placed at whatever size the document chose, never
-    // pixel art the reader is meant to see the texels of, so they are sampled smoothly. The
-    // painter defaults to nearest, which is right for an icon and wrong for a picture: it turns
-    // the fine detail of a downscaled illustration into a moiré of the texels that happened to
-    // land under a pixel centre.
+    // Start with smooth sampling for photos and coverage masks. Strongly enlarged,
+    // small decoded rasters can choose nearest on the opaque CPU surface when the
+    // image does not request interpolation.
     let previousInterpolation = painter.interpolationMode()
     painter.setInterpolationMode(.Linear)
     defer painter.setInterpolationMode(previousInterpolation)
@@ -736,7 +863,25 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         // the marks around it, and stating it again is a command the renderer has to walk past.
         // The painter is asked what it currently holds rather than trusting a copy, because a
         // text run states a transform of its own and restores this one.
+        let sharedGlyph = item.paintResourceIndex < page.type3Paths.count and
+                          not item.hasAxialShading and
+                          scanClips and
+                          item.hasFill and
+                          not item.hasStroke and
+                          not item.hasMask
+        if not sharedGlyph and item.type3Outline.path()
+        {
+            item.materializeType3Path()
+        }
+
         var placed = item.transform
+        if sharedGlyph
+        {
+            var glyph = Transform2.createTranslation(item.type3Placement.tx, item.type3Placement.ty)
+            glyph.multiply(placed)
+            placed = glyph
+        }
+
         placed.multiply(pageToSurface)
         if placed != painter.transform()
         {
@@ -809,7 +954,20 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             // A page states its fill rule over the winding count, so the fill has to be
             // named rather than left to the winding direction of whatever the writer emitted.
             let rule = item.evenOddFill ? PathFillRule.EvenOdd : PathFillRule.NonZero
-            if item.hasFill and maskBrush.type == .Texture
+            if sharedGlyph
+            {
+                painter.fillPath(unwrap page.type3Paths[item.paintResourceIndex], item.fillColor, rule)
+            }
+            else if item.hasAxialShading
+            {
+                if not item.hasMask
+                {
+                    var shading = page.axialShadings[item.paintResourceIndex].brush
+                    shading.setTint(item.fillColor)
+                    painter.fillPath(&item.path, shading, rule)
+                }
+            }
+            else if item.hasFill and maskBrush.type == .Texture
             {
                 maskBrush.setTint(item.fillColor)
                 painter.fillPath(&item.path, maskBrush, rule)
@@ -839,7 +997,18 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
 
             if item.clipPath == InvalidClipPath
             {
+                let point = scanClips and permitsPointMagnification(item, placed, devicePerPoint)
+                if point
+                {
+                    painter.setInterpolationMode(.Pixel)
+                }
+
                 painter.drawTexture(0, 0, 1, 1, textures[textureIndex], item.fillColor)
+                if point
+                {
+                    painter.setInterpolationMode(.Linear)
+                }
+
                 break
             }
 
@@ -863,7 +1032,13 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     }
 }
 
-internal func renderPage(page: *Page, options: RenderOptions)->Image fail
+internal struct RasterBounds
+{
+    region:        Math.Rectangle
+    width, height: s32
+}
+
+internal func checkRasterBounds(pageWidth, pageHeight: f32, options: RenderOptions)->RasterBounds fail
 {
     if options.scale <= 0 or not Math.isFinite(options.scale)
     {
@@ -875,7 +1050,7 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
         fail Errors.BadParameterError{}
     }
 
-    var region = Math.Rectangle{0, 0, page.width, page.height}
+    var region = Math.Rectangle{0, 0, pageWidth, pageHeight}
     if options.sourceRect.width > 0 and options.sourceRect.height > 0
     {
         if not Math.isFinite(options.sourceRect.x) or
@@ -893,8 +1068,8 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
     let scaledHeight = Math.ceil(region.height * options.scale)
     if not Math.isFinite(scaledWidth) or
        not Math.isFinite(scaledHeight) or
-       scaledWidth > cast(f32, options.maxDimension) or
-       scaledHeight > cast(f32, options.maxDimension)
+       cast(f64, scaledWidth) > cast(f64, options.maxDimension) or
+       cast(f64, scaledHeight) > cast(f64, options.maxDimension)
     {
         fail Errors.UnsupportedFormatError{"rendered PDF page exceeds the configured dimension limit"}
     }
@@ -906,6 +1081,20 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
         fail Errors.UnsupportedFormatError{"rendered PDF page exceeds the configured pixel limit"}
     }
 
+    return {region, width, height}
+}
+
+internal func renderPage(page: *Page, options: RenderOptions)->Image fail
+{
+    let bounds = try checkRasterBounds(page.width, page.height, options)
+    return try renderPageRaster(page, options, bounds)
+}
+
+internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: RasterBounds)->Image fail
+{
+    let region  = bounds.region
+    let width   = bounds.width
+    let height  = bounds.height
     var cpu:      RenderCpu
     let renderer: IRenderer = &cpu
     var context = #move try renderer.createContext(null, width, height)
@@ -996,18 +1185,6 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
 
     painter.resetTransform()
 
-    // Antialiased drawing resolves its coverage through the target alpha channel and therefore
-    // replaces the alpha written by the initial clear. Restore an opaque page ground after the
-    // content, just as ImageCanvas does, while preserving coverage for transparent renders.
-    if not paintAlpha
-    {
-        painter.setBlendingMode(.Copy)
-        painter.setColorMaskAlpha()
-        painter.fillRect(Math.Rectangle{0, 0, region.width, region.height}, options.background)
-        painter.setColorMaskColor()
-        painter.setBlendingMode(.Alpha)
-    }
-
     if paintAlpha
     {
         painter.unbindRenderTarget()
@@ -1017,17 +1194,22 @@ internal func renderPage(page: *Page, options: RenderOptions)->Image fail
 
     renderer.begin(context)
     expect painter.render()
-    var result: #returntype = paintAlpha ? renderer.readRenderTarget(&target, 0, 0, width, height) : cpu.takeSurfaceImage()
-    for &texture in textures
-    {
-        renderer.removeTexture(texture)
-    }
+    var result: #returntype
 
+    // A ternary copies the owned pixel buffer when it selects the result.
     if paintAlpha
     {
+        result = #move renderer.readRenderTarget(&target, 0, 0, width, height)
         renderer.deleteRenderTarget(&target)
+    }
+    else
+    {
+        result = #move cpu.takeSurfaceImage()
+
+        // Drawing can use target alpha for coverage. Restore the opaque page in packed rows.
+        result.setAlpha(255)
     }
 
     renderer.end()
-    return result
+    return #move result
 }

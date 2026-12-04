@@ -1,7 +1,7 @@
 //! Format: YUV4MPEG2 (Y4M) decoder component.
 //! Supported: Progressive 8-bit mono, 4:1:1, 4:2:0, 4:2:2, and 4:4:4 planar frames with limited or full range and display geometry from aspect tags.
 //! Not supported: Interlaced streams, bit depths above 8, alpha, and other chroma modes.
-//! Role: This file owns stream headers, frame markers, planar decoding, seeking, and top-level decoding.
+//! Role: This file owns stream headers, frame markers, seeking, and planar and RGB output.
 //
 #global namespace Y4m
 
@@ -402,14 +402,13 @@ private func(Full: bool) convertSubsampled8(target: [*] u8, luma: const [*] u8, 
     const TripletLowB   = cast(U8x16, [128_u8, 128, 0, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 4, 128])
     const TripletHighRg = cast(U8x16, [13_u8, 128, 6, 14, 128, 7, 15, 128, 128, 128, 128, 128, 128, 128, 128, 128])
     const TripletHighB  = cast(U8x16, [128_u8, 5, 128, 128, 6, 128, 128, 7, 128, 128, 128, 128, 128, 128, 128, 128])
-    let lumaBytes = cast #bit(U8x16, splat(cast(const [*] u64, luma)[0]))
-    var y         = cast #bit(S16x8, widenLow(lumaBytes))
-    var remainder: S16x8
+    var lumaBytes = cast #bit(U8x16, splat(cast(const [*] u64, luma)[0]))
     #static if not Full
     {
-        y         = Math.max(y - 16, splat(0_s16))
-        remainder = 42 * y + 128
+        lumaBytes = subSaturating(lumaBytes, splat(16_u8))
     }
+
+    let y = cast #bit(S16x8, widenLow(lumaBytes))
 
     var red   = y + correction.red
     var green = y + correction.green
@@ -417,6 +416,7 @@ private func(Full: bool) convertSubsampled8(target: [*] u8, luma: const [*] u8, 
     #static if not Full
     {
         // Add the signed remainders before rounding, then clamp with the unsigned pack.
+        let remainder = 42 * y + 128
         red   += (remainder + correction.redRemainder) >> 8
         green += (remainder + correction.greenRemainder) >> 8
         blue  += (remainder + correction.blueRemainder) >> 8
@@ -643,13 +643,15 @@ impl IDecoder for Decoder
 
     mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
     {
-        let current = .nextIndex
-        .nextIndex = NoFrameIndex
-
-        discard try .readMarker(source)
-        if .payloadSize > source.remaining()
+        let current = try .beginFrame(source)
+        if not source.path().count
         {
-            fail InvalidFormatError{"YUV4MPEG2 frame payload is truncated"}
+            // The complete memory stream stays valid while the row bands convert it.
+            let payload = try source.peek(.payloadSize)
+            decodePayload(target, payload[until .payloadSize], &.header)
+            try source.skip(.payloadSize)
+            .nextIndex = current + 1
+            return
         }
 
         if .payload.count != .payloadSize
@@ -663,8 +665,55 @@ impl IDecoder for Decoder
     }
 }
 
+impl IPlanarDecoder for Decoder
+{
+    mtd impl hasPlanarFrames()->bool => .header.chromaMode != .Yuv411
+
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let mode = .header.chromaMode
+        if mode == .Yuv411
+        {
+            fail UnsupportedFormatError{"YUV4MPEG2 4:1:1 chroma requires RGB output"}
+        }
+
+        let current = try .beginFrame(source)
+        target.resize(.header.info.width, .header.info.height, chromaShift: mode == .Yuv444 ? 0 : 1, fullHeightChroma: mode == .Yuv422)
+        target.matrix      = .Bt601
+        target.studioRange = .header.colorRange == .Limited
+        try source.readExact(target.luma.toSlice())
+        if mode == .Mono
+        {
+            Memory.set(target.chromaB.storage(), 128, target.chromaB.count)
+            Memory.set(target.chromaR.storage(), 128, target.chromaR.count)
+        }
+        else
+        {
+            try source.readExact(target.chromaB.toSlice())
+            try source.readExact(target.chromaR.toSlice())
+        }
+
+        .nextIndex = current + 1
+    }
+}
+
 private impl Decoder
 {
+    // Consumes the marker and invalidates cursor state until the whole payload has been read.
+    #[Swag.Inline]
+    mtd beginFrame(source: *ByteSource)->u64 fail
+    {
+        let current = .nextIndex
+        .nextIndex = NoFrameIndex
+        discard try .readMarker(source)
+        if .payloadSize > source.remaining()
+        {
+            fail InvalidFormatError{"YUV4MPEG2 frame payload is truncated"}
+        }
+
+        return current
+    }
+
     // Reads one frame marker and returns the number of bytes it occupies.
     //
     // A marker may carry per-frame parameters after `FRAME`. They change nothing in the payload

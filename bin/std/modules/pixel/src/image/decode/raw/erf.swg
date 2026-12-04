@@ -9,8 +9,8 @@ using Core, Core.Errors
 internal func considerEpsonPreview(reader: *Reader, entry: u64, orientation: u32) fail
 {
     const Signature: [6] u8 = ['E', 'P', 'S', 'O', 'N', 0]
-    const HeaderSize = 8_u64
-    const EpsonSoi   = 0xEE_u8
+    const HeaderSize        = 8_u64
+    const EpsonSoi          = 0xEE_u8
     if reader.read16(entry + 2) != 7
     {
         return
@@ -72,6 +72,7 @@ internal func considerEpsonPreview(reader: *Reader, entry: u64, orientation: u32
         {
             reader.candidate = {data: {preview.offset, preview.count}, jpeg: header, orientation: orientation, repairJpegStart: repair}
         }
+
         return
     }
 }

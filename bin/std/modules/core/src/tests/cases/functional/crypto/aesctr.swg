@@ -166,3 +166,35 @@ func aesCtrHexBytes(text: string)->Array!{u8}
     Swag.require(Crypto.constantTimeEqual(data, ciphertext.toSlice()))
     Swag.require(buffer[0] == 0 and buffer[34] == 0)
 }
+
+#test
+{
+    // OpenSSL AES-192-CTR over wide groups and a tail, including a carry into the upper word.
+    let key      = aesCtrHexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
+    let counters = ["c0c1c2c3c4c5c6c7000000000000ffd1", "c0c1c2c3c4c5c6c7ffffffffffffffdf"]
+    let expected: [2] Hash.Sha256.Digest = [
+        [0x7D53376C, 0xFA396556, 0xC0313067, 0xE6E2D9B0, 0xBF3FD59C, 0xB1E1E055, 0x9CCA369A, 0x319AF49A],
+        [0xD261A82D, 0x6B1EF147, 0x122E6BCC, 0x8855D282, 0x2927ECE3, 0x35A80CF0, 0x28C0E8B3, 0x23F96431]]
+    var storage: [547] u8
+    storage[0]   = 0xA5
+    storage[546] = 0x5A
+    let data = storage[1 until 546]
+    for profile in counters.count
+    {
+        let counter = aesCtrHexBytes(counters[profile])
+        for index in data.count
+        {
+            data[index] = cast(u8, (index * 29 + 7) & 0xFF)
+        }
+
+        expect Crypto.aesCtrCrypt(key.toSlice(), counter.toSlice(), data, data)
+        Swag.require(Slice.equals(Hash.Sha256.compute(data), expected[profile]))
+        expect Crypto.aesCtrCrypt(key.toSlice(), counter.toSlice(), data, data)
+        for index in data.count
+        {
+            Swag.require(data[index] == cast(u8, (index * 29 + 7) & 0xFF))
+        }
+
+        Swag.require(storage[0] == 0xA5 and storage[546] == 0x5A)
+    }
+}

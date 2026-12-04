@@ -3,12 +3,16 @@
 // An optional instruction family that can be selected at runtime.
 public enum CpuFeature: u32
 {
-    Aes                   = 1      // AES block rounds and round-key operations.
-    CarrylessMultiply     = 2      // Carry-less multiplication of polynomial coefficients.
-    Sha                   = 4      // SHA-1 and SHA-256 compression instructions.
-    WideCarrylessMultiply = 8      // 256-bit carry-less multiplication with independent 128-bit lanes.
-    CarrylessMultiply512  = 16     // 512-bit carry-less multiplication with independent 128-bit lanes.
-    MultiplyAdd52         = 32     // Packed 52-bit unsigned integer multiply-add.
+    Aes                         = 1       // AES block rounds and round-key operations.
+    CarrylessMultiply           = 2       // Carry-less multiplication of polynomial coefficients.
+    Sha                         = 4       // SHA-1 and SHA-256 compression instructions.
+    WideCarrylessMultiply       = 8       // 256-bit carry-less multiplication with independent 128-bit lanes.
+    CarrylessMultiply512        = 16      // 512-bit carry-less multiplication with independent 128-bit lanes.
+    MultiplyAdd52               = 32      // Packed 52-bit unsigned integer multiply-add.
+    WideAes                     = 64      // AES rounds across two independent 128-bit lanes.
+    CarrylessMultiplyShuffle512 = 128     // 512-bit carry-less multiplication and lane-local byte shuffles.
+    PackedRotate                = 256     // Packed 32-bit and 64-bit lane rotates.
+    WideByteDot                 = 512     // 512-bit unsigned-byte and signed-byte dot products.
 }
 
 private
@@ -18,6 +22,7 @@ private
 
     const CpuFeaturesDetected = 1_u32 << 31
     const XsaveFlags = (1_u32 << 26) | (1_u32 << 27)
+    const AvxState   = 0x6_u32
 
     // XCR0 must enable XMM, YMM, opmask and the upper ZMM register state.
     const Avx512State = 0xE6_u32
@@ -58,14 +63,32 @@ private
                 bits |= cast(u32, CpuFeature.Sha)
             }
 
-            let avx512Enabled = osXsave and
-                                (ebx & (1_u32 << 16)) != 0 and
-                                (Swag.__x64ReadXcr0() & Avx512State) == Avx512State
+            let avx512Supported  = (ebx & (1_u32 << 16)) != 0
+            let wideAesSupported = (ecx & (1_u32 << 9)) != 0
+            let xcr0 = osXsave and (avx512Supported or wideAesSupported) ? Swag.__x64ReadXcr0() : 0_u32
+            let avx512Enabled    = avx512Supported and (xcr0 & Avx512State) == Avx512State
+            if wideAesSupported and (xcr0 & AvxState) == AvxState
+            {
+                bits |= cast(u32, CpuFeature.WideAes)
+            }
+
+            if avx512Enabled and (ebx & (1_u32 << 31)) != 0
+            {
+                bits |= cast(u32, CpuFeature.PackedRotate)
+            }
 
             const MultiplyAddFeatures = (1_u32 << 21) | (1_u32 << 31)
             if avx512Enabled and (ebx & MultiplyAddFeatures) == MultiplyAddFeatures
             {
                 bits |= cast(u32, CpuFeature.MultiplyAdd52)
+            }
+
+            const ByteDotFeatures = (1_u32 << 30) | (1_u32 << 31)
+            if avx512Enabled and
+               (ebx & ByteDotFeatures) == ByteDotFeatures and
+               (ecx & (1_u32 << 11)) != 0
+            {
+                bits |= cast(u32, CpuFeature.WideByteDot)
             }
 
             if ecx & (1_u32 << 10)
@@ -74,6 +97,10 @@ private
                 if avx512Enabled
                 {
                     bits |= cast(u32, CpuFeature.CarrylessMultiply512)
+                    if ebx & (1_u32 << 30)
+                    {
+                        bits |= cast(u32, CpuFeature.CarrylessMultiplyShuffle512)
+                    }
                 }
             }
         }

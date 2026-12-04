@@ -35,35 +35,85 @@ const OffsetDistribution: [29] s16 = [
     1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1]
 
+private struct SequenceTable
+{
+    entries: [512] u64
+    preset:  const [*] u64?     // Static table for predefined and repeated modes.
+    log:     u32
+    valid:   bool
+}
+
 struct SequenceDecoder
 {
-    literal: FseTable
-    offset:  FseTable
-    match:   FseTable
+    literal: SequenceTable
+    offset:  SequenceTable
+    match:   SequenceTable
     repeats: [3] u64 = [1, 4, 8]
 }
 
-private func loadTable(table: *FseTable, source: const [..] u8, mode: u8, distribution: const [..] s16, defaultLog, maxSymbol, maxLog: u32)->u32 fail
+private enum SequenceField
 {
-    switch mode
+    Literal
+    Offset
+    Match
+}
+
+// A lookup supplies the next state's base and width, plus the decoded value's base and extra-bit width.
+private const StateBaseMask  = 0xFFFF_u64
+private const WidthMask      = 0xFF_u64
+private const StateBitsShift = 16_u32
+private const ExtraBitsShift = 24_u32
+private const ValueBaseShift = 32_u32
+
+#[Swag.Inline]
+private func(Field: SequenceField) packSequenceEntry(entry: FseEntry)->u64
+{
+    var valueBase: u32
+    var extraBits: u8
+    #static if Field == .Literal
     {
-    case 0:
-        try table.build(distribution, defaultLog)
-        return 0
-
-    case 1:
-        if not source.count or source[0] > maxSymbol
+        valueBase = LiteralBase[entry.symbol]
+        extraBits = LiteralExtra[entry.symbol]
+    }
+    else
+    {
+        #static if Field == .Offset
         {
-            fail InvalidFormatError{"invalid Zstandard run-length sequence symbol"}
+            valueBase = 1_u32 << entry.symbol
+            extraBits = entry.symbol
         }
+        else
+        {
+            valueBase = MatchBase[entry.symbol]
+            extraBits = MatchExtra[entry.symbol]
+        }
+    }
 
-        table.repeat(source[0])
-        return 1
+    return (cast(u64, valueBase) << ValueBaseShift) | (cast(u64, extraBits) << ExtraBitsShift) |
+           (cast(u64, entry.bits) << StateBitsShift) | entry.base
+}
 
-    case 2:
-        return try table.read(source, maxSymbol, maxLog)
+private func(Field: SequenceField, Log: u32) buildSequencePreset(distribution: const [..] s16)->[1 << Log] u64
+{
+    var table: FseTable
+    expect table.build(distribution, Log)
+    var result: #returntype
+    for state in result.count
+    {
+        result[state] = packSequenceEntry!{Field}(table.entries[state])
+    }
 
-    default:
+    return result
+}
+
+private const LiteralPreset = #run buildSequencePreset!{SequenceField.Literal, 6}(LiteralDistribution)
+private const OffsetPreset  = #run buildSequencePreset!{SequenceField.Offset, 5}(OffsetDistribution)
+private const MatchPreset   = #run buildSequencePreset!{SequenceField.Match, 6}(MatchDistribution)
+
+private func(Field: SequenceField) loadTable(table: *SequenceTable, source: const [..] u8, mode: u8, preset: const [..] u64, defaultLog, maxSymbol, maxLog: u32)->u32 fail
+{
+    if mode == 3
+    {
         if not table.valid
         {
             fail InvalidFormatError{"Zstandard sequence section repeats a missing table"}
@@ -71,6 +121,40 @@ private func loadTable(table: *FseTable, source: const [..] u8, mode: u8, distri
 
         return 0
     }
+
+    if not mode
+    {
+        table.preset = preset.buffer
+        table.log    = defaultLog
+        table.valid  = true
+        return 0
+    }
+
+    if mode == 1
+    {
+        if not source.count or source[0] > maxSymbol
+        {
+            fail InvalidFormatError{"invalid Zstandard run-length sequence symbol"}
+        }
+
+        table.entries[0] = packSequenceEntry!{Field}(FseEntry{symbol: source[0]})
+        table.preset     = null
+        table.log        = 0
+        table.valid      = true
+        return 1
+    }
+
+    var fse: FseTable
+    let used = try fse.read(source, maxSymbol, maxLog)
+    for state in 1_u32 << fse.log
+    {
+        table.entries[state] = packSequenceEntry!{Field}(fse.entries[state])
+    }
+
+    table.preset = null
+    table.log    = fse.log
+    table.valid  = true
+    return used
 }
 
 private func failBlockCapacity(limited: bool) fail
@@ -182,10 +266,13 @@ impl SequenceDecoder
 
         cursor += 1
 
-        cursor += try loadTable(&.literal, source[cursor to], modes >> 6, LiteralDistribution, 6, 35, 9)
-        cursor += try loadTable(&.offset, source[cursor to], (modes >> 4) & 3, OffsetDistribution, 5, 31, 8)
-        cursor += try loadTable(&.match, source[cursor to], (modes >> 2) & 3, MatchDistribution, 6, 52, 9)
+        cursor += try loadTable!{SequenceField.Literal}(&.literal, source[cursor to], modes >> 6, LiteralPreset, 6, 35, 9)
+        cursor += try loadTable!{SequenceField.Offset}(&.offset, source[cursor to], (modes >> 4) & 3, OffsetPreset, 5, 31, 8)
+        cursor += try loadTable!{SequenceField.Match}(&.match, source[cursor to], (modes >> 2) & 3, MatchPreset, 6, 52, 9)
 
+        let litEntries   = .literal.preset orelse .literal.entries.buffer
+        let offEntries   = .offset.preset orelse .offset.entries.buffer
+        let matchEntries = .match.preset orelse .match.entries.buffer
         var bits: ReverseBits
         try bits.init(source[cursor to])
         var litState   = try bits.read(.literal.log)
@@ -195,21 +282,23 @@ impl SequenceDecoder
         var literalAt  = 0_u64
         for index in count
         {
-            let litEntry   = .literal.entries[litState]
-            let offEntry   = .offset.entries[offState]
-            let matchEntry = .match.entries[matchState]
-            let litBits    = cast(u32, LiteralExtra[litEntry.symbol])
-            let matchBits  = cast(u32, MatchExtra[matchEntry.symbol])
+            let litEntry   = litEntries[litState]
+            let offEntry   = offEntries[offState]
+            let matchEntry = matchEntries[matchState]
+            let litBits    = cast(u32, (litEntry >> ExtraBitsShift) & WidthMask)
+            let matchBits  = cast(u32, (matchEntry >> ExtraBitsShift) & WidthMask)
             let lengthBits = litBits + matchBits
-            let valueBits  = lengthBits + offEntry.symbol
-            let hasNext   = index + 1 != count
-            let lowBits   = cast(u32, offEntry.bits)
-            let midBits   = cast(u32, matchEntry.bits)
-            let lowAndMid = lowBits + midBits
-            let stateBits = hasNext ? lowAndMid + litEntry.bits : 0_u32
+            let offsetBits = cast(u32, (offEntry >> ExtraBitsShift) & WidthMask)
+            let valueBits  = lengthBits + offsetBits
+            let hasNext    = index + 1 != count
+            let lowBits    = cast(u32, (offEntry >> StateBitsShift) & WidthMask)
+            let midBits    = cast(u32, (matchEntry >> StateBitsShift) & WidthMask)
+            let lowAndMid  = lowBits + midBits
+            let stateBits  = hasNext ? lowAndMid + cast(u32, (litEntry >> StateBitsShift) & WidthMask) : 0_u32
             var fields:      u64
             var offsetExtra: u64
             var states:      u32
+
             // Most sequences and their state transitions fit in one cached read.
             if valueBits + stateBits <= 56
             {
@@ -227,18 +316,18 @@ impl SequenceDecoder
                 }
                 else
                 {
-                    offsetExtra = try bits.read(offEntry.symbol)
+                    offsetExtra = try bits.read(offsetBits)
                     fields      = try bits.readGroup(lengthBits)
                 }
 
                 states = stateBits ? (try bits.read(stateBits)) : 0
             }
 
-            let offsetValue  = (1_u64 << offEntry.symbol) + offsetExtra
+            let offsetValue  = (offEntry >> ValueBaseShift) + offsetExtra
             let matchExtra   = (fields >> litBits) & ((1_u64 << matchBits) - 1)
             let literalExtra = fields & ((1_u64 << litBits) - 1)
-            let matchBytes   = cast(u64, MatchBase[matchEntry.symbol]) + matchExtra
-            let litBytes     = cast(u64, LiteralBase[litEntry.symbol]) + literalExtra
+            let matchBytes   = (matchEntry >> ValueBaseShift) + matchExtra
+            let litBytes     = (litEntry >> ValueBaseShift) + literalExtra
             let distance     = try .distance(offsetValue, litBytes)
 
             if litBytes > literals.count - literalAt or
@@ -255,7 +344,29 @@ impl SequenceDecoder
 
             if litBytes
             {
-                Memory.copy(output.buffer + written, literals.buffer + literalAt, litBytes)
+                let target    = output.buffer + written
+                let input     = literals.buffer + literalAt
+                let available = literals.count - literalAt
+
+                // The following match overwrites any extra bytes from a wide store.
+                // Every match is at least three bytes, so one literal always allows four bytes.
+                if litBytes <= 4 and available >= 4
+                {
+                    cast([*] u32, target)[0] = cast(const [*] u32, input)[0]
+                }
+                else if litBytes <= 8 and available >= 8 and litBytes + matchBytes >= 8
+                {
+                    cast([*] u64, target)[0] = cast(const [*] u64, input)[0]
+                }
+                else if litBytes <= 16 and available >= 16 and litBytes + matchBytes >= 16
+                {
+                    Math.Simd.store(target, Math.Simd.load(input))
+                }
+                else
+                {
+                    Memory.copy(target, input, litBytes)
+                }
+
                 literalAt += litBytes
                 written   += litBytes
             }
@@ -265,9 +376,9 @@ impl SequenceDecoder
 
             if hasNext
             {
-                litState   = cast(u32, litEntry.base) + (states >> lowAndMid)
-                matchState = cast(u32, matchEntry.base) + ((states >> lowBits) & ((1_u32 << midBits) - 1))
-                offState   = cast(u32, offEntry.base) + (states & ((1_u32 << lowBits) - 1))
+                litState   = cast(u32, (litEntry & StateBaseMask)) + (states >> lowAndMid)
+                matchState = cast(u32, (matchEntry & StateBaseMask)) + ((states >> lowBits) & ((1_u32 << midBits) - 1))
+                offState   = cast(u32, (offEntry & StateBaseMask)) + (states & ((1_u32 << lowBits) - 1))
             }
         }
 

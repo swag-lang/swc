@@ -6,6 +6,7 @@ using Core, Core.Errors, Pixel, Gui
 #init
 {
     Video.Heif.registerImageDecoder()
+    Video.Avif.registerImageDecoder()
 }
 
 // Describes the picture viewer to the host.
@@ -109,7 +110,7 @@ struct ViewerContent
 private struct EarlyPictureReadyEvent
 {
     using base: Event
-    image: Image
+    image:      Image
 }
 
 impl IEvent for EarlyPictureReadyEvent {}
@@ -172,6 +173,17 @@ func loadViewerImage(fileName: string)->Image fail
     return drawing.rasterize(width, height, 1)
 }
 
+private func loadHeifPreview(fileName: string, preferredSide: u32, options: DecodeOptions = {})->Image fail
+{
+    var preview: Image
+    catch { preview = try Video.Heif.loadThumbnail(fileName, options, preferredSide) }
+    {
+        preview = try Video.Heif.loadReducedPreview(fileName, preferredSide, options)
+    }
+
+    return #move preview
+}
+
 // Produces a thumbnail whose longest side is at most `maxSide`.
 //
 // A drawing is rasterized straight at that size: filling its pixels is the whole cost, and
@@ -187,13 +199,13 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         {
             // A camera's 160-pixel thumbnail can fill an Explorer tile of up to 320 pixels.
             let preferredSide = side / 2 + side % 2
-            var preview = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
+            var preview       = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
             image = #move preview.image
             image.orient(preview.orientation, keepWorkingBuffer: false)
         }
         else if Video.Heif.matchesFileName(fileName)
         {
-            catch { image = try Video.Heif.loadThumbnail(fileName, preferredSide: side) }
+            catch { image = try loadHeifPreview(fileName, side) }
             {
                 image = try loadViewerImage(fileName)
             }
@@ -320,6 +332,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
 
                 result.information.add(.EmbeddedPreview, Format.toString("% · %", encoding, Format.byteSize(preview.encodedBytes)))
             }
+
             result.information.add(.SourceOrientation, Format.toString("%", preview.orientation))
         }
         else if still
@@ -337,6 +350,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
                 {
                     try decodeError.raise()
                 }
+
                 result.information.add(.EmbeddedPreview, "HEIF")
             }
 
@@ -1496,7 +1510,7 @@ private impl Panel
                 }
                 else
                 {
-                    image = try Video.Heif.loadThumbnail(name, {decodeMetadata: false}, preferredSide: 640)
+                    image = try loadHeifPreview(name, 640, {decodeMetadata: false})
                 }
             }
             {

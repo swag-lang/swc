@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) encoder component.
-//! Supported: Baseline Huffman-coded lossy output from 8-bit RGB/BGR images with configurable quality.
-//! Not supported: Progressive, arithmetic, lossless, CMYK/YCCK, and alpha output.
+//! Supported: Sequential and progressive Huffman-coded output from 8-bit RGB/BGR and grayscale images.
+//! Not supported: Arithmetic, lossless, CMYK/YCCK, and alpha output.
 //! Role: This file owns JPEG bitstream and marker emission.
 //
 #global namespace Jpg
@@ -49,9 +49,9 @@ impl Encoder
 
     // Split a code at the word boundary and carry its unwritten suffix into the next word.
     #[Swag.Inline]
-    mtd writePackedCode(code: u32)
+    mtd(Raw: bool = false) writePackedCode(code: u32)
     {
-        .appendEntropyBits(code >> PackedLengthShift, code & PackedBitsMask)
+        .appendEntropyBits!{Raw}(code >> PackedLengthShift, code & PackedBitsMask)
     }
 
     #[Swag.Inline]
@@ -63,7 +63,7 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd appendEntropyBits(length: u32, bits: u32)
+    mtd(Raw: bool = false) appendEntropyBits(length: u32, bits: u32)
     {
         let total = .bitCount + length
         if total < 64
@@ -77,7 +77,14 @@ impl Encoder
             let word      = (.bitBuffer << (64 - .bitCount)) | (cast(u64, bits) >> remaining)
             .bitBuffer = bits
             .bitCount  = remaining
-            .writeEntropyWord(word)
+            #static if Raw
+            {
+                .writeRawEntropyWord(word)
+            }
+            else
+            {
+                .writeEntropyWord(word)
+            }
         }
     }
 
@@ -91,19 +98,30 @@ impl Encoder
         }
     }
 
+    #[Swag.Inline]
+    private func containsEntropyMarker(word: u64)->bool
+    {
+        let low = word & 0x7F7F_7F7F_7F7F_7F7F_u64
+        return ((low + 0x0101_0101_0101_0101_u64) & word & 0x8080_8080_8080_8080_u64) != 0
+    }
+
+    #[Swag.Inline]
+    private mtd stageEntropyWord(word: u64)
+    {
+        cast([*] u64, &.outBuf[.outCount])[] = Math.nativeToBigEndian(word)
+        .outCount += 8
+        if .outCount == OutBufSize
+        {
+            .flushStaged()
+        }
+    }
+
     #[Swag.NoInline]
     private mtd writeEntropyWord(word: u64)
     {
-        let low         = word & 0x7F7F_7F7F_7F7F_7F7F_u64
-        let hasStuffing = ((low + 0x0101_0101_0101_0101_u64) & word & 0x8080_8080_8080_8080_u64) != 0
-        if not hasStuffing and .outCount <= OutBufSize - 8
+        if not containsEntropyMarker(word) and .outCount <= OutBufSize - 8
         {
-            cast([*] u64, &.outBuf[.outCount])[] = Math.nativeToBigEndian(word)
-            .outCount += 8
-            if .outCount == OutBufSize
-            {
-                .flushStaged()
-            }
+            .stageEntropyWord(word)
         }
         else
         {
@@ -114,12 +132,73 @@ impl Encoder
         }
     }
 
-    mtd flushEntropyBytes()
+    #[Swag.NoInline]
+    private mtd writeRawEntropyWord(word: u64)
+    {
+        // Each worker emits complete words until its final byte flush.
+        .stageEntropyWord(word)
+    }
+
+    #[Swag.Inline]
+    private mtd joinEntropyWord(word: u64)
+    {
+        if .outCount <= OutBufSize - 8 and not containsEntropyMarker(word)
+        {
+            .stageEntropyWord(word)
+        }
+        else
+        {
+            .writeEntropyWord(word)
+        }
+    }
+
+    // The accumulator carries a fixed alignment through every full raw word.
+    mtd appendRawEntropy(bytes: const [*] u8, count: u64)
+    {
+        let input     = cast(const [*] u64, bytes)
+        let words     = count / 8
+        let alignment = .bitCount
+        if alignment == 0
+        {
+            for index in words
+            {
+                .joinEntropyWord(Math.bigEndianToNative(input[index]))
+            }
+        }
+        else
+        {
+            let highShift = 64 - alignment
+            var pending   = .bitBuffer
+            for index in words
+            {
+                let word = Math.bigEndianToNative(input[index])
+                .joinEntropyWord((pending << highShift) | (word >> alignment))
+                pending = word
+            }
+
+            .bitBuffer = pending
+        }
+
+        for offset in words * 8 until count
+        {
+            .appendEntropyBits(8, bytes[offset])
+        }
+    }
+
+    mtd(Raw: bool = false) flushEntropyBytes()
     {
         while .bitCount >= 8
         {
             .bitCount -= 8
-            .writeEntropyByte(cast(u8, ((.bitBuffer >> .bitCount) & 0xFF)))
+            let byte = cast(u8, ((.bitBuffer >> .bitCount) & 0xFF))
+            #static if Raw
+            {
+                .writeByte(byte)
+            }
+            else
+            {
+                .writeEntropyByte(byte)
+            }
         }
     }
 
@@ -168,17 +247,22 @@ impl Encoder
         .writeBytes(.dqtInfo.tableCb)
     }
 
-    mtd writeSOF0info(image: const *Image)
+    mtd writeFrameHeader(image: const *Image, progressive, grayscale: bool, lumaSampling: u8)
     {
-        .writeWord(SOF0info.marker)
-        .writeWord(SOF0info.length)
+        .writeWord(progressive ? 0xFFC2_u16 : SOF0info.marker)
+        .writeWord(grayscale ? 11_u16 : SOF0info.length)
         .writeByte(SOF0info.precision)
         .writeWord(cast(u16, image.height))
         .writeWord(cast(u16, image.width))
-        .writeByte(SOF0info.numComponents)
+        .writeByte(grayscale ? 1_u8 : SOF0info.numComponents)
         .writeByte(SOF0info.idy)
-        .writeByte(SOF0info.hvy)
+        .writeByte(grayscale ? 0x11_u8 : lumaSampling)
         .writeByte(SOF0info.qty)
+        if grayscale
+        {
+            return
+        }
+
         .writeByte(SOF0info.idcb)
         .writeByte(SOF0info.hvcb)
         .writeByte(SOF0info.qtcb)
@@ -203,6 +287,40 @@ impl Encoder
         .writeByte(.dhtInfo.infoHTCbAC)
         .writeBytes(.dhtInfo.nrcodesCbAC)
         .writeBytes(.dhtInfo.valuesCbAC)
+    }
+
+    mtd writeSingleScanHeader(component, tables, first, last: u8)
+    {
+        .writeWord(SOSinfo.marker)
+        .writeWord(8)
+        .writeByte(1)
+        .writeByte(component)
+        .writeByte(tables)
+        .writeByte(first)
+        .writeByte(last)
+        .writeByte(0)     // Send all coefficient bits in this scan.
+    }
+
+    mtd writeProgressiveDcHeader(grayscale: bool)
+    {
+        if grayscale
+        {
+            .writeSingleScanHeader(1, 0, 0, 0)
+            return
+        }
+
+        .writeWord(SOSinfo.marker)
+        .writeWord(SOSinfo.length)
+        .writeByte(SOSinfo.numComponents)
+        .writeByte(SOSinfo.idy)
+        .writeByte(0x00)
+        .writeByte(SOSinfo.idcb)
+        .writeByte(0x10)
+        .writeByte(SOSinfo.idcr)
+        .writeByte(0x10)
+        .writeByte(0)     // DC only.
+        .writeByte(0)
+        .writeByte(0)     // Send all coefficient bits in this scan.
     }
 
     mtd writeSOSinfo()

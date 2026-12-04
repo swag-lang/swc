@@ -296,10 +296,10 @@ namespace
         return static_cast<uint32_t>(value.getSlice().size());
     }
 
-    std::pair<std::span<const std::byte>, Ref> addStableSlicePayload(DataSegment& segment, const std::span<const std::byte> payload, const uint64_t count)
+    std::pair<std::span<const std::byte>, Ref> addStableSlicePayload(DataSegment& segment, const std::span<const std::byte> payload, const uint64_t count, const uint32_t alignment)
     {
         if (!payload.empty() || (!payload.data() && !count))
-            return segment.addSpan(payload);
+            return segment.addSpan(payload, alignment);
 
         constexpr std::array sentinel{std::byte{}};
         const auto [storage, ref] = segment.addSpan(sentinel);
@@ -314,12 +314,21 @@ namespace
         return cstRef;
     }
 
-    ConstantRef addCstSpanPayload(const ConstantManager& manager, ConstantManager::Shard& shard, uint32_t routingHash, const ConstantValue& value)
+    ConstantRef addCstSpanPayload(const ConstantManager& manager, const TaskContext& ctx, ConstantManager::Shard& shard, uint32_t routingHash, const ConstantValue& value)
     {
         ConstantManager::InternStripe& stripe = internStripe(shard, routingHash);
         const ConstantRef              found  = findInterned(stripe, value, routingHash);
         if (found.isValid())
             return found;
+
+        // Owned arrays and slices can become typed runtime pointers. Preserve the alignment of their elements.
+        auto&           mutableCtx = const_cast<TaskContext&>(ctx);
+        const TypeRef   typeRef    = value.typeRef();
+        const TypeInfo& type       = ctx.typeMgr().get(ctx.typeMgr().get(typeRef).unwrap(ctx, typeRef, TypeExpandE::Alias));
+        SWC_ASSERT(!value.isSlice() || type.isSlice());
+        const TypeInfo& storage = value.isSlice() ? ctx.typeMgr().get(type.payloadTypeRef()) : type;
+        // An aggregate literal may be interned before Sema completes its element layout.
+        const uint32_t alignment = storage.isCompleted(mutableCtx) ? std::max(storage.alignOf(mutableCtx), 1u) : 1;
 
         ConstantValue stored     = value;
         uint32_t      localIndex = INVALID_REF;
@@ -333,20 +342,20 @@ namespace
         const uint32_t shardIndex = routingHash & (ConstantStorageLayout::SHARD_COUNT - 1);
         if (value.isStruct())
         {
-            const auto [view, ref] = shard.dataSegment.addSpan(value.getStruct());
+            const auto [view, ref] = shard.dataSegment.addSpan(value.getStruct(), alignment);
             stored.setPayloadStruct(view);
             stored.setDataSegmentRef({.shardIndex = shardIndex, .offset = ref});
         }
         else if (value.isArray())
         {
-            const auto [view, ref] = shard.dataSegment.addSpan(value.getArray());
+            const auto [view, ref] = shard.dataSegment.addSpan(value.getArray(), alignment);
             stored.setPayloadArray(view);
             stored.setDataSegmentRef({.shardIndex = shardIndex, .offset = ref});
         }
         else
         {
             SWC_ASSERT(value.isSlice());
-            const auto [view, ref] = addStableSlicePayload(shard.dataSegment, value.getSlice(), value.getSliceCount());
+            const auto [view, ref] = addStableSlicePayload(shard.dataSegment, value.getSlice(), value.getSliceCount(), alignment);
             stored.setPayloadSlice(view, value.getSliceCount());
             stored.setDataSegmentRef({.shardIndex = shardIndex, .offset = ref});
         }
@@ -616,7 +625,7 @@ ConstantRef ConstantManager::addConstantSlow(const TaskContext& ctx, const Const
     Shard& shard = shards_[shardIndex];
 
     if (isSpanValue)
-        return addCstSpanPayload(*this, shard, routingHash, value);
+        return addCstSpanPayload(*this, ctx, shard, routingHash, value);
 
     if (value.isString())
         return addCstString(*this, shard, routingHash, ctx, value);

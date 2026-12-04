@@ -29,9 +29,18 @@
     Swag.require(emptyRegion.isOpen() and not emptyRegion.bytes().count)
 
     discard expect File.writeAllBytes(fileName, source)
-    var prefix       = expect File.MappedFile.openSnapshot(fileName, 17)
-    var prefixRegion = expect prefix.mapAll()
-    Swag.require(Slice.equals(prefixRegion.bytes(), source[until 17]))
+    const CopyBlock = 64 * 1024_u64
+    for limit in [0_u64, 17, CopyBlock - 1, CopyBlock, CopyBlock + 1]
+    {
+        var prefix = expect File.MappedFile.openSnapshot(fileName, limit)
+        Swag.require(expect prefix.size() == limit)
+        var prefixRegion = expect prefix.mapAll()
+        Swag.require(prefixRegion.isOpen())
+        Swag.require(Slice.equals(prefixRegion.bytes(), source[until limit]))
+    }
+
+    let persisted = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(persisted.toSlice(), source))
 }
 
 #test

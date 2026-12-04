@@ -44,108 +44,150 @@ private func store32Le(data: [*] u8, value: u32)
     }
 }
 
-private alias Argon2Pair = Math.Simd.U64x2
-private const Argon2Pairs = Argon2Words / 2
+private alias Argon2Quad  = #simd [4] u64
+private alias Argon2Order = #simd [8] u32
+private const Argon2Quads = Argon2Words / 4
+
+// Each pair of dword indices selects one complete qword.
+private const Argon2Diagonal1: Argon2Order = [2, 3, 4, 5, 6, 7, 0, 1]
+private const Argon2Diagonal2: Argon2Order = [4, 5, 6, 7, 0, 1, 2, 3]
+private const Argon2Diagonal3: Argon2Order = [6, 7, 0, 1, 2, 3, 4, 5]
+
+private const Argon2LowHalves:  Argon2Order = [0, 1, 2, 3, 8, 9, 10, 11]
+private const Argon2HighHalves: Argon2Order = [4, 5, 6, 7, 12, 13, 14, 15]
 
 #[Swag.Inline]
-private func blamka(a, b: Argon2Pair)->Argon2Pair
+private func blamkaQuad(a, b: Argon2Quad)->Argon2Quad
 {
-    const LowHalf: Argon2Pair = [0xFFFF_FFFF, 0xFFFF_FFFF]
+    const LowHalf: Argon2Quad = [0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF]
     let product = (a & LowHalf) * (b & LowHalf)
     return (a + b) + (product + product)
 }
 
 #[Swag.Inline]
-private func mixPairs(a, b, c, d: *Argon2Pair)
+private func mixQuad(a, b, c, d: *Argon2Quad)
 {
-    const Rotate32: Math.Simd.U32x4 = [1, 0, 3, 2]
-    const Rotate24: Math.Simd.U8x16 = [3, 4, 5, 6, 7, 0, 1, 2, 11, 12, 13, 14, 15, 8, 9, 10]
-    const Rotate16: Math.Simd.U8x16 = [2, 3, 4, 5, 6, 7, 0, 1, 10, 11, 12, 13, 14, 15, 8, 9]
-
-    a[] = blamka(a[], b[])
-    d[] = cast #bit (Argon2Pair, Swag.vecShuffle(cast #bit (Math.Simd.U32x4, d[] ^ a[]), Rotate32))
-    c[] = blamka(c[], d[])
-    b[] = cast #bit (Argon2Pair, Swag.vecShuffle(cast #bit (Math.Simd.U8x16, b[] ^ c[]), Rotate24))
-    a[] = blamka(a[], b[])
-    d[] = cast #bit (Argon2Pair, Swag.vecShuffle(cast #bit (Math.Simd.U8x16, d[] ^ a[]), Rotate16))
-    c[] = blamka(c[], d[])
+    a[] = blamkaQuad(a[], b[])
+    d[] = Swag.ror(d[] ^ a[], 32_u8)
+    c[] = blamkaQuad(c[], d[])
+    b[] = Swag.ror(b[] ^ c[], 24_u8)
+    a[] = blamkaQuad(a[], b[])
+    d[] = Swag.ror(d[] ^ a[], 16_u8)
+    c[] = blamkaQuad(c[], d[])
     b[] = Swag.ror(b[] ^ c[], 63_u8)
 }
 
-// Each lane handles an independent G. Realign the pairs between the column
-// and diagonal steps, then restore the original word order.
 #[Swag.Inline]
-private func(Stride: u64) permute(block: [*] Argon2Pair)
+private func(Diagonal: u32) shuffleQuad(value: Argon2Quad)->Argon2Quad
 {
-    var a0 = block[0]
-    var a1 = block[Stride]
-    var b0 = block[2 * Stride]
-    var b1 = block[3 * Stride]
-    var c0 = block[4 * Stride]
-    var c1 = block[5 * Stride]
-    var d0 = block[6 * Stride]
-    var d1 = block[7 * Stride]
-
-    mixPairs(&a0, &b0, &c0, &d0)
-    mixPairs(&a1, &b1, &c1, &d1)
-
-    var b0Diagonal = Swag.vecAlign(b0, b1, 8)
-    var b1Diagonal = Swag.vecAlign(b1, b0, 8)
-    var d0Diagonal = Swag.vecAlign(d1, d0, 8)
-    var d1Diagonal = Swag.vecAlign(d0, d1, 8)
-    mixPairs(&a0, &b0Diagonal, &c1, &d0Diagonal)
-    mixPairs(&a1, &b1Diagonal, &c0, &d1Diagonal)
-
-    block[0]          = a0
-    block[Stride]     = a1
-    block[2 * Stride] = Swag.vecAlign(b1Diagonal, b0Diagonal, 8)
-    block[3 * Stride] = Swag.vecAlign(b0Diagonal, b1Diagonal, 8)
-    block[4 * Stride] = c0
-    block[5 * Stride] = c1
-    block[6 * Stride] = Swag.vecAlign(d0Diagonal, d1Diagonal, 8)
-    block[7 * Stride] = Swag.vecAlign(d1Diagonal, d0Diagonal, 8)
+    const Order = Diagonal == 1 ? Argon2Diagonal1 : Diagonal == 2 ? Argon2Diagonal2 : Argon2Diagonal3
+    return cast #bit (Argon2Quad, Swag.vecShuffle(cast #bit (Argon2Order, value), Order))
 }
 
-// Argon2's compression function. Writes `G(x, y)` to `destination`, or XORs it
-// into `destination` when `accumulate` is set, which is what the second and
-// later passes do. Each call replaces the segment scratch before using it.
-private func compress(destination: [*] u64, x, y: const [*] u64, scratch: [*] Argon2Pair, accumulate: bool)
+#[Swag.Inline]
+private func(High: bool) joinHalves(left, right: Argon2Quad)->Argon2Quad
 {
-    let left   = cast(const [*] Argon2Pair, x)
-    let right  = cast(const [*] Argon2Pair, y)
-    let target = cast([*] Argon2Pair, destination)
+    const Order = High ? Argon2HighHalves : Argon2LowHalves
+    return cast #bit (Argon2Quad, Swag.vecShuffle2(cast #bit (Argon2Order, left), cast #bit (Argon2Order, right), Order))
+}
 
-    for i in Argon2Pairs
-    {
-        scratch[i] = left[i] ^ right[i]
-    }
+#[Swag.Inline]
+private func permuteQuad(a, b, c, d: *Argon2Quad)
+{
+    mixQuad(a, b, c, d)
+    b[] = shuffleQuad!{1}(b[])
+    c[] = shuffleQuad!{2}(c[])
+    d[] = shuffleQuad!{3}(d[])
+    mixQuad(a, b, c, d)
+    b[] = shuffleQuad!{3}(b[])
+    c[] = shuffleQuad!{2}(c[])
+    d[] = shuffleQuad!{1}(d[])
+}
 
-    for i in 8
-    {
-        permute!{1}(&scratch[i * 8])
-    }
+#[Swag.Inline]
+private func permuteQuadRow(block: [*] Argon2Quad)
+{
+    var a = block[0]
+    var b = block[1]
+    var c = block[2]
+    var d = block[3]
+    permuteQuad(&a, &b, &c, &d)
+    block[0] = a
+    block[1] = b
+    block[2] = c
+    block[3] = d
+}
 
-    for i in 8
-    {
-        permute!{8}(&scratch[i])
+#[Swag.Inline]
+private func permuteQuadColumns(block, left, right: const [*] Argon2Quad, target: [*] Argon2Quad, accumulate: bool)
+{
+    let row0 = block[0]
+    let row1 = block[4]
+    let row2 = block[8]
+    let row3 = block[12]
+    let row4 = block[16]
+    let row5 = block[20]
+    let row6 = block[24]
+    let row7 = block[28]
 
-        // Address generation can overwrite its right operand. Read each pair's
-        // inputs before publishing the corresponding output.
-    }
+    var a0 = joinHalves!{false}(row0, row1)
+    var b0 = joinHalves!{false}(row2, row3)
+    var c0 = joinHalves!{false}(row4, row5)
+    var d0 = joinHalves!{false}(row6, row7)
+    var a1 = joinHalves!{true}(row0, row1)
+    var b1 = joinHalves!{true}(row2, row3)
+    var c1 = joinHalves!{true}(row4, row5)
+    var d1 = joinHalves!{true}(row6, row7)
+
+    permuteQuad(&a0, &b0, &c0, &d0)
+    permuteQuad(&a1, &b1, &c1, &d1)
 
     if accumulate
     {
-        for i in Argon2Pairs
-        {
-            target[i] ^= scratch[i] ^ left[i] ^ right[i]
-        }
+        target[0]  ^= joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
+        target[4]  ^= joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
+        target[8]  ^= joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
+        target[12] ^= joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
+        target[16] ^= joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
+        target[20] ^= joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]
+        target[24] ^= joinHalves!{false}(d0, d1) ^ left[24] ^ right[24]
+        target[28] ^= joinHalves!{true}(d0, d1) ^ left[28] ^ right[28]
     }
     else
     {
-        for i in Argon2Pairs
-        {
-            target[i] = scratch[i] ^ left[i] ^ right[i]
-        }
+        target[0]  = joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
+        target[4]  = joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
+        target[8]  = joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
+        target[12] = joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
+        target[16] = joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
+        target[20] = joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]
+        target[24] = joinHalves!{false}(d0, d1) ^ left[24] ^ right[24]
+        target[28] = joinHalves!{true}(d0, d1) ^ left[28] ^ right[28]
+    }
+}
+
+// The segment scratch is replaced on every call. Address generation can alias
+// the right input with the destination, so each output reads its matching inputs first.
+private func compress(destination: [*] u64, x, y: const [*] u64, scratch: [*] Argon2Quad, accumulate: bool)
+{
+    let left   = cast(const [*] Argon2Quad, x)
+    let right  = cast(const [*] Argon2Quad, y)
+    let target = cast([*] Argon2Quad, destination)
+    let state  = scratch
+
+    for i in Argon2Quads
+    {
+        state[i] = left[i] ^ right[i]
+    }
+
+    for row in 8
+    {
+        permuteQuadRow(&state[4 * row])
+    }
+
+    for columnPair in 4
+    {
+        permuteQuadColumns(state + columnPair, left + columnPair, right + columnPair, target + columnPair, accumulate)
     }
 }
 
@@ -198,7 +240,7 @@ private func variableHash(input: const [..] u8, destination: [..] u8) fail
 // Regenerates the block of pseudo-random addresses used by the data-independent passes.
 //
 // The address counter in `input` advances first, so each call yields the next block of addresses.
-private func nextAddresses(addresses, input: [*] u64, zero: const [*] u64, scratch: [*] Argon2Pair)
+private func nextAddresses(addresses, input: [*] u64, zero: const [*] u64, scratch: [*] Argon2Quad)
 {
     input[6] += 1
     compress(addresses, zero, input, scratch, false)
@@ -212,7 +254,7 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
     var zero:      [Argon2Words] u64
     var input:     [Argon2Words] u64
     var addresses: [Argon2Words] u64
-    var scratch:   [Argon2Pairs] Argon2Pair
+    var scratch:   [Argon2Quads] Argon2Quad
     defer secureClear(input)
     defer secureClear(addresses)
     defer secureClear(scratch)

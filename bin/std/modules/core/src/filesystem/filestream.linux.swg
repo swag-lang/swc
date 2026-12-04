@@ -25,11 +25,19 @@ public impl FileStream
 
 internal impl FileStream
 {
+    mtd writePrefixed(prefix, body: const [..] u8) fail
+    {
+        // The C iovec type also serves readv. writev only reads the buffers.
+        var vectors: [2] Linux.iovec = [{iov_base: cast #unconst([*] void?, prefix.buffer), iov_len: prefix.count},
+                                        {iov_base: cast #unconst([*] void?, body.buffer), iov_len: body.count}]
+        try .writeVectors(vectors)
+    }
+
     // Writes the borrowed bucket chain in bounded groups without flattening it.
     mtd writeBuckets(buffer: const *ConcatBuffer) fail
     {
         Swag.assert(.isOpen() and .canWrite)
-        var vectors: [64] Linux.iovec
+        var vectors: [WriteSpanBatchSize] Linux.iovec
         var count = 0_u64
         for chunk in buffer where chunk.count
         {
@@ -40,6 +48,35 @@ internal impl FileStream
                 try .writeVectors(vectors)
                 count = 0
             }
+        }
+
+        if count
+        {
+            try .writeVectors(vectors[until count])
+        }
+    }
+
+    // Writes a bounded batch of borrowed byte spans in order.
+    mtd writeSpans(spans: const [..] WriteSpan) fail
+    {
+        Swag.assert(.isOpen() and .canWrite and spans.count <= WriteSpanBatchSize)
+        if spans.count == 1
+        {
+            if spans[0].count
+            {
+                try .writeAll(unwrap spans[0])
+            }
+
+            return
+        }
+
+        // The C iovec type also serves readv. writev only reads the buffers.
+        var vectors: [WriteSpanBatchSize] Linux.iovec
+        var count = 0_u64
+        for span in spans where span.count
+        {
+            vectors[count] = {iov_base: cast #unconst([*] void?, span.buffer), iov_len: span.count}
+            count += 1
         }
 
         if count
@@ -91,33 +128,20 @@ internal impl FileStream
 
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {
-        let bytes = cast([*] u8, buffer)
-        var total = 0_u32
-
-        // Linux caps each read below 2 GiB and may return a partial read on interruption.
-        // The common stream layer treats a short chunk as EOF, so fill it here when possible.
-        while total < length
+        for
         {
-            let count = Linux.read(nativeFileDescriptor(.handle), bytes + total, length - total)
-            if count > 0
+            let count = Linux.read(nativeFileDescriptor(.handle), buffer, length)
+            if count >= 0
             {
-                total += cast(u32, count)
+                return cast(u32, count)
             }
-            else if count == 0
+
+            let error = Linux.errno()
+            if error != Linux.EINTR
             {
-                break
-            }
-            else
-            {
-                let error = Linux.errno()
-                if error != Linux.EINTR
-                {
-                    try Errors.failLinuxError(error, .name)
-                }
+                try Errors.failLinuxError(error, .name)
             }
         }
-
-        return total
     }
 
     mtd writeNative(buffer: const *void, length: u32)->u32 fail
@@ -239,29 +263,25 @@ internal impl FileStream
         }
     }
 
-    mtd closeNative()
+    mtd closeNative(handle: FileHandle)->bool
     {
         // Linux releases the descriptor even when close reports EINTR. Retrying could close
         // an unrelated descriptor another thread has just acquired under the reused number.
-        discard Linux.close(nativeFileDescriptor(.handle))
+        return Linux.close(nativeFileDescriptor(handle)) == 0
+    }
+
+    mtd closeCheckedNative(handle: FileHandle) fail
+    {
+        if not .closeNative(handle)
+        {
+            try Errors.failLinuxError(Linux.errno(), .name)
+        }
     }
 
     mtd sizeNative()->u64 fail
     {
-        var info: Linux.stat
-        for
-        {
-            if Linux.fstat(nativeFileDescriptor(.handle), &info) == 0
-            {
-                return cast(u64, info.st_size)
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error, .name)
-            }
-        }
+        let info = try nativeDescriptorInfo(nativeFileDescriptor(.handle), .name)
+        return cast(u64, info.st_size)
     }
 
     mtd resizeNative() fail
@@ -310,7 +330,7 @@ internal impl FileStream
         return cast(u64, position)
     }
 
-    mtd seekNative(origin: SeekOrigin, offset: u64) fail
+    mtd seekNative(origin: SeekOrigin, offset: u64)->u64 fail
     {
         var whence: s32
         switch #complete origin
@@ -326,5 +346,7 @@ internal impl FileStream
         {
             try Errors.failLinuxError(Linux.errno(), .name)
         }
+
+        return cast(u64, position)
     }
 }

@@ -166,6 +166,7 @@ private func p256SubtractWord(left, right, borrow: u64)->{word: u64, borrow: u64
     return {difference - borrow, cast(u64, left < right) | cast(u64, difference < borrow)}
 }
 
+#[Swag.Inline]
 private func p256Reduce(value: P256Field, modulus: [4] u64, high: u64)->P256Field
 {
     var reduced: P256Field
@@ -181,6 +182,7 @@ private func p256Reduce(value: P256Field, modulus: [4] u64, high: u64)->P256Fiel
     return p256FieldSelect(value, reduced, useReduced != 0)
 }
 
+#[Swag.Inline]
 private func p256AddMod(left, right: P256Field, modulus: [4] u64)->P256Field
 {
     var result: P256Field
@@ -195,6 +197,7 @@ private func p256AddMod(left, right: P256Field, modulus: [4] u64)->P256Field
     return p256Reduce(result, modulus, carry)
 }
 
+#[Swag.Inline]
 private func p256SubtractMod(left, right: P256Field, modulus: [4] u64)->P256Field
 {
     var result: P256Field
@@ -218,10 +221,13 @@ private func p256SubtractMod(left, right: P256Field, modulus: [4] u64)->P256Fiel
     return result
 }
 
+#[Swag.Inline]
 private func p256FieldAdd(left, right: P256Field)->P256Field => p256AddMod(left, right, P256Modulus)
 
+#[Swag.Inline]
 private func p256FieldSubtract(left, right: P256Field)->P256Field => p256SubtractMod(left, right, P256Modulus)
 
+#[Swag.Inline]
 private func p256FieldMultiply(left, right: P256Field)->P256Field
 {
     var result: #returntype
@@ -229,10 +235,13 @@ private func p256FieldMultiply(left, right: P256Field)->P256Field
     return result
 }
 
+#[Swag.Inline]
 private func p256FieldSquare(value: P256Field)->P256Field => p256FieldMultiply(value, value)
 
+#[Swag.Inline]
 private func p256FieldDouble(value: P256Field)->P256Field => p256FieldAdd(value, value)
 
+#[Swag.Inline]
 private func p256FieldTriple(value: P256Field)->P256Field => p256FieldAdd(p256FieldDouble(value), value)
 
 private func p256FieldEqual(left, right: P256Field)->bool
@@ -358,6 +367,83 @@ private func p256OrderInverse(value: P256Field)->P256Field
 
     Crypto.secureClear(powers)
     return result
+}
+
+#[Swag.Inline]
+private func p256ShiftRightOne(value: P256Field, high: u64 = 0)->P256Field
+{
+    let x0 = value.limbs[0]
+    let x1 = value.limbs[1]
+    let x2 = value.limbs[2]
+    let x3 = value.limbs[3]
+    return P256Field{limbs: [(x0 >> 1) | (x1 << 63), (x1 >> 1) | (x2 << 63),
+                             (x2 >> 1) | (x3 << 63), (x3 >> 1) | (high << 63)]}
+}
+
+private func p256HalfOrderResidue(value: P256Field)->P256Field
+{
+    if not (value.limbs[0] & 1)
+    {
+        return p256ShiftRightOne(value)
+    }
+
+    var sum   = value
+    var carry = 0_u64
+    for index in 4
+    {
+        let word = p256AddWord(value.limbs[index], P256Order[index], carry)
+        sum.limbs[index] = word.word
+        carry = word.carry
+    }
+
+    return p256ShiftRightOne(sum, carry)
+}
+
+// Binary inversion is used only for a public, nonzero signature scalar.
+// The branch decisions depend on that input. Signing uses p256OrderInverse.
+private func p256InvertPublicScalar(value: P256Field)->P256Field
+{
+    const One = P256Field{limbs: [1, 0, 0, 0]}
+    var left       = value
+    var right      = P256Field{limbs: P256Order}
+    var leftFactor = One
+    var rightFactor: P256Field
+    while true
+    {
+        while not (left.limbs[0] & 1)
+        {
+            left       = p256ShiftRightOne(left)
+            leftFactor = p256HalfOrderResidue(leftFactor)
+        }
+
+        while not (right.limbs[0] & 1)
+        {
+            right       = p256ShiftRightOne(right)
+            rightFactor = p256HalfOrderResidue(rightFactor)
+        }
+
+        if p256FieldEqual(left, One)
+        {
+            return leftFactor
+        }
+
+        if p256FieldEqual(right, One)
+        {
+            return rightFactor
+        }
+
+        // Two odd residuals have an even difference.
+        if p256LessThan(left, right.limbs)
+        {
+            right       = p256ShiftRightOne(p256OrderSubtract(right, left))
+            rightFactor = p256HalfOrderResidue(p256OrderSubtract(rightFactor, leftFactor))
+        }
+        else
+        {
+            left       = p256ShiftRightOne(p256OrderSubtract(left, right))
+            leftFactor = p256HalfOrderResidue(p256OrderSubtract(leftFactor, rightFactor))
+        }
+    }
 }
 
 private func p256OrderReduce(value: P256Field)->P256Field => p256Reduce(value, P256Order, 0)
@@ -652,7 +738,7 @@ private func(Count: u64) p256SelectWindow(multiples: const *[Count] P256Homogene
     for index in multiples[].count
     {
         let candidate = &multiples[][index]
-        let mask = splat(0_u64 - cast(u64, cast(u64, index) == magnitude))
+        let mask      = splat(0_u64 - cast(u64, cast(u64, index) == magnitude))
         xLow  |= load(candidate.x.limbs.buffer) & mask
         xHigh |= load(candidate.x.limbs.buffer + 2) & mask
         yLow  |= load(candidate.y.limbs.buffer) & mask
@@ -687,7 +773,7 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
         let offset = window * WindowBits
         let word   = offset / 64
         let shift  = offset % 64
-        var bits = scalar.limbs[word] >> shift
+        var bits   = scalar.limbs[word] >> shift
         if shift > 64 - WindowBits and word < 3
         {
             bits |= scalar.limbs[word + 1] << (64 - shift)
@@ -699,7 +785,7 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
     }
 
     // The table depends only on the peer point. Every window scans all entries.
-    let one = P256Field{limbs: P256MontgomeryOne}
+    let one    = P256Field{limbs: P256MontgomeryOne}
     let affine = P256AffinePoint{x: point.x, y: point.y}
     var multiples: [HalfRadix + 1] P256HomogeneousPoint
     multiples[0] = P256HomogeneousPoint{y: one}
@@ -711,9 +797,9 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
 
     // The highest window holds one scalar bit and the carry from the previous
     // window. Its digit is 0, 1 or 2 and never produces another carry.
-    let top = digits[WindowCount - 1]
-    let isOne = top == 1
-    let isTwo = top == 2
+    let top    = digits[WindowCount - 1]
+    let isOne  = top == 1
+    let isTwo  = top == 2
     var result = P256HomogeneousPoint{
         x: p256FieldSelect(p256FieldSelect(P256Field{}, point.x, isOne), multiples[2].x, isTwo),
         y: p256FieldSelect(p256FieldSelect(one, point.y, isOne), multiples[2].y, isTwo),
@@ -725,11 +811,11 @@ private func p256ScalarMultiply(scalar: const *P256Field, point: P256Point)->P25
             result = p256HomogeneousDouble(result)
         }
 
-        let digit = cast(s64, digits[digits.count - 2 - window])
-        let signMask = digit >> 63
-        let negative = signMask != 0
+        let digit     = cast(s64, digits[digits.count - 2 - window])
+        let signMask  = digit >> 63
+        let negative  = signMask != 0
         let magnitude = cast(u64, (digit ^ signMask) - signMask)
-        var selected = p256SelectWindow(&multiples, magnitude)
+        var selected  = p256SelectWindow(&multiples, magnitude)
         selected.y = p256FieldSelect(selected.y, p256FieldSubtract(P256Field{}, selected.y), negative)
 
         result = p256HomogeneousAddProjective(result, selected)
@@ -1137,9 +1223,7 @@ func p256EcdsaVerify(publicKey, message, signature: const [..] u8)->bool fail
     defer Crypto.secureClear(Swag.makeSlice(&z, 1))
     var rMontgomery = p256OrderToMontgomery(r)
     defer Crypto.secureClear(Swag.makeSlice(&rMontgomery, 1))
-    var sMontgomery = p256OrderToMontgomery(s)
-    defer Crypto.secureClear(Swag.makeSlice(&sMontgomery, 1))
-    var inverseS = p256OrderInverse(sMontgomery)
+    var inverseS = p256OrderToMontgomery(p256InvertPublicScalar(s))
     defer Crypto.secureClear(Swag.makeSlice(&inverseS, 1))
     var zMontgomery = p256OrderToMontgomery(z)
     defer Crypto.secureClear(Swag.makeSlice(&zMontgomery, 1))

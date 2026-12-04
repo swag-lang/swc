@@ -41,9 +41,9 @@ struct YuvPlanarView
         // The horizontal chroma shift. Use one for 4:2:0 or 4:2:2, and zero for 4:4:4.
         chromaShift: s32 = 1
 
-        matrix:      YuvMatrix = .Bt601     // Matrix used when the planes are converted to RGB.
-        studioRange: bool      = true       // Whether luma uses 16..235 rather than the full 0..255 range.
-        fullHeightChroma: bool              // Keeps chroma at full height when it has half width.
+        matrix:           YuvMatrix = .Bt601     // Matrix used when the planes are converted to RGB.
+        studioRange:      bool      = true       // Whether luma uses 16..235 rather than the full 0..255 range.
+        fullHeightChroma: bool     // Keeps chroma at full height when it has half width.
     }
 }
 
@@ -165,12 +165,12 @@ impl YuvPlanarView
             else if .fullHeightChroma
             {
                 convertRowHalfChroma!{false}(destination, luma, .chromaB, .chromaR, .width, .height,
-                                            .chromaWidth(), .height, .chromaStride, y, &factors)
+                                             .chromaWidth(), .height, .chromaStride, y, &factors)
             }
             else
             {
                 convertRowHalfChroma!{true}(destination, luma, .chromaB, .chromaR, .width, .height,
-                                           .chromaWidth(), .chromaHeight(), .chromaStride, y, &factors)
+                                            .chromaWidth(), .chromaHeight(), .chromaStride, y, &factors)
             }
         }
     }
@@ -236,7 +236,7 @@ private func(Vertical: bool) quarterChroma(row, adjacent: const [*] u8, first, l
 {
     const RepeatLeft  = cast(Simd.U8x16, [0_u8, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
     const RepeatRight = cast(Simd.U8x16, [2_u8, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 14, 15])
-    const Shift = Vertical ? 4_u32 : 2_u32
+    const Shift       = Vertical ? 4_u32 : 2_u32
     let middle = weightChromaRows!{Vertical}(row, adjacent)
     let bytes  = cast #bit(Simd.U8x16, middle)
     let left   = first ? cast #bit(Simd.U16x8, Simd.shuffle(bytes, RepeatLeft)) : weightChromaRows!{Vertical}(row - 1, adjacent - 1)
@@ -251,16 +251,16 @@ private func(Vertical: bool) quarterChroma(row, adjacent: const [*] u8, first, l
 
 // Converts one row whose chroma planes carry a sample per pair of pixels.
 private func(Vertical: bool) convertRowHalfChroma(destination: [*] u8,
-                                  luma,
-                                  cb,
-                                  cr: const [*] u8,
-                                  width,
-                                  height,
-                                  chromaWidth,
-                                  chromaHeight: s32,
-                                  chromaStride: u64,
-                                  y: s32,
-                                  factors: const *YuvConversionFactors)
+                                                  luma,
+                                                  cb,
+                                                  cr: const [*] u8,
+                                                  width,
+                                                  height,
+                                                  chromaWidth,
+                                                  chromaHeight: s32,
+                                                  chromaStride: u64,
+                                                  y: s32,
+                                                  factors: const *YuvConversionFactors)
 {
     var x = 0_s32
     if not (width & 1) and (not Vertical or not (height & 1))

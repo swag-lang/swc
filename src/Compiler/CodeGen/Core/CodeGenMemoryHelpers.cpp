@@ -930,15 +930,21 @@ void CodeGenMemoryHelpers::storePayloadToAddress(CodeGen& codeGen, MicroReg dstR
     MicroBuilder& builder = codeGen.builder();
     if (srcPayload.isAddress())
     {
+        if (copySize == 32 && srcPayload.typeRef.isValid() && codeGen.typeMgr().get(srcPayload.typeRef).unwrapAliasEnumTypeOrSelf(codeGen.ctx()).isSimd())
+        {
+            const auto vec = codeGen.nextVirtualFloatRegister();
+            builder.emitLoadVecRegMem(vec, srcPayload.reg, 0, MicroOpBits::B256);
+            builder.emitStoreVecMemReg(dstReg, 0, vec, MicroOpBits::B256);
+            return;
+        }
         emitMemCopy(codeGen, dstReg, srcPayload.reg, copySize, srcPayload.sourceCodeRef, builder.currentDebugSourceCodeRef(), srcPayload.sourceWarningPolicy);
         return;
     }
 
-    // A register-resident vector is a value, not an address: store its 16
-    // bytes directly.
-    if (copySize == 16 && srcPayload.reg.isAnyFloat())
+    // Store the complete value when a vector is held in a register.
+    if ((copySize == 16 || copySize == 32) && srcPayload.reg.isAnyFloat())
     {
-        builder.emitStoreVecMemReg(dstReg, 0, srcPayload.reg, MicroOpBits::B128);
+        builder.emitStoreVecMemReg(dstReg, 0, srcPayload.reg, microOpBitsFromChunkSize(copySize));
         return;
     }
 

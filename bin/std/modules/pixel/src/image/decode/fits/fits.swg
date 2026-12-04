@@ -1,5 +1,5 @@
-//! Format: Flexible Image Transport System primary and IMAGE extension rasters.
-//! Supported: One- and two-axis monochrome images and conventional three-plane RGB images.
+//! Format: Flexible Image Transport System primary, IMAGE and compressed extension rasters.
+//! Supported: One- and two-axis monochrome and conventional three-plane RGB, including Rice integer and lossless gzip tiles.
 //! Role: Selects image HDUs and decodes native Pixel samples with FITS metadata.
 
 #global namespace Fits
@@ -52,6 +52,35 @@ private func(BitPix: s32) decodeFloats(result: *Image, source: const [*] u8, lay
     }
 }
 
+private func hasNativeFloats(layout: const *Layout)->bool
+{
+    return layout.bitpix == -32 and layout.scale == 1 and layout.zero == 0
+}
+
+#[Swag.Safety(.NaN, false)]
+internal func(Stride: u64) decodeDoubleSamples(target: [*] u8, source: const [*] u8, count: u64, scale, zero: f64)
+{
+    let input  = cast(const [*] u64, source)
+    let output = cast([*] f32, target)
+    if scale == 1 and zero == 0
+    {
+        // Preserve the sign of a stored zero when there is no physical rescaling.
+        for index in count
+        {
+            let value = cast #bit(f64, Math.bigEndianToNative(input[index]))
+            output[index * Stride] = cast(f32, value)
+        }
+
+        return
+    }
+
+    for index in count
+    {
+        let value = cast #bit(f64, Math.bigEndianToNative(input[index]))
+        output[index * Stride] = cast(f32, value * scale + zero)
+    }
+}
+
 private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: DecodeOptions)->Image fail
 {
     let format = try layout.checkedFormat(options)
@@ -67,19 +96,115 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
         return result
     }
 
-    let sourceBytes = cast(u64, Math.abs(layout.bitpix) / 8)
-    if layout.samples > (buffer.count - layout.offset) / sourceBytes / cast(u64, layout.planes)
+    if layout.tile.compression != .None
     {
-        fail InvalidFormatError{"FITS image raster is truncated"}
+        let table           = try readTileTable(buffer, layout)
+        let nativeWords     = format == .Gray16 and (layout.tile.compression == .Rice or layout.tile.compression == .Plio)
+        let quantizedFloats = format == .GrayF32 and layout.tile.quantized.mode != .None
+        let nativeFloats    = format == .GrayF32 and hasNativeFloats(layout) and not quantizedFloats
+        let doubleTiles     = (format == .GrayF32 or format == .RGBF32) and
+                              layout.bitpix == -64 and
+                              layout.tile.quantized.mode == .None
+        result.allocPixels()
+        if format == .Gray8 or
+           nativeWords or
+           nativeFloats or
+           doubleTiles or
+           quantizedFloats or
+           nativePlioFloats(layout)
+        {
+            let pixels = result.pixels.storage()
+            try decodeTiles(pixels, table, layout, nativeWords, doubleTiles)
+            if nativeFloats and not BIG_ENDIAN
+            {
+                Dpx.swapSampleBytes!{32}(pixels, pixels, layout.samples)
+            }
+        }
+        else
+        {
+            let rawBytes = layout.samples * cast(u64, layout.planes) * cast(u64, Math.abs(layout.bitpix) / 8)
+            var raster: Array!{u8}
+            raster.reserve(rawBytes)
+            try decodeTiles(raster.storage(), table, layout)
+            if layout.tile.quantized.mode == .None
+            {
+                decodeRaster(&result, raster.storage(), layout)
+            }
+            else
+            {
+                var physical = layout[]
+                physical.scale = 1
+                physical.zero  = 0
+                decodeRaster(&result, raster.storage(), &physical)
+            }
+        }
+    }
+    else
+    {
+        let sourceBytes = cast(u64, Math.abs(layout.bitpix) / 8)
+        if layout.samples > (buffer.count - layout.offset) / sourceBytes / cast(u64, layout.planes)
+        {
+            fail InvalidFormatError{"FITS image raster is truncated"}
+        }
+
+        result.allocPixels()
+        decodeRaster(&result, buffer.buffer + layout.offset, layout)
     }
 
-    result.allocPixels()
+    return result
+}
 
+private func decodeNativeFloats(output: [*] u8, input: const [*] u8, count, planes: u64)
+{
+    if planes == 1
+    {
+        if BIG_ENDIAN
+        {
+            Memory.copy(output, input, count * 4)
+        }
+        else
+        {
+            Dpx.swapSampleBytes!{32}(input, output, count)
+        }
+
+        return
+    }
+
+    using Math.Simd
+    const Order = cast(U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    let green = input + count * 4
+    let blue  = green + count * 4
+    var pixel: u64
+    while count - pixel >= 4
+    {
+        let redWords   = load(input + pixel * 4)
+        let greenWords = load(green + pixel * 4)
+        let blueWords  = load(blue + pixel * 4)
+        PackedPixel.storeTriplets!{4}(output + pixel * 12,
+                                      BIG_ENDIAN ? redWords : shuffle(redWords, Order),
+                                      BIG_ENDIAN ? greenWords : shuffle(greenWords, Order),
+                                      BIG_ENDIAN ? blueWords : shuffle(blueWords, Order))
+        pixel += 4
+    }
+
+    let target     = cast([*] u32, output)
+    let redWords   = cast(const [*] u32, input)
+    let greenWords = cast(const [*] u32, green)
+    let blueWords  = cast(const [*] u32, blue)
+    for tail in pixel until count
+    {
+        target[tail * 3]     = Math.bigEndianToNative(redWords[tail])
+        target[tail * 3 + 1] = Math.bigEndianToNative(greenWords[tail])
+        target[tail * 3 + 2] = Math.bigEndianToNative(blueWords[tail])
+    }
+}
+
+private func decodeRaster(result: *Image, source: const [*] u8, layout: const *Layout)
+{
     // FITS axis 2 already grows from the bottom, matching Pixel's row storage.
-    let source = buffer.buffer + layout.offset
     let target = result.pixels.storage()
     let count  = layout.samples
-    switch format
+    switch result.pixelFormat
     {
     case .Gray8:
         Memory.copy(target, source, count)
@@ -120,16 +245,42 @@ private func decodeImage(buffer: const [..] u8, layout: const *Layout, options: 
     default:
         switch layout.bitpix
         {
-        case 8:   decodeFloats!{8}(&result, source, layout)
-        case 16:  decodeFloats!{16}(&result, source, layout)
-        case 32:  decodeFloats!{32}(&result, source, layout)
-        case 64:  decodeFloats!{64}(&result, source, layout)
-        case -32: decodeFloats!{-32}(&result, source, layout)
-        case -64: decodeFloats!{-64}(&result, source, layout)
+        case 8:
+            decodeFloats!{8}(result, source, layout)
+
+        case 16:
+            decodeFloats!{16}(result, source, layout)
+
+        case 32:
+            decodeFloats!{32}(result, source, layout)
+
+        case 64:
+            decodeFloats!{64}(result, source, layout)
+
+        case -32:
+            if hasNativeFloats(layout)
+            {
+                decodeNativeFloats(target, source, count, cast(u64, layout.planes))
+            }
+            else
+            {
+                decodeFloats!{-32}(result, source, layout)
+            }
+
+        case -64:
+            if layout.planes == 1
+            {
+                decodeDoubleSamples!{1}(target, source, count, layout.scale, layout.zero)
+            }
+            else
+            {
+                for plane in 3
+                {
+                    decodeDoubleSamples!{3}(target + plane * 4, source + plane * count * 8, count, layout.scale, layout.zero)
+                }
+            }
         }
     }
-
-    return result
 }
 
 private func frameName(hdu: const *Hdu, ordinal: u64)->String
@@ -160,7 +311,7 @@ struct Decoder
 
 impl IImageDecoder for Decoder
 {
-    mtd impl format()->ImageFormat => {"FITS - Flexible Image Transport System", ".fits;.fts;.fit"}
+    mtd impl format()->ImageFormat => {"FITS - Flexible Image Transport System", ".fits;.fts;.fit;.fz"}
 
     mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
     {

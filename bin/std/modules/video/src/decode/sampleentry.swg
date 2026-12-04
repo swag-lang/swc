@@ -5,17 +5,28 @@
 //
 #global internal
 
+// A stored picture that the container needs for decoding but excludes from display.
+const NoDisplaySampleTime = Swag.S64.Min
+
 // One stored access unit of a coded video track in decode order.
 //
 // The payload stays in the source. The reader indexes its location and presentation order.
 struct SampleEntry
 {
-    offset:           u64      // Absolute byte offset of the access unit in the source file.
-    size:             u64      // Access unit size in bytes.
-    presentationTime: s64      // Presentation timestamp, in the container's own units.
-    isSync:           bool     // Whether the unit starts a decode that needs nothing before it.
-    repeatPrevious:   bool     // A container slot that holds the preceding picture.
-    needsBeforeSync:  bool     // A leading picture may reference samples before its random access point.
+    offset:               u64      // Absolute byte offset of the access unit in the source file.
+    size:                 u64      // Access unit size in bytes.
+    presentationTime:     s64      // Presentation timestamp, in the container's own units.
+    isSync:               bool     // Whether the unit starts a decode that needs nothing before it.
+    repeatPrevious:       bool     // A container slot that holds the preceding picture.
+    needsBeforeSync:      bool     // A leading picture may reference samples before its random access point.
+    undisplayedKeyBefore: bool     // The VP8 reference prefix contains a key picture.
+    undisplayedBefore:    u32      // VP8 reference packets preceding a displayed picture.
+}
+
+impl SampleEntry
+{
+    #[Swag.Inline]
+    mtd const startsDecodableGroup()->bool => .isSync or .undisplayedKeyBefore
 }
 
 // Reads one stored frame, putting back whatever the container took off its front.

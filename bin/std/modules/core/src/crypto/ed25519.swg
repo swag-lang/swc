@@ -313,7 +313,9 @@ private func ed25519SelectAffine(table: const [..] [8] u64, digit: s8)->Ed25519A
     // Negating an Edwards point swaps Y-X and Y+X, and negates 2dXY.
     let negativeMask = 0_u64 - cast(u64, sign != 0)
     var zero: X25519Field
-    let negatedT     = x25519Subtract(zero, result.twiceDT)
+
+    // The affine addition consumes twiceDT in a product that accepts loose limbs.
+    let negatedT = x25519SubtractLoose(zero, result.twiceDT)
     for limb in result.yMinusX.limbs.count
     {
         let swap = (result.yMinusX.limbs[limb] ^ result.yPlusX.limbs[limb]) & negativeMask

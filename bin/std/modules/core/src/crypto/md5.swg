@@ -100,11 +100,11 @@ public impl Md5
     func compute(buffer: const [..] u8)->Digest
     {
         let bufferLen = buffer.count
-        if bufferLen < 56
+        if bufferLen < 120
         {
-            // Short buffers fit in a single MD5 block, so skip the generic update/final pipeline.
+            // Batch the input and final padded blocks through one transform call.
             var state: [4] u32 = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476]
-            var block: [64] u8
+            var block: [128] u8
 
             if bufferLen
             {
@@ -113,10 +113,11 @@ public impl Md5
 
             block[bufferLen] = 0x80
 
-            let bitCount = cast([*] u64, block.buffer + 56)
+            let blocks   = bufferLen < 56 ? 1_u64 : 2_u64
+            let bitCount = cast([*] u64, block.buffer + blocks * 64 - 8)
             bitCount[0] = Math.nativeToLittleEndian(bufferLen << 3)
 
-            transform(state, &block[0])
+            transform(state, block.buffer, blocks)
 
             return encodeDigest(state)
         }

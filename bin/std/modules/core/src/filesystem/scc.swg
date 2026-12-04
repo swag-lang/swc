@@ -176,6 +176,14 @@ internal struct Header
     chunks:           Array!{ChunkInfo}
 }
 
+// Records the payload positions of one uncompressed field in a shaped section.
+internal struct HeaderFieldCapture
+{
+    plan:      const *Plan?
+    index:     u64
+    positions: Array!{ConcatBufferPosition}
+}
+
 internal struct PendingChunk
 {
     info:      ChunkInfo
@@ -267,18 +275,6 @@ func deflateCodecId()->Guid128
     }
 
     return makeId("21bf86c9-55f7-4c90-a454-2f070a0f6e9b")
-}
-
-private func encodeHeader(header: const *Header)->Array!{u8} fail
-{
-    var output:  ConcatBuffer
-    var encoder: Encoder!{Write.TagBin}
-    try encoder.writeAll(&output, header[])
-    output.makeLinear()
-
-    var result: #returntype
-    result.add(unwrap output.toSlice())
-    return result
 }
 
 private func findCodec(codecs: Array!{ICodec}, id: Guid128)->ICodec?
@@ -509,6 +505,20 @@ impl Writer
         .chunks.add(#move pending)
     }
 
+    private func prepareHeaderCapture(capture: *HeaderFieldCapture, type: typeinfo, key: string, count: u64) fail
+    {
+        let plan  = try Serialization.planFor(assume cast(const *Swag.TypeInfoStruct, type))
+        let field = plan.keyToIndex.tryFind(key)
+        if field and
+           not plan.fields[field.value].compressed and
+           plan.fields[field.value].value.pointedType == u64
+        {
+            capture.plan  = plan
+            capture.index = field.value
+            capture.positions.reserve(count)
+        }
+    }
+
     // Writes the complete container to a temporary peer and atomically replaces `fileName`.
     //
     // Fails if the container identity is null or its generation is zero.
@@ -528,6 +538,7 @@ impl Writer
         }
 
         .header.chunks.clear()
+        .header.chunks.reserve(.chunks.count)
         for &chunk in .chunks
         {
             .header.chunks.add(chunk.info)
@@ -535,13 +546,40 @@ impl Writer
 
         try validateManifest(&.header.manifest, &.chunkIndices)
 
-        var headerBytes = try encodeHeader(&.header)
-        if headerBytes.count > Swag.U64.Max - PrefixSize
+        var headerBytes: ConcatBuffer
+        var patches:     [2] HeaderFieldCapture
+        var encoder:     Encoder!{Write.TagBin}
+        try prepareHeaderCapture(&patches[0], Header, "declaredFileSize", 1)
+        if .chunks.count
+        {
+            try prepareHeaderCapture(&patches[1], ChunkInfo, "offset", .chunks.count)
+        }
+
+        headerBytes.setBucketSize(16 * 1024)
+        scope
+        {
+            encoder.serializer.setU64FieldPositionCallback(func|&patches|(plan: const *Plan, field: u64, position: ConcatBufferPosition)
+            {
+                for &capture in patches
+                {
+                    if capture.plan == plan and capture.index == field
+                    {
+                        capture.positions.add(position)
+                        break
+                    }
+                }
+            })
+            defer encoder.serializer.setU64FieldPositionCallback(null)
+            try encoder.writeAll(&headerBytes, .header)
+        }
+
+        let firstHeaderSize = headerBytes.count()
+        if firstHeaderSize > Swag.U64.Max - PrefixSize
         {
             fail OverflowError{"SCC header exceeds the addressable file size"}
         }
 
-        let headerEnd  = PrefixSize + headerBytes.count
+        let headerEnd  = PrefixSize + firstHeaderSize
         var dataOffset = try alignUp(headerEnd, 8)
         for i in .chunks.count
         {
@@ -558,17 +596,43 @@ impl Writer
 
         .header.declaredFileSize = dataOffset
 
-        headerBytes = try encodeHeader(&.header)
-        if headerBytes.count > Swag.U64.Max - PrefixSize
+        // The size and offsets are fixed-width u64s, so replacing them keeps the encoded layout.
+        if patches[0].positions.count == 1 and patches[1].positions.count == .chunks.count
+        {
+            let end = headerBytes.position()
+            headerBytes.setPosition(patches[0].positions[0])
+            headerBytes.addNative(.header.declaredFileSize)
+            for position, index in patches[1].positions
+            {
+                headerBytes.setPosition(position)
+                headerBytes.addNative(.chunks[index].info.offset)
+            }
+
+            headerBytes.setPosition(end)
+        }
+        else
+        {
+            headerBytes.clear()
+            try encoder.writeAll(&headerBytes, .header)
+        }
+
+        let headerSize = headerBytes.count()
+        if headerSize > Swag.U64.Max - PrefixSize
         {
             fail OverflowError{"SCC header exceeds the addressable file size"}
         }
 
-        let finalHeaderEnd  = PrefixSize + headerBytes.count
+        let finalHeaderEnd  = PrefixSize + headerSize
         let firstDataOffset = .chunks.isEmpty() ? try alignUp(finalHeaderEnd, 8) : .chunks[0].info.offset
         if finalHeaderEnd > firstDataOffset
         {
             fail OverflowError{"SCC header grew after chunk offsets were assigned"}
+        }
+
+        var checksum: Hash.Crc32
+        for bucket in headerBytes where bucket.count
+        {
+            checksum.update(Swag.makeSlice(unwrap bucket.data, bucket.count))
         }
 
         var prefix: Array!{u8}
@@ -576,8 +640,8 @@ impl Writer
         writeU16(&prefix, FormatMajor)
         writeU16(&prefix, FormatMinor)
         writeU32(&prefix, 0)
-        writeU64(&prefix, headerBytes.count)
-        writeU32(&prefix, Hash.Crc32.compute(headerBytes.toSlice()))
+        writeU64(&prefix, headerSize)
+        writeU32(&prefix, checksum.value())
         writeU32(&prefix, 0)
         Swag.assert(prefix.count == PrefixSize)
 
@@ -594,18 +658,38 @@ impl Writer
         var output = try File.open(temporary, .CreateNew, .Write, .Delete)
         ownsTemporary = true
         try output.writeAll(prefix.toSlice())
-        try output.writeAll(headerBytes.toSlice())
+        try output.writeBuckets(&headerBytes)
 
-        var position = PrefixSize + headerBytes.count
+        var spans: [File.WriteSpanBatchSize] File.WriteSpan
+        var spanCount = 0_u64
+        var position  = finalHeaderEnd
         for &chunk in .chunks where chunk.bytes.count
         {
             if position < chunk.info.offset
             {
+                if spanCount
+                {
+                    try output.writeSpans(spans[until spanCount])
+                    spanCount = 0
+                }
+
                 try output.padNewFile(position, chunk.info.offset, final: false)
             }
 
-            try output.writeAll(chunk.bytes.toSlice())
+            spans[spanCount] = chunk.bytes.toSlice()
+            spanCount        += 1
+            if spanCount == spans.count
+            {
+                try output.writeSpans(spans)
+                spanCount = 0
+            }
+
             position = chunk.info.offset + chunk.bytes.count
+        }
+
+        if spanCount
+        {
+            try output.writeSpans(spans[until spanCount])
         }
 
         if position < .header.declaredFileSize
@@ -614,7 +698,7 @@ impl Writer
         }
 
         try output.flush()
-        output.close()
+        try output.closeChecked()
         try File.move(fileName, temporary)
         ownsTemporary = false
     }

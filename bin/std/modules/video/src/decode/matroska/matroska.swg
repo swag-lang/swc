@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-4 Part 2 RealVideo 4 and visible VP8 version 0 picture tracks, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
-//! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible picture blocks, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
+//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 version 0 through 3 picture tracks with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible non-VP8 pictures, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
 #global namespace Matroska
@@ -177,6 +177,9 @@ private struct Track
     hasEncodings:    bool           // The track states an encoding this reader does not undo.
     headerStrip:     Array!{u8}     // Bytes a writer took off the front of every frame.
     videoSamples:    Array!{SampleEntry}
+    vp8Undisplayed:  Array!{SampleEntry}
+    pendingVp8:      u32
+    pendingVp8Key:   bool
     realVideoClock:  RealVideo.Clock
     audioPackets:    Array!{SoundPacket}
     subtitleSamples: Array!{SubtitleSample}
@@ -189,6 +192,9 @@ private struct Track
 
 private impl Track
 {
+    mtd const attachedVp8()->const [..] SampleEntry
+        => .vp8Undisplayed.toSlice()[until .vp8Undisplayed.count - cast(u64, .pendingVp8)]
+
     // Adds the silence between the end of the sound indexed so far and a block starting at
     // `timestamp`, when the two are further apart than rounding explains.
     //
@@ -527,6 +533,7 @@ private struct Layout
     tracks:               Array!{Track}
     clusters:             Array!{Element}
     clusterOffsets:       Array!{u64}
+    clusterScanPosition:  u64     // End of the verified Segment-level element walk.
     audioTracks:          Array!{u64}
     subtitleTracks:       Array!{u64}
     selectedVideo:        u64  = NoTrack
@@ -946,6 +953,9 @@ private impl Layout
         for &track in .tracks
         {
             track.videoSamples.clear()
+            track.vp8Undisplayed.clear()
+            track.pendingVp8     = 0
+            track.pendingVp8Key  = false
             track.realVideoClock = {}
             track.audioPackets.clear()
             track.subtitleSamples.clear()
@@ -969,7 +979,7 @@ private impl Layout
     // while that cluster starts after the target. Indexing then walks forward from it as it walks
     // from a cue, so the seek lands on the same picture; only the reading before it shrinks. Returns
     // the start of the segment when no cluster qualifies.
-    internal mtd clusterBefore(bytes: const [..] u8, timestampNanoseconds: u64)->u64 fail
+    internal mtd clusterBefore(bytes: const [..] u8, timestampNanoseconds: u64, cancelled: *u32? = null)->u64 fail
     {
         let start    = .segment.data
         let end      = Math.min(.segment.end, bytes.count)
@@ -997,7 +1007,7 @@ private impl Layout
                 continue
             }
 
-            if not (try .hasTopLevelClusterAt(bytes, found.offset))
+            if not (try .hasTopLevelClusterAt(bytes, found.offset, cancelled))
             {
                 return try .verifiedClusterBefore(bytes, timestampNanoseconds)
             }
@@ -1014,22 +1024,38 @@ private impl Layout
         return start
     }
 
-    // Verifies a candidate against the Segment's indexed Cluster boundaries. Block payloads are
-    // skipped by the first pass that builds `.clusters`, so a Cluster signature inside a picture
-    // is never a boundary.
-    internal mtd hasTopLevelClusterAt(bytes: const [..] u8, offset: u64)->bool fail
+    // Verifies a Cluster boundary by walking Segment-level headers as far as the candidate.
+    // The verified prefix survives packet-window seeks. A known-size Cluster is skipped in
+    // one step, so picture payloads never supply a candidate boundary.
+    internal mtd hasTopLevelClusterAt(bytes: const [..] u8, offset: u64, cancelled: *u32? = null)->bool fail
     {
         if offset < .segment.data or offset >= .segment.end
         {
             return false
         }
 
-        var cursor = Cursor.open(bytes)
-        try cursor.seek(offset)
-        let candidate = try .readSegmentElement(&cursor, .segment)
-        if candidate.id != ClusterId
+        if offset >= .clusterScanPosition
         {
-            return false
+            var cursor = Cursor.open(bytes)
+            try cursor.seek(Math.max(.clusterScanPosition, .segment.data))
+            while cursor.position <= offset and not cursor.atEnd(.segment.end)
+            {
+                if cancelled and Atomic.get(cancelled)
+                {
+                    fail BadParameterError{"video reader operation was cancelled"}
+                }
+
+                let position = cursor.position
+                let element  = try .readSegmentElement(&cursor, .segment)
+                if element.id == ClusterId
+                {
+                    .clusters.add(element)
+                    .clusterOffsets.add(position)
+                }
+
+                .clusterScanPosition = element.end
+                try cursor.seek(element.end)
+            }
         }
 
         var low  = 0_u64
@@ -1040,7 +1066,7 @@ private impl Layout
             let found  = .clusterOffsets[middle]
             if found == offset
             {
-                return .clusters[middle].data == candidate.data and .clusters[middle].end == candidate.end
+                return true
             }
 
             if found < offset
@@ -1382,6 +1408,7 @@ private impl Layout
             try cursor.seek(element.end)
         }
 
+        .clusterScanPosition = segment.end
         if .selectedVideo == NoTrack
         {
             try .selectTracks()
@@ -1854,7 +1881,7 @@ private impl Layout
             if .stopAtSync
             {
                 let samples = &.tracks[.selectedVideo].videoSamples
-                if samples.count > firstVideoSample and samples.back().isSync
+                if samples.count > firstVideoSample and samples.back().startsDecodableGroup()
                 {
                     break
                 }
@@ -2126,7 +2153,8 @@ private impl Layout
         }
 
         let lacing = (flags >> 1) & 3
-        if isVideo and flags & 0x08
+        let isVp8  = isVideo and .tracks[trackIndex].codecId == Vp8CodecId
+        if isVideo and flags & 0x08 and not isVp8
         {
             fail UnsupportedFormatError{"video decoder does not support invisible Matroska pictures"}
         }
@@ -2200,20 +2228,37 @@ private impl Layout
 
                 // The container random-access flag describes the first lace. VP8 has
                 // its own frame-type bit, including in independently coded laces.
-                var frameSync = isSync and index == 0
-                if track.codecId == Vp8CodecId
+                var sample = SampleEntry{frameOffset, size, timestamp, isSync and index == 0}
+                if isVp8
                 {
-                    if track.headerStrip.count
+                    if track.headerStrip.isEmpty() and not size
                     {
-                        frameSync = (track.headerStrip[0] & 1) == 0
+                        fail InvalidFormatError{"Matroska VP8 packet has no frame tag"}
                     }
-                    else
+
+                    let tag = track.headerStrip.count ? track.headerStrip[0] : cursor.bytes[frameOffset]
+                    sample.isSync = (tag & 1) == 0
+                    if not (tag & 0x10) or (flags & 0x08)
                     {
-                        frameSync = size != 0 and (cursor.bytes[frameOffset] & 1) == 0
+                        if track.pendingVp8 == Swag.U32.Max
+                        {
+                            fail OverflowError{"Matroska VP8 reference packet index is too large"}
+                        }
+
+                        track.vp8Undisplayed.add(sample)
+                        track.pendingVp8    += 1
+                        track.pendingVp8Key = track.pendingVp8Key or sample.isSync
+                        frameOffset         += size
+                        continue
                     }
+
+                    sample.undisplayedBefore    = track.pendingVp8
+                    sample.undisplayedKeyBefore = track.pendingVp8Key
+                    track.pendingVp8            = 0
+                    track.pendingVp8Key         = false
                 }
 
-                track.videoSamples.add(SampleEntry{frameOffset, size, timestamp, frameSync})
+                track.videoSamples.add(sample)
                 if track.videoSamples.count == 1 and track.needsInlineSetup()
                 {
                     let end = Math.min(frameOffset + size, cursor.bytes.count)
@@ -2378,7 +2423,8 @@ internal struct FileIndex
     soundStatus:      u32
     soundStage:       u32
     currentSeekSound: u64
-    seekSoundEnd:     s64     // Where the published window stops carrying sound.
+    seekSoundEnd:     s64      // Where the published window stops carrying sound.
+    vp8OriginKnown:   bool     // A cold key preview read the first displayed timestamp.
 }
 
 internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track})
@@ -2575,8 +2621,8 @@ private func buildSoundIndex(index: *FileIndex) fail
 // FLAC, or MPEG Layer III sound tracks.
 //
 // Opening reads seek, track, and cue metadata plus the first audio-bearing cluster. Decoding
-// advances one demux cursor through complete clusters on demand; random access restarts that
-// cursor at a cue cluster and publishes a bounded sound window around the target. A low-priority
+// advances one demux cursor through complete clusters on demand. Time-based key seeks use cue
+// clusters. VP8 frame-rank seeks count the displayed pictures from the first cluster. A low-priority
 // scanner still builds complete sound packet tables in the background. Compressed payloads remain
 // in the file throughout.
 struct Decoder
@@ -2589,6 +2635,7 @@ struct Decoder
         presentationOrigin:          s64
         durationSeconds:             f64
         streamSampleCount:           u64
+        streamUndisplayedCount:      u64
         windowBaseRank:              u64
         streamOpen:                  bool
         memoryComplete:              bool
@@ -2721,10 +2768,11 @@ private impl Decoder
         }
 
         .info.frameCount = video.videoSamples.count
-        try .video.open(video.pictureKind(), video.videoConfiguration(), video.videoSamples.toSlice(), video.headerStrip.toSlice(), video.width, video.height)
-        .streamOpen         = true
-        .streamSampleCount  = .info.frameCount
-        .presentationOrigin = .video.presentationTimeAtRank(0)
+        try .video.open(video.pictureKind(), video.videoConfiguration(), video.videoSamples.toSlice(), video.headerStrip.toSlice(), video.width, video.height, video.attachedVp8())
+        .streamOpen             = true
+        .streamSampleCount      = .info.frameCount
+        .streamUndisplayedCount = video.attachedVp8().count
+        .presentationOrigin     = .video.presentationTimeAtRank(0)
         let lastTimestamp = .video.presentationTimeAtRank(.info.frameCount - 1)
         let timestampSpan = cast(u64, (lastTimestamp - .presentationOrigin))
         var frameDuration = video.defaultDuration
@@ -2733,9 +2781,15 @@ private impl Decoder
             frameDuration = Math.max(timestampSpan / (.info.frameCount - 1), 1)
         }
 
-        .info.frameRate  = try frameRateFromDuration(frameDuration)
-        .durationSeconds = cast(f64, .info.frameCount) * cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator())
-        .memoryComplete  = true
+        .info.frameRate = try frameRateFromDuration(frameDuration)
+        let period = cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator())
+        .durationSeconds = cast(f64, .info.frameCount) * period
+        if .streamUndisplayedCount
+        {
+            .durationSeconds = Math.max(.durationSeconds, cast(f64, timestampSpan) / 1_000_000_000.0 + period)
+        }
+
+        .memoryComplete = true
     }
 
     mtd appendAvailableFrames(track: const *Track) fail
@@ -2746,35 +2800,40 @@ private impl Decoder
             return
         }
 
-        let added = samples[.streamSampleCount until samples.count]
+        let added       = samples[.streamSampleCount until samples.count]
+        let undisplayed = track.attachedVp8()
+        let references  = undisplayed[.streamUndisplayedCount until undisplayed.count]
         if not .streamOpen
         {
-            try .video.open(track.pictureKind(), track.videoConfiguration(), added, track.headerStrip.toSlice(), track.width, track.height)
+            try .video.open(track.pictureKind(), track.videoConfiguration(), added, track.headerStrip.toSlice(), track.width, track.height, references)
             .streamOpen         = true
             .presentationOrigin = .video.presentationTimeAtRank(0)
         }
         else
         {
-            try .video.appendFrames(added)
+            try .video.appendFrames(added, references)
         }
 
-        .streamSampleCount = samples.count
+        .streamSampleCount      = samples.count
+        .streamUndisplayedCount = undisplayed.count
     }
 
     mtd replaceAvailableFrames(track: const *Track) fail
     {
-        let samples = track.videoSamples.toSlice()
+        let samples     = track.videoSamples.toSlice()
+        let undisplayed = track.attachedVp8()
         if not .streamOpen
         {
-            try .video.open(track.pictureKind(), track.videoConfiguration(), samples, track.headerStrip.toSlice(), track.width, track.height)
+            try .video.open(track.pictureKind(), track.videoConfiguration(), samples, track.headerStrip.toSlice(), track.width, track.height, undisplayed)
             .streamOpen = true
         }
         else
         {
-            try .video.replaceFrames(samples)
+            try .video.replaceFrames(samples, undisplayed)
         }
 
-        .streamSampleCount = samples.count
+        .streamSampleCount      = samples.count
+        .streamUndisplayedCount = undisplayed.count
     }
 
     mtd targetTimestamp(index: u64)->s64
@@ -2843,10 +2902,10 @@ private impl Decoder
             discard catch buildSoundWindow(fileIndex, cast(u64, target))
         }
 
-        if .variableVideoTiming
+        if .variableVideoTiming or .video.kind == PictureVp8
         {
-            // Cues give timestamps and byte offsets, not display ranks. For VFR streams the
-            // average rate cannot map the requested rank to a cue, so count from the first cluster.
+            // Cues give timestamps and byte offsets. VP8 can have undisplayed packets,
+            // so its presentation rank also requires counting from the first cluster.
             try layout.resetMediaAt(layout.segment.data)
             if not (try layout.indexWindow(bytes, index, &fileIndex.cancel))
             {
@@ -2855,6 +2914,11 @@ private impl Decoder
 
             let video = &layout.tracks[layout.selectedVideo]
             try .replaceAvailableFrames(video)
+            if .video.kind == PictureVp8
+            {
+                .presentationOrigin = .video.presentationTimeAtRank(0)
+            }
+
             .windowBaseRank = 0
             return
         }
@@ -2968,8 +3032,11 @@ private impl Decoder
         // it skips ahead to recover, which is precisely when it has no time to spare.
         // A jump longer than what the walk would cover, and every jump backwards, still
         // restarts at the nearest cue.
-        let ahead = index >= .windowBaseRank ? index - .windowBaseRank : Swag.U64.Max
-        if .keyWindow or ahead == Swag.U64.Max or ahead > .streamSampleCount + ForwardWalkSamples
+        let ahead         = index >= .windowBaseRank ? index - .windowBaseRank : Swag.U64.Max
+        let exactVp8Ranks = .video.kind == PictureVp8 and .windowBaseRank == 0
+        if .keyWindow or
+           ahead == Swag.U64.Max or
+           (not exactVp8Ranks and ahead > .streamSampleCount + ForwardWalkSamples)
         {
             try .seekWindow(index)
         }
@@ -3294,7 +3361,7 @@ impl IDecoder for Decoder
             let samples = layout.tracks[layout.selectedVideo].videoSamples.toSlice()
             while .syncScanAt < samples.count
             {
-                if samples[.syncScanAt].isSync
+                if samples[.syncScanAt].startsDecodableGroup()
                 {
                     .sawVideoSync = true
                     return
@@ -3364,16 +3431,35 @@ impl IKeyPictureDecoder for Decoder
         }
 
         let layout = unwrap fileIndex.progressive
+        let bytes  = fileIndex.region.bytes()
+        let video  = &layout.tracks[layout.selectedVideo]
+        if video.codecId == Vp8CodecId and not .streamOpen and not fileIndex.vp8OriginKnown
+        {
+            // The first cue can name a key packet before the first displayed picture. Read
+            // that displayed timestamp before converting the requested time to the cue timeline.
+            if not (try layout.indexUntil(bytes, 1, &fileIndex.cancel))
+            {
+                fail BadParameterError{"video reader operation was cancelled"}
+            }
+
+            if video.videoSamples.isEmpty()
+            {
+                fail InvalidFormatError{"Matroska VP8 track has no displayed pictures"}
+            }
+
+            .presentationOrigin      = video.videoSamples.front().presentationTime
+            fileIndex.vp8OriginKnown = true
+        }
+
         let time   = cast(f64, .presentationOrigin) + Math.max(seconds, 0) * 1_000_000_000.0
         let target = cast(u64, Math.min(Math.max(time, 0), cast(f64, Swag.S64.Max)))
-        let bytes  = fileIndex.region.bytes()
 
         // Without a cue table the cluster comes from an offset estimated from the duration, which
         // writers start on a clean picture just as they start the clusters a cue names.
         var clusterOffset = layout.segment.data
         if layout.cues.isEmpty()
         {
-            clusterOffset = try layout.clusterBefore(bytes, target)
+            clusterOffset = try layout.clusterBefore(bytes, target, &fileIndex.cancel)
         }
         else
         {
@@ -3383,7 +3469,7 @@ impl IKeyPictureDecoder for Decoder
                 return false
             }
 
-            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset))
+            if not (try layout.hasTopLevelClusterAt(bytes, cue.clusterOffset, &fileIndex.cancel))
             {
                 return false
             }
@@ -3397,7 +3483,6 @@ impl IKeyPictureDecoder for Decoder
 
         // A cue names a cluster that opens on a clean picture; a few clusters of slack cover a
         // writer that put it a little further in.
-        let video = &layout.tracks[layout.selectedVideo]
         for KeyPictureClusters
         {
             if layout.indexComplete
@@ -3410,13 +3495,13 @@ impl IKeyPictureDecoder for Decoder
                 fail BadParameterError{"video reader operation was cancelled"}
             }
 
-            if not video.videoSamples.isEmpty() and video.videoSamples.back().isSync
+            if not video.videoSamples.isEmpty() and video.videoSamples.back().startsDecodableGroup()
             {
                 break
             }
         }
 
-        if video.videoSamples.isEmpty() or not video.videoSamples.back().isSync
+        if video.videoSamples.isEmpty() or not video.videoSamples.back().startsDecodableGroup()
         {
             return false
         }

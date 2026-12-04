@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) encoder component.
-//! Supported: Baseline Huffman-coded lossy output from 8-bit RGB/BGR images with configurable quality.
-//! Not supported: Progressive, arithmetic, lossless, CMYK/YCCK, and alpha output.
+//! Supported: Sequential and progressive Huffman-coded output from 8-bit RGB/BGR and grayscale images.
+//! Not supported: Arithmetic, lossless, CMYK/YCCK, and alpha output.
 //! Role: This file owns marker emission, component metadata, and top-level encoding.
 //
 #global namespace Jpg
@@ -130,30 +130,27 @@ private
     const BlueLanes4  = cast(Math.Simd.U8x16, [0_u8, 0x80, 0x80, 0x80, 4, 0x80, 0x80, 0x80, 8, 0x80, 0x80, 0x80, 12, 0x80, 0x80, 0x80])
 }
 
-// Encodes baseline JPEG images with configurable quality.
+// Encodes JPEG images with configurable quality.
 //
 // The encoder is opaque; pass [[Pixel.Jpg.EncodeOptions]] through the generic image
 // encoding API to control quality.
 #[Swag.Opaque]
 internal struct Encoder
 {
-    // Baseline JPEG encoding state: the source, the quantization and Huffman tables,
+    // JPEG encoding state: the source, the quantization and Huffman tables,
     // and the 8x8 block being transformed. Encode through the module entry points.
 
     private
     {
-        imageX:     u16
-        imageY:     u16
-        pixels:     const [*] u8?
-        pixelSize:  u32
-        stride:     u64
-        redLanes:   Math.Simd.U8x16
-        greenLanes: Math.Simd.U8x16
-        blueLanes:  Math.Simd.U8x16
-
-        redLanesHigh:   Math.Simd.U8x16
+        imageX:         u16
+        imageY:         u16
+        pixels:         const [*] u8?
+        pixelSize:      u32
+        stride:         u64
+        colorLanes:     Math.Simd.U8x16
+        greenLanes:     Math.Simd.U8x16
+        colorLanesHigh: Math.Simd.U8x16
         greenLanesHigh: Math.Simd.U8x16
-        blueLanesHigh:  Math.Simd.U8x16
         rightOffset:    u32
 
         redOffset:  u32
@@ -184,26 +181,32 @@ internal struct Encoder
 
 impl Encoder
 {
-    mtd setSource(image: const *Image)
+    mtd setSource(image: const *Image, grayscale: bool)
     {
         .imageX = cast(u16, image.width)
         .imageY = cast(u16, image.height)
         .pixels = image.pixels.storage()
+        if grayscale
+        {
+            .pixelSize = 1
+            .stride    = .imageX
+            return
+        }
 
         let hasAlpha = image.pixelFormat == .BGRA8 or image.pixelFormat == .RGBA8
         let redFirst = image.pixelFormat == .RGB8 or image.pixelFormat == .RGBA8
         .pixelSize = hasAlpha ? 4 : 3
         .stride    = cast(u64, .imageX) * .pixelSize
-        let redLanes  = hasAlpha ? RedLanes4 : RedLanes
-        let blueLanes = hasAlpha ? BlueLanes4 : BlueLanes
-        .greenLanes = hasAlpha ? GreenLanes4 : GreenLanes
-        .redLanes   = redFirst ? blueLanes : redLanes
-        .blueLanes  = redFirst ? redLanes : blueLanes
-        let redLanesHigh  = hasAlpha ? RedLanes4 : RedLanesHigh
-        let blueLanesHigh = hasAlpha ? BlueLanes4 : BlueLanesHigh
-        .greenLanesHigh = hasAlpha ? GreenLanes4 : GreenLanesHigh
-        .redLanesHigh   = redFirst ? blueLanesHigh : redLanesHigh
-        .blueLanesHigh  = redFirst ? redLanesHigh : blueLanesHigh
+        let redLanes       = hasAlpha ? RedLanes4 : RedLanes
+        let blueLanes      = hasAlpha ? BlueLanes4 : BlueLanes
+        let greenLanes     = hasAlpha ? GreenLanes4 : GreenLanes
+        let redLanesHigh   = hasAlpha ? RedLanes4 : RedLanesHigh
+        let blueLanesHigh  = hasAlpha ? BlueLanes4 : BlueLanesHigh
+        let greenLanesHigh = hasAlpha ? GreenLanes4 : GreenLanesHigh
+        .colorLanes     = redFirst ? pairLanes(blueLanes, redLanes) : pairLanes(redLanes, blueLanes)
+        .greenLanes     = pairLanes(greenLanes, greenLanes)
+        .colorLanesHigh = redFirst ? pairLanes(blueLanesHigh, redLanesHigh) : pairLanes(redLanesHigh, blueLanesHigh)
+        .greenLanesHigh = pairLanes(greenLanesHigh, greenLanesHigh)
         .rightOffset    = hasAlpha ? 16 : 8
         .redOffset      = redFirst ? 0 : 2
         .blueOffset     = 2 - .redOffset
@@ -237,10 +240,225 @@ impl Encoder
                     continue
                 }
 
-                .loadFromRGB(source, columns, rows)
+                .loadFromRGB!{false}(source, columns, rows)
                 .processDU!{true}(.duY, .fdtblY, &dcy)
                 .processDU!{false}(.duCb, .fdtblCb, &dccb)
                 .processDU!{false}(.duCr, .fdtblCb, &dccr)
+            }
+        }
+    }
+
+    mtd(HalfHeight: bool) writeFlatMcu(source: const [*] u8, dcy, dccb, dccr: *s16)->bool
+    {
+        let right = source + 8 * .pixelSize
+        let color = rgbWord(source)
+        if rgbWord(right + 7 * .pixelSize) != color or rgbWord(right) != color
+        {
+            return false
+        }
+
+        #static if HalfHeight
+        {
+            let bottomLeft  = source - 8 * .stride
+            let bottomRight = right - 8 * .stride
+            if rgbWord(bottomLeft) != color or rgbWord(bottomRight) != color
+            {
+                return false
+            }
+        }
+
+        if not flatColorBlock(source, .stride, .pixelSize, 8, 8) or
+           not flatColorBlock(right, .stride, .pixelSize, 8, 8)
+        {
+            return false
+        }
+
+        #static if HalfHeight
+        {
+            if not flatColorBlock(bottomLeft, .stride, .pixelSize, 8, 8) or
+               not flatColorBlock(bottomRight, .stride, .pixelSize, 8, 8)
+            {
+                return false
+            }
+        }
+
+        let red   = cast(s32, source[.redOffset])
+        let green = cast(s32, source[1])
+        let blue  = cast(s32, source[.blueOffset])
+        let y     = componentOf(red, green, blue, CoeffYR, CoeffYG, CoeffYB, 32_768) - 128
+        let cb    = componentOf(red, green, blue, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)
+        let cr    = componentOf(red, green, blue, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)
+        for (HalfHeight ? 4 : 2)
+        {
+            .writeFlatComponent(y, .fdtblY[0], dcy, LumaDcCodes, LumaAcCodes)
+        }
+
+        .writeFlatComponent(cb, .fdtblCb[0], dccb, ChromaDcCodes, ChromaAcCodes)
+        .writeFlatComponent(cr, .fdtblCb[0], dccr, ChromaDcCodes, ChromaAcCodes)
+        return true
+    }
+
+    mtd(HalfHeight: bool) preferFlatMcus()->bool
+    {
+        const McuHeight = HalfHeight ? 16_u32 : 8_u32
+        let width   = cast(u32, .imageX)
+        let height  = cast(u32, .imageY)
+        let columns = width / 16
+        let rows    = height / McuHeight
+        let count   = rows * columns
+        if count < 4
+        {
+            return false
+        }
+
+        let pixels  = unwrap .pixels
+        let samples = Math.min(16_u32, count)
+        let right   = 15 * .pixelSize
+        let bottom  = (McuHeight - 1) * .stride
+        var matched: u32
+        for i in samples
+        {
+            let index  = i * (count - 1) / (samples - 1)
+            let y      = index / columns
+            let x      = index - y * columns
+            let source = pixels + (height - 1 - y * McuHeight) * .stride + cast(u64, x) * 16 * .pixelSize
+            let color  = rgbWord(source)
+            if rgbWord(source + right) == color and
+               rgbWord(source - bottom) == color and
+               rgbWord(source - bottom + right) == color
+            {
+                matched += 1
+                if matched * 4 >= samples
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Reduce an 8×8 tile of centered samples into its part of an 8×8 chroma block.
+    #[Swag.Inline]
+    func(HalfHeight: bool) reduceChroma(source: const [*] s16, destination: [*] s16)
+    {
+        using Math.Simd
+
+        const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
+        const ChromaRows     = 8 / LumaBlocksHigh
+        const ChromaShift    = HalfHeight ? 2 : 1
+        const ChromaBias     = 1 << (ChromaShift - 1)
+
+        let ones = splat(1_s16)
+        for row in ChromaRows
+        {
+            let samples = source + row * 8 * LumaBlocksHigh
+            var values  = load(samples)
+            #static if HalfHeight
+            {
+                // Centered samples can be added vertically without widening.
+                values += load(samples + 8)
+            }
+
+            let average = (mulAddPairs(values, ones) + ChromaBias) >> ChromaShift
+            let packed  = packSigned(average, average)
+            storeLow8(cast([*] u8, destination + row * 8), cast #bit(U8x16, packed))
+        }
+    }
+
+    #[Swag.Inline]
+    mtd(HalfHeight: bool, Complete: bool, Flat: bool = false, Raw: bool = false) writeMcu(source: const [*] u8, columns, rows: u32, cb, cr: [*] s16, dcy, dccb, dccr: *s16)
+    {
+        const LumaBlocksHigh = HalfHeight ? 2_u32 : 1_u32
+        const ChromaRows     = 8 / LumaBlocksHigh
+
+        #static if Complete and Flat
+        {
+            if .writeFlatMcu!{HalfHeight}(source, dcy, dccb, dccr)
+            {
+                return
+            }
+        }
+
+        // The scan orders luminance data units left to right, then top to bottom.
+        for blockY in LumaBlocksHigh
+        {
+            let y         = Complete ? cast(u32, blockY) * 8 : Math.min(cast(u32, blockY) * 8, rows - 1)
+            let blockRows = Complete ? 8_u32 : Math.min(8_u32, rows - y)
+            let line      = source - y * .stride
+            for blockX in 2
+            {
+                let x = Complete ? cast(u32, blockX) * 8 : Math.min(cast(u32, blockX) * 8, columns - 1)
+                let blockColumns = Complete ? 8_u32 : Math.min(8_u32, columns - x)
+                .loadFromRGB!{Complete}(line + cast(u64, x) * .pixelSize, blockColumns, blockRows)
+                .processDU!{true, Raw}(.duY, .fdtblY, dcy)
+                let chromaOffset = blockY * ChromaRows * 8 + blockX * 4
+                reduceChroma!{HalfHeight}(.duCb, cb + chromaOffset)
+                reduceChroma!{HalfHeight}(.duCr, cr + chromaOffset)
+            }
+        }
+
+        .processDU!{false, Raw}(cb, .fdtblCb, dccb)
+        .processDU!{false, Raw}(cr, .fdtblCb, dccr)
+    }
+
+    mtd(HalfHeight: bool, Flat: bool = false) encodeSubsampled()
+    {
+        #static if not Flat
+        {
+            // Sample larger images before choosing a scan for uniformly colored units.
+            if cast(u32, .imageX) * .imageY >= 524_288 and .preferFlatMcus!{HalfHeight}()
+            {
+                .encodeSubsampled!{HalfHeight, true}()
+                return
+            }
+
+            #static if not HalfHeight
+            {
+                if cast(u32, .imageX) * .imageY >= 8_388_608 and .tryEncode422Fragments()
+                {
+                    return
+                }
+            }
+        }
+
+        var dcy, dccb, dccr: s16
+        .encodeSubsampledRows!{HalfHeight, Flat}(0, .imageY, &dcy, &dccb, &dccr)
+    }
+
+    mtd(HalfHeight: bool, Flat: bool = false, Raw: bool = false) encodeSubsampledRows(first, end: u32, dcy, dccb, dccr: *s16)
+    {
+        const McuHeight = HalfHeight ? 16_u32 : 8_u32
+        var cb, cr: [64] s16
+        let pixels    = unwrap .pixels
+        let width     = cast(u32, .imageX)
+        let height    = cast(u32, .imageY)
+        let fullWidth = width & ~15_u32
+        for var y = first; y < end; y += McuHeight
+        {
+            let line = pixels + (height - 1 - y) * .stride
+            let rows = Math.min(McuHeight, height - y)
+            if rows == McuHeight
+            {
+                for var x = 0_u32; x < fullWidth; x += 16
+                {
+                    .writeMcu!{HalfHeight, true, Flat, Raw}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
+                                                            cb, cr, dcy, dccb, dccr)
+                }
+
+                if fullWidth != width
+                {
+                    .writeMcu!{HalfHeight, false, false, Raw}(line + cast(u64, fullWidth) * .pixelSize, width - fullWidth, rows,
+                                                              cb, cr, dcy, dccb, dccr)
+                }
+            }
+            else
+            {
+                for var x = 0_u32; x < width; x += 16
+                {
+                    .writeMcu!{HalfHeight, false, false, Raw}(line + cast(u64, x) * .pixelSize, Math.min(16_u32, width - x), rows,
+                                                              cb, cr, dcy, dccb, dccr)
+                }
             }
         }
     }
@@ -252,12 +470,14 @@ internal impl IImageEncoder for Encoder
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
     {
-        if image.pixelFormat != .BGR8 and
+        let grayscale = image.pixelFormat == .Gray8
+        if not grayscale and
+           image.pixelFormat != .BGR8 and
            image.pixelFormat != .RGB8 and
            image.pixelFormat != .BGRA8 and
            image.pixelFormat != .RGBA8
         {
-            fail UnsupportedFormatError{"JPEG encoder supports only BGR8, RGB8, BGRA8, and RGBA8"}
+            fail UnsupportedFormatError{"JPEG encoder supports Gray8, BGR8, RGB8, BGRA8, and RGBA8"}
         }
 
         if image.width > MaxImageDimension or image.height > MaxImageDimension
@@ -276,10 +496,19 @@ internal impl IImageEncoder for Encoder
             opt = cast(const *EncodeOptions, unwrap options.buffer)[]
         }
 
+        var lumaSampling: u8
+        switch opt.chroma
+        {
+        case .Yuv444: lumaSampling = SOF0info.hvy
+        case .Yuv422: lumaSampling = 0x21
+        case .Yuv420: lumaSampling = 0x22
+        default:      fail BadParameterError{"JPEG chroma sampling accepts 4:4:4, 4:2:2, and 4:2:0"}
+        }
+
         .stream      = result
         .scaleFactor = cast(u8, (100 - Math.clamp(opt.quality, 1_u8, 100_u8)))
 
-        .setSource(&image)
+        .setSource(&image, grayscale)
 
         .setDQTinfo()
         .setDHTinfo()
@@ -289,19 +518,39 @@ internal impl IImageEncoder for Encoder
 
         try .writeMetadata(&image)
         .writeDQTinfo()
-        .writeSOF0info(&image)
-        .writeDHTinfo()
-        .writeSOSinfo()
+        .writeFrameHeader(&image, opt.progressive, grayscale, lumaSampling)
+        if not opt.progressive
+        {
+            .writeDHTinfo()
+        }
 
         .bitBuffer = 0
         .bitCount  = 0
-        .encoder()
+        if opt.progressive
+        {
+            .encodeProgressive(opt.chroma, grayscale)
+        }
+        else if grayscale
+        {
+            .writeSingleScanHeader(1, 0, 0, 63)
+            .encodeGrayscale!{false}()
+            .finishScan()
+        }
+        else
+        {
+            .writeSOSinfo()
+            switch opt.chroma
+            {
+            case .Yuv444: .encoder()
+            case .Yuv422: .encodeSubsampled!{false}()
+            case .Yuv420: .encodeSubsampled!{true}()
+            }
 
-        // The last byte of the scan is padded with one bits, so a decoder cannot read the marker
-        // that follows as entropy-coded data.
-        let padding = 8 - (.bitCount & 7)
-        .appendEntropyBits(padding, (1_u32 << padding) - 1)
-        .flushEntropyBytes()
+            // Keep the sequential writer's existing end-of-scan padding.
+            let padding = 8 - (.bitCount & 7)
+            .appendEntropyBits(padding, (1_u32 << padding) - 1)
+            .flushEntropyBytes()
+        }
 
         .writeWord(0xFFD9)     // EOI
         .flushStaged()

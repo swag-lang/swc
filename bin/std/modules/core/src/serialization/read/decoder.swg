@@ -175,7 +175,34 @@ interface IDecoder
 enum DecoderFlags
 {
     None = 0     // No optional decoding behavior.
-    IgnoreStructFieldError     // Skips a struct field that fails to decode, leaving it at its default value, instead of failing the read.
+    // A malformed field resets to its type default. A required string enum keeps its previous
+    // value. If neither recovery is available, the field error propagates.
+    IgnoreStructFieldError
+}
+
+// Save and restore only the descriptor of a required string enum. Its text belongs to the
+// original value and the snapshot is used exclusively to restore the same field.
+private func isStringEnum(type: typeinfo)->bool
+{
+    let enumType = Reflection.resolveAliases(type)
+    return Reflection.isEnum(enumType) and Reflection.isString(Reflection.enumUnderlyingType(enumType))
+}
+
+private func restoreFailedField(data: [*] u8, type: typeinfo?, savedEnum: const [*] u8?)->bool
+{
+    if savedEnum
+    {
+        Memory.copy(data, savedEnum, #sizeof(string))
+        return true
+    }
+
+    if not Reflection.canDefaultInit(type)
+    {
+        return false
+    }
+
+    Reflection.reset(data, type)
+    return true
 }
 
 private struct DecodedInterfaceAllocation
@@ -213,6 +240,21 @@ struct(T) Decoder
 
 impl Decoder
 {
+    #[Swag.Inline]
+    private mtd endStructField(value: TypeValue) fail
+    {
+        #static if T == Read.Xml
+        {
+            if .flags & .IgnoreStructFieldError
+            {
+                try .serializer.endElementPermissive(value)
+                return
+            }
+        }
+
+        try .serializer.endElement(value)
+    }
+
     // Reads a framed type value into caller-owned storage described by its runtime type.
     mtd readTypeValue(typedVal: TypeValue, data: [*] void?) fail
     {
@@ -480,16 +522,27 @@ impl Decoder
             }
 
             let plan = try planFor(structType)
-            for &field in plan.fields
+            for &field, index in plan.fields
             {
                 let fieldType = field.value.pointedType
                 let fieldData = cast([*] u8, data) + field.value.offset
+                var enumStorage: [#sizeof(string)] u8
+                var savedEnum:   const [*] u8?
+                if (.flags & .IgnoreStructFieldError) and
+                   fieldType and
+                   (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and
+                   isStringEnum(unwrap fieldType)
+                {
+                    Memory.copy(enumStorage.buffer, fieldData, enumStorage.count)
+                    savedEnum = enumStorage.buffer
+                }
+
                 if itf and
                    (try itf.readElement(field.value, fieldData, idecoder))
                 {
                     catch validateDecodedEnumOrBooleans(fieldType, fieldData)
                     {
-                        if not (.flags & .IgnoreStructFieldError)
+                        if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
                         {
                             fail Swag.err
                         }
@@ -498,8 +551,6 @@ impl Decoder
                         {
                             .serializer.diag.fieldErrors += 1
                         }
-
-                        Reflection.reset(fieldData, fieldType)
                     }
 
                     continue
@@ -507,7 +558,18 @@ impl Decoder
 
                 // A failed beginElement has already unwound itself. Pair it with
                 // endElement only after it has returned successfully.
-                let readField = catch .serializer.beginElement(field.value)
+                var readField: bool
+                catch
+                {
+                    #static if T == Read.TagBin
+                    {
+                        readField = try .serializer.beginPlannedElement(plan, index)
+                    }
+                    else
+                    {
+                        readField = try .serializer.beginElement(field.value)
+                    }
+                }
                 {
                     if not (.flags & .IgnoreStructFieldError)
                     {
@@ -524,7 +586,7 @@ impl Decoder
 
                 if not readField
                 {
-                    try .serializer.endElement(field.value)
+                    try .endStructField(field.value)
                     continue
                 }
 
@@ -532,14 +594,14 @@ impl Decoder
                 {
                     scope
                     {
-                        defer #fail catch .serializer.endElement(field.value)
+                        defer #fail catch .endStructField(field.value)
                         try .readTypedContent(fieldData, fieldType)
                     }
 
-                    try .serializer.endElement(field.value)
+                    try .endStructField(field.value)
                 }
                 {
-                    if not (.flags & .IgnoreStructFieldError)
+                    if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
                     {
                         fail Swag.err
                     }
@@ -550,7 +612,6 @@ impl Decoder
                         .serializer.recoverElement()
                     }
 
-                    Reflection.reset(fieldData, fieldType)
                     continue
                 }
             }

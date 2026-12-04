@@ -37,17 +37,20 @@ func makeEpsonFixture(jpeg: const [..] u8, withRgb: bool, invalidPreview = false
         writeEpsonEntry(&writer, 259, 3, 1, 1 << 16)
         writeEpsonEntry(&writer, 262, 3, 1, 2 << 16)
     }
+
     writeEpsonEntry(&writer, 271, 2, Make.count, make)
     if withRgb
     {
         writeEpsonEntry(&writer, 273, 4, 1, rgb)
     }
+
     writeEpsonEntry(&writer, 274, 3, 1, 6 << 16)
     if withRgb
     {
         writeEpsonEntry(&writer, 277, 3, 1, 3 << 16)
         writeEpsonEntry(&writer, 279, 4, 1, 3)
     }
+
     writeEpsonEntry(&writer, 34665, 4, 1, exif)
     writer.writeBigEndian(0_u32)
     writer.writeBytes(cast(const [..] u8, Make))
@@ -68,6 +71,7 @@ func makeEpsonFixture(jpeg: const [..] u8, withRgb: bool, invalidPreview = false
         writer.writeBigEndian(0x34_u8)
         writer.writeBigEndian(0x56_u8)
     }
+
     writer.writeBigEndian(0xEE_u8)
     writer.writeBytes(jpeg[1 until jpeg.count])
     return #move result
@@ -84,7 +88,9 @@ func makeEpsonFixture(jpeg: const [..] u8, withRgb: bool, invalidPreview = false
 
     let expected = expect Image.decode("expected.jpg", jpeg.toSlice())
     let image    = expect Image.decode("camera.erf", file.toSlice())
-    Swag.require(image.width == expected.width and image.height == expected.height and image.pixelFormat == expected.pixelFormat)
+    Swag.require(image.width == expected.width and
+                 image.height == expected.height and
+                 image.pixelFormat == expected.pixelFormat)
     Swag.require(image.byteCount == expected.byteCount and Memory.compare(image.pixels.storage(), expected.pixels.storage(), image.byteCount) == 0)
 
     let probe = expect Raw.loadPreview(path, {decodePixels: false})

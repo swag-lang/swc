@@ -1,6 +1,9 @@
 #global namespace Compress.Zstd
 #global internal
 
+private const MaxBits  = 11_u32
+private const CodeMask = (1_u32 << MaxBits) - 1
+
 // One fixed distribution encodes the complete weight alphabet. Its table log is six.
 private const WeightDistribution: [12] s16 = [22, 10, 6, 6, 4, 4, 3, 3, 2, 2, 1, 1]
 private const WeightEncoding = #run prepareEncoding!{12, 64}(WeightDistribution, 6)
@@ -8,7 +11,7 @@ private const WeightEncoding = #run prepareEncoding!{12, 64}(WeightDistribution,
 struct HuffmanEncoder
 {
     private lengths: [256] u8
-    private codes:   [256] u16
+    private entries: [256] u16
     private encoded: Array!{u8}
 }
 
@@ -27,15 +30,41 @@ private func takeNode(nodes: const [*] u32, leaves, count: u32, leafAt, branchAt
     return index
 }
 
+private func countLiterals(counts: [*] u32, input: const [..] u8)
+{
+    var cursor = 0_u64
+    if input.count >= 2048
+    {
+        // Separate the counters for neighboring bytes.
+        var lanes: [3, 256] u32
+        let end = input.count & ~3_u64
+        while cursor < end
+        {
+            counts[input[cursor]]       += 1
+            lanes[0, input[cursor + 1]] += 1
+            lanes[1, input[cursor + 2]] += 1
+            lanes[2, input[cursor + 3]] += 1
+            cursor += 4
+        }
+
+        for symbol in 256
+        {
+            counts[symbol] += lanes[0, symbol] + lanes[1, symbol] + lanes[2, symbol]
+        }
+    }
+
+    for index in cursor until input.count
+    {
+        counts[input[index]] += 1
+    }
+}
+
 impl HuffmanEncoder
 {
     private mtd makeCodes(input: const [..] u8)->{ width: u32, lastSymbol: u32 }
     {
         var counts: [256] u32
-        for byte in input
-        {
-            counts[byte] += 1
-        }
+        countLiterals(counts.buffer, input)
 
         var nodes: [511] u32
         var leaves     = 0_u32
@@ -82,8 +111,7 @@ impl HuffmanEncoder
             depths[node] = depths[parents[node]] + 1
         }
 
-        const MaxBits = 11_u32
-        const Slots   = 1_u32 << MaxBits
+        const Slots = 1_u32 << MaxBits
         var countsByLength: [MaxBits + 1] u32
         var width = 0_u32
         var used  = 0_u32
@@ -131,16 +159,21 @@ impl HuffmanEncoder
             return {width: 0, lastSymbol: 0}
         }
 
+        // Compute the first canonical code of each width.
+        var codes: [MaxBits + 1] u32
         var slot = 0_u32
-        for bitsInCode in 1 to width
+        for index in width
         {
-            let bits  = width + 1 - bitsInCode
-            let shift = bitsInCode - 1
-            for symbol in lastSymbol + 1 where .lengths[symbol] == bits
-            {
-                .codes[symbol] = cast(u16, slot >> shift)
-                slot += 1_u32 << shift
-            }
+            let bits = width - index
+            codes[bits] = slot >> index
+            slot        += countsByLength[bits] << index
+        }
+
+        for symbol in lastSymbol + 1 where .lengths[symbol]
+        {
+            let bits = .lengths[symbol]
+            .entries[symbol] = cast(u16, codes[bits] | (cast(u32, bits) << MaxBits))
+            codes[bits]      += 1
         }
 
         return {width: width, lastSymbol: lastSymbol}
@@ -236,10 +269,22 @@ impl HuffmanEncoder
     private mtd writeStream(input: const [..] u8)
     {
         var writer: ReverseWriter
-        for reverseIndex in input.count
+        var cursor = input.count
+        while cursor >= 2
         {
-            let symbol = input[input.count - 1 - reverseIndex]
-            writer.write(&.encoded, .codes[symbol], .lengths[symbol])
+            cursor -= 2
+            let first      = cast(u32, .entries[input[cursor + 1]])
+            let second     = cast(u32, .entries[input[cursor]])
+            let firstWidth = first >> MaxBits
+            let pairWidth  = firstWidth + (second >> MaxBits)
+            let pair       = (first & CodeMask) | ((second & CodeMask) << firstWidth)
+            writer.write(&.encoded, pair, pairWidth)
+        }
+
+        if cursor
+        {
+            let entry = .entries[input[0]]
+            writer.write(&.encoded, entry & CodeMask, entry >> MaxBits)
         }
 
         writer.finish(&.encoded)

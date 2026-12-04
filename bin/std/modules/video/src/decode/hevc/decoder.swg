@@ -76,10 +76,11 @@ struct DpbReference
 #[Swag.NoCopy]
 struct Decoder
 {
-    sps:           [16] Sps
-    pps:           [64] Pps
-    activeSps:     const *Sps?
-    activePps:     const *Pps?
+    sps:            [16] Sps
+    pps:            [64] Pps
+    activeSps:      const *Sps?
+    activePps:      const *Pps?
+    renewablePpsId: u32 = Swag.U32.Max
 
     dpb:            [MaxDpbFrames] Frame
     current:        *Frame?
@@ -103,6 +104,9 @@ struct Decoder
     dependentState: CabacState
 
     allowWavefrontWorkers = true
+    monochromeStillOnly: bool     // HEIF items accept monochrome as an independently coded still.
+    lumaOnly: bool     // An independently coded opacity item only needs its luma samples.
+    allowIdentityMatrix: bool     // The HEIF output can interpret GBR planes without YCbCr conversion.
 
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  [*] Decoder?
@@ -150,13 +154,13 @@ struct Decoder
     coefficientRows:      [32] u32     // Significant coefficient rows, one bitset per column.
     coefficientColumns:   u32          // Columns that contain at least one significant coefficient.
     residual:             [32 * 32] s32
-    predSamples:          [64 * 67] u16      // Also holds the chroma intermediate and its filter taps.
+    predSamples:          [64 * 67] u16        // Also holds the chroma intermediate and its filter taps.
     predBuffer:           [2, 64 * 64] s16     // Intermediate inter prediction, one per list.
     transformMatrix:      [32 * 32] s16
     transformMatrixReady: bool
 
     // Slice-scoped decoding state.
-    splitChromaModes: [3] u8                 // Modes of the remaining intra PUs at the CU root.
+    splitChromaModes: [3] u8     // Modes of the remaining intra PUs at the CU root.
     qpYPred:          s32
     sliceAddrRs:      u32
     currentQp:        s32
@@ -235,6 +239,12 @@ impl Decoder
     // Adds a newly started picture to the lane's decoded-picture buffer.
     mtd holdReference(frame: *Frame, marking: FrameMarking) fail
     {
+        // An access point with NoRaslOutputFlag clears the old references, clause 8.3.2.
+        if frame.noRaslOutput
+        {
+            .releaseReferenceState()
+        }
+
         if .referenceCount >= MaxDpbFrames
         {
             fail InvalidFormatError{"HEVC decoded picture buffer holds too many pictures"}
@@ -270,7 +280,7 @@ impl Decoder
             // The identifier sits after the profile structure, so the set is parsed into a
             // scratch value and only stored once its identifier is known.
             var parsed: Sps
-            try parsed.read(&reader)
+            try parsed.read(&reader, allowIdentityMatrix: .allowIdentityMatrix)
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)
@@ -301,7 +311,23 @@ impl Decoder
             var restart: BitReader
             restart.init(.rbsp.toSlice())
             discard restart.ue()
-            try .pps[identifier].read(&restart, &.sps[sequenceId])
+            if .renewablePpsId == Swag.U32.Max
+            {
+                try .pps[identifier].read(&restart, &.sps[sequenceId])
+                return
+            }
+
+            if identifier != .renewablePpsId
+            {
+                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
+            }
+
+            // Conditional PPS fields must start from their defaults. The set still has the
+            // same address, so activation also needs to rebuild the derived geometry.
+            var parsed: Pps
+            try parsed.read(&restart, &.sps[sequenceId])
+            .pps[identifier] = parsed
+            .activePps       = null
         }
     }
 
@@ -785,6 +811,7 @@ impl Decoder
             fail InvalidFormatError{"HEVC predicted slice has no reference picture available"}
         }
 
+        let monochrome = not .activeSps!.chromaArrayType
         for list in (header.sliceType == SliceTypeB ? 2_u32 : 1_u32)
         {
             let needed = Math.max(header.numRefIdx[list], totalCurr)
@@ -852,6 +879,11 @@ impl Decoder
                 if not frame
                 {
                     fail InvalidFormatError{"HEVC slice refers to a picture that was never decoded"}
+                }
+
+                if (not frame.chromaWidth) != monochrome
+                {
+                    fail UnsupportedFormatError{"HEVC reference picture has different color components"}
                 }
 
                 .refList.frames[list, index]   = frame

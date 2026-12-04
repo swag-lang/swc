@@ -44,13 +44,13 @@ internal func outputFormat(planes: const [..] OutputPlane)->PixelFormat fail
     fail UnsupportedFormatError{"JPEG 2000 needs one to four display components"}
 }
 
-private struct OutputScale
+internal struct OutputScale
 {
     midpoint:         s64
     range, targetMax: u32
 }
 
-private impl OutputScale
+internal impl OutputScale
 {
     #[Swag.Inline]
     mtd const packed(sample: s64)->u32
@@ -62,7 +62,7 @@ private impl OutputScale
     }
 
     #[Swag.Inline]
-    mtd const packedReal(sample: f32)->u32 fail
+    mtd const roundedReal(sample: f32)->s64 fail
     {
         if not Math.isFinite(sample)
         {
@@ -80,11 +80,17 @@ private impl OutputScale
             rounded += 1
         }
 
-        return .packed(rounded)
+        return rounded
+    }
+
+    #[Swag.Inline]
+    mtd const packedReal(sample: f32)->u32 fail
+    {
+        return .packed(try .roundedReal(sample))
     }
 }
 
-private func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u64, plane: const *OutputPlane, scale: OutputScale) fail
+internal func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u64, plane: const *OutputPlane, scale: OutputScale) fail
 {
     var pixel = target
     if let samples = plane.samples53
@@ -99,7 +105,17 @@ private func(T) writePlaneRow(target: [*] T, start: u64, width: u32, stride: u64
     else
     {
         let row = (unwrap plane.samples97).buffer + start
-        for x in width
+        var prefix: u32
+        #static if T == u8
+        {
+            if stride == 1 and scale.range == 255
+            {
+                prefix = try writePackedGray8(target, row, width)
+                pixel  += prefix
+            }
+        }
+
+        for x in prefix until width
         {
             pixel[0] = cast(T, try scale.packedReal(row[x]))
             pixel    += stride
@@ -112,8 +128,8 @@ private func writeRctRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] s3
     using Math.Simd
 
     let batchColumns = width & ~15_u32
-    let limit         = splat(0x2000_0000_s32)
-    let bias          = splat(128_s32)
+    let limit        = splat(0x2000_0000_s32)
+    let bias         = splat(128_s32)
     for block in batchColumns / 16
     {
         let x = block * 16
@@ -176,7 +192,7 @@ private func(T) writeRctRow(target: [*] T, start: u64, width: u32, planes: const
 }
 
 #[Swag.Inline]
-private func roundIct8(samples: Math.Simd.F32x4)->Math.Simd.S32x4 fail
+internal func roundCentered8(samples: Math.Simd.F32x4)->Math.Simd.S32x4 fail
 {
     using Math.Simd
     let bits     = cast #bit(U32x4, samples)
@@ -193,7 +209,24 @@ private func roundIct8(samples: Math.Simd.F32x4)->Math.Simd.S32x4 fail
     return nearest - splat(0x4B40_0000_s32 - 128)
 }
 
-private func writeIctRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] f32)->u32 fail
+private func writePackedGray8(target: [*] u8, samples: const [*] f32, width: u32)->u32 fail
+{
+    using Math.Simd
+    let vectorColumns = width & ~15_u32
+    for block in vectorColumns / 16
+    {
+        let x      = block * 16
+        let first  = try roundCentered8(load(samples + x))
+        let second = try roundCentered8(load(samples + x + 4))
+        let third  = try roundCentered8(load(samples + x + 8))
+        let fourth = try roundCentered8(load(samples + x + 12))
+        store(target + x, packUnsigned(packSigned(first, second), packSigned(third, fourth)))
+    }
+
+    return vectorColumns
+}
+
+private func(const Channels: u32) writeIct8(target: [*] u8, width: u32, luma, cb, cr: const [*] f32, fourth: const [*] f32? = null)->u32 fail
 {
     using Math.Simd
 
@@ -201,41 +234,59 @@ private func writeIctRgb8(target: [*] u8, width: u32, luma, cb, cr: const [*] f3
     for block in vectorColumns / 16
     {
         let x = block * 16
-        var red, green, blue: [4] S32x4
+        var red, green, blue, last: [4] S32x4
         for group in 4
         {
             let at = x + group * 4
             let y  = load(luma + at)
             let u  = load(cb + at)
             let v  = load(cr + at)
-            red[group]   = try roundIct8(Math.mulAdd(v, splat(1.402_f32), y))
-            green[group] = try roundIct8(Math.mulAdd(v, splat(-0.71414_f32), Math.mulAdd(u, splat(-0.34413_f32), y)))
-            blue[group]  = try roundIct8(Math.mulAdd(u, splat(1.772_f32), y))
+            red[group]   = try roundCentered8(Math.mulAdd(v, splat(1.402_f32), y))
+            green[group] = try roundCentered8(Math.mulAdd(v, splat(-0.71414_f32), Math.mulAdd(u, splat(-0.34413_f32), y)))
+            blue[group]  = try roundCentered8(Math.mulAdd(u, splat(1.772_f32), y))
+            #static if Channels == 4
+            {
+                last[group] = try roundCentered8(load((unwrap fourth) + at))
+            }
         }
 
-        PackedPixel.storeTriplets16(target + x * 3,
-                                    packUnsigned(packSigned(red[0], red[1]), packSigned(red[2], red[3])),
-                                    packUnsigned(packSigned(green[0], green[1]), packSigned(green[2], green[3])),
-                                    packUnsigned(packSigned(blue[0], blue[1]), packSigned(blue[2], blue[3])))
+        let redBytes   = packUnsigned(packSigned(red[0], red[1]), packSigned(red[2], red[3]))
+        let greenBytes = packUnsigned(packSigned(green[0], green[1]), packSigned(green[2], green[3]))
+        let blueBytes  = packUnsigned(packSigned(blue[0], blue[1]), packSigned(blue[2], blue[3]))
+        #static if Channels == 4
+        {
+            let lastBytes = packUnsigned(packSigned(last[0], last[1]), packSigned(last[2], last[3]))
+            PackedPixel.storeQuads16(target + x * 4, redBytes, greenBytes, blueBytes, lastBytes)
+        }
+        else
+        {
+            PackedPixel.storeTriplets16(target + x * 3, redBytes, greenBytes, blueBytes)
+        }
     }
 
     return vectorColumns
 }
 
-private func(T) writeIctRow(target: [*] T, start: u64, width: u32, planes: const [..] OutputPlane, scales: const [..] OutputScale) fail
+private func(T) writeIctRow(target: [*] T, start: u64, width: u32, planes: const [..] OutputPlane, scales: const [..] OutputScale)->u32 fail
 {
     let luma = (unwrap planes[0].samples97).buffer + start
     let cb   = (unwrap planes[1].samples97).buffer + start
     let cr   = (unwrap planes[2].samples97).buffer + start
-    var vectorColumns: u32
+    var vectorColumns, fourthColumns: u32
     #static if T == u8
     {
-        if planes.count == 3 and
-           scales[0].range == 255 and
-           scales[1].range == 255 and
-           scales[2].range == 255
+        if scales[0].range == 255 and scales[1].range == 255 and scales[2].range == 255
         {
-            vectorColumns = try writeIctRgb8(target, width, luma, cb, cr)
+            if planes.count == 3
+            {
+                vectorColumns = try writeIct8!{3}(target, width, luma, cb, cr)
+            }
+            else if planes.count == 4 and scales[3].range == 255 and planes[3].samples97
+            {
+                let last = (unwrap planes[3].samples97).buffer + start
+                vectorColumns = try writeIct8!{4}(target, width, luma, cb, cr, last)
+                fourthColumns = vectorColumns
+            }
         }
     }
 
@@ -250,6 +301,8 @@ private func(T) writeIctRow(target: [*] T, start: u64, width: u32, planes: const
         pixel[2] = cast(T, try scales[2].packedReal(Math.mulAdd(u, 1.772_f32, y)))
         pixel    += planes.count
     }
+
+    return fourthColumns
 }
 
 private func(T) writeTile(image: *Image, planes: const [..] OutputPlane, transform: OutputTransform, left, top, width, height: u32) fail
@@ -276,8 +329,14 @@ private func(T) writeTile(image: *Image, planes: const [..] OutputPlane, transfo
         case .Reversible: writeRctRow!{T}(target, start, width, planes, scales)
             firstChannel = 3
 
-        case .Irreversible: try writeIctRow!{T}(target, start, width, planes, scales)
-            firstChannel = 3
+        case .Irreversible: let packedFourth = try writeIctRow!{T}(target, start, width, planes, scales)
+            if planes.count == 4 and packedFourth < width
+            {
+                let remaining = target + cast(u64, packedFourth) * 4 + 3
+                try writePlaneRow!{T}(remaining, start + packedFourth, width - packedFourth, 4, &planes[3], scales[3])
+            }
+
+            continue
         }
 
         for channel in firstChannel until planes.count

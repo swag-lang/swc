@@ -275,6 +275,120 @@ namespace Scc
     expect File.delete(path)
 }
 
+// Every bucket of a large header contributes to its size, checksum, and metadata.
+#test
+{
+    func propertyByte(index, offset: u64)->u8
+    {
+        return cast(u8, (index + (index >> 8) * 3 + offset * 7 + (offset >> 8) * 11) & 0xFF)
+    }
+
+    func addProperty(manifest: *Scc.Manifest, index, length: u64)
+    {
+        var property: Scc.Property
+        property.name       = Format.toString("test.property.%", index)
+        property.value.kind = .Bytes
+        property.value.bytesValue.resize(length)
+        for &byte, offset in property.value.bytesValue
+        {
+            byte[] = propertyByte(index, offset)
+        }
+
+        manifest.properties.add(#move property)
+    }
+
+    const PropertyCount    = 257_u64
+    const PropertyBytes    = 256_u64
+    const GrowthBytes      = 16 * 1024 + 17_u64
+    const ChunkAlignment   = 4096_u32
+    const HeaderSizeOffset = 16_u64
+    const Payloads         = ["preview", "notes", "", "revision payload"]
+    let path = CoreTests.makeFilesystemTestPath("core_scc_header_buckets.tmp")
+    defer discard catch File.delete(path)
+
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("1468fea9-14c3-462b-b0c0-6cc9152b2939"))
+    let identity = sccTestId("8133da51-3efc-42ad-a851-c89a61588f79")
+    let manifest = writer.manifest()
+    for index in PropertyCount
+    {
+        addProperty(manifest, index, PropertyBytes)
+    }
+
+    var chunkIds: Array!{Guid128}
+    for payload, index in Payloads[until 3]
+    {
+        let alignment = index ? ChunkAlignment : 8_u32
+        chunkIds.add(expect writer.addChunk(payload, {alignment: alignment}))
+    }
+
+    var previousSize, previousFirst, previousEmpty: u64
+    for generation in [1_u64, 2]
+    {
+        let name = generation == 1 ? "Large header" : "Large header with one more chunk"
+        manifest.name = name
+        writer.setIdentity(identity, generation)
+        if generation == 2
+        {
+            addProperty(manifest, PropertyCount, GrowthBytes)
+            chunkIds.add(expect writer.addChunk(Payloads[3], {}))
+        }
+
+        expect writer.saveAtomic(path)
+        let bytes = expect File.readAllBytes(path)
+        let wire  = bytes.toSlice()
+        Swag.require(wire.count >= Scc.PrefixSize)
+        var prefix = ByteSource.openMemory(wire)
+        expect prefix.seek(HeaderSizeOffset)
+        let headerSize = expect prefix.readLittleEndian!{u64}()
+        let headerCrc  = expect prefix.readLittleEndian!{u32}()
+        Swag.require(headerSize > 64 * 1024 and headerSize <= wire.count - Scc.PrefixSize)
+        Swag.require(headerSize > previousSize + 16 * 1024)
+        previousSize = headerSize
+        let headerEnd = Scc.PrefixSize + headerSize
+        Swag.require(headerCrc == Hash.Crc32.compute(wire[Scc.PrefixSize until headerEnd]))
+
+        var reader: Scc.Reader
+        expect reader.initialize(path)
+        defer reader.close()
+        Swag.require(reader.id() == identity and reader.generation() == generation)
+        let propertyCount = PropertyCount + generation - 1
+        Swag.require(reader.manifest().name == name and reader.manifest().properties.count == propertyCount)
+        for index in [0_u64, PropertyCount / 2, propertyCount - 1]
+        {
+            let property = &reader.manifest().properties[index]
+            let length   = index < PropertyCount ? PropertyBytes : GrowthBytes
+            Swag.require(property.name == Format.toString("test.property.%", index))
+            Swag.require(property.value.kind == .Bytes and property.value.bytesValue.count == length)
+            for byte, offset in property.value.bytesValue
+            {
+                Swag.require(byte == propertyByte(index, offset))
+            }
+        }
+
+        Swag.require(reader.chunks().count == chunkIds.count)
+        let first = reader.findChunk(chunkIds[0])!.offset
+        let empty = reader.findChunk(chunkIds[2])!.offset
+        Swag.require(first > previousFirst and empty > previousEmpty)
+        previousFirst = first
+        previousEmpty = empty
+
+        var offset = headerEnd
+        for id, index in chunkIds
+        {
+            let alignment = (index == 1 or index == 2) ? cast(u64, ChunkAlignment) : 8_u64
+            offset = (offset + alignment - 1) & ~(alignment - 1)
+            let info = unwrap reader.findChunk(id)
+            Swag.require(info.offset == offset and info.storedSize == Payloads[index].count)
+            let payload = expect reader.readChunk(id)
+            Swag.require(Slice.equals(payload.toSlice(), Payloads[index]))
+            offset += info.storedSize
+        }
+
+        Swag.require(wire.count == offset)
+    }
+}
+
 // Empty containers remain valid and closing a reader releases the Windows file lock.
 #test
 {
@@ -468,6 +582,98 @@ namespace Scc
     let decoded      = expect reader.readChunk(payload)
     let decodedEmpty = expect reader.readChunk(empty)
     Swag.require(Slice.equals(decoded.toSlice(), Payload) and decodedEmpty.isEmpty())
+}
+
+// Payload batches keep their exact bytes when an aligned gap ends a partial batch.
+#test
+{
+    func fillPayload(payload: *Array!{u8}, index: u64)
+    {
+        payload.resize(1 + (index * 13 + index / 4) % 193)
+        for &value, offset in payload[]
+        {
+            value[] = cast(u8, (index * 29 + offset * 17 + (offset >> 3)) & 0xFF)
+        }
+    }
+
+    const GapIndex       = 2 * 64 + 5_u64
+    const EmptyIndex     = GapIndex + 3
+    const GapAlignment   = 64 * 1024_u32
+    const EmptyAlignment = 2 * GapAlignment
+    let path = CoreTests.makeFilesystemTestPath("core_scc_payload_batches.tmp")
+    defer discard catch File.delete(path)
+
+    let identity = sccTestId("50d1c5e1-46a9-4d55-a143-3db7ef48cda8")
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("f388c90e-c044-4a63-a5fc-bbe68b760c5d"))
+    var ids:     Array!{Guid128}
+    var payload: Array!{u8}
+    for index in EmptyIndex
+    {
+        fillPayload(&payload, index)
+        let alignment = index == GapIndex ? GapAlignment : 1_u32
+        ids.add(expect writer.addChunk(payload.toSlice(), {alignment: alignment}))
+    }
+
+    ids.add(expect writer.addChunk("", {alignment: EmptyAlignment}))
+    for generation in [1_u64, 2]
+    {
+        if generation == 2
+        {
+            // The previous final hole now has another payload beyond it.
+            fillPayload(&payload, ids.count)
+            ids.add(expect writer.addChunk(payload.toSlice(), {alignment: 1}))
+        }
+
+        writer.setIdentity(identity, generation)
+        expect writer.saveAtomic(path)
+        let bytes = expect File.readAllBytes(path)
+        let wire  = bytes.toSlice()
+        var reader: Scc.Reader
+        expect reader.initialize(path)
+        defer reader.close()
+        Swag.require(reader.id() == identity and reader.generation() == generation)
+        Swag.require(reader.chunks().count == ids.count)
+
+        let first = unwrap reader.findChunk(ids[0])
+        var end   = first.offset
+        for id, index in ids
+        {
+            if index == GapIndex or index == EmptyIndex
+            {
+                let alignment = cast(u64, index == GapIndex ? GapAlignment : EmptyAlignment)
+                let aligned   = (end + alignment - 1) & ~(alignment - 1)
+                Swag.require(aligned > end and aligned <= wire.count)
+                for byte in wire[end until aligned]
+                {
+                    Swag.require(byte == 0)
+                }
+
+                end = aligned
+            }
+
+            if index == EmptyIndex
+            {
+                payload.clear()
+            }
+            else
+            {
+                fillPayload(&payload, index)
+            }
+
+            let info = unwrap reader.findChunk(id)
+            let crc  = Hash.Crc32.compute(payload.toSlice())
+            Swag.require(info.offset == end and
+                         info.storedSize == payload.count and
+                         info.decodedSize == payload.count)
+            Swag.require(info.storedChecksum == crc and info.decodedChecksum == crc)
+            let decoded = expect reader.readChunk(id)
+            Swag.require(Slice.equals(decoded.toSlice(), payload.toSlice()))
+            end += payload.count
+        }
+
+        Swag.require(wire.count == end)
+    }
 }
 
 // A writer cannot replace an existing file with a header that its Reader rejects.

@@ -398,3 +398,43 @@ using Core
         Swag.require(byte == images[1].pixels[index])
     }
 }
+
+// Equal crossings cancel, touching spans join, and stencil rows clear the full width.
+#test
+{
+    const Width = 8
+    var scratch: ScanScratch
+    let solid = scratch.startRows(1)
+    for &line in solid
+    {
+        line.crossings.add(Crossing{0, 1})
+        line.crossings.add(Crossing{Width, -1})
+    }
+
+    let full = scratch.resolveRow(solid, 0, Width, true, true)
+    Swag.require(full.first == 0 and
+                 full.end == Width and
+                 full.values[0] == VerticalSamples and
+                 full.values[Width - 1] == VerticalSamples)
+
+    let rows = scratch.startRows(1)
+    rows[0].crossings.add([Crossing{6, -1}, Crossing{4, 1}, Crossing{1, 1}, Crossing{4, -1}])
+    rows[1].crossings.add([Crossing{2, -1}, Crossing{5.5, -1}, Crossing{1.5, 1}, Crossing{4.5, 1}])
+    rows[2].crossings.add([Crossing{4, 1}, Crossing{4, -1}])
+    rows[3].crossings.add([Crossing{2, 1}, Crossing{3, -1}])
+    const Expected: [Width] f32 = [0, 1.5, 2, 1, 1.5, 1.5, 0, 0]
+
+    let stencil = scratch.resolveRow(rows, 0, Width, true, true)
+    Swag.require(stencil.first == 0 and stencil.end == Width)
+    for value, x in Expected
+    {
+        Swag.require(stencil.values[x] == value)
+    }
+
+    let clipped = scratch.resolveRow(rows, 0, Width, true, false, sortedRows: true)
+    Swag.require(clipped.first == 1 and clipped.end == 6)
+    for x in clipped.first until clipped.end
+    {
+        Swag.require(clipped.values[x] == Expected[x])
+    }
+}

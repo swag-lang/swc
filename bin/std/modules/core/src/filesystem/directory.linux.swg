@@ -188,7 +188,7 @@ internal func enumerateFilePathsNative(dirName: string)->Array!{String} fail
     let opened = try openDir(dirName)
     defer discard Linux.closedir(opened)
     let descriptor = try dirDescriptor(opened, dirName)
-    var prefix = String.from(dirName)
+    var prefix     = String.from(dirName)
     if not Path.isDirectorySeparator(prefix.back())
     {
         prefix += Path.DirectorySeparator

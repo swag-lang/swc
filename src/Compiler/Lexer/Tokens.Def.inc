@@ -380,6 +380,7 @@ SWC_TOKEN_DEF(IntrinsicVecClmul, "Swag.vecCarrylessMul", TokenIdKindE::Intrinsic
 SWC_TOKEN_DEF(IntrinsicVecClmul2XorPair, "Swag.vecCarrylessMul2XorPair", TokenIdKindE::Intrinsic | TokenIdKindE::ArgumentStorageOnly)
 SWC_TOKEN_DEF(IntrinsicVecClmul2XorQuad, "Swag.vecCarrylessMul2XorQuad", TokenIdKindE::Intrinsic | TokenIdKindE::ArgumentStorageOnly)
 SWC_TOKEN_DEF(IntrinsicVecCarrylessProductSum16, "Swag.vecCarrylessProductSum16", TokenIdKindE::Intrinsic | TokenIdKindE::ArgumentStorageOnly)
+SWC_TOKEN_DEF(IntrinsicVecWeightedByteSums, "Swag.vecWeightedByteSums", TokenIdKindE::Intrinsic | TokenIdKindE::ArgumentStorageOnly)
 SWC_TOKEN_DEF(IntrinsicVecSha1Schedule1, "Swag.vecSha1Schedule1", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecSha1Schedule2, "Swag.vecSha1Schedule2", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecSha1NextE, "Swag.vecSha1NextE", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
@@ -412,6 +413,7 @@ SWC_TOKEN_DEF(IntrinsicVecSelect, "Swag.vecSelect", TokenIdKindE::Intrinsic | To
 SWC_TOKEN_DEF(IntrinsicVecMask, "Swag.vecMask", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecAny, "Swag.vecAny", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 SWC_TOKEN_DEF(IntrinsicVecAll, "Swag.vecAll", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
+SWC_TOKEN_DEF(IntrinsicVecRotateRight, "Swag.vecRotateRight", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
 
 // NATIVE TYPES
 

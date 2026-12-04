@@ -1,0 +1,75 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Errors
+
+const SeparateWidth  = 48_s32
+const SeparateHeight = 32_s32
+const SeparatePlane  = cast(u64, SeparateWidth * SeparateHeight)
+const SeparateFrame  = 3 * SeparatePlane
+const SeparateCount  = 4_u64
+const SeparateInput  = "jm19-separate-planes-idr-cavlc.h264"
+const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
+
+// JM codes each of these IDR pictures as three independent full-size slices.
+#test
+{
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
+    Swag.setWorkerCount(4)
+
+    var reader        = expect Reader.open(videoFixturePath(SeparateInput))
+    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", SeparateGolden)
+    let expected      = expect File.readAllBytes(referencePath.toString())
+    Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
+    Swag.require(reader.hasPlanarFrames() and reader.frameCount() == SeparateCount)
+    Swag.require(expected.count == SeparateCount * SeparateFrame)
+
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 2, 3, 0, 3, 1]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        Swag.require(reader.syncFrameAt(rank) == rank)
+        Swag.require(picture.isValid() and picture.chromaShift == 0)
+        Swag.require(picture.luma.count == SeparatePlane and
+                     picture.chromaB.count == SeparatePlane and
+                     picture.chromaR.count == SeparatePlane)
+        let source = expected.storage() + rank * SeparateFrame
+        Swag.require(Memory.compare(picture.luma.storage(), source, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaB.storage(), source + SeparatePlane, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaR.storage(), source + 2 * SeparatePlane, SeparatePlane) == 0)
+    }
+}
+
+// End the stream after the second full plane of its first IDR picture.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath(SeparateInput))
+    var source = ByteSource.openMemory(bytes.toSlice())
+    var scanner: AnnexBScanner
+    expect scanner.open(&source)
+
+    var sliceCount = 0_u32
+    var unit: AnnexBNal
+    while expect scanner.next(&source, &unit)
+    {
+        expect source.seek(unit.payload)
+        let nal = expect source.readByte()
+        if (nal & 31) == 5
+        {
+            sliceCount += 1
+            if sliceCount == 3
+            {
+                break
+            }
+        }
+    }
+
+    Swag.require(sliceCount == 3)
+    var reader = expect Reader.openMemory("incomplete-planes.h264", bytes.toSlice()[until unit.start])
+    var picture:  PlanarFrame
+    var rejected: Swag.Error
+    discard catch reader.decodeFramePlanesInto(&picture, 0) as rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+    Swag.require(not picture.isValid())
+}

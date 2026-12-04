@@ -1075,6 +1075,28 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     Swag.require(source.pixelColor(0, 0) == Color.fromRgb(34, 79, 212))
 }
 
+// Removing a texture can move the last entry. Each surviving handle keeps its pixels.
+#test
+{
+    let red    = Image.create(1, 1, .RGBA8, [255_u8, 0, 0, 255])
+    let green  = Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
+    let blue   = Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255])
+    var cpu:      RenderCpu
+    let renderer: IRenderer = &cpu
+    var first  = cpu.addBorrowedImage(&red)
+    let second = cpu.addBorrowedImage(&green)
+    let third  = cpu.addBorrowedImage(&blue)
+    renderer.removeTexture(&first)
+    let fourth = cpu.addBorrowedImage(&red)
+
+    let secondPixels = renderer.readTexturePixels(second, .RGBA8)
+    let thirdPixels  = renderer.readTexturePixels(third, .RGBA8)
+    let fourthPixels = renderer.readTexturePixels(fourth, .RGBA8)
+    Swag.require(Slice.equals(secondPixels.toSlice(), green.pixels.toSlice()))
+    Swag.require(Slice.equals(thirdPixels.toSlice(), blue.pixels.toSlice()))
+    Swag.require(Slice.equals(fourthPixels.toSlice(), red.pixels.toSlice()))
+}
+
 // The grayscale downscaler keeps the same quantized RGB interpolation.
 #test
 {
@@ -1122,9 +1144,62 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     let image    = Image.create(3, 2, .BGRA8, Samples)
     let x        = cast(Math.Simd.F32x4, [-0.5_f32, 0.375, 1.5, 2.5])
     let y        = cast(Math.Simd.F32x4, [0.25_f32, 0.875, 0.0, 1.5])
-    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.stenciledTextureGroup(&image, x, y))
+    let actual   = cast #bit(Math.Simd.U32x4, RenderCpu.sampleBilinearTexels4(&image, x, y))
     let expected = cast(Math.Simd.U32x4, [0x2E201008, 0x2E311F26, 0xB63A4985, 0xCD6D4EDC])
     Swag.require(Math.Simd.allTrue(actual == expected))
+}
+
+// Wide RGB-only blend spans keep the same texel and compositing rounding as narrow spans.
+#test
+{
+    const Pixels = [255_u8, 131, 43, 0, 79, 45, 205, 127, 198, 158, 36, 255,
+                    31, 206, 210, 0, 90, 43, 89, 46, 156, 71, 240, 218]
+    let source     = Image.create(3, 2, .RGBA8, Pixels)
+    let background = Color.fromArgb(231_u8, 140, 70, 193)
+    var cpu: RenderCpu
+    cpu.begin(47, 29)
+    let renderer: IRenderer = &cpu
+    var texture = cpu.addBorrowedImage(&source)
+    defer renderer.removeTexture(&texture)
+    defer renderer.end()
+
+    for mode in [BlendingMode.Multiply, .Screen, .Hue, .Saturation, .Color, .Luminosity]
+    {
+        var images: [2] Image
+        for index in images.count
+        {
+            var painter = Painter.createScanline(&cpu)
+            painter.begin()
+            painter.setColorMaskFull()
+            painter.clear(background)
+            painter.setColorMaskColor()
+            painter.setAntialiased(false)
+            painter.setInterpolationMode(.Linear)
+            painter.setBlendingMode(mode)
+            let placement = Math.Rectangle{0.375, 0.25, 45.75, 27.125}
+            if index == 0
+            {
+                painter.drawTexture(placement, texture)
+            }
+            else
+            {
+                for x in 47
+                {
+                    painter.pushClippingRect({cast(f32, x), 0, 1, 29})
+                    painter.drawTexture(placement, texture)
+                    painter.popClippingRect()
+                }
+            }
+
+            painter.end()
+            expect renderer.draw(&painter)
+            images[index] = cpu.surfaceImage()
+        }
+
+        Swag.require(Slice.equals(images[0].pixels.toSlice(), images[1].pixels.toSlice()))
+        Swag.require(images[0].pixelColor(1, 10) == background)
+        Swag.require(images[0].pixelColor(31, 10).a == background.a)
+    }
 }
 
 // A linearly sampled texture multiplies its source alpha by stencil coverage.

@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, monochrome, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless transform bypass.
+//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
 //! Role: This file owns normative in-loop edge filtering.
 //
 
@@ -376,6 +376,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
         // A 4:4:4 colour plane carries the same edges as luma and is filtered as luma is, with
         // the strengths of the luma edge and the quantizer of the plane.
+        if sps.chromaArrayType == 0
+        {
+            continue
+        }
+
         if sps.is444()
         {
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
@@ -521,6 +526,11 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
             }
         }
 
+        if sps.chromaArrayType == 0
+        {
+            continue
+        }
+
         if sps.is444()
         {
             let qpcQ    = chromaQpAt(dec, mbX, mbY)
@@ -629,7 +639,10 @@ private func(const Vertical: bool) filterChroma422Edge(dec: *Decoder, frame: *Fr
         }
         else
         {
-            if strengths.bs[0] < 4 and strengths.bs[1] < 4 and strengths.bs[2] < 4 and strengths.bs[3] < 4
+            if strengths.bs[0] < 4 and
+               strengths.bs[1] < 4 and
+               strengths.bs[2] < 4 and
+               strengths.bs[3] < 4
             {
                 filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
             }

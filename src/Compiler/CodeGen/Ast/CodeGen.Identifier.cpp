@@ -221,6 +221,9 @@ namespace
             return MicroOpBits::B64;
 
         const TypeInfo& typeInfo = codeGen.typeMgr().get(typeRef);
+        const TypeInfo& resolved = typeInfo.unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+        if (resolved.isSimd() && resolved.sizeOf(codeGen.ctx()) == 32)
+            return MicroOpBits::B256;
         return CodeGenTypeHelpers::copyBits(typeInfo);
     }
 

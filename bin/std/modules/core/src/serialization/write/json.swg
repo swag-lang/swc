@@ -57,70 +57,96 @@ impl Json
             return
         }
 
-        for .indent * .options.indentLevel
+        const Spaces = "                                                                "
+        let blanks = cast(const [..] u8, Spaces)
+        var left   = cast(u64, .indent) * .options.indentLevel
+        while left
         {
-            .output.addNative(' '_u8)
+            let count = Math.min(left, blanks.count)
+            .output.addBytes(blanks[until count], contiguous: false)
+            left -= count
+        }
+    }
+
+    private mtd writeEscape(byte: u8)
+    {
+        const Hex = "0123456789ABCDEF"
+        switch byte
+        {
+        case '"':
+            .output.addBytes("\\\"")
+
+        case '\\':
+            .output.addBytes("\\\\")
+
+        case '\b':
+            .output.addBytes("\\b")
+
+        case '\f':
+            .output.addBytes("\\f")
+
+        case '\n':
+            .output.addBytes("\\n")
+
+        case '\r':
+            .output.addBytes("\\r")
+
+        case '\t':
+            .output.addBytes("\\t")
+
+        default:
+            .output.addBytes("\\u00")
+            .output.addNative(Hex[byte >> 4])
+            .output.addNative(Hex[byte & 0x0F])
         }
     }
 
     internal mtd writeString(value: string?)
     {
-        const Hex = "0123456789ABCDEF"
-
         .output.addNative('"'_u8)
         if value
         {
-            var bytes = cast(const [..] u8, value)
+            let bytes = cast(const [..] u8, value)
             if not Utf8.isValid(bytes)
             {
                 .invalidUtf8 = true
             }
 
-            while bytes.count
+            const VectorSize = #sizeof(Simd.U8x16)
+            var start, offset: u64
+            while bytes.count - offset >= VectorSize
             {
-                let plain = jsonPlainByteCount(bytes)
-                if plain
+                let block   = Simd.load(bytes.buffer + offset)
+                var special = jsonEscapeMask(block)
+                while special
                 {
-                    .output.addBytes(bytes[until plain], contiguous: false)
+                    let index = offset + Math.trailingZeros(special)
+                    if start < index
+                    {
+                        .output.addBytes(bytes[start until index], contiguous: false)
+                    }
+
+                    .writeEscape(bytes[index])
+                    start   = index + 1
+                    special &= special - 1
                 }
 
-                if plain == bytes.count
-                {
-                    break
-                }
-
-                let c = bytes[plain]
-                switch c
-                {
-                case '"':
-                    .output.addBytes("\\\"")
-
-                case '\\':
-                    .output.addBytes("\\\\")
-
-                case '\b':
-                    .output.addBytes("\\b")
-
-                case '\f':
-                    .output.addBytes("\\f")
-
-                case '\n':
-                    .output.addBytes("\\n")
-
-                case '\r':
-                    .output.addBytes("\\r")
-
-                case '\t':
-                    .output.addBytes("\\t")
-
-                default:
-                    .output.addBytes("\\u00")
-                    .output.addNative(Hex[c >> 4])
-                    .output.addNative(Hex[c & 0x0F])
-                }
-
-                bytes = bytes[plain + 1 until bytes.count]
+                offset += VectorSize
             }
+
+            while offset < bytes.count
+            {
+                if jsonNeedsEscape(bytes[offset])
+                {
+                    .output.addBytes(bytes[start until offset], contiguous: false)
+                    .writeEscape(bytes[offset])
+                    start = offset + 1
+                }
+
+                offset += 1
+            }
+
+            .output.addBytes(bytes[start until bytes.count], contiguous: false)
         }
 
         .output.addNative('"'_u8)
@@ -148,52 +174,39 @@ impl Json
         }
     }
 
-    private mtd(NT) writeIntegerSequence(data: const [*] NT, count: u64)
+    private mtd(NT) writeLiteralSequence(data: const [*] NT, count: u64, separator: const [..] u8)
     {
-        var block:  [1024] u8
-        var digits: [20] u8
-        let end    = cast([*] u8, &digits[0]) + digits.count
-        var length = 0_u64
-        for index in count
+        if separator.count
         {
-            if block.count - length < digits.count + 1
-            {
-                .output.addBytes(block[until length], contiguous: false)
-                length = 0
-            }
-
-            if index
-            {
-                block[length] = ','
-                length        += 1
-            }
-
-            let start = encodeInteger(end, data[index])
-            let size  = cast(u64, end - start)
-            Memory.copy(&block[length], start, size)
-            length += size
+            appendPrimitiveSequence(.output, data, count, separator)
         }
-
-        if length
+        else
         {
-            .output.addBytes(block[until length], contiguous: false)
+            appendPrimitiveSequence(.output, data, count, ','_u8)
         }
     }
 
-    private mtd(NT) writeFloatSequence(data: const [*] NT, count: u64)
+    private mtd(NT) writeFloatSequence(data: const [*] NT, count: u64, separator: const [..] u8)
     {
         for index in count
         {
             if index
             {
-                .output.addNative(','_u8)
+                if separator.count
+                {
+                    .output.addBytes(separator, contiguous: false)
+                }
+                else
+                {
+                    .output.addNative(','_u8)
+                }
             }
 
             .writeNative(data[index])
         }
     }
 
-    private mtd tryWriteNumericSequence(type: typeinfo?, data: const *void, count: u64)->bool
+    private mtd tryWritePrimitiveSequence(type: typeinfo?, data: const *void, count: u64, separator: const [..] u8)->bool
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let candidate   = dynamicType orelse type
@@ -217,17 +230,18 @@ impl Json
 
         switch nativeType.nativeKind
         {
-        case .S8:  .writeIntegerSequence(cast(const [*] s8, source), count)
-        case .S16: .writeIntegerSequence(cast(const [*] s16, source), count)
-        case .S32: .writeIntegerSequence(cast(const [*] s32, source), count)
-        case .S64: .writeIntegerSequence(cast(const [*] s64, source), count)
-        case .U8:  .writeIntegerSequence(source, count)
-        case .U16: .writeIntegerSequence(cast(const [*] u16, source), count)
-        case .U32: .writeIntegerSequence(cast(const [*] u32, source), count)
-        case .U64: .writeIntegerSequence(cast(const [*] u64, source), count)
-        case .F32: .writeFloatSequence(cast(const [*] f32, source), count)
-        case .F64: .writeFloatSequence(cast(const [*] f64, source), count)
-        default:   return false
+        case .Bool: .writeLiteralSequence(cast(const [*] bool, source), count, separator)
+        case .S8:   .writeLiteralSequence(cast(const [*] s8, source), count, separator)
+        case .S16:  .writeLiteralSequence(cast(const [*] s16, source), count, separator)
+        case .S32:  .writeLiteralSequence(cast(const [*] s32, source), count, separator)
+        case .S64:  .writeLiteralSequence(cast(const [*] s64, source), count, separator)
+        case .U8:   .writeLiteralSequence(source, count, separator)
+        case .U16:  .writeLiteralSequence(cast(const [*] u16, source), count, separator)
+        case .U32:  .writeLiteralSequence(cast(const [*] u32, source), count, separator)
+        case .U64:  .writeLiteralSequence(cast(const [*] u64, source), count, separator)
+        case .F32:  .writeFloatSequence(cast(const [*] f32, source), count, separator)
+        case .F64:  .writeFloatSequence(cast(const [*] f64, source), count, separator)
+        default:    return false
         }
 
         return true
@@ -246,13 +260,38 @@ impl Json
             .writeIndent()
         }
 
-        if not .options.saveBlanks and data and .tryWriteNumericSequence(type, data, count)
+        if not data
         {
-            .lastSeekValue = .output.position()
-            return true
+            return false
         }
 
-        return false
+        var handled: bool
+        if .options.saveBlanks
+        {
+            const MaxBatchedIndent = 128
+            let columns = cast(u64, .indent) * .options.indentLevel
+            if columns > MaxBatchedIndent
+            {
+                return false
+            }
+
+            var separator: [MaxBatchedIndent + 2] u8
+            separator[0] = ','
+            separator[1] = '\n'
+            Memory.set(cast([*] u8, &separator[0]) + 2, ' ', columns)
+            handled = .tryWritePrimitiveSequence(type, data, count, separator[until columns + 2])
+        }
+        else
+        {
+            handled = .tryWritePrimitiveSequence(type, data, count, cast(const [..] u8, ""))
+        }
+
+        if handled and count
+        {
+            .lastSeekValue = .output.position()
+        }
+
+        return handled
     }
 
     // Ends a JSON array.
@@ -347,19 +386,6 @@ impl Json
         }
 
         .writeIndent()
-    }
-
-    private func(NT) encodeInteger(end: [*] u8, value: NT)->[*] u8
-    {
-        #static if NT == s8 or NT == s16 or NT == s32 or NT == s64
-        {
-            let signed = cast(s64, value)
-            return writeDecimal(end, decimalMagnitude(signed), signed < 0)
-        }
-        else
-        {
-            return writeDecimal(end, cast(u64, value), false)
-        }
     }
 
     private mtd writeInteger(value: s64) => appendDecimal(.output, value)

@@ -8,14 +8,14 @@ func embroideryFixture(stitches, colors: const [..] u8, custom = false)->Array!{
 {
     var result: #returntype
     let pecOffset = custom ? 102_u64 : 8_u64
-    let block = pecOffset + 512
+    let block     = pecOffset + 512
     result.resize(block + 16)
     let target = result.storage()
     if custom
     {
         Memory.copy(target, "#PES0060".buffer, 8)
         target[8]  = cast(u8, pecOffset)
-        target[88] = 1  // One PES 6 custom thread.
+        target[88] = 1     // One PES 6 custom thread.
         target[91] = 0x24
         target[92] = 0x8B
         target[93] = 0xCF
@@ -46,7 +46,8 @@ func embroideryFixture(stitches, colors: const [..] u8, custom = false)->Array!{
 #test
 {
     let bytes = embroideryFixture([0x90_u8, 4, 0x90, 1, 0, 0, 125, 0,
-                                   0xFE, 0xB0, 2, 0xA0, 2, 0xA0, 3, 0, 0, 0, 2, 0xFF], [5_u8, 2])
+                                   0xFE, 0xB0, 2, 0xA0, 2, 0xA0, 3, 0, 0, 0, 2, 0xFF],
+                                  [5_u8, 2])
     let image = expect Image.decode("pattern.pec", bytes.toSlice())
     Swag.require(image.width == 6 and image.height == 8 and image.pixelFormat == .RGBA8)
     Swag.require(image.alphaMode == .Straight and image.byteCount == 192)

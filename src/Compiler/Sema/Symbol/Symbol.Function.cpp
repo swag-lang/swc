@@ -973,6 +973,28 @@ bool SymbolFunction::hasPossiblyWrittenParamField(size_t paramIndex, std::string
     return hasBorrowSummaryField(writtenParamFields_, paramIndex, fieldName) || (attrs && hasBorrowSummaryField(attrs->writesParamFields, paramIndex, fieldName));
 }
 
+bool SymbolFunction::hasFreedGlobal(const SymbolVariable& global) const noexcept
+{
+    return std::ranges::find(freedGlobals_, &global) != freedGlobals_.end();
+}
+
+void SymbolFunction::addFreedGlobal(const SymbolVariable& global)
+{
+    if (!hasFreedGlobal(global))
+        freedGlobals_.push_back(&global);
+}
+
+bool SymbolFunction::hasWrittenGlobal(const SymbolVariable& global) const noexcept
+{
+    return std::ranges::find(writtenGlobals_, &global) != writtenGlobals_.end();
+}
+
+void SymbolFunction::addWrittenGlobal(const SymbolVariable& global)
+{
+    if (!hasWrittenGlobal(global))
+        writtenGlobals_.push_back(&global);
+}
+
 bool SymbolFunction::hasCompleteParamFieldWriteSummary() const noexcept
 {
     const AttributeList* attrs = attributesIfAny();

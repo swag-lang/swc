@@ -970,6 +970,107 @@ private func shortDecimal(s: const [..] u8, numberFormat: NumberFormatInfo)->{ v
     return {value, true}
 }
 
+// Parses a complete ASCII decimal whose mantissa fits in one word.
+private func shortScientific(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f: f64, ok: bool }
+{
+    let unmatched: #returntype = {0, false}
+    if s.count > 32 or
+       numberFormat.decimalSeparator != '.' or
+       numberFormat.negativeSign != '-' or
+       numberFormat.positiveSign != '+'
+    {
+        return unmatched
+    }
+
+    let negative  = s[0] == '-'
+    var position  = negative or s[0] == '+' ? 1_u64 : 0_u64
+    var mantissa  = 0_u64
+    var digits    = 0_u64
+    var pointSeen = false
+    var exponent  = 0_s64
+    while position < s.count
+    {
+        let c = s[position]
+        if c == '.' and not pointSeen
+        {
+            pointSeen = true
+            position  += 1
+            continue
+        }
+
+        if not Latin1.isDigit(c)
+        {
+            break
+        }
+
+        if digits == 19
+        {
+            return unmatched
+        }
+
+        mantissa = mantissa * 10 + cast(u64, c - '0')
+        digits   += 1
+        position += 1
+        if pointSeen
+        {
+            exponent -= 1
+        }
+    }
+
+    if not digits
+    {
+        return unmatched
+    }
+
+    if position < s.count
+    {
+        if s[position] != 'e' and s[position] != 'E'
+        {
+            return unmatched
+        }
+
+        position += 1
+        let negativeExponent = position < s.count and s[position] == '-'
+        if position < s.count and (negativeExponent or s[position] == '+')
+        {
+            position += 1
+        }
+
+        if position == s.count
+        {
+            return unmatched
+        }
+
+        var magnitude = 0_s64
+        while position < s.count
+        {
+            let c = s[position]
+            if not Latin1.isDigit(c)
+            {
+                return unmatched
+            }
+
+            magnitude = magnitude * 10 + (c - '0')
+            if magnitude > 400
+            {
+                return unmatched
+            }
+
+            position += 1
+        }
+
+        exponent += negativeExponent ? -magnitude : magnitude
+    }
+
+    let exactValue = exact(negative, mantissa, exponent)
+    if exactValue.ok
+    {
+        return exactValue
+    }
+
+    return eiselLemire64(negative, mantissa, exponent)
+}
+
 // Parses a floating-point number using the supplied separators and signs.
 public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
 {
@@ -983,6 +1084,12 @@ public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f6
     if decimal.ok
     {
         return {value: decimal.value, eat: cast(u32, s.count), ovf: false}
+    }
+
+    let scientific = shortScientific(s, numberFormat)
+    if scientific.ok
+    {
+        return {value: scientific.f, eat: cast(u32, s.count), ovf: false}
     }
 
     // Special values, infinity, nan
@@ -1027,8 +1134,85 @@ public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f6
 
     // Slow fallback.
     read.trunc = read.bigtrunc
-    let {b, overflow: ovf} = read.floatBits()
+    let {b, overflow: ovf} = read.floatBits!{f64}()
     result.ovf   = ovf
     result.value = cast #bit (f64, b)
     return result
+}
+
+private func roundF32Midpoint(source: const [..] u8, numberFormat: NumberFormatInfo)->f32 fail
+{
+    var decimal: Decimal
+    discard try decimal.readF64(source, numberFormat)
+    decimal.trunc = decimal.bigtrunc
+    return cast #bit (f32, cast(u32, decimal.floatBits!{f32}().b))
+}
+
+// Resolves binary32 midpoints with the original decimal digits, where a binary64 round can lose the deciding bit.
+#[Swag.Inline]
+internal func roundF32(value: f64, source: const [..] u8, length: u32, numberFormat: NumberFormatInfo)->f32 fail
+{
+    const MinNormalExponent = Swag.F32.Bias + 1
+    const MinHalfExponent   = MinNormalExponent - Swag.F32.MantBits - 1
+    const F64ImplicitBit    = 1_u64 << Swag.F64.MantBits
+    const NormalHalfBit     = 1_u64 << (Swag.F64.MantBits - Swag.F32.MantBits - 1)
+    const MinNormalF64Bits  = cast #bit (u64, cast(f64, Swag.F32.MinNormal))
+    let bits = cast #bit (u64, value)
+    let low  = bits & (2 * NormalHalfBit - 1)
+    if low == NormalHalfBit
+    {
+        return try roundF32Midpoint(source[until length], numberFormat)
+    }
+
+    // Subnormal binary32 values discard more bits than normals. Their midpoint lies on a
+    // higher bit of the binary64 mantissa, leaving the low bits clear.
+    let magnitude = bits & cast(u64, Swag.S64.Max)
+    if not low and magnitude < MinNormalF64Bits
+    {
+        let exponent = cast(s64, (magnitude >> Swag.F64.MantBits)) + Swag.F64.Bias
+        if exponent >= MinHalfExponent
+        {
+            let half     = NormalHalfBit << (MinNormalExponent - exponent)
+            let mantissa = (bits & (F64ImplicitBit - 1)) | F64ImplicitBit
+            if (mantissa & (2 * half - 1)) == half
+            {
+                return try roundF32Midpoint(source[until length], numberFormat)
+            }
+        }
+    }
+
+    #[Swag.Safety(.NaN, false)]
+    return cast(f32, value)
+}
+
+// Reports overflow when a finite invariant decimal rounds to infinity in binary32.
+#[Swag.Inline]
+internal func roundF32WithOverflow(value: f64, source: const [..] u8, length: u32, overflow: *bool)->f32 fail
+{
+    const MaxF32Bits       = cast #bit(u64, cast(f64, Swag.F32.Max))
+    const HalfUlp          = 1_u64 << (Swag.F64.MantBits - Swag.F32.MantBits - 1)
+    const OverflowMidpoint = MaxF32Bits + HalfUlp
+    const InfinityBits     = cast #bit(u64, Swag.F64.Inf)
+    let absValueBits = cast #bit(u64, value) & cast(u64, Swag.S64.Max)
+    overflow[] = false
+    if absValueBits > MaxF32Bits and absValueBits < InfinityBits
+    {
+        if absValueBits < OverflowMidpoint
+        {
+            return value < 0 ? -Swag.F32.Max : Swag.F32.Max
+        }
+
+        if absValueBits > OverflowMidpoint
+        {
+            overflow[] = true
+            return value < 0 ? Swag.F32.NegInf : Swag.F32.Inf
+        }
+
+        // Binary64 can land on the midpoint even when the original decimal lies below it.
+        let rounded = try roundF32Midpoint(source[until length], {})
+        overflow[] = not Math.isFinite(rounded)
+        return rounded
+    }
+
+    return try roundF32(value, source, length, {})
 }

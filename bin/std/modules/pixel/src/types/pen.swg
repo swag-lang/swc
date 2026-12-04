@@ -98,11 +98,14 @@ struct Pen
         outlineSize:  f32       // Width of the border painted outside the stroke, in pixels; 0 paints none.
         outlineColor: Color     // Paint of that border.
 
-        dashStyle:      DashStyle    = None      // Active dash sequence.
-        dashBlankScale: f32          = 1.0       // Multiplier applied to blank dash lengths.
-        begCapStyle:    LineCapStyle = Round     // Cap at the beginning of the path.
-        endCapStyle:    LineCapStyle = Round     // Cap at the end of the path.
-        joinStyle:      JoinStyle    = Miter     // Join between consecutive segments.
+        dashStyle: DashStyle = None     // Active dash sequence.
+        // Fits gaps to the path and applies its separate endpoint caps. Fixed open
+        // patterns use dash caps where the painted runs begin or end.
+        dashFitPerimeter: bool         = true
+        dashBlankScale:   f32          = 1.0       // Multiplier applied to blank dash lengths.
+        begCapStyle:      LineCapStyle = Round     // Cap at the beginning of the path.
+        endCapStyle:      LineCapStyle = Round     // Cap at the end of the path.
+        joinStyle:        JoinStyle    = Miter     // Join between consecutive segments.
     }
 }
 

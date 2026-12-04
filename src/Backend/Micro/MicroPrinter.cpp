@@ -94,6 +94,8 @@ namespace
                 return "64";
             case MicroOpBits::B128:
                 return "128";
+            case MicroOpBits::B256:
+                return "256";
         }
 
         SWC_UNREACHABLE();
@@ -229,6 +231,10 @@ namespace
                 return "vec.shl32";
             case MicroOp::VecShiftRight32:
                 return "vec.shr32";
+            case MicroOp::VecRotateRight32:
+                return "vec.ror32";
+            case MicroOp::VecRotateRight64:
+                return "vec.ror64";
             case MicroOp::VecShuffleLow16:
                 return "vec.shufflelo16";
             case MicroOp::VecShuffleHigh16:
@@ -357,6 +363,16 @@ namespace
                 return "vec.unpackhi64";
             case MicroOp::VecPermB:
                 return "vec.permb";
+            case MicroOp::VecPermD32:
+                return "vec.permd32";
+            case MicroOp::VecPermute128:
+                return "vec.permi128";
+            case MicroOp::VecBlend32:
+                return "vec.blendd32";
+            case MicroOp::VecBroadcast32:
+                return "vec.broadcast32";
+            case MicroOp::VecBroadcast64:
+                return "vec.broadcast64";
             case MicroOp::VecBlendVB:
                 return "vec.blendvb";
             case MicroOp::VecMultiplyAddF32:
@@ -1141,6 +1157,16 @@ namespace
                                    tagInstructionToken(inst.op == MicroInstrOpcode::VecClmulXorQuad ? "vclmulxor4x128" : "vclmulxor2x128"),
                                    regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder),
                                    regName(ops[2].reg, regPrintMode, encoder), ops[3].valueU64, ops[4].valueU64);
+            case MicroInstrOpcode::VecClmulXorQuadRun:
+                return std::format("{} [{}], [{}], {}, {}",
+                                   tagInstructionToken("vclmulxor4x128run"),
+                                   regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder),
+                                   regName(ops[2].reg, regPrintMode, encoder), ops[3].valueU64);
+            case MicroInstrOpcode::VecWeightedByteSums:
+                return std::format("{} [{}], [{}], {}",
+                                   tagInstructionToken("vweightedbytesums"),
+                                   regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder),
+                                   regName(ops[2].reg, regPrintMode, encoder));
             case MicroInstrOpcode::VecCarrylessProductSum16:
                 return std::format("{} [{}], [{}], [{}]",
                                    tagInstructionToken("vclmulsum16x128"),
@@ -1917,6 +1943,8 @@ Utf8 MicroPrinter::format(const TaskContext& ctx, const MicroStorage& instructio
                 out += std::format("{}, {}", ops[3].valueU64, ops[4].valueU64);
                 break;
 
+            case MicroInstrOpcode::VecWeightedByteSums:
+            case MicroInstrOpcode::VecClmulXorQuadRun:
             case MicroInstrOpcode::VecCarrylessProductSum16:
                 for (uint8_t operandIndex = 0; operandIndex < 3; ++operandIndex)
                 {
@@ -1924,6 +1952,8 @@ Utf8 MicroPrinter::format(const TaskContext& ctx, const MicroStorage& instructio
                         out += ", ";
                     appendRegister(out, ops[operandIndex].reg, regPrintMode, encoder);
                 }
+                if (inst.op == MicroInstrOpcode::VecClmulXorQuadRun)
+                    out += std::format(", {}", ops[3].valueU64);
                 break;
 
             case MicroInstrOpcode::JumpReg:

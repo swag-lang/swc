@@ -1083,9 +1083,10 @@ namespace
 
         const TypeInfo& laneType = codeGen.typeMgr().get(vecType.payloadSimdLaneTypeRef());
 
-        const MicroReg lhsReg  = CodeGenVectorHelpers::loadVectorOperand(codeGen, codeGen.payload(node.nodeLeftRef));
-        const MicroReg rhsReg  = CodeGenVectorHelpers::loadVectorOperand(codeGen, codeGen.payload(node.nodeRightRef));
-        const MicroReg maskReg = CodeGenVectorHelpers::emitCompare(codeGen, tokId, lhsReg, rhsReg, laneType);
+        const MicroReg    lhsReg     = CodeGenVectorHelpers::loadVectorOperand(codeGen, codeGen.payload(node.nodeLeftRef));
+        const MicroReg    rhsReg     = CodeGenVectorHelpers::loadVectorOperand(codeGen, codeGen.payload(node.nodeRightRef));
+        const MicroOpBits vectorBits = CodeGenTypeHelpers::scalarStoreBits(vecType, codeGen.ctx());
+        const MicroReg    maskReg    = CodeGenVectorHelpers::emitCompare(codeGen, tokId, lhsReg, rhsReg, laneType, vectorBits);
 
         CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
         resultPayload.reg                 = maskReg;

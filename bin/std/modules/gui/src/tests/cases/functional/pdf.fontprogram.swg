@@ -100,22 +100,59 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     let text     = "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
     var document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, text), objects.toSlice()).toSlice())
     var page     = document.pages[0]
-    let image    = expect page.render()
+    for scale in [1_s32, 8]
+    {
+        let image = expect page.render({scale: cast(f32, scale)})
+        for glyph in 2
+        {
+            let top = 20 + 24 * cast(s32, glyph)
+            var ink: u32
+            for y in top * scale until (top + 24) * scale
+            {
+                for x in 40 * scale until 64 * scale where image.pixelColor(x, y).r < 128
+                {
+                    ink += 1
+                }
+            }
+
+            Swag.require(ink > cast(u32, 30 * scale * scale))
+            Swag.require(image.pixelColor(49 * scale, (top + 9) * scale).r == 255)
+        }
+    }
+}
+
+// Large horizontal glyphs keep their holes and the authored advance at high zoom.
+#test
+{
+    const FontBytes = #include("../../../theme/inter-regular.ttf")
+    const Scale     = 12
+    var objects: Array!{u8}
+    addObject(&objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
+    addObject(&objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
+    addStreamObject(&objects, 7, "", FontBytes)
+
+    let text     = "BT /F0 24 Tf 1 0 0 1 20 36 Tm (OO) Tj ET"
+    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, text), objects.toSlice(), "[0 0 100 80]")
+    let document = expect Document.decode(source.toSlice())
+    var page     = document.pages[0]
+    let image    = expect page.render({scale: Scale})
     for glyph in 2
     {
-        let top = 20 + 24 * cast(s32, glyph)
+        let left = 20 + 24 * cast(s32, glyph)
         var ink: u32
-        for y in top until top + 24
+        for y in 22 * Scale until 44 * Scale
         {
-            for x in 40 until 64 where image.pixelColor(x, y).r < 128
+            for x in left * Scale until (left + 24) * Scale where image.pixelColor(x, y).r < 128
             {
                 ink += 1
             }
         }
 
-        Swag.require(ink > 30)
-        Swag.require(image.pixelColor(49, top + 9).r == 255)
+        Swag.require(ink > 30 * Scale * Scale)
+        Swag.require(image.pixelColor((left + 9) * Scale, 35 * Scale).r == 255)
     }
+
+    Swag.require(image.pixelColor(42 * Scale, 35 * Scale).r == 255)
 }
 
 // Saving decoded CID text retains its character mapping, outlines and advances.
@@ -188,7 +225,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     Swag.require(Slice.equals(before.pixels.toSlice(), loaded.pixels.toSlice()))
 }
 
-// A rotated substitute run keeps its baseline, declared spacing and open counters.
+// Quarter-turn and upside-down substitutes keep their baselines, spacing and open counters.
 #test
 {
     const FontBytes = #include("../../../theme/inter-regular.ttf")
@@ -198,41 +235,47 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 
     var objects: Array!{u8}
     addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] >>")
-    let content  = "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
-    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
-    let document = expect Document.decode(source.toSlice())
-    var page     = document.pages[0]
-    let image    = expect page.render({scale: 2, fallbackFontFile: fontPath.toString()})
-
-    for glyph in 2
+    for upsideDown in [false, true]
     {
-        let top        = 40 + 48 * cast(s32, glyph)
-        var ink: u32
-        var hasCounter = false
-        for y in top until top + 48
-        {
-            var state: u32
-            for x in 80 until 128
-            {
-                let value = image.pixelColor(x, y).r
-                if value < 96
-                {
-                    ink += 1
-                    if state == 2
-                    {
-                        hasCounter = true
-                    }
+        let content = upsideDown ? "BT /F0 24 Tf -1 0 0 -1 80 80 Tm (OO) Tj ET" :
+                      "BT /F0 24 Tf 0 -1 1 0 40 80 Tm (OO) Tj ET"
+        let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice())
+        let document = expect Document.decode(source.toSlice())
+        var page     = document.pages[0]
+        let image    = expect page.render({scale: 2, fallbackFontFile: fontPath.toString()})
 
-                    state = 1
-                }
-                else if state == 1 and value == 255
+        for glyph in 2
+        {
+            let distance   = 48 * cast(s32, glyph)
+            var ink: u32
+            var hasCounter = false
+            for row in 48
+            {
+                var state: u32
+                for column in 48
                 {
-                    state = 2
+                    let x     = upsideDown ? 112 - distance + row : 80 + column
+                    let y     = upsideDown ? 40 + column : 40 + distance + row
+                    let value = image.pixelColor(cast(s32, x), cast(s32, y)).r
+                    if value < 96
+                    {
+                        ink += 1
+                        if state == 2
+                        {
+                            hasCounter = true
+                        }
+
+                        state = 1
+                    }
+                    else if state == 1 and value == 255
+                    {
+                        state = 2
+                    }
                 }
             }
-        }
 
-        Swag.require(ink > 120 and hasCounter)
+            Swag.require(ink > 120 and hasCounter)
+        }
     }
 }
 

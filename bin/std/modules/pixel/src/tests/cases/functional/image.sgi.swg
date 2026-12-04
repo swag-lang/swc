@@ -42,14 +42,17 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: const [..] u
     }
 
     let probe = expect Image.decode("planes.sgi", bytes.toSlice(), DecodeOptions{decodePixels: false})
-    Swag.require(probe.width == 2 and probe.height == 2 and probe.pixelFormat == .RGB8 and probe.pixels.count == 0)
+    Swag.require(probe.width == 2 and
+                 probe.height == 2 and
+                 probe.pixelFormat == .RGB8 and
+                 probe.pixels.count == 0)
 }
 
 // Indexed scanline addresses can be in a different order than their logical rows.
 #test
 {
     var bytes = sgiHeader(3, 2, 1, 1, 1, 16)
-    const Top: [3] u8 = [3, 200, 0]
+    const Top:    [3] u8 = [3, 200, 0]
     const Bottom: [5] u8 = [0x83, 11, 22, 33, 0]
     addSgiRow(&bytes, 1, 2, Top)
     addSgiRow(&bytes, 0, 2, Bottom)
@@ -134,7 +137,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: const [..] u
 #test
 {
     const Counts: [15] u8 = [1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 31, 32, 63, 64, 127]
-    var row: Array!{u8}
+    var row:   Array!{u8}
     var width: u16
     for count, index in Counts
     {
@@ -142,6 +145,7 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: const [..] u
         row.add(count)
         row.add(cast(u8, 7 + index * 17))
     }
+
     row.add(0)
 
     var bytes = sgiHeader(width, 1, 1, 1, 1, 8)
@@ -156,6 +160,30 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: const [..] u
         {
             Swag.require(image.pixels[offset + x] == expected)
         }
+
         offset += count
     }
+}
+
+// A complete indexed row can end at its packet boundary, as in FFmpeg output.
+#test
+{
+    var rgb = sgiHeader(3, 2, 1, 1, 1, 16)
+    addSgiRow(&rgb, 0, 2, [3_u8, 177])
+    addSgiRow(&rgb, 1, 2, [0x83_u8, 31, 59, 173])
+    let gray = expect Image.decode("scanlines.bw", rgb.toSlice())
+    const Expected: [6] u8 = [177, 177, 177, 31, 59, 173]
+    Swag.require(Slice.equals(gray.pixels.toSlice(), Expected))
+
+    var words = sgiHeader(2, 1, 1, 2, 1, 8)
+    addSgiRow(&words, 0, 1, [0_u8, 2, 0xA1, 0xB2])
+    let decoded = expect Image.decode("words.sgi", words.toSlice())
+    let samples = cast(const [*] u16, decoded.pixels.storage())
+    Swag.require(samples[0] == 0xA1B2 and samples[1] == 0xA1B2)
+
+    var incomplete = sgiHeader(3, 1, 1, 1, 1, 8)
+    addSgiRow(&incomplete, 0, 1, [2_u8, 177])
+    var error: Swag.Error
+    discard catch Image.decode("short-row.sgi", incomplete.toSlice()) as error
+    Swag.require(error.value() is InvalidFormatError)
 }

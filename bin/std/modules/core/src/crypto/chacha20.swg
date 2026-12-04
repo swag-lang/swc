@@ -384,6 +384,196 @@ private func chacha20XorTailPairs(key, nonce, source: const [*] u8, destination:
     secureClear(Swag.makeSlice(&scratch, 1))
 }
 
+private alias ChaChaWide = #simd [8] u32
+private const ChaChaPackLowWords:  ChaChaWide = [0, 8, 1, 9, 4, 12, 5, 13]
+private const ChaChaPackHighWords: ChaChaWide = [2, 10, 3, 11, 6, 14, 7, 15]
+private const ChaChaPackLowPairs:  ChaChaWide = [0, 1, 8, 9, 4, 5, 12, 13]
+private const ChaChaPackHighPairs: ChaChaWide = [2, 3, 10, 11, 6, 7, 14, 15]
+
+#[Swag.Inline]
+private func chacha20PackWideWords(output: [*] ChaChaWide, first, second, third, fourth: ChaChaWide)
+{
+    let low01 = Swag.vecShuffle2(first, second, ChaChaPackLowWords)
+    let hi01  = Swag.vecShuffle2(first, second, ChaChaPackHighWords)
+    let low23 = Swag.vecShuffle2(third, fourth, ChaChaPackLowWords)
+    let hi23  = Swag.vecShuffle2(third, fourth, ChaChaPackHighWords)
+    output[0] = Swag.vecShuffle2(low01, low23, ChaChaPackLowPairs)
+    output[1] = Swag.vecShuffle2(low01, low23, ChaChaPackHighPairs)
+    output[2] = Swag.vecShuffle2(hi01, hi23, ChaChaPackLowPairs)
+    output[3] = Swag.vecShuffle2(hi01, hi23, ChaChaPackHighPairs)
+}
+
+#[Swag.Inline]
+private func chacha20XorWidePair(first, second: ChaChaWide, source: const [*] u8, destination: [*] u8)
+{
+    const Low:  ChaChaWide = [0, 1, 2, 3, 8, 9, 10, 11]
+    const High: ChaChaWide = [4, 5, 6, 7, 12, 13, 14, 15]
+    const UpperOffset      = 4 * ChaCha20BlockSize
+    cast([*] ChaChaWide, destination)[0] =
+        cast(const [*] ChaChaWide, source)[0] ^ Swag.vecShuffle2(first, second, Low)
+    cast([*] ChaChaWide, destination + UpperOffset)[0] =
+        cast(const [*] ChaChaWide, source + UpperOffset)[0] ^ Swag.vecShuffle2(first, second, High)
+}
+
+#[Swag.Inline]
+private func chacha20PackAndXorWideWords(firstRow: [*] ChaChaWide, source: const [*] u8, destination: [*] u8, first, second, third, fourth: ChaChaWide)
+{
+    const Step = ChaCha20BlockSize
+
+    let low01 = Swag.vecShuffle2(first, second, ChaChaPackLowWords)
+    let low23 = Swag.vecShuffle2(third, fourth, ChaChaPackLowWords)
+    chacha20XorWidePair(firstRow[0], Swag.vecShuffle2(low01, low23, ChaChaPackLowPairs), source, destination)
+    chacha20XorWidePair(firstRow[1], Swag.vecShuffle2(low01, low23, ChaChaPackHighPairs), source + Step, destination + Step)
+
+    let high01 = Swag.vecShuffle2(first, second, ChaChaPackHighWords)
+    let high23 = Swag.vecShuffle2(third, fourth, ChaChaPackHighWords)
+    chacha20XorWidePair(firstRow[2], Swag.vecShuffle2(high01, high23, ChaChaPackLowPairs), source + 2 * Step, destination + 2 * Step)
+    chacha20XorWidePair(firstRow[3], Swag.vecShuffle2(high01, high23, ChaChaPackHighPairs), source + 3 * Step, destination + 3 * Step)
+}
+
+#[Swag.Inline]
+private func(PackedRotate: bool, Count: u8) chacha20RotateWideLeft(value: ChaChaWide)->ChaChaWide
+{
+    #static if PackedRotate
+    {
+        return Swag.vecRotateRight(value, 32 - Count)
+    }
+    else
+    {
+        return Swag.rol(value, Count)
+    }
+}
+
+#[Swag.Inline]
+private func(PackedRotate: bool) chacha20WideQuarterRound(a, c: *ChaChaWide, b, d: [*] ChaChaWide)
+{
+    var wordB = b[0]
+    a[] += wordB
+    let firstD = chacha20RotateWideLeft!{PackedRotate, 16}(d[0] ^ a[])
+    c[]   += firstD
+    wordB = chacha20RotateWideLeft!{PackedRotate, 12}(wordB ^ c[])
+    a[]   += wordB
+    let secondD = chacha20RotateWideLeft!{PackedRotate, 8}(firstD ^ a[])
+    c[]  += secondD
+    b[0] = chacha20RotateWideLeft!{PackedRotate, 7}(wordB ^ c[])
+    d[0] = secondD
+}
+
+// Keep D in the caller's cleared scratch. The packed rotates leave enough
+// registers for B as well as A and C.
+#[Swag.NoInline]
+private func(PackedRotate: bool) chacha20XorEightChunks(seed, slots, stream: [*] ChaChaWide, source: const [*] u8, destination: [*] u8, firstCounter: u32, batches: u64)
+{
+    const Zero:    ChaChaWide = [0, 0, 0, 0, 0, 0, 0, 0]
+    const Offsets: ChaChaWide = [0, 1, 2, 3, 4, 5, 6, 7]
+    for batch in batches
+    {
+        seed[12] = (Zero + (firstCounter + cast(u32, batch * 8))) + Offsets
+        var a0 = seed[0]
+        var a1 = seed[1]
+        var a2 = seed[2]
+        var a3 = seed[3]
+        var c0 = seed[8]
+        var c1 = seed[9]
+        var c2 = seed[10]
+        var c3 = seed[11]
+        slots[0] = seed[12]
+        slots[1] = seed[13]
+        slots[2] = seed[14]
+        slots[3] = seed[15]
+
+        var b0, b1, b2, b3: ChaChaWide
+        var b0Slot = slots + 4
+        var b1Slot = slots + 5
+        var b2Slot = slots + 6
+        var b3Slot = slots + 7
+
+        #static if PackedRotate
+        {
+            b0Slot = cast([*] ChaChaWide, &b0)
+            b1Slot = cast([*] ChaChaWide, &b1)
+            b2Slot = cast([*] ChaChaWide, &b2)
+            b3Slot = cast([*] ChaChaWide, &b3)
+        }
+
+        b0Slot[0] = seed[4]
+        b1Slot[0] = seed[5]
+        b2Slot[0] = seed[6]
+        b3Slot[0] = seed[7]
+
+        for 10
+        {
+            chacha20WideQuarterRound!{PackedRotate}(&a0, &c0, b0Slot, slots)
+            chacha20WideQuarterRound!{PackedRotate}(&a1, &c1, b1Slot, slots + 1)
+            chacha20WideQuarterRound!{PackedRotate}(&a2, &c2, b2Slot, slots + 2)
+            chacha20WideQuarterRound!{PackedRotate}(&a3, &c3, b3Slot, slots + 3)
+
+            chacha20WideQuarterRound!{PackedRotate}(&a0, &c2, b1Slot, slots + 3)
+            chacha20WideQuarterRound!{PackedRotate}(&a1, &c3, b2Slot, slots)
+            chacha20WideQuarterRound!{PackedRotate}(&a2, &c0, b3Slot, slots + 1)
+            chacha20WideQuarterRound!{PackedRotate}(&a3, &c1, b0Slot, slots + 2)
+        }
+
+        let offset = batch * 8 * ChaCha20BlockSize
+        let input  = source + offset
+        let output = destination + offset
+        const RowSize = #sizeof(ChaChaWide)
+
+        // Retain one row while packing and xoring the next row.
+        chacha20PackWideWords(stream, a0 + seed[0], a1 + seed[1], a2 + seed[2], a3 + seed[3])
+        chacha20PackAndXorWideWords(stream, input, output, b0Slot[0] + seed[4], b1Slot[0] + seed[5], b2Slot[0] + seed[6], b3Slot[0] + seed[7])
+
+        chacha20PackWideWords(stream, c0 + seed[8], c1 + seed[9], c2 + seed[10], c3 + seed[11])
+        chacha20PackAndXorWideWords(stream,
+                                    input + RowSize,
+                                    output + RowSize,
+                                    slots[0] + seed[12],
+                                    slots[1] + seed[13],
+                                    slots[2] + seed[14],
+                                    slots[3] + seed[15])
+    }
+}
+
+#[Swag.NoInline]
+internal func chacha20XorWideBatches(key, nonce, source: const [*] u8, destination: [*] u8, firstCounter: u32, batches: u64, packedRotate: bool)
+{
+    const Zero: ChaChaWide = [0, 0, 0, 0, 0, 0, 0, 0]
+    const Constants        = [0x61707865_u32, 0x3320646E, 0x79622D32, 0x6B206574]
+    var scratch: struct
+    {
+        seed:   [16] ChaChaWide
+        slots:  [8] ChaChaWide
+        stream: [4] ChaChaWide
+    }
+    for word in 4
+    {
+        scratch.seed[word] = Zero + Constants[word]
+    }
+
+    for word in 8
+    {
+        scratch.seed[4 + word] = Zero + load32(key + word * 4)
+    }
+
+    for word in 3
+    {
+        scratch.seed[13 + word] = Zero + load32(nonce + word * 4)
+    }
+
+    if packedRotate
+    {
+        chacha20XorEightChunks!{true}(scratch.seed.buffer, scratch.slots.buffer, scratch.stream.buffer,
+                                      source, destination, firstCounter, batches)
+    }
+    else
+    {
+        chacha20XorEightChunks!{false}(scratch.seed.buffer, scratch.slots.buffer, scratch.stream.buffer,
+                                       source, destination, firstCounter, batches)
+    }
+
+    secureClear(Swag.makeSlice(&scratch, 1))
+}
+
 private func(Seal: bool) chacha20XorBatches(key, nonce: const [..] u8, counter: u32, source: const [*] u8, destination: [*] u8, count: u64, payloadSize = 0_u64, authKey: [*] u8? = null)
 {
     // Interleave arithmetic from four independent quarter rounds.
@@ -553,16 +743,60 @@ private func(Seal: bool) chacha20XorBatches(key, nonce: const [..] u8, counter: 
     secureClear(words)
 }
 
-// XORs `source` with the IETF ChaCha20 key stream into `destination`.
-//
-// The first block uses the key-stream counter `initialCounter`. Source and destination can be
-// the same slice; other overlapping ranges are not supported. Large inputs share the runtime
-// worker pool, and all output is complete before the call returns.
-//
-// Fails with [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes, `nonce` 12,
-// or `destination` as many bytes as `source`, and with [[Core.Errors.OverflowError]] when the
-// input needs more blocks than the counter range starting at `initialCounter` provides.
-func chacha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, initialCounter = 0_u32) fail
+private func chacha20XorWide(key, nonce, source: const [..] u8, destination: [..] u8, counterStart: u32)
+{
+    const WideBatchSize       = 8 * ChaCha20BlockSize
+    const WideBatchesPerChunk = 8
+    const MaxSerialBytes      = 32 * 1024
+    let packedRotate = Swag.hasCpuFeature(.PackedRotate)
+    let wideBatches  = source.count / WideBatchSize
+    let chunks       = (wideBatches + WideBatchesPerChunk - 1) / WideBatchesPerChunk
+    if wideBatches and (source.count <= MaxSerialBytes or Swag.workerCount() <= 1)
+    {
+        chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer, destination.buffer, counterStart, wideBatches, packedRotate)
+    }
+    else if wideBatches
+    {
+        parallel for |&key, &nonce, &source, &destination, counterStart, wideBatches, packedRotate| chunk in chunks
+        {
+            let first   = chunk * WideBatchesPerChunk
+            let count   = Math.min(wideBatches - first, WideBatchesPerChunk)
+            let start   = first * WideBatchSize
+            let counter = counterStart + cast(u32, (first * 8))
+            chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer + start, destination.buffer + start, counter, count, packedRotate)
+        }
+    }
+
+    const NarrowBatchSize = 4 * ChaCha20BlockSize
+    let wideBytes = wideBatches * WideBatchSize
+    let batches   = (source.count - wideBytes) / NarrowBatchSize
+    if batches
+    {
+        let counter = counterStart + cast(u32, (wideBatches * 8))
+        chacha20XorBatches!{false}(key, nonce, counter, source.buffer + wideBytes,
+                                   destination.buffer + wideBytes, batches)
+    }
+
+    let offset = wideBytes + batches * NarrowBatchSize
+
+    // The last legal counter need not have a successor when there is no tail.
+    if offset < source.count
+    {
+        let counter = counterStart + cast(u32, offset / ChaCha20BlockSize)
+        let length  = source.count - offset
+        if length > ChaCha20BlockSize
+        {
+            chacha20XorTailPairs(key.buffer, nonce.buffer, source.buffer + offset, destination.buffer + offset, length, counter)
+        }
+        else
+        {
+            chacha20XorTail(key.buffer, nonce.buffer, source.buffer + offset, destination.buffer + offset, length, counter)
+        }
+    }
+}
+
+#[Swag.Inline]
+internal func validateChaCha20Xor(key, nonce: const [..] u8, sourceSize, destinationSize: u64, initialCounter: u32) fail
 {
     if key.count != ChaCha20KeySize
     {
@@ -574,15 +808,38 @@ func chacha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, initia
         fail Errors.BadParameterError{"ChaCha20 needs a 12-byte nonce"}
     }
 
-    if source.count != destination.count
+    if sourceSize != destinationSize
     {
         fail Errors.BadParameterError{"ChaCha20 source and destination need the same length"}
     }
 
-    let blockCount = source.count ? ((source.count - 1) / ChaCha20BlockSize) + 1 : 0
+    let blockCount = sourceSize ? ((sourceSize - 1) / ChaCha20BlockSize) + 1 : 0
     if blockCount and blockCount - 1 > Swag.U32.Max - initialCounter
     {
         fail Errors.OverflowError{"ChaCha20 input exceeds the counter range"}
+    }
+}
+
+// XORs `source` with the IETF ChaCha20 key stream into `destination`.
+//
+// The first block uses the key-stream counter `initialCounter`. Source and destination can be
+// the same slice; other overlapping ranges are not supported. Large inputs share the runtime
+// worker pool, and all output is complete before the call returns.
+//
+// Fails with [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes, `nonce` 12,
+// or `destination` as many bytes as `source`, and with [[Core.Errors.OverflowError]] when the
+// input needs more blocks than the counter range starting at `initialCounter` provides.
+func chacha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, initialCounter = 0_u32) fail
+{
+    try validateChaCha20Xor(key, nonce, source.count, destination.count, initialCounter)
+
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        if source.count >= 8 * ChaCha20BlockSize
+        {
+            chacha20XorWide(key, nonce, source, destination, initialCounter)
+            return
+        }
     }
 
     const BatchesPerChunk = 16

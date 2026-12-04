@@ -22,17 +22,17 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
     let largeBytes = expect large.encodeToBytes("large.jpg")
 
     const FirstDirectory = 8_u32
-    const NextDirectory = FirstDirectory + 2 + 4 * 12 + 4
-    const ThumbOffset = NextDirectory + 2 + 2 * 12 + 4
+    const NextDirectory  = FirstDirectory + 2 + 4 * 12 + 4
+    const ThumbOffset    = NextDirectory + 2 + 2 * 12 + 4
     let largeOffset = ThumbOffset + cast(u32, thumbBytes.count)
     var bytes: Array!{u8}
-    var writer = ByteStream.openWrite(&bytes)
+    var writer      = ByteStream.openWrite(&bytes)
     writer.writeLittleEndian(0x4949_u16)
     writer.writeLittleEndian(42_u16)
     writer.writeLittleEndian(FirstDirectory)
     writer.writeLittleEndian(4_u16)
-    writeDngField(&writer, 274, 3, 1, 6)                // Orientation
-    writeDngField(&writer, 513, 4, 1, hasThumbnail ? ThumbOffset : 0)      // JPEGInterchangeFormat
+    writeDngField(&writer, 274, 3, 1, 6)     // Orientation
+    writeDngField(&writer, 513, 4, 1, hasThumbnail ? ThumbOffset : 0)     // JPEGInterchangeFormat
     writeDngField(&writer, 514, 4, 1, hasThumbnail ? cast(u32, thumbBytes.count) : 0)
     writeDngField(&writer, 50706, 1, 4, 0x00000401)     // DNGVersion 1.4.0.0
     writer.writeLittleEndian(NextDirectory)
@@ -134,7 +134,8 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
         entered.signal()
         discard try release.waitFor(5_s)
         return 1
-    }, &host.root)
+    },
+               &host.root)
     Swag.require(expect entered.waitFor(5_s))
 
     let retired = load.retire()

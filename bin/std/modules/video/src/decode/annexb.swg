@@ -26,16 +26,16 @@ struct AnnexBScanner
 
 impl AnnexBScanner
 {
-    mtd open(source: *ByteSource) fail
+    mtd open(source: *ByteSource, start = 0_u64) fail
     {
-        try source.seek(0)
+        try source.seek(start)
         let boundary = try .findBoundary(source)
-        if not boundary.hasCode or boundary.end != 0
+        if not boundary.hasCode or boundary.end != start
         {
             fail InvalidFormatError{"Annex B stream has no leading start code"}
         }
 
-        .start   = 0
+        .start   = start
         .payload = source.position()
         .hasNext = true
     }

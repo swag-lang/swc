@@ -593,6 +593,26 @@ namespace
         return Result::Continue;
     }
 
+    void collectStructLifecycle(SupportingCollector& collector, const SymbolStruct& owner)
+    {
+        if (owner.isGenericRoot() || owner.isGenericInstance())
+            return;
+
+        for (const SymbolFunction* function : {owner.opDrop(), owner.opPostCopy(), owner.opPostMove()})
+        {
+            if (function && function->supportsPublicApiForeignExport())
+                addSupportingSymbol(collector, *function);
+        }
+    }
+
+    bool isSupportingLifecycle(const SymbolFunction& function)
+    {
+        if (!function.supportsPublicApiForeignExport())
+            return false;
+        const SymbolStruct* owner = function.ownerStruct();
+        return owner && !owner->isPublic() && (owner->opDrop() == &function || owner->opPostCopy() == &function || owner->opPostMove() == &function);
+    }
+
     // The signature, fields and targets of a published helper name types the interface has to carry.
     void collectTypeDependencies(SupportingCollector& collector, const Symbol& symbol)
     {
@@ -633,6 +653,7 @@ namespace ModuleApiExport
             SWC_RESULT(collectInternalFieldDependencies(collector, root));
         }
 
+        const bool nativeLibrary = Runtime::backendKindIsLibrary(ctx.compiler().buildCfg().backendKind);
         while (!collector.pending.empty())
         {
             const size_t index = collector.pending.back();
@@ -641,6 +662,18 @@ namespace ModuleApiExport
             // Copy: the roots vector grows while the dependencies of a root are published.
             const ModuleApiGeneratedRoot root = ioRoots[index];
             collectTypeDependencies(collector, *root.symbol);
+            if (nativeLibrary)
+            {
+                // The importer recreates member-wise lifecycle wrappers from the published layout.
+                // Its direct hooks call the provider, so its private storage and state stay there.
+                if (const auto* owner = root.symbol->safeCast<SymbolStruct>())
+                    collectStructLifecycle(collector, *owner);
+                else if (const auto* function = root.symbol->safeCast<SymbolFunction>(); function && isSupportingLifecycle(*function))
+                {
+                    ctx.compiler().addExportedSupportingLifecycle(*function);
+                    continue;
+                }
+            }
 
             if (needsSyntacticWalk(*root.symbol))
                 collectSyntacticDependencies(collector, root);

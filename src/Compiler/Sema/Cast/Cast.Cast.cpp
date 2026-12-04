@@ -1027,12 +1027,12 @@ Result Cast::castBit(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef, T
     }
 
     // A simd vector reinterprets bit for bit into another simd shape, or into
-    // the fixed-size 16-byte array carrying the same storage (and back).
+    // the fixed-size array carrying the same storage (and back).
     if (srcType->isSimd() || dstType.isSimd())
     {
-        const bool srcFits = (srcType->isSimd() || srcType->isArray()) && srcType->sizeOf(ctx) == 16;
-        const bool dstFits = (dstType.isSimd() || dstType.isArray()) && dstType.sizeOf(ctx) == 16;
-        if (!srcFits || !dstFits)
+        const bool srcFits = srcType->isSimd() || srcType->isArray();
+        const bool dstFits = dstType.isSimd() || dstType.isArray();
+        if (!srcFits || !dstFits || srcType->sizeOf(ctx) != dstType.sizeOf(ctx))
             return castRequest.fail(DiagnosticId::sema_err_bit_cast_invalid_type, orgSrcTypeRef, dstTypeRef);
 
         CastConstant::materializeArrayPayload(sema, castRequest, dstTypeRef);

@@ -184,6 +184,45 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: const [..] u8) f
     Swag.require(Slice.equals(actual.toSlice()[6 until actual.count], expected.toSlice()))
 }
 
+// Direct generation appends after the borrowed buffer's prefix and supports stream-relative patches.
+#test
+{
+    var buffer: ConcatBuffer
+    buffer.addBytes("prefix ")
+    var sink = ByteSink.createMemory(&buffer)
+    Swag.require(not expect sink.reserveMemory(0))
+    expect sink.writeText("start ")
+    let target = expect sink.reserveMemory(4)
+    Swag.require(target and sink.position() == 10)
+    Memory.copy(target, "BODY".buffer, 4)
+    expect sink.patch(6, cast(const [..] u8, "DM"))
+
+    var overflow: Swag.Error
+    discard catch sink.reserveMemory(Swag.U64.Max) as overflow
+    Swag.require(overflow.value() is OverflowError and sink.position() == 10)
+    expect sink.writeText(" end")
+    expect sink.close()
+    Swag.require(buffer.toString() == "prefix start DMDY end")
+
+    var closed: Swag.Error
+    discard catch sink.reserveMemory(1) as closed
+    Swag.require(closed.value() is BadParameterError)
+}
+
+// A file sink reports that it has no memory reservation and accepts ordinary writes afterwards.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("bytesink_reserve_file.bin")
+    defer discard catch File.delete(path)
+    var sink = expect ByteSink.createFile(path)
+    expect sink.writeText("prefix ")
+    Swag.require(not expect sink.reserveMemory(4))
+    Swag.require(sink.position() == 7)
+    expect sink.writeText("body")
+    expect sink.close()
+    Swag.require((expect File.readAllText(path)) == "prefix body")
+}
+
 // An unrepresentable position fails before the memory sink changes its buffer or cursor.
 #test
 {
@@ -222,6 +261,112 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: const [..] u8) f
 
     let actual = expect File.readAllBytes(fileName)
     Swag.require(Slice.equals(actual.toSlice(), [7_u8, 9, 3]))
+}
+
+struct(Width: u64) ByteSinkShortPod
+{
+    bytes: [Width] u8
+}
+
+// Small native values preserve the same stream across memory buckets and a file window flush.
+#test
+{
+    func(T) writeInteger(sink: *ByteSink, expected: *Array!{u8}, value: T)
+    {
+        expect sink.writeNative(value)
+        const Width = #sizeof(T)
+        for index in Width
+        {
+            let byteIndex = BIG_ENDIAN ? Width - 1 - index : index
+            expected.add(cast(u8, (cast(u64, value) >> (byteIndex * 8)) & 0xFF))
+        }
+    }
+
+    func(Width: u64) writePod(sink: *ByteSink, expected: *Array!{u8})
+    {
+        var value: ByteSinkShortPod!{Width}
+        #assert(#sizeof(ByteSinkShortPod!{Width}) == Width)
+        for &byte, index in value.bytes
+        {
+            byte[] = cast(u8, (Width * 16 + index))
+        }
+
+        expect sink.writeNative(value)
+        expected.add(value.bytes)
+    }
+
+    func writeSamples(sink: *ByteSink)->Array!{u8}
+    {
+        const Head:  [3] u8 = [0xA0, 0xA1, 0xA2]
+        const Raw:   [7] u8 = [0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6]
+        const Patch: [5] u8 = [0xE1, 0xE2, 0xE3, 0xE4, 0xE5]
+        let start = sink.position()
+        var expected: #returntype
+
+        expect sink.write(Head)
+        expected.add(Head)
+        writeInteger(sink, &expected, 0xB0_u8)
+        writeInteger(sink, &expected, 0x5678_u16)
+        writeInteger(sink, &expected, 0x1234_5678_u32)
+        writeInteger(sink, &expected, 0x0123_4567_89AB_CDEF_u64)
+
+        let patchOffset = expected.count + 1
+        expect sink.write(Raw)
+        expected.add(Raw)
+        writePod!{1}(sink, &expected)
+        writePod!{2}(sink, &expected)
+        writePod!{3}(sink, &expected)
+        writePod!{4}(sink, &expected)
+        writePod!{5}(sink, &expected)
+        writePod!{6}(sink, &expected)
+        writePod!{7}(sink, &expected)
+        writePod!{8}(sink, &expected)
+
+        Swag.require(sink.position() == start + expected.count)
+        expect sink.patch(start + patchOffset, Patch)
+        for byte, index in Patch
+        {
+            expected[patchOffset + index] = byte
+        }
+
+        Swag.require(sink.position() == start + expected.count)
+        writeInteger(sink, &expected, 0xF0_u8)
+        Swag.require(sink.position() == start + expected.count)
+        return expected
+    }
+
+    const Prefix = "pre"
+    for bucketSize in [4_u64, 5, 8]
+    {
+        var buffer: ConcatBuffer
+        buffer.setBucketSize(bucketSize)
+        buffer.addBytes(Prefix)
+        var sink     = ByteSink.createMemory(&buffer)
+        let expected = writeSamples(&sink)
+        expect sink.close()
+        let actual = buffer.toArray()
+        Swag.require(actual.count == Prefix.count + expected.count)
+        Swag.require(Slice.equals(actual.toSlice()[until Prefix.count], Prefix))
+        Swag.require(Slice.equals(actual.toSlice()[Prefix.count to], expected.toSlice()))
+    }
+
+    let path = CoreTests.makeFilesystemTestPath("bytesink_native_windows.bin")
+    defer discard catch File.delete(path)
+    let payload = sinkLargePayload()
+    let prefix  = payload.toSlice()[until ByteSink.WindowSize - 5]
+    var sink    = expect ByteSink.createFile(path)
+    expect sink.write(prefix)
+    Swag.require(sink.position() == prefix.count and expect sink.stream.size() == 0)
+    let expected = writeSamples(&sink)
+    Swag.require(expect sink.stream.size() == ByteSink.WindowSize - 1)
+    expect sink.flush()
+    let size = prefix.count + expected.count
+    Swag.require(sink.position() == size and expect sink.stream.size() == size)
+    expect sink.close()
+    let actual = expect File.readAllBytes(path)
+    Swag.require(actual.count == size)
+    Swag.require(Slice.equals(actual.toSlice()[until prefix.count], prefix))
+    Swag.require(Slice.equals(actual.toSlice()[prefix.count to], expected.toSlice()))
 }
 
 // Native bytes must not serialize an owned String header whose pointer would outlive the call.

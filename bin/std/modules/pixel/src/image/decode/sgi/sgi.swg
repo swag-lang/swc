@@ -43,8 +43,11 @@ private impl Layout
         let height      = Math.bigEndianToNative(words[4])
         let channels    = Math.bigEndianToNative(words[5])
         let mapKind     = Math.bigEndianToNative(cast(const [*] u32, bytes.buffer + 104)[0])
-        if not width or not height or dimension < 1 or dimension > 3 or
-            (dimension == 1 and (height != 1 or channels != 1))
+        if not width or
+           not height or
+           dimension < 1 or
+           dimension > 3 or
+           (dimension == 1 and (height != 1 or channels != 1))
         {
             fail InvalidFormatError{"SGI image dimensions are invalid"}
         }
@@ -67,9 +70,9 @@ private impl Layout
         var format: PixelFormat
         switch channels
         {
-        case 1: format = sampleBytes == 1 ? .Gray8 : .Gray16
-        case 3: format = sampleBytes == 1 ? .RGB8 : .RGB16
-        case 4: format = sampleBytes == 1 ? .RGBA8 : .RGBA16
+        case 1:  format = sampleBytes == 1 ? .Gray8 : .Gray16
+        case 3:  format = sampleBytes == 1 ? .RGB8 : .RGB16
+        case 4:  format = sampleBytes == 1 ? .RGBA8 : .RGBA16
         default: fail UnsupportedFormatError{"unsupported SGI image channel count"}
         }
 
@@ -86,13 +89,17 @@ private impl Layout
             let startTable = cast(const [*] u32, bytes.buffer + HeaderSize)
             let sizeTable  = cast(const [*] u32, bytes.buffer + HeaderSize + tableBytes)
             let raster     = HeaderSize + tableBytes * 2
-            // A packet holds at most 127 samples and each scanline has a terminator.
-            let minRowBytes = ((cast(u64, width) + 126) / 127 * 2 + 1) * sampleBytes
+
+            // Each packet uses at least two words and holds at most 127 samples.
+            let minRowBytes = ((cast(u64, width) + 126) / 127 * 2) * sampleBytes
             for row in rowCount
             {
                 let start  = cast(u64, Math.bigEndianToNative(startTable[row]))
                 let length = cast(u64, Math.bigEndianToNative(sizeTable[row]))
-                if start < raster or start > bytes.count or length > bytes.count - start or length < minRowBytes
+                if start < raster or
+                   start > bytes.count or
+                   length > bytes.count - start or
+                   length < minRowBytes
                 {
                     fail InvalidFormatError{"SGI image scanline range is invalid"}
                 }
@@ -105,8 +112,7 @@ private impl Layout
             format: format,
             compressed: storage == 1,
             tableBytes: tableBytes,
-            bytes: bytes,
-        }
+            bytes: bytes}
     }
 
     mtd(B: u64) const expandRow(rowIndex: u64, destination: [*] u8, width: u64) fail
@@ -115,8 +121,8 @@ private impl Layout
         let sizeTable  = cast(const [*] u32, .bytes.buffer + HeaderSize + .tableBytes)
         let start      = cast(u64, Math.bigEndianToNative(startTable[rowIndex]))
         let length     = cast(u64, Math.bigEndianToNative(sizeTable[rowIndex]))
-        let source = .bytes.buffer + start
-        let size   = width * B
+        let source     = .bytes.buffer + start
+        let size       = width * B
         var written, offset: u64
         while length - offset >= B
         {
@@ -145,7 +151,7 @@ private impl Layout
             let target = destination + written
             if literal
             {
-                Memory.copy(target, source + offset, bytesToWrite)
+                copySgiLiteral(target, source + offset, bytesToWrite)
             }
             else
             {
@@ -157,9 +163,24 @@ private impl Layout
                 {
                     let sample = cast(const [*] u16, source + offset)[0]
                     let words  = cast([*] u16, target)
-                    for i in count
+                    if count >= 8
                     {
-                        words[i] = sample
+                        let block = Simd.splat(sample)
+                        var cursor: u64
+                        while cursor < count - 8
+                        {
+                            Simd.store(words + cursor, block)
+                            cursor += 8
+                        }
+
+                        Simd.store(words + count - 8, block)
+                    }
+                    else
+                    {
+                        for i in count
+                        {
+                            words[i] = sample
+                        }
                     }
                 }
             }
@@ -168,7 +189,11 @@ private impl Layout
             offset  += bytesToRead
         }
 
-        fail InvalidFormatError{"SGI image scanline terminator is missing"}
+        // FFmpeg ends a complete row at its indexed length without a zero packet.
+        if offset != length or written != size
+        {
+            fail InvalidFormatError{"SGI image scanline ends inside its indexed row"}
+        }
     }
 
     mtd(CHANNELS: u64, B: u64) const writeImage(image: *Image) fail
@@ -224,11 +249,45 @@ private impl Layout
 }
 
 #[Swag.Inline]
+private func copySgiLiteral(target: [*] u8, source: const [*] u8, count: u64)
+{
+    // The first and last fixed-width blocks cover the packet without reading beyond it.
+    if count > 32
+    {
+        Memory.copy(target, source, count)
+    }
+    else if count >= 16
+    {
+        Simd.store(target, Simd.load(source))
+        Simd.store(target + count - 16, Simd.load(source + count - 16))
+    }
+    else if count >= 8
+    {
+        cast([*] u64, target)[0] = cast(const [*] u64, source)[0]
+        cast([*] u64, target + count - 8)[0] = cast(const [*] u64, source + count - 8)[0]
+    }
+    else if count >= 4
+    {
+        cast([*] u32, target)[0] = cast(const [*] u32, source)[0]
+        cast([*] u32, target + count - 4)[0] = cast(const [*] u32, source + count - 4)[0]
+    }
+    else if count >= 2
+    {
+        cast([*] u16, target)[0] = cast(const [*] u16, source)[0]
+        cast([*] u16, target + count - 2)[0] = cast(const [*] u16, source + count - 2)[0]
+    }
+    else
+    {
+        target[0] = source[0]
+    }
+}
+
+#[Swag.Inline]
 private func storeSgiRepeat(target: [*] u8, sample: u8, count: u64)
 {
     if count <= 4
     {
-        target[0] = sample
+        target[0]         = sample
         target[count - 1] = sample
         if count >= 3
         {

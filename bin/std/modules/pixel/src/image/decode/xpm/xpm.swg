@@ -10,11 +10,11 @@ internal struct Decoder {}
 
 private struct Lines
 {
-    source: const [..] u8
-    offset: u64
-    plain: bool
+    source:        const [..] u8
+    offset:        u64
+    plain:         bool
     readArrayItem: bool
-    scratch: Array!{u8}
+    scratch:       Array!{u8}
 }
 
 private struct Tokens
@@ -52,11 +52,11 @@ private func findCStringByte(source: const [..] u8, offset: u64)->u64
     var index = offset
     if source.count - index >= VectorBytes
     {
-        let quote = Math.Simd.splat(cast(u8, '"'))
-        let escape = Math.Simd.splat(cast(u8, '\\'))
-        let lineFeed = Math.Simd.splat(10_u8)
+        let quote          = Math.Simd.splat(cast(u8, '"'))
+        let escape         = Math.Simd.splat(cast(u8, '\\'))
+        let lineFeed       = Math.Simd.splat(10_u8)
         let carriageReturn = Math.Simd.splat(13_u8)
-        let zero = Math.Simd.splat(0_u8)
+        let zero           = Math.Simd.splat(0_u8)
         while source.count - index >= VectorBytes
         {
             let bytes = Math.Simd.load(source.buffer + index)
@@ -149,7 +149,9 @@ impl Lines
         {
             let magic = try .readNaturalLine()
             var words = Tokens{magic, 0}
-            if cast(string, words.read()) != "!" or cast(string, words.read()) != "XPM2" or words.read().count
+            if cast(string, words.read()) != "!" or
+               cast(string, words.read()) != "XPM2" or
+               words.read().count
             {
                 fail InvalidFormatError{"XPM2 natural-text signature is invalid"}
             }
@@ -228,28 +230,39 @@ impl Lines
         {
         case '"', '\'', '?', '\\':
             .scratch.add(value)
+
         case 'a':
             .scratch.add(7)
+
         case 'b':
             .scratch.add(8)
+
         case 'f':
             .scratch.add(12)
+
         case 'n':
             .scratch.add(10)
+
         case 'r':
             .scratch.add(13)
+
         case 't':
             .scratch.add(9)
+
         case 'v':
             .scratch.add(11)
+
         case 10:
+
             // C removes a backslash followed by a physical newline.
             return
+
         case 13:
             if .offset < .source.count and .source[.offset] == 10
             {
                 .offset += 1
             }
+
         default:
             if value >= '0' and value <= '7'
             {
@@ -262,7 +275,7 @@ impl Lines
                         break
                     }
 
-                    code = (code << 3) | (digit - '0')
+                    code    = (code << 3) | (digit - '0')
                     .offset += 1
                 }
 
@@ -278,7 +291,7 @@ impl Lines
                 var code: u32
                 while .offset < .source.count and Latin1.isHexDigit(.source[.offset])
                 {
-                    let byte = .source[.offset]
+                    let byte  = .source[.offset]
                     let digit = Latin1.isDigit(byte) ? byte - '0' : Latin1.toLower(byte) - 'a' + 10
                     code = (code << 4) | digit
                     if code > Swag.U8.Max
@@ -456,7 +469,7 @@ private func colorPriority(token: const [..] u8)->u32
 private func readPaletteColor(line: const [..] u8)->u32 fail
 {
     var tokens = Tokens{line, 0}
-    var best: u32
+    var best:   u32
     var chosen: const [..] u8? = null
     while tokens.offset < line.count
     {
@@ -482,7 +495,7 @@ private func readPaletteColor(line: const [..] u8)->u32 fail
         while tokens.offset < line.count
         {
             let before = tokens.offset
-            let word = tokens.read()
+            let word   = tokens.read()
             if not word.count
             {
                 break
@@ -536,7 +549,7 @@ private func(Symbols: u64) decodeDirectRow(target: [*] u32, line: const [*] u8, 
 {
     for x in width
     {
-        let key = packKey(line + x * Symbols, Symbols)
+        let key   = packKey(line + x * Symbols, Symbols)
         let color = palette[key]
         if not color
         {
@@ -555,13 +568,13 @@ internal impl IImageDecoder for Decoder
     {
         var lines = Lines{source: buffer}
         try lines.begin()
-        let header  = try lines.read()
-        var tokens  = Tokens{header, 0}
-        let width   = try readDecimal(tokens.read())
-        let height  = try readDecimal(tokens.read())
-        let colors  = try readDecimal(tokens.read())
-        let symbols = cast(u64, (try readDecimal(tokens.read())))
-        let extra   = cast(string, tokens.read())
+        let header        = try lines.read()
+        var tokens        = Tokens{header, 0}
+        let width         = try readDecimal(tokens.read())
+        let height        = try readDecimal(tokens.read())
+        let colors        = try readDecimal(tokens.read())
+        let symbols       = cast(u64, (try readDecimal(tokens.read())))
+        let extra         = cast(string, tokens.read())
         var hasExtensions = extra == "XPMEXT"
         if extra.count and not hasExtensions
         {
@@ -582,8 +595,10 @@ internal impl IImageDecoder for Decoder
         }
 
         const MaxPaletteSize = 1_u32 << 20
-        if width > cast(u32, Swag.S32.Max) / 4 or height > cast(u32, Swag.S32.Max) or
-           symbols > 8 or colors > MaxPaletteSize
+        if width > cast(u32, Swag.S32.Max) / 4 or
+           height > cast(u32, Swag.S32.Max) or
+           symbols > 8 or
+           colors > MaxPaletteSize
         {
             fail UnsupportedFormatError{"XPM dimensions or palette exceed the supported limits"}
         }
@@ -611,7 +626,7 @@ internal impl IImageDecoder for Decoder
         // The two-byte table takes 256 KiB. Small icons benefit from the sparse lookup.
         const MinDenseTwoBytePixels = 2048
         let useDirect = symbols == 1 or (symbols == 2 and cast(u64, width) * height >= MinDenseTwoBytePixels)
-        var direct: Array!{u32}
+        var direct:  Array!{u32}
         var palette: HashTable!{u64, u32}
         if useDirect
         {
@@ -621,6 +636,7 @@ internal impl IImageDecoder for Decoder
         {
             palette.reserve(cast(u64, colors) * 2)
         }
+
         for colors
         {
             let line = try lines.read()
@@ -629,7 +645,7 @@ internal impl IImageDecoder for Decoder
                 fail InvalidFormatError{"XPM palette entry does not contain a full pixel code and color"}
             }
 
-            let key = packKey(line.buffer, symbols)
+            let key   = packKey(line.buffer, symbols)
             let color = Math.littleEndianToNative(try readPaletteColor(line[symbols until line.count]))
             if useDirect
             {
@@ -651,7 +667,7 @@ internal impl IImageDecoder for Decoder
             }
         }
 
-        var image = Image.create(imageWidth, imageHeight, .RGBA8)
+        var image  = Image.create(imageWidth, imageHeight, .RGBA8)
         let output = cast([*] u32, image.pixels.storage())
         for y in height
         {
@@ -676,7 +692,7 @@ internal impl IImageDecoder for Decoder
 
             for x in width
             {
-                let key = packKey(line.buffer + x * symbols, symbols)
+                let key   = packKey(line.buffer + x * symbols, symbols)
                 let entry = palette.tryFind(key)
                 if not entry
                 {

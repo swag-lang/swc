@@ -12,6 +12,7 @@ internal struct TiffRgbPreview
     directory:     u32
     orientation:   u32
     encodedBytes:  u64
+    profile:       TiffPreviewProfile
 }
 
 internal func inspectReducedTiffRgbPreview(reader: const *Reader, fields: const *Directory, directory: u32, orientation: u32)->TiffRgbPreview fail
@@ -29,7 +30,6 @@ internal func inspectTiffRgbPreview(reader: const *Reader, fields: const *Direct
 {
     if not fields.stripOffsets or
        not fields.stripLengths or
-       fields.iccProfile or
        try reader.scalar(fields.photometric) != 2 or
        (fields.compression and try reader.scalar(fields.compression) != 1) or
        try reader.scalar(fields.samplesPerPixel) != 3 or
@@ -37,6 +37,22 @@ internal func inspectTiffRgbPreview(reader: const *Reader, fields: const *Direct
        (fields.predictor and try reader.scalar(fields.predictor) != 1)
     {
         return {}
+    }
+
+    var profile: TiffPreviewProfile
+    if fields.iccProfile
+    {
+        if not reader.nikon or (reader.read16(fields.iccProfile + 2) != 7 and reader.read16(fields.iccProfile + 2) != 1)
+        {
+            return {}
+        }
+
+        let data = try reader.entryData(fields.iccProfile, 1)
+        profile = catch readTiffPreviewProfile(reader.bytes[data.offset until data.offset + data.count]) orelse {}
+        if not profile.enabled
+        {
+            return {}
+        }
     }
 
     let bits = try reader.values(fields.bitsPerSample)
@@ -102,11 +118,31 @@ internal func inspectTiffRgbPreview(reader: const *Reader, fields: const *Direct
         }
     }
 
-    return {width, height, directory, orientation, encoded}
+    return {width, height, directory, orientation, encoded, profile}
 }
 
 internal func decodeTiffRgbPreview(bytes: const [..] u8, candidate: TiffRgbPreview, options: DecodeOptions)->Image fail
 {
     var decoder: Tiff.Decoder
-    return try decoder.decodePage(bytes, options, candidate.directory, applyOrientation: false)
+    var result = try decoder.decodePage(bytes, options, candidate.directory, applyOrientation: false)
+    if candidate.profile.enabled and options.decodePixels
+    {
+        if result.pixelFormat != .RGB8
+        {
+            fail UnsupportedFormatError{"camera RAW ICC conversion needs an RGB8 preview"}
+        }
+
+        convertTiffPreviewToSrgb(&result, &candidate.profile)
+        var index = result.metadata.count
+        while index
+        {
+            index -= 1
+            if cast(string, result.metadata[index].tag.toSlice()) == "ICC"
+            {
+                result.metadata.removeAtOrdered(index)
+            }
+        }
+    }
+
+    return #move result
 }

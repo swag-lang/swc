@@ -30,26 +30,130 @@ private const Sigma: [192] u8 = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3]
 
-// Advances two independent G functions together.
-#[Swag.Inline]
-private func mixPair(state: *[16] u64, a0, b0, c0, d0, a1, b1, c1, d1: u64, x0, y0, x1, y1: u64)
+private alias Blake2bRow     = #simd [4] u64
+private alias Blake2bShuffle = #simd [8] u32
+
+private struct Blake2bWordSelection
 {
-    state[][a0] = (state[][a0] + x0) + state[][b0]
-    state[][a1] = (state[][a1] + x1) + state[][b1]
-    state[][d0] = Swag.ror(state[][d0] ^ state[][a0], 32_u8)
-    state[][d1] = Swag.ror(state[][d1] ^ state[][a1], 32_u8)
-    state[][c0] += state[][d0]
-    state[][c1] += state[][d1]
-    state[][b0] = Swag.ror(state[][b0] ^ state[][c0], 24_u8)
-    state[][b1] = Swag.ror(state[][b1] ^ state[][c1], 24_u8)
-    state[][a0] = (state[][a0] + y0) + state[][b0]
-    state[][a1] = (state[][a1] + y1) + state[][b1]
-    state[][d0] = Swag.ror(state[][d0] ^ state[][a0], 16_u8)
-    state[][d1] = Swag.ror(state[][d1] ^ state[][a1], 16_u8)
-    state[][c0] += state[][d0]
-    state[][c1] += state[][d1]
-    state[][b0] = Swag.ror(state[][b0] ^ state[][c0], 63_u8)
-    state[][b1] = Swag.ror(state[][b1] ^ state[][c1], 63_u8)
+    indices:              Blake2bShuffle
+    lowerMask, upperMask: Blake2bShuffle
+    lower, upper:         bool
+}
+
+private func planBlake2bSelections()->[48] Blake2bWordSelection
+{
+    var result: #returntype
+    for group in 48
+    {
+        let round = group / 4
+        let slot  = group & 3
+        var indices, lower, upper: [8] u32
+        for lane in 4
+        {
+            let ordered   = (lane + (slot >= 2 ? 3_u64 : 0_u64)) & 3
+            let word      = cast(u32, Sigma[round * 16 + (slot & 2) * 4 + ordered * 2 + (slot & 1)])
+            let localWord = word & 7
+            indices[lane * 2]     = localWord * 2
+            indices[lane * 2 + 1] = localWord * 2 + 1
+            if word < 8
+            {
+                result[group].lower = true
+                lower[lane * 2]     = Swag.U32.Max
+                lower[lane * 2 + 1] = Swag.U32.Max
+            }
+            else
+            {
+                result[group].upper = true
+                upper[lane * 2]     = Swag.U32.Max
+                upper[lane * 2 + 1] = Swag.U32.Max
+            }
+        }
+
+        result[group].indices   = cast #bit(Blake2bShuffle, indices)
+        result[group].lowerMask = cast #bit(Blake2bShuffle, lower)
+        result[group].upperMask = cast #bit(Blake2bShuffle, upper)
+    }
+
+    return result
+}
+
+private const Blake2bSelections = #run planBlake2bSelections()
+
+#[Swag.Inline]
+private func loadBlake2bRow(source: const [*] u64)->Blake2bRow => cast(const [*] Blake2bRow, source)[0]
+
+#[Swag.Inline]
+private func storeBlake2bRow(destination: [*] u64, value: Blake2bRow)
+{
+    cast([*] Blake2bRow, destination)[0] = value
+}
+
+private func blake2bRounds(message: const [*] u64, state: *[4] Blake2bRow)
+{
+    var a = state[][0]
+    var b = state[][1]
+    var c = state[][2]
+    var d = state[][3]
+
+    #[Swag.Mixin]
+    func mix(x, y: Blake2bRow)
+    {
+        a = (a + x) + b
+        d = Swag.ror(d ^ a, 32_u8)
+        c += d
+        b = Swag.ror(b ^ c, 24_u8)
+        a = (a + y) + b
+        d = Swag.ror(d ^ a, 16_u8)
+        c += d
+        b = Swag.ror(b ^ c, 63_u8)
+    }
+
+    #[Swag.Inline]
+    func shuffle(row: Blake2bRow, order: Blake2bShuffle)->Blake2bRow
+    {
+        return cast #bit(Blake2bRow, Swag.vecShuffle(cast #bit(Blake2bShuffle, row), order))
+    }
+
+    let blocks = cast(const [*] Blake2bShuffle, message)
+
+    #[Swag.Inline]
+    func loadWords(blocks: const [*] Blake2bShuffle, plan: const *Blake2bWordSelection)->Blake2bRow
+    {
+        if not plan.lower
+        {
+            return cast #bit(Blake2bRow, Swag.vecShuffle2(blocks[2], blocks[3], plan.indices))
+        }
+
+        let low = Swag.vecShuffle2(blocks[0], blocks[1], plan.indices)
+        if not plan.upper
+        {
+            return cast #bit(Blake2bRow, low)
+        }
+
+        let high = Swag.vecShuffle2(blocks[2], blocks[3], plan.indices)
+        return cast #bit(Blake2bRow, (low & plan.lowerMask) | (high & plan.upperMask))
+    }
+
+    const Left   = cast(Blake2bShuffle, [2, 3, 4, 5, 6, 7, 0, 1])
+    const Across = cast(Blake2bShuffle, [4, 5, 6, 7, 0, 1, 2, 3])
+    const Right  = cast(Blake2bShuffle, [6, 7, 0, 1, 2, 3, 4, 5])
+    for round in 12
+    {
+        let plans = Blake2bSelections.buffer + round * 4
+        mix(loadWords(blocks, plans), loadWords(blocks, plans + 1))
+        a = shuffle(a, Right)
+        c = shuffle(c, Left)
+        d = shuffle(d, Across)
+        mix(loadWords(blocks, plans + 2), loadWords(blocks, plans + 3))
+        a = shuffle(a, Left)
+        c = shuffle(c, Right)
+        d = shuffle(d, Across)
+    }
+
+    state[][0] = a
+    state[][1] = b
+    state[][2] = c
+    state[][3] = d
 }
 
 // Computes a BLAKE2b digest incrementally, in unkeyed or keyed mode.
@@ -93,7 +197,7 @@ public impl Blake2b
     // Replaces any previous state and starts a new unkeyed sequence producing `digestSize` bytes, from 1 to 64.
     mtd reset(digestSize: u64) fail
     {
-        try .resetKeyed("", digestSize)
+        try .resetState(digestSize, 0)
     }
 
     // Replaces any previous state and starts a new keyed sequence producing `digestSize` bytes, from 1 to 64.
@@ -102,12 +206,27 @@ public impl Blake2b
     // digest length or key.
     mtd resetKeyed(key: const [..] u8, digestSize: u64) fail
     {
+        try .resetState(digestSize, key.count)
+
+        // The key is compressed as one full zero-padded block ahead of the message,
+        // as RFC 7693 specifies; its length is already bound into the first state word.
+        if key.count
+        {
+            Swag.memmove(.buffer.buffer, key.buffer, key.count)
+            Swag.memset(.buffer.buffer + key.count, 0, Blake2bBlockSize - key.count)
+            .bufferCount = Blake2bBlockSize
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd resetState(digestSize, keySize: u64) fail
+    {
         if not digestSize or digestSize > Blake2bMaxDigestSize
         {
             fail Errors.BadParameterError{"BLAKE2b needs a digest length of 1 to 64 bytes"}
         }
 
-        if key.count > Blake2bMaxKeySize
+        if keySize > Blake2bMaxKeySize
         {
             fail Errors.BadParameterError{"BLAKE2b accepts a key of at most 64 bytes"}
         }
@@ -115,17 +234,7 @@ public impl Blake2b
         .clear()
         .state      = Iv
         .digestSize = digestSize
-        .state[0]   ^= 0x0101_0000 ^ (key.count << 8) ^ digestSize
-
-        // The key is compressed as one full zero-padded block ahead of the message,
-        // as RFC 7693 specifies; its length is already bound into the first state word.
-        if key.count
-        {
-            var keyBlock: [Blake2bBlockSize] u8
-            Swag.memcpy(&keyBlock[0], key.buffer, key.count)
-            .update(keyBlock)
-            Crypto.secureClear(keyBlock)
-        }
+        .state[0]   ^= 0x0101_0000 ^ (keySize << 8) ^ digestSize
     }
 
     // Includes `data` in the running digest.
@@ -210,12 +319,8 @@ public impl Blake2b
             return
         }
 
-        Crypto.secureClear(.state)
-        Crypto.secureClear(.buffer)
-        .bufferCount = 0
-        .counterLow  = 0
-        .counterHigh = 0
-        .digestSize  = 0
+        // Every field is zero-initialized and the state contains no owned resources.
+        Crypto.secureClear(Swag.makeSlice(me, 1))
     }
 
     // Clears state when this value leaves scope.
@@ -319,41 +424,17 @@ public impl Blake2b
             .counterHigh += 1
         }
 
-        var v: [16] u64
-        const WordsPerVector = 2
-        for group in 8 / WordsPerVector
-        {
-            let word = group * WordsPerVector
-            Math.Simd.store(v.buffer + word, Math.Simd.load(.state.buffer + word))
-            Math.Simd.store(v.buffer + 8 + word, Math.Simd.load(Iv.buffer + word))
-        }
+        let lastFlag = last ? Swag.U64.Max : 0
+        let flags    = cast(Blake2bRow, [.counterLow, .counterHigh, lastFlag, 0_u64])
+        var work     = [
+            loadBlake2bRow(.state.buffer),
+            loadBlake2bRow(.state.buffer + 4),
+            loadBlake2bRow(Iv.buffer),
+            loadBlake2bRow(Iv.buffer + 4) ^ flags]
 
-        v[12] ^= .counterLow
-        v[13] ^= .counterHigh
-        if last
-        {
-            v[14] ^= 0xFFFF_FFFF_FFFF_FFFF
-        }
-
-        for round in 12
-        {
-            let schedule = Sigma.buffer + round * 16
-            mixPair(&v, 0, 4, 8, 12, 1, 5, 9, 13, m[schedule[0]], m[schedule[1]], m[schedule[2]], m[schedule[3]])
-            mixPair(&v, 2, 6, 10, 14, 3, 7, 11, 15, m[schedule[4]], m[schedule[5]], m[schedule[6]], m[schedule[7]])
-            mixPair(&v, 0, 5, 10, 15, 1, 6, 11, 12, m[schedule[8]], m[schedule[9]], m[schedule[10]], m[schedule[11]])
-            mixPair(&v, 2, 7, 8, 13, 3, 4, 9, 14, m[schedule[12]], m[schedule[13]], m[schedule[14]], m[schedule[15]])
-        }
-
-        for group in 8 / WordsPerVector
-        {
-            let word     = group * WordsPerVector
-            let position = .state.buffer + word
-            let updated  = Math.Simd.load(position) ^
-                           Math.Simd.load(v.buffer + word) ^
-                           Math.Simd.load(v.buffer + 8 + word)
-            Math.Simd.store(position, updated)
-        }
-
-        Crypto.secureClear(v)
+        blake2bRounds(m, &work)
+        storeBlake2bRow(.state.buffer, loadBlake2bRow(.state.buffer) ^ work[0] ^ work[2])
+        storeBlake2bRow(.state.buffer + 4, loadBlake2bRow(.state.buffer + 4) ^ work[1] ^ work[3])
+        Crypto.secureClear(work)
     }
 }

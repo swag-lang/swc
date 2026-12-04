@@ -1,12 +1,12 @@
 #global namespace Compress.Zstd
 #global internal
 
-const AdaptiveStates = 1_u32 << AdaptiveLog
+const AdaptiveStates      = 1_u32 << AdaptiveLog
 private const AdaptiveLog = 7_u32
 
 private func(Alphabet: u32) normalizedCounts(frequencies: const [..] u32, total: u32)->[Alphabet] s16
 {
-    var result: #returntype
+    var result:     #returntype
     var remainders: [Alphabet] s32
     var sum = 0_u32
     for symbol in Alphabet where frequencies[symbol]
@@ -28,6 +28,7 @@ private func(Alphabet: u32) normalizedCounts(frequencies: const [..] u32, total:
             best     = cast(u32, symbol)
             residual = remainders[symbol]
         }
+
         result[best]     += 1
         remainders[best] -= cast(s32, total)
         sum += 1
@@ -42,6 +43,7 @@ private func(Alphabet: u32) normalizedCounts(frequencies: const [..] u32, total:
             best     = cast(u32, symbol)
             residual = remainders[symbol]
         }
+
         result[best]     -= 1
         remainders[best] += cast(s32, total)
         sum -= 1
@@ -73,7 +75,7 @@ private func writeDistribution(output: *Array!{u8}, counts: const [..] s16)
             bits.write(output, value >= threshold ? value + limit : value, width)
         }
 
-        symbol += 1
+        symbol    += 1
         remaining -= count
         if not count
         {
@@ -81,13 +83,15 @@ private func writeDistribution(output: *Array!{u8}, counts: const [..] s16)
             while not counts[symbol]
             {
                 symbol += 1
-                run += 1
+                run    += 1
             }
+
             while run >= 3
             {
                 bits.write(output, 3, 2)
                 run -= 3
             }
+
             bits.write(output, run, 2)
         }
 
@@ -97,18 +101,57 @@ private func writeDistribution(output: *Array!{u8}, counts: const [..] s16)
             width     -= 1
         }
     }
+
     bits.flush(output)
 }
 
-func(Alphabet: u32) writeAdaptiveTable(output: *Array!{u8}, frequencies: const [..] u32, total: u32)->{ table: EncodeTable!{Alphabet, AdaptiveStates}, mode: u8 }
+const AdaptiveStateBits = AdaptiveLog
+const AdaptiveStateMask = AdaptiveStates - 1
+
+struct(Alphabet: u32) AdaptiveEncodeTable
+{
+    first:  [Alphabet] u8
+    packed: [Alphabet, AdaptiveStates] u16
+    log:    u32
+}
+
+private func(Alphabet: u32) buildAdaptiveEncoding(table: *AdaptiveEncodeTable!{Alphabet}, counts: const [..] s16)
+{
+    var fse: FseTable
+    expect fse.build(counts, AdaptiveLog)
+    table.log = AdaptiveLog
+    for next in AdaptiveStates
+    {
+        let entry = fse.entries[next]
+        let width = cast(u32, entry.bits)
+        let base  = cast(u32, entry.base)
+        let span  = 1_u32 << width
+        let end   = base + span
+
+        // Every transition base is aligned to its span, so the low bits of the
+        // previous state are the bits emitted for this transition.
+        let packed = cast(u16, next | ((span - 1) << AdaptiveStateBits))
+        table.first[entry.symbol] = cast(u8, next)
+        for previous in base until end
+        {
+            table.packed[entry.symbol, previous] = packed
+        }
+    }
+}
+
+func(Alphabet: u32) writeAdaptiveTable(output: *Array!{u8}, table: *AdaptiveEncodeTable!{Alphabet}, frequencies: const [..] u32, total: u32)->u8
 {
     for symbol in Alphabet where frequencies[symbol] == total
     {
         output.add(cast(u8, symbol))
-        return { table: {}, mode: 1 }
+        table.first[symbol]     = 0
+        table.packed[symbol, 0] = 0
+        table.log = 0
+        return 1
     }
 
     let counts = normalizedCounts!{Alphabet}(frequencies, total)
     writeDistribution(output, counts)
-    return { table: prepareEncoding!{Alphabet, AdaptiveStates}(counts, AdaptiveLog), mode: 2 }
+    buildAdaptiveEncoding!{Alphabet}(table, counts)
+    return 2
 }

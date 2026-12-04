@@ -502,11 +502,11 @@ func assertEncodedWebpRoundtrip(source: Image)
     Swag.require(Image.canSave("image.webp"))
 }
 
-// Formats outside the encoder's RGB/BGR layouts are rejected explicitly.
+// The encoder rejects source samples wider than eight bits.
 #test
 {
-    var image = Image.create(1, 1, .Gray8)
-    image.pixels.storage()[0] = 128_u8
+    var image = Image.create(1, 1, .Gray16)
+    cast([*] u16, image.pixels.storage())[0] = 0x1234
     var errorOutcome: Swag.Error
     catch { discard try image.encodeToBytes("unsupported.webp") } as errorOutcome
     Swag.require(errorOutcome.value() != null)
@@ -584,7 +584,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 #test
 {
     const Width  = 257
-    const Height = 6
+    const Height = 7
     for colorCount in [256_u32, 257]
     {
         var image  = Image.create(Width, Height, .RGBA8)
@@ -613,6 +613,32 @@ func assertEncodedWebpRoundtrip(source: Image)
 }
 
 // Prediction preserves wrapped channel differences, transparency and odd tile tails.
+// Copy runs in a two-group indexed VP8L image cross into a group with a different green tree.
+#test
+{
+    const Fixture: [86] u8 = [
+        0x52, 0x49, 0x46, 0x46, 0x4E, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50,
+        0x38, 0x4C, 0x42, 0x00, 0x00, 0x00, 0x2F, 0x06, 0x80, 0x00, 0x10, 0x87, 0x90, 0x99,
+        0x11, 0x84, 0x09, 0x88, 0x88, 0x50, 0x02, 0x00, 0x00, 0x00, 0x48, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFC, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF, 0x47, 0x44, 0x66, 0x44, 0x04, 0xC0, 0x1B, 0x40, 0x6F, 0x80,
+        0xBC, 0x01]
+    let image = expect Image.decode("grouped-palette.webp", Fixture)
+    Swag.require(image.width == 7 and image.height == 3 and image.pixelFormat == .RGBA8)
+    let pixels = cast(const [*] u32, image.pixels.storage())
+    for y in 3
+    {
+        let color = cast(u32, (5 - 2 * y)) * 0x010101
+        for x in 6
+        {
+            Swag.require(pixels[y * 7 + x] == color)
+        }
+
+        Swag.require(pixels[y * 7 + 6] == 0x020202)
+    }
+}
+
 #test
 {
     const Width  = 517
@@ -954,4 +980,138 @@ func assertEncodedWebpRoundtrip(source: Image)
     catch { decoded = try Image.decode("animated.webp", Swag.makeSlice(&animated[0], animated.count), {}) } as decodeErrorOutcome
     let decodeError = decodeErrorOutcome.value()
     Swag.require(decodeError != null)
+}
+
+// Equivalent byte trees may ignore the tile map. Different constant alpha values still use it.
+#test
+{
+    const UniformRgba: [168] u8 = [
+        0x52, 0x49, 0x46, 0x46, 0xA0, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50,
+        0x38, 0x4C, 0x94, 0x00, 0x00, 0x00, 0x2F, 0x06, 0x80, 0x00, 0x10, 0x84, 0x09, 0x88,
+        0x88, 0x10, 0x02, 0x00, 0x00, 0x00, 0xC8, 0xF9, 0x43, 0x00, 0x00, 0x00, 0x00, 0x39,
+        0x7F, 0x08, 0x00, 0x00, 0x00, 0x20, 0xE7, 0x0F, 0x01, 0x00, 0x00, 0x00, 0xE4, 0xFC,
+        0x03, 0x02, 0x00, 0x00, 0x00, 0xC8, 0xF9, 0x43, 0x00, 0x00, 0x00, 0x00, 0x39, 0x7F,
+        0x08, 0x00, 0x00, 0x00, 0x20, 0xE7, 0x0F, 0x01, 0x00, 0x00, 0x00, 0xE4, 0xFC, 0x03,
+        0x20, 0x18, 0x06, 0x14, 0x30, 0x00, 0x13, 0x07, 0xC8, 0x97, 0x8C, 0x19, 0xD8, 0x8B,
+        0x59, 0x0A, 0xC4, 0x5D, 0xC0, 0x10, 0xD4, 0x45, 0xD6, 0x03, 0xCC, 0x51, 0x2B, 0x1E,
+        0xD1, 0x0F, 0x1D, 0x0D, 0xC9, 0x9B, 0x84, 0x16, 0xD9, 0x83, 0x51, 0x04, 0xC5, 0x95,
+        0x4F, 0x1B, 0xD5, 0x49, 0xDA, 0x09, 0xCD, 0x5E, 0x23, 0x12, 0xDD, 0xC6, 0xB4, 0x80,
+        0xC8, 0x93, 0x88, 0x9C, 0xD8, 0x8D, 0x9E, 0x8F, 0xC4, 0x99, 0x47, 0x95, 0xD4, 0x41,
+        0xD2, 0x86, 0xCC, 0x56, 0x2D, 0x98, 0xDC, 0xCA, 0x38, 0x8B, 0xC2, 0xDC, 0xA1, 0x11]
+    const DistinctAlpha: [138] u8 = [
+        0x52, 0x49, 0x46, 0x46, 0x82, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50,
+        0x38, 0x4C, 0x75, 0x00, 0x00, 0x00, 0x2F, 0x06, 0x80, 0x00, 0x10, 0x84, 0x09, 0x88,
+        0x88, 0x10, 0x02, 0x00, 0x00, 0x00, 0xC8, 0xF9, 0x43, 0x00, 0x00, 0x00, 0x00, 0x39,
+        0x7F, 0x08, 0x00, 0x00, 0x00, 0x20, 0xE7, 0xDF, 0xDE, 0x80, 0x00, 0x00, 0x00, 0x00,
+        0x72, 0xFE, 0x10, 0x00, 0x00, 0x00, 0x40, 0xCE, 0x1F, 0x02, 0x00, 0x00, 0x00, 0xC8,
+        0xF9, 0x37, 0x22, 0x00, 0x82, 0x61, 0x00, 0x03, 0x30, 0x81, 0x7C, 0xC9, 0x80, 0xBD,
+        0x98, 0x41, 0xDC, 0x05, 0x40, 0x5D, 0x64, 0xC1, 0x1C, 0xB5, 0x10, 0xFD, 0xD0, 0x91,
+        0xBC, 0x49, 0x90, 0x3D, 0x18, 0x51, 0x5C, 0xF9, 0x50, 0x9D, 0xA4, 0xD1, 0xEC, 0x35,
+        0xD0, 0x6D, 0x4C, 0x89, 0x3C, 0x89, 0x88, 0xDD, 0xE8, 0x49, 0x9C, 0x79, 0x48, 0x1D,
+        0x24, 0xC9, 0x6C, 0xD5, 0xC8, 0xAD, 0x8C, 0x29, 0xCC, 0x1D, 0x00, 0x00]
+
+    for mode in 2
+    {
+        let data  = mode ? cast(const [..] u8, DistinctAlpha) : cast(const [..] u8, UniformRgba)
+        let image = expect Image.decode("grouped-bytes.webp", data)
+        Swag.require(image.width == 7 and image.height == 3 and image.pixelFormat == .RGBA8)
+        let pixels = cast(const [*] u32, image.pixels.storage())
+        for row in 3
+        {
+            let y = 2 - row
+            for x in 7
+            {
+                let red   = 131 - 3 * x - 5 * y
+                let green = x + 17 * y
+                let blue  = 12 + 13 * x + 11 * y
+                let alpha = mode ? (x >= 4 ? 17 : 189) : 5 + 23 * x + 17 * y
+                let color = cast(u32, red) |
+                            (cast(u32, green) << 8) |
+                            (cast(u32, blue) << 16) |
+                            (cast(u32, alpha) << 24)
+                Swag.require(pixels[row * 7 + x] == color)
+            }
+        }
+    }
+}
+
+// Runs and nine-bit green codes interrupt complete literal groups. The odd
+// image size also leaves a scalar tail for each input channel order.
+#test
+{
+    const Width  = 263
+    const Height = 257
+    var original = Image.create(Width, Height, .RGBA8)
+    let pixels   = cast([*] u32, original.pixels.storage())
+    var state    = 0x11223344_u32
+    for index in Width * Height
+    {
+        state         = (state * #wrap 1664525) + #wrap 1013904223
+        pixels[index] = state
+        if index % 29 == 13
+        {
+            pixels[index] = (state & 0xFFFF00FF) | (232_u32 << 8)
+        }
+        else if index % 29 == 14 or index % 29 == 15
+        {
+            pixels[index] = pixels[index - 1]
+        }
+    }
+
+    for format in [PixelFormat.RGB8, PixelFormat.BGR8, PixelFormat.RGBA8, PixelFormat.BGRA8]
+    {
+        let source  = original.convertedTo(format)
+        let encoded = expect source.encodeToBytes("raw-literals.webp")
+        Swag.require(encoded.count > 25 and (encoded[25] & 7) == 0)
+        let decoded  = expect Image.decode("raw-literals.webp", encoded.toSlice())
+        let expected = source.convertedTo(.RGBA8)
+        Swag.require(decoded.width == Width and decoded.height == Height and decoded.pixelFormat == .RGBA8)
+        Swag.require(Hash.Crc64.compute(decoded.pixels.toSlice()) == Hash.Crc64.compute(expected.pixels.toSlice()))
+    }
+}
+
+// Compact WebP output preserves channel order and skips already smaller or ineligible streams.
+#test
+{
+    const Width  = 517
+    const Height = 513
+    let settings = Webp.EncodeOptions{compactLossless: true}
+    var image    = Image.create(Width, Height, .RGBA8)
+    let pixels   = cast([*] u32, image.pixels.storage())
+    var state    = 0xABA42E2D_u32
+    for i in Width * Height
+    {
+        state ^= state << 13
+        state ^= state >> 17
+        state ^= state << 5
+        let green = state & 0xFF
+        let blue  = (state >> 16) & 0xFF
+        pixels[i] = 0xFF000000_u32 | (blue << 16) | (green << 8) | green
+    }
+
+    for layout in [PixelFormat.RGB8, PixelFormat.BGR8, PixelFormat.RGBA8]
+    {
+        let source  = image.convertedTo(layout)
+        let regular = expect source.encodeToBytes("compact.webp")
+        let compact = expect source.encodeToBytes("compact.webp", settings)
+        if layout == .RGBA8
+        {
+            Swag.require(compact.count == regular.count and Memory.compare(compact.storage(), regular.storage(), compact.count) == 0)
+        }
+        else
+        {
+            Swag.require(compact.count < regular.count)
+        }
+
+        let decoded = expect Image.decode("compact.webp", compact.toSlice())
+        Swag.require(decoded.width == Width and decoded.height == Height)
+        Swag.require(decoded.pixels.count == image.pixels.count)
+        Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.pixels.count) == 0)
+    }
+
+    let solid = Image.create(Width, Height, .RGB8)
+    Memory.clear(solid.pixels.storage(), solid.pixels.count)
+    let regular = expect solid.encodeToBytes("solid.webp")
+    let compact = expect solid.encodeToBytes("solid.webp", settings)
+    Swag.require(compact.count == regular.count and Memory.compare(compact.storage(), regular.storage(), compact.count) == 0)
 }

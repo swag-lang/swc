@@ -8,6 +8,10 @@
 
 using Core, Core.Math
 
+// A two-dimensional luma filter can reach 33271 before final clipping. Center the twelve-bit
+// predictor after the vertical filter, where its range is then [-25085, 25079].
+private const LumaPredictionBias12 = 8192_s32
+
 const LumaPairWeights: [4, 4] Simd.S16x8 = [[cast(Simd.S16x8, [0_s16, 0, 0, 0, 0, 0, 0, 0]), cast(Simd.S16x8, [0_s16, 64, 0, 64, 0, 64, 0, 64]), cast(Simd.S16x8, [0_s16, 0, 0, 0, 0, 0, 0, 0]), cast(Simd.S16x8, [0_s16, 0, 0, 0, 0, 0, 0, 0])], [cast(Simd.S16x8, [-1_s16, 4, -1, 4, -1, 4, -1, 4]), cast(Simd.S16x8, [-10_s16, 58, -10, 58, -10, 58, -10, 58]), cast(Simd.S16x8, [17_s16, -5, 17, -5, 17, -5, 17, -5]), cast(Simd.S16x8, [1_s16, 0, 1, 0, 1, 0, 1, 0])], [cast(Simd.S16x8, [-1_s16, 4, -1, 4, -1, 4, -1, 4]), cast(Simd.S16x8, [-11_s16, 40, -11, 40, -11, 40, -11, 40]), cast(Simd.S16x8, [40_s16, -11, 40, -11, 40, -11, 40, -11]), cast(Simd.S16x8, [4_s16, -1, 4, -1, 4, -1, 4, -1])], [cast(Simd.S16x8, [0_s16, 1, 0, 1, 0, 1, 0, 1]), cast(Simd.S16x8, [-5_s16, 17, -5, 17, -5, 17, -5, 17]), cast(Simd.S16x8, [58_s16, -10, 58, -10, 58, -10, 58, -10]), cast(Simd.S16x8, [4_s16, -1, 4, -1, 4, -1, 4, -1])]]
 
 const ChromaPairWeights: [8, 2] Simd.S16x8 = [[cast(Simd.S16x8, [0_s16, 64, 0, 64, 0, 64, 0, 64]), cast(Simd.S16x8, [0_s16, 0, 0, 0, 0, 0, 0, 0])], [cast(Simd.S16x8, [-2_s16, 58, -2, 58, -2, 58, -2, 58]), cast(Simd.S16x8, [10_s16, -2, 10, -2, 10, -2, 10, -2])], [cast(Simd.S16x8, [-4_s16, 54, -4, 54, -4, 54, -4, 54]), cast(Simd.S16x8, [16_s16, -2, 16, -2, 16, -2, 16, -2])], [cast(Simd.S16x8, [-6_s16, 46, -6, 46, -6, 46, -6, 46]), cast(Simd.S16x8, [28_s16, -4, 28, -4, 28, -4, 28, -4])], [cast(Simd.S16x8, [-4_s16, 36, -4, 36, -4, 36, -4, 36]), cast(Simd.S16x8, [36_s16, -4, 36, -4, 36, -4, 36, -4])], [cast(Simd.S16x8, [-4_s16, 28, -4, 28, -4, 28, -4, 28]), cast(Simd.S16x8, [46_s16, -6, 46, -6, 46, -6, 46, -6])], [cast(Simd.S16x8, [-2_s16, 16, -2, 16, -2, 16, -2, 16]), cast(Simd.S16x8, [54_s16, -4, 54, -4, 54, -4, 54, -4])], [cast(Simd.S16x8, [-2_s16, 10, -2, 10, -2, 10, -2, 10]), cast(Simd.S16x8, [58_s16, -2, 58, -2, 58, -2, 58, -2])]]
@@ -65,13 +69,14 @@ private func filterLumaUnsigned4(source: const [*] u16, stride: u64, taps: LumaT
 }
 
 #[Swag.Inline]
-private func filterLumaSigned4(source: const [*] s16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
+private func(Bias: s32) filterLumaSigned4(source: const [*] s16, stride: u64, taps: LumaTaps, shift: u32)->Simd.S16x8
 {
     var sum = Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source)), cast #bit(Simd.U16x8, Simd.load(source + stride)))), taps.pair0)
     sum += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source + 2 * stride)), cast #bit(Simd.U16x8, Simd.load(source + 3 * stride)))), taps.pair1)
     sum += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source + 4 * stride)), cast #bit(Simd.U16x8, Simd.load(source + 5 * stride)))), taps.pair2)
     sum += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, Simd.load(source + 6 * stride)), cast #bit(Simd.U16x8, Simd.load(source + 7 * stride)))), taps.pair3)
-    return Simd.packSigned(sum >> shift, sum >> shift)
+    let filtered = (sum >> shift) - Simd.splat(Bias)
+    return Simd.packSigned(filtered, filtered)
 }
 
 #[Swag.Inline]
@@ -171,7 +176,7 @@ private func filterChromaHorizontal8(source: const [*] u16, taps: ChromaTaps, sh
 }
 
 #[Swag.Inline]
-private func filterLumaSigned8Parts(source: const [*] s16, stride: u64, pair0, pair1, pair2, pair3: Simd.S16x8, shift: u32)->Simd.S16x8
+private func(Bias: s32) filterLumaSigned8Parts(source: const [*] s16, stride: u64, pair0, pair1, pair2, pair3: Simd.S16x8, shift: u32)->Simd.S16x8
 {
     var first0  = cast #bit(Simd.U16x8, Simd.load(source))
     var second0 = cast #bit(Simd.U16x8, Simd.load(source + stride))
@@ -189,7 +194,7 @@ private func filterLumaSigned8Parts(source: const [*] s16, stride: u64, pair0, p
     var second3 = cast #bit(Simd.U16x8, Simd.load(source + 7 * stride))
     low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(first3, second3)), pair3)
     high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(first3, second3)), pair3)
-    return Simd.packSigned(low >> shift, high >> shift)
+    return Simd.packSigned((low >> shift) - Simd.splat(Bias), (high >> shift) - Simd.splat(Bias))
 }
 
 #[Swag.Inline]
@@ -229,11 +234,12 @@ impl Decoder
     // rather than twice.
     mtd interPredict(xPb, yPb, nPbW, nPbH: s32, motion: const *PuMotion)
     {
-        let sps      = unwrap .activeSps
-        let usesL0   = (motion.predFlags & 1) != 0
-        let usesL1   = (motion.predFlags & 2) != 0
-        let weighted = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
-        for component in 3_u32
+        let sps        = unwrap .activeSps
+        let usesL0     = (motion.predFlags & 1) != 0
+        let usesL1     = (motion.predFlags & 2) != 0
+        let weighted   = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
+        let components = sps.chromaArrayType ? 3_u32 : 1_u32
+        for component in components
         {
             let shiftX = component == 0 or sps.subWidthC == 1 ? 0_u32 : 1_u32
             let shiftY = component == 0 or sps.subHeightC == 1 ? 0_u32 : 1_u32
@@ -281,10 +287,7 @@ impl Decoder
                     let reference1 = .refList.frames[1, cast(u32, motion.refIdx[1])]
                     if reference0 and reference1
                     {
-                        .averageIntegerPrediction(reference0, reference1, component,
-                                                  x + (mv0X >> motionShiftX), y + (mv0Y >> motionShiftY),
-                                                  x + (mv1X >> motionShiftX), y + (mv1Y >> motionShiftY),
-                                                  x, y, width, height)
+                        .averageIntegerPrediction(reference0, reference1, component, x + (mv0X >> motionShiftX), y + (mv0Y >> motionShiftY), x + (mv1X >> motionShiftX), y + (mv1Y >> motionShiftY), x, y, width, height)
                         continue
                     }
                 }
@@ -303,8 +306,7 @@ impl Decoder
                     let reference = .refList.frames[list, cast(u32, motion.refIdx[list])]
                     if reference
                     {
-                        .copyIntegerPrediction(reference, component,
-                                               x + (mvX >> motionShiftX), y + (mvY >> motionShiftY), x, y, width, height)
+                        .copyIntegerPrediction(reference, component, x + (mvX >> motionShiftX), y + (mvY >> motionShiftY), x, y, width, height)
                         continue
                     }
                 }
@@ -771,8 +773,21 @@ impl Decoder
         .interpolateLumaBoth(reference, referenceStride, width, height, xFrac, yFrac, list, &intermediate[0])
     }
 
-    #[Swag.NoInline]
+    #[Swag.Inline]
     private mtd interpolateLumaBoth(reference: const [*] u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32, intermediate: [*] s16)
+    {
+        if .activeSps!.bitDepthLuma == 12
+        {
+            .interpolateLumaBothCentered!{LumaPredictionBias12}(reference, referenceStride, width, height, xFrac, yFrac, list, intermediate)
+        }
+        else
+        {
+            .interpolateLumaBothCentered!{0}(reference, referenceStride, width, height, xFrac, yFrac, list, intermediate)
+        }
+    }
+
+    #[Swag.NoInline]
+    private mtd(Bias: s32) interpolateLumaBothCentered(reference: const [*] u16, referenceStride: u64, width, height, xFrac, yFrac, list: u32, intermediate: [*] s16)
     {
         let shift1    = Math.min(4_u32, .activeSps!.bitDepthLuma - 8)
         let shift2    = 6_u32
@@ -821,14 +836,14 @@ impl Decoder
             while column + 8 <= width
             {
                 let source = &intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
-                Simd.store(&.predBuffer[list, row * width + column], filterLumaSigned8Parts(source, cast(u64, width), y0, y1, y2, y3, shift2))
+                Simd.store(&.predBuffer[list, row * width + column], filterLumaSigned8Parts!{Bias}(source, cast(u64, width), y0, y1, y2, y3, shift2))
                 column += 8
             }
 
             if column + 4 <= width
             {
                 let source = &intermediate[cast(u64, row) * cast(u64, width) + cast(u64, column)]
-                storeLow4(&.predBuffer[list, row * width + column], filterLumaSigned4(source, cast(u64, width), lumaTapsY, shift2))
+                storeLow4(&.predBuffer[list, row * width + column], filterLumaSigned4!{Bias}(source, cast(u64, width), lumaTapsY, shift2))
                 column += 4
             }
 
@@ -840,7 +855,7 @@ impl Decoder
                     sum += cast(s32, LumaFilter[yFrac, tap]) * cast(s32, intermediate[cast(u64, (row + tap)) * cast(u64, width) + cast(u64, column)])
                 }
 
-                .predBuffer[list, row * width + column] = cast(s16, (sum >> shift2))
+                .predBuffer[list, row * width + column] = cast(s16, ((sum >> shift2) - Bias))
                 column += 1
             }
         }
@@ -1113,22 +1128,24 @@ impl Decoder
             stride      = frame.strideChroma
         }
 
-        let usesL0 = (motion.predFlags & 1) != 0
-        let usesL1 = (motion.predFlags & 2) != 0
+        let usesL0   = (motion.predFlags & 1) != 0
+        let usesL1   = (motion.predFlags & 2) != 0
+        let centered = bitDepth == 12 and component == 0
+        let bias0    = centered and usesL0 and (motion.mv[0, 0] & 3) and (motion.mv[0, 1] & 3) ? LumaPredictionBias12 : 0_s32
+        let bias1    = centered and usesL1 and (motion.mv[1, 0] & 3) and (motion.mv[1, 1] & 3) ? LumaPredictionBias12 : 0_s32
 
         let weighted = not identityWeights and
                        header.hasWeights and
                        ((header.sliceType == SliceTypeP and .activePps!.weightedPred) or (header.sliceType == SliceTypeB and .activePps!.weightedBipred))
         if weighted
         {
-            .combineWeighted(destination, stride, component, width, height, motion, usesL0, usesL1, bitDepth, maximum)
+            .combineWeighted(destination, stride, component, width, height, motion, usesL0, usesL1, bitDepth, maximum, bias0, bias1)
             return
         }
 
         let shift1  = Math.max(2_u32, 14 - bitDepth)
         let shift2  = Math.max(3_u32, 15 - bitDepth)
-        let offset1 = 1_s32 << (shift1 - 1)
-        let offset2 = 1_s32 << (shift2 - 1)
+        let offset2 = (1_s32 << (shift2 - 1)) + bias0 + bias1
         let maxima  = Simd.splat(cast(s16, maximum))
 
         if usesL0 and usesL1
@@ -1168,6 +1185,7 @@ impl Decoder
         }
 
         let list     = usesL0 ? 0_u32 : 1_u32
+        let offset1  = (1_s32 << (shift1 - 1)) + (usesL0 ? bias0 : bias1)
         let rounding = Simd.splat(cast(s16, offset1))
         for row in height
         {
@@ -1198,7 +1216,7 @@ impl Decoder
     }
 
     // Combines the interpolated lists with the weights the slice header carries, clause 8.5.3.3.4.3.
-    private mtd combineWeighted(destination: [*] u16, stride: u64, component, width, height: u32, motion: const *PuMotion, usesL0, usesL1: bool, bitDepth: u32, maximum: s32)
+    private mtd combineWeighted(destination: [*] u16, stride: u64, component, width, height: u32, motion: const *PuMotion, usesL0, usesL1: bool, bitDepth: u32, maximum, bias0, bias1: s32)
     {
         let header      = &.header
         let shift1      = Math.max(2_u32, 14 - bitDepth)
@@ -1233,7 +1251,7 @@ impl Decoder
 
         if usesL0 and usesL1
         {
-            let rounding = (offset[0] + offset[1] + 1) << log2Wd
+            let rounding = ((offset[0] + offset[1] + 1) << log2Wd) + bias0 * weight[0] + bias1 * weight[1]
             for row in height
             {
                 let out    = destination + cast(u64, row) * stride
@@ -1271,7 +1289,7 @@ impl Decoder
         }
 
         let list     = usesL0 ? 0_u32 : 1_u32
-        let rounding = 1_s32 << (log2Wd - 1)
+        let rounding = (1_s32 << (log2Wd - 1)) + (usesL0 ? bias0 : bias1) * weight[list]
         for row in height
         {
             let out    = destination + cast(u64, row) * stride

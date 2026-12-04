@@ -16,29 +16,6 @@ outcomes owned by `core` together.
 
 ## Entries
 
-### std.core.010 — No AES implementation
-
-- Evidence: `Crypto.Aes` now implements AES-128/192/256 blocks with a constant-operation-path
-  software substitution and FIPS 197 tests. `Math.Simd` has no AES-round intrinsic, so AES-NI
-  dispatch is not available; the software path is slower than a hardware backend. AES-GCM now
-  parallelizes independent CTR batches for large records. `core/src/crypto`
-  also has Adler-32, CRC-32, CRC-64, MD5, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512,
-  SHA-512/224, SHA-512/256, SHA-3, SHAKE,
-  HMAC-SHA-224/256/384/512, HMAC-SHA-3, KMAC128/256 and KMACXOF,
-  AES-CMAC,
-  HKDF-SHA-224, HKDF-SHA-256, HKDF-SHA-384, HKDF-SHA-512, PBKDF2-HMAC-SHA-224/256/384/512, BLAKE2b,
-  BLAKE2s, BLAKE3, X25519, P-256 ECDH and ECDSA-SHA-256, Ed25519, AES-GCM, Argon2id, ChaCha20,
-  Poly1305, ChaCha20-Poly1305, XChaCha20-Poly1305, AES-CTR, AES-CCM, AES-XTS, AES-SIV,
-  AES-KW/KWP, scrypt,
-  RSA-OAEP-SHA-256, RSA-PSS-SHA-256, and several non-cryptographic hashes.
-- Next: add an AES-round backend that can safely select AES-NI after runtime feature detection,
-  retain the constant-operation-path software fallback, and measure both paths. Add separately
-  numbered modes only when their contracts are chosen.
-- Done when: AES-128, AES-192, and AES-256 block operations match published vectors in
-  hardware and fallback paths, the fallback has a documented constant-time contract, and cipher
-  modes retain separate backlog IDs.
-- Related: std.net.005
-
 ### std.core.023 — No TAR container support
 
 - Next: add streaming TAR reading and writing, with the supported metadata and extension
@@ -68,22 +45,6 @@ outcomes owned by `core` together.
 - Done when: the capture corpus returns identical groups and spans, ambiguous patterns retain
   the existing fallback, and interleaved measurements show the cost of the second walk removed.
 - Related: std.core.020, std.core.030
-
-### std.core.032 — The recovered inflate rewrite fails a real-document golden
-
-- Evidence: the rewrite, with a refill of its own for the careful path's length/distance group,
-  is preserved in commit `643900899`; `bin/std` keeps master's inflate. The rewrite decoded the
-  native InDesign fixture `publicdomain.indd` (removed from Swag Scope with its viewer; still in the
-  history of `bin/apps/modules/swagscope/src/tests/datas/`) to an image the golden rejected, and the
-  mismatch has not been attributed to specific decoded bytes. No synthetic Deflate stream from the
-  repository's own compressor reaches the careful path with a drained bit buffer, so that file is
-  what exercises the real shape.
-- Next: decode the document's streams with both decoders and compare the output, rather than
-  rendered images, so the divergence is a byte offset instead of a pixel. Only then decide
-  whether the rewrite is repairable, and measure what it buys over master's inflate.
-- Done when: the rewrite decodes every stream byte-for-byte as master's inflate does, a `core`
-  test fails without the careful path's refill, and a measurement says what the rewrite buys;
-  or the rewrite is abandoned and this entry deleted.
 
 ### std.core.022 — No reusable ZIP reader and writer
 
@@ -312,24 +273,6 @@ outcomes owned by `core` together.
 - Done when: specialization is compile-time selected, unsupported shapes remain scalar, and
   generated-code tests prove no hidden conversion or temporary array.
 - Related: compiler.codegen.019, std.core.042.
-
-### std.core.052 — Blake2b compression remains scalar
-
-- Evidence: pairing two G functions while packing and extracting scalar state at every
-  half-round was 5.19x slower over 64 MiB. That measurement predates current inlining and
-  the current allocator.
-- Next: prototype paired G functions with persistent vector state and cheap 64-bit lane
-  permutation (native rotates or shift/or), or independent messages per lane, and measure
-  against the scalar kernel.
-- Done when: incremental, keyed, and boundary-length vectors match and compression
-  throughput improves without changing digest output.
-
-### std.core.053 — Poly1305 remains scalar
-
-- Next: implement a packed limb strategy or several-message kernel, selected only where it beats
-  the current scalar carry chain.
-- Done when: differential vectors cover every block-tail length, carry/reduction boundaries are
-  exact, and authenticated-encryption throughput improves end to end.
 
 ### std.core.054 — SHA-1, SHA-256, and MD5 have no multi-buffer kernels
 

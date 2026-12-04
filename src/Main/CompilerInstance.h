@@ -237,6 +237,10 @@ public:
     void                                  setActiveNativeBuilder(NativeBackendBuilder* builder) { activeNativeBuilder_ = builder; }
     NativeBackendBuilder*                 activeNativeBuilder() const { return activeNativeBuilder_; }
 
+    // The API pass publishes these private lifecycle methods before native code generation.
+    void addExportedSupportingLifecycle(const SymbolFunction& function) { exportedSupportingLifecycle_.insert(&function); }
+    bool isExportedSupportingLifecycle(const SymbolFunction& function) const { return exportedSupportingLifecycle_.contains(&function); }
+
     void registerNativeCodeFunction(SymbolFunction* symbol);
     // Registers a '#test'/'#init'/'#premain'/'#drop'/'#main' body in the native artifact, in the
     // bucket its own token names.
@@ -284,22 +288,24 @@ public:
     bool                         setMainFunc(AstCompilerFunc* node);
     AstCompilerFunc*             mainFunc() const { return mainFunc_.load(std::memory_order_acquire); }
 
-    bool                                          registerForeignLib(std::string_view name);
-    const std::vector<Utf8>&                      foreignLibs() const { return foreignLibs_; }
-    const CompilerTag*                            findCompilerTag(std::string_view name) const;
-    const std::vector<CompilerTag>&               compilerTags() const { return compilerTags_.all(); }
-    void                                          registerRuntimeFunctionSymbol(IdentifierRef idRef, SymbolFunction* symbol);
-    SymbolFunction*                               runtimeFunctionSymbol(IdentifierRef idRef) const;
-    SymbolFunction*                               runtimeFunctionSymbol(IdentifierManager::RuntimeFunctionKind kind) const;
-    bool                                          registerReportedDiagnostic(bool& outExpected, const TaskContext& ctx, const Diagnostic& diagnostic, std::string_view message);
-    bool                                          hasErrorDiagnostic() const { return hasErrorDiagnostic_.load(std::memory_order_acquire); }
-    void                                          recordErrorDiagnostic() { hasErrorDiagnostic_.store(true, std::memory_order_release); }
-    void                                          addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check);
-    std::vector<SemaEscapeDeferredCheck>          takeDeferredEscapeChecks();
-    void                                          addEscapeSummaryEdge(const SemaEscapeSummaryEdge& edge);
-    std::vector<SemaEscapeSummaryEdge>            copyEscapeSummaryEdges() const;
-    void                                          addEscapeFieldSummaryForwarding(const SemaEscapeFieldSummaryForwarding& forwarding);
-    std::vector<SemaEscapeFieldSummaryForwarding> takeEscapeFieldSummaryForwardings();
+    bool                                           registerForeignLib(std::string_view name);
+    const std::vector<Utf8>&                       foreignLibs() const { return foreignLibs_; }
+    const CompilerTag*                             findCompilerTag(std::string_view name) const;
+    const std::vector<CompilerTag>&                compilerTags() const { return compilerTags_.all(); }
+    void                                           registerRuntimeFunctionSymbol(IdentifierRef idRef, SymbolFunction* symbol);
+    SymbolFunction*                                runtimeFunctionSymbol(IdentifierRef idRef) const;
+    SymbolFunction*                                runtimeFunctionSymbol(IdentifierManager::RuntimeFunctionKind kind) const;
+    bool                                           registerReportedDiagnostic(bool& outExpected, const TaskContext& ctx, const Diagnostic& diagnostic, std::string_view message);
+    bool                                           hasErrorDiagnostic() const { return hasErrorDiagnostic_.load(std::memory_order_acquire); }
+    void                                           recordErrorDiagnostic() { hasErrorDiagnostic_.store(true, std::memory_order_release); }
+    void                                           addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check);
+    std::vector<SemaEscapeDeferredCheck>           takeDeferredEscapeChecks();
+    void                                           addEscapeSummaryEdge(const SemaEscapeSummaryEdge& edge);
+    std::vector<SemaEscapeSummaryEdge>             copyEscapeSummaryEdges() const;
+    void                                           addEscapeFieldSummaryForwarding(const SemaEscapeFieldSummaryForwarding& forwarding);
+    std::vector<SemaEscapeFieldSummaryForwarding>  takeEscapeFieldSummaryForwardings();
+    void                                           addEscapeGlobalSummaryForwarding(const SemaEscapeGlobalSummaryForwarding& forwarding);
+    std::vector<SemaEscapeGlobalSummaryForwarding> takeEscapeGlobalSummaryForwardings();
 
     // Runs `visit` over the edges the frees propagation reads, in place and under a shared lock:
     // the pass only grows release masks, so it never needs a private copy of a list that a module
@@ -700,14 +706,15 @@ private:
     std::unordered_map<IdentifierRef, uint32_t>                                                                  pendingImplRegistrations_;
     // Number of names in 'pendingImplRegistrations_', written inside the same exclusive section,
     // so the usual "nothing pending" answer needs neither the lock nor a lookup.
-    std::atomic<uint32_t>                         pendingImplRegistrationNames_{0};
-    std::mutex                                    reportedDiagnosticsMutex_;
-    std::atomic<bool>                             hasErrorDiagnostic_ = false;
-    std::unordered_set<Utf8>                      reportedDiagnostics_;
-    mutable std::shared_mutex                     deferredEscapeChecksMutex_;
-    std::vector<SemaEscapeDeferredCheck>          deferredEscapeChecks_;
-    std::vector<SemaEscapeSummaryEdge>            escapeSummaryEdges_;
-    std::vector<SemaEscapeFieldSummaryForwarding> fieldSummaryForwardings_;
+    std::atomic<uint32_t>                          pendingImplRegistrationNames_{0};
+    std::mutex                                     reportedDiagnosticsMutex_;
+    std::atomic<bool>                              hasErrorDiagnostic_ = false;
+    std::unordered_set<Utf8>                       reportedDiagnostics_;
+    mutable std::shared_mutex                      deferredEscapeChecksMutex_;
+    std::vector<SemaEscapeDeferredCheck>           deferredEscapeChecks_;
+    std::vector<SemaEscapeSummaryEdge>             escapeSummaryEdges_;
+    std::vector<SemaEscapeFieldSummaryForwarding>  fieldSummaryForwardings_;
+    std::vector<SemaEscapeGlobalSummaryForwarding> globalSummaryForwardings_;
     // Positions in `escapeSummaryEdges_` of the only two kinds the frees propagation reads, kept
     // as the edges arrive: that pass runs once per compile-time call and must not rescan the
     // module's whole edge list to find the handful it cares about.
@@ -745,6 +752,7 @@ private:
     bool                                                  processInfoRunArgsReady_         = false;
     std::vector<SymbolFunction*>                          nativeCodeSegment_;
     PointerSet<SymbolFunction>                            nativeCodeSegmentSet_;
+    PointerSet<const SymbolFunction>                      exportedSupportingLifecycle_;
     std::vector<SymbolFunction*>                          nativeTestFunctions_;
     PointerSet<SymbolFunction>                            nativeTestFunctionsSet_;
     std::vector<SymbolFunction*>                          nativeInitFunctions_;

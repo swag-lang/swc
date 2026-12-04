@@ -5,9 +5,9 @@
 //
 #global namespace Pcx
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
-private const HeaderSize = 128_u64
+private const HeaderSize  = 128_u64
 private const PaletteSize = 256_u64 * 3
 
 internal struct Decoder {}
@@ -95,8 +95,24 @@ private func readRleRow(input: const [..] u8, offset: *u64, output: [..] u8) fai
         read += 1
         if token < 0xC0
         {
-            target[write] = token
-            write += 1
+            if input.count - read >= 7 and output.count - write >= 8
+            {
+                let word  = cast(const [*] u64, source + read - 1)[0]
+                let bytes = Math.littleEndianToNative(word)
+
+                // A marker has both high bits set. The first byte is already known to be literal.
+                let markers  = bytes & (bytes << 1) & 0x8080_8080_8080_8080_u64
+                let literals = Math.trailingZeros(markers) >> 3
+                cast([*] u64, target + write)[0] = word
+                read  += literals - 1
+                write += literals
+            }
+            else
+            {
+                target[write] = token
+                write         += 1
+            }
+
             continue
         }
 
@@ -106,7 +122,17 @@ private func readRleRow(input: const [..] u8, offset: *u64, output: [..] u8) fai
             fail InvalidFormatError{"invalid PCX run length"}
         }
 
-        Memory.set(target + write, source[read], count)
+        if count <= 2
+        {
+            let sample = source[read]
+            target[write] = sample
+            target[write + count - 1] = sample
+        }
+        else
+        {
+            Memory.set(target + write, source[read], count)
+        }
+
         read  += 1
         write += count
     }
@@ -130,11 +156,22 @@ private impl Header
         {
             let green = source + .planeBytes
             let blue  = green + .planeBytes
-            for x in .width
+            let width = cast(u64, .width)
+            var x: u64
+            while width - x >= 16
             {
-                target[x * 3]     = source[x]
-                target[x * 3 + 1] = green[x]
-                target[x * 3 + 2] = blue[x]
+                PackedPixel.storeTriplets16(target + x * 3,
+                                            Simd.load(source + x),
+                                            Simd.load(green + x),
+                                            Simd.load(blue + x))
+                x += 16
+            }
+
+            for pixel in x until width
+            {
+                target[pixel * 3]     = source[pixel]
+                target[pixel * 3 + 1] = green[pixel]
+                target[pixel * 3 + 2] = blue[pixel]
             }
         }
         else if .bits == 8
@@ -201,7 +238,7 @@ internal impl IImageDecoder for Decoder
             if end >= HeaderSize + PaletteSize + 1 and buffer[end - PaletteSize - 1] == 12
             {
                 palette = buffer.buffer + end - PaletteSize
-                end    -= PaletteSize + 1
+                end     -= PaletteSize + 1
             }
             else if readU16(buffer.buffer + 68) == 2
             {

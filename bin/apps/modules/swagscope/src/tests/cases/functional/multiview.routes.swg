@@ -465,6 +465,9 @@ using Core, Gui, Audio
     workspace.startupFiles.add(third)
     workspace.startupLayout = .SideBySide
     workspace.sendStateEvent(.Init)
+    Swag.require(workspace.scenes.count == 1 and workspace.scene()!.layout == .SideBySide)
+    workspace.restoreScan.task.wait()
+    host.pump()
     openViews(&host, workspace)
     Swag.require(workspace.scenes.count == 3 and workspace.active == 2)
     Swag.require(workspace.scene()!.layout == .SideBySide and workspace.documentCount() == 2)

@@ -461,6 +461,24 @@ private func rsa52Accumulate(low, high: [*] u64, factor: const [*] u64, digit, c
     }
 }
 
+#[Swag.Inline]
+private func rsa52AccumulateProduct(low, high: [*] u64, factor, modulus: const [*] u64, digit, reduction, count: u64)
+{
+    let digitLanes     = Simd.splat(digit)
+    let reductionLanes = Simd.splat(reduction)
+    var column         = 0_u64
+    while column < count
+    {
+        let factorPair  = Simd.load(factor + column)
+        let modulusPair = Simd.load(modulus + column)
+        let lowPair     = Swag.vecMultiplyAdd52Low(Simd.load(low + column), factorPair, digitLanes)
+        let highPair    = Swag.vecMultiplyAdd52High(Simd.load(high + column), factorPair, digitLanes)
+        Simd.store(low + column, Swag.vecMultiplyAdd52Low(lowPair, modulusPair, reductionLanes))
+        Simd.store(high + column, Swag.vecMultiplyAdd52High(highPair, modulusPair, reductionLanes))
+        column += 2
+    }
+}
+
 private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const *Rsa52Digits, context: const *Rsa52Context, temporary: *Rsa52Temporary)
 {
     let count     = context[].words
@@ -499,13 +517,27 @@ private func(Square: bool) rsa52Product(output: *Rsa52Digits, left, right: const
 
     for index in count
     {
-        #static if not Square
+        let least = low[index] + high[index]
+        #static if Square
         {
-            rsa52Accumulate(low + index, high + index + 1, left[].buffer, right[][index], pairWords)
+            let reduction = (least * context[].inverse) & Rsa52Mask
+            rsa52Accumulate(low + index, high + index + 1, context[].modulus.buffer, reduction, pairWords)
+        }
+        else
+        {
+            // The product's high half starts one word above the current column.
+            let digit     = right[][index]
+            let product   = (left[][0] * digit) & Rsa52Mask
+            let reduction = ((least + product) * context[].inverse) & Rsa52Mask
+            rsa52AccumulateProduct(low + index,
+                                   high + index + 1,
+                                   left[].buffer,
+                                   context[].modulus.buffer,
+                                   digit,
+                                   reduction,
+                                   pairWords)
         }
 
-        let reduction = ((low[index] + high[index]) * context[].inverse) & Rsa52Mask
-        rsa52Accumulate(low + index, high + index + 1, context[].modulus.buffer, reduction, pairWords)
         low[index + 1] += (low[index] + high[index]) >> Rsa52Bits
     }
 

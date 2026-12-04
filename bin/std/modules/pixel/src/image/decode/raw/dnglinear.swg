@@ -360,10 +360,10 @@ private impl DngLinearPreview
 
     mtd const renderTiles(bytes: const [..] u8, image: *Image, xAxis, yAxis: const [..] DngLinearAxisSample, start, end: u32) fail
     {
-        let tileWidth  = .blocks.tileWidth
-        let tileHeight = .blocks.rows
-        let stride     = cast(u64, image.rowStride)
-        let pixels     = image.pixels.storage()
+        let tileWidth   = .blocks.tileWidth
+        let tileHeight  = .blocks.rows
+        let stride      = cast(u64, image.rowStride)
+        let pixels      = image.pixels.storage()
         let tileSamples = cast(u64, tileWidth) * tileHeight * 3
         var tile: Array!{u16}
         tile.reserve(tileSamples)

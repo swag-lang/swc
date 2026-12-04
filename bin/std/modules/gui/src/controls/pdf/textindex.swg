@@ -48,17 +48,19 @@ struct TextIndex
 // Reading-order construction state for one run.
 private struct TextRunSeed
 {
-    run:     TextRun
-    text:    String
-    yCenter: f32
-    height:  f32
-    x:       f32
+    run:           TextRun
+    text:          string = ""
+    yCenter:       f32
+    height:        f32
+    x:             f32
+    vertical:      bool
+    columnEnd, em: f32
 }
 
 impl TextIndex
 {
     // Indexes every upright and rotated text item of a page.
-    func build(page: const *Page)->TextIndex
+    func build(page: const *Page, includeRuns = true)->TextIndex
     {
         var result: #returntype
 
@@ -70,7 +72,7 @@ impl TextIndex
                 continue
             }
 
-            var seed = seedRun(page, item, cast(u32, itemIndex))
+            var seed = seedRun(page, item, cast(u32, itemIndex), includeRuns)
             if seed.run.rect.width <= 0 or seed.run.rect.height <= 0
             {
                 continue
@@ -112,16 +114,31 @@ impl TextIndex
         while scan < seeds.count
         {
             // A line ends where the next run no longer overlaps it vertically.
-            var lineEnd    = scan + 1
+            var lineEnd = scan + 1
+            if seeds[scan].vertical
+            {
+                while lineEnd < seeds.count and continuesColumn(seeds[lineEnd - 1], seeds[lineEnd])
+                {
+                    lineEnd += 1
+                }
+
+                result.emitLine(&seeds, scan, lineEnd, lineStart != 0, includeRuns)
+                lineStart = 1
+                scan      = lineEnd
+                continue
+            }
+
             var lineBottom = seeds[scan].yCenter + seeds[scan].height * TextLineOverlap
-            while lineEnd < seeds.count and seeds[lineEnd].yCenter < lineBottom
+            while lineEnd < seeds.count and
+                  not seeds[lineEnd].vertical and
+                  seeds[lineEnd].yCenter < lineBottom
             {
                 lineBottom = Math.max(lineBottom, seeds[lineEnd].yCenter + seeds[lineEnd].height * TextLineOverlap)
                 lineEnd    += 1
             }
 
             sortLineByX(&seeds, scan, lineEnd)
-            result.emitLine(&seeds, scan, lineEnd, lineStart != 0)
+            result.emitLine(&seeds, scan, lineEnd, lineStart != 0, includeRuns)
             lineStart = 1
             scan      = lineEnd
         }
@@ -129,8 +146,16 @@ impl TextIndex
         return result
     }
 
+    private func continuesColumn(previous, next: const *TextRunSeed)->bool
+    {
+        let em = Math.min(previous.em, next.em)
+        return next.vertical and
+               Math.abs(previous.x - next.x) <= em * 0.125 and
+               Math.abs(previous.columnEnd - next.yCenter) <= em * 0.75
+    }
+
     // Appends one line's runs to the page text, separating words by the gaps between them.
-    private mtd emitLine(seeds: *Array!{TextRunSeed}, first, last: u64, breakBefore: bool)
+    private mtd emitLine(seeds: *Array!{TextRunSeed}, first, last: u64, breakBefore, includeRuns: bool)
     {
         if breakBefore
         {
@@ -141,24 +166,28 @@ impl TextIndex
         for index in first until last
         {
             let seed = &seeds[index]
-            if index != first
+            if index != first and not seed.vertical
             {
                 let gap = seed.run.rect.x - previousRight
                 if gap > seed.run.rect.height * TextWordGap and
                    not .text.isEmpty() and
                    .text.back() != ' '_u8 and
-                   seed.text.toString()[0] != ' '_u8
+                   seed.text[0] != ' '_u8
                 {
                     .text += " "
                 }
             }
 
-            var run = seed.run
-            run.textStart = .text.length
+            let textStart = .text.length
             .text         += seed.text
-            run.textEnd   = .text.length
-            .runs.add(#move run)
             previousRight = Math.max(previousRight, seed.run.rect.right())
+            if includeRuns
+            {
+                var run = #move seed.run
+                run.textStart = textStart
+                run.textEnd   = .text.length
+                .runs.add(#move run)
+            }
         }
     }
 
@@ -180,11 +209,11 @@ impl TextIndex
     }
 
     // Builds the geometry of one text item.
-    private func seedRun(page: const *Page, item: const *Item, itemIndex: u32)->TextRunSeed
+    private func seedRun(page: const *Page, item: const *Item, itemIndex: u32, includeRuns: bool)->TextRunSeed
     {
         var result: #returntype
         result.run.item = itemIndex
-        result.text     = item.text
+        result.text     = item.text.toString()
 
         let m = item.transform
         let axisAligned = Math.abs(m.m12) < 0.001 and Math.abs(m.m21) < 0.001 and m.m11 > 0 and m.m22 > 0
@@ -192,14 +221,15 @@ impl TextIndex
         // The local box of the run: the origin sits one em above the baseline, so the run
         // occupies local y in [0, fontSize].
         var codes: Array!{TextCode}
-        let width = itemLocalWidth(page, item, &codes)
+        let vertical = item.verticalOffsets.hasValues()
+        let local    = vertical ? item.verticalTextBounds() : Rectangle{0, 0, itemLocalWidth(page, item, axisAligned and includeRuns ? &codes : null), item.fontSize}
 
-        if axisAligned
+        if axisAligned and not vertical
         {
             result.run.axisAligned = true
             result.run.originX     = m.tx
             result.run.scaleX      = m.m11
-            result.run.rect        = Math.Rectangle{m.tx, m.ty, width * m.m11, item.fontSize * m.m22}
+            result.run.rect        = Math.Rectangle{m.tx, m.ty, local.width * m.m11, item.fontSize * m.m22}
             result.run.codes       = #move codes
         }
         else
@@ -209,8 +239,8 @@ impl TextIndex
             var minY              = Swag.F32.Max
             var maxX              = -Swag.F32.Max
             var maxY              = -Swag.F32.Max
-            let cornersX: [4] f32 = [0, width, 0, width]
-            let cornersY: [4] f32 = [0, 0, item.fontSize, item.fontSize]
+            let cornersX: [4] f32 = [local.x, local.right(), local.x, local.right()]
+            let cornersY: [4] f32 = [local.y, local.y, local.bottom(), local.bottom()]
             for corner in 4
             {
                 let px = m.m11 * cornersX[corner] + m.m21 * cornersY[corner] + m.tx
@@ -227,6 +257,21 @@ impl TextIndex
         result.yCenter = result.run.rect.vertCenter()
         result.height  = result.run.rect.height
         result.x       = result.run.rect.x
+        if vertical and axisAligned
+        {
+            var advance: f32
+            for amount in item.textAdvances
+            {
+                advance += amount
+            }
+
+            result.vertical  = true
+            result.x         = m.tx
+            result.em        = item.fontSize * m.m22
+            result.yCenter   = m.ty + result.em
+            result.columnEnd = result.yCenter + advance * m.m22
+        }
+
         return result
     }
 
@@ -234,13 +279,23 @@ impl TextIndex
     //
     // A run whose font resource is missing has no decoded codes; its geometry is estimated from
     // the standard face the decoder matched, one rune per code.
-    private func itemLocalWidth(page: const *Page, item: const *Item, codes: *Array!{TextCode})->f32
+    private func itemLocalWidth(page: const *Page, item: const *Item, codes: *Array!{TextCode}?)->f32
     {
         var x = 0.0_f32
         if item.textCodes.count and
            item.textCodes.count == item.textAdvances.count and
            item.fontIndex < page.fonts.count
         {
+            if not codes
+            {
+                for advance in item.textAdvances
+                {
+                    x += advance
+                }
+
+                return x
+            }
+
             let font      = &page.fonts[item.fontIndex]
             var byteStart = 0_u64
             for code, index in item.textCodes
@@ -268,7 +323,7 @@ impl TextIndex
         {
             let {c: value, eat} = Utf8.decodeRune(source[scan to])
             let advance         = item.standardFont.glyphWidth(value) * item.fontSize
-            codes.add(TextCode{cast(u32, scan), cast(u32, (scan + eat)), x, x + advance})
+            codes?.add(TextCode{cast(u32, scan), cast(u32, (scan + eat)), x, x + advance})
             x    += advance
             scan += eat
         }

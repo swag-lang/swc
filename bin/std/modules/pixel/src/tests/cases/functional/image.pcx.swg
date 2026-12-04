@@ -139,7 +139,7 @@ private func requirePcxFailure(data: const [..] u8, options: DecodeOptions = {})
     data[66] = 0
     requirePcxFailure(data.toSlice())
     data[66] = 2
-    data[8] = 1
+    data[8]  = 1
     requirePcxFailure(data.toSlice())
     requirePcxFailure(data.toSlice()[0 until 127])
 }

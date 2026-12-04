@@ -5,11 +5,11 @@
 
 using Core, Core.Errors, Core.Math
 
-private const CardBytes         = 80_u64
+internal const CardBytes        = 80_u64
 private const BlockBytes        = 2880_u64
 private const MaxHeaderBytes    = 256 * BlockBytes
 private const MetadataSignature = 0x5354_4946_u32     // FITS
-private const MaxAxes           = 999
+internal const MaxAxes          = 999
 
 private enum Field
 {
@@ -37,6 +37,7 @@ internal struct Layout
     zero:     f64
     blank:    s64
     hasBlank: bool
+    tile:     TiledLayout
 }
 
 internal impl Layout
@@ -77,13 +78,13 @@ internal struct Hdu
     version:   u64
 }
 
-private struct Card
+internal struct Card
 {
     text, key:  string
     assignment: bool
 }
 
-private impl Card
+internal impl Card
 {
     mtd const value()->string
     {
@@ -109,13 +110,13 @@ private impl Card
     }
 }
 
-private func readCard(buffer: const [..] u8, offset: u64)->Card
+internal func readCard(buffer: const [..] u8, offset: u64)->Card
 {
     let text = cast(string, buffer[offset until offset + CardBytes])
     return {text, Latin1.trim(text[until 8]), text[8] == '=' and text[9] == ' '}
 }
 
-private func integer(value: string)->s64 fail
+internal func integer(value: string)->s64 fail
 {
     return catch StrConv.toS64(value)
     {
@@ -123,7 +124,7 @@ private func integer(value: string)->s64 fail
     }
 }
 
-private func nonnegativeInteger(value: string)->u64 fail
+internal func nonnegativeInteger(value: string)->u64 fail
 {
     let number = try integer(value)
     if number < 0
@@ -134,7 +135,7 @@ private func nonnegativeInteger(value: string)->u64 fail
     return cast(u64, number)
 }
 
-private func real(value: string)->f64 fail
+internal func real(value: string)->f64 fail
 {
     var expanded: Array!{u8}
     var input = value
@@ -162,7 +163,7 @@ private func real(value: string)->f64 fail
     return number
 }
 
-private func stringValue(value: string)->string
+internal func stringValue(value: string)->string
 {
     return value.count >= 2 and value[0] == '\'' and value[value.count - 1] == '\'' ?
            Latin1.trim(value[1 until value.count - 1]) : ""
@@ -192,7 +193,7 @@ private func axisNumber(key: string)->u32
 
 private func fieldMask(field: Field)->u32 => 1_u32 << cast(u32, field)
 
-private func multiplySize(a, b: u64)->u64 fail
+internal func multiplySize(a, b: u64)->u64 fail
 {
     if b and a > Swag.U64.Max / b
     {
@@ -212,6 +213,8 @@ private struct Header
     parameters:   u64
     groups:       u64 = 1
     randomGroups: bool
+    binaryTable, compressedImage: bool
+    compression:  TileCompression
     colorAxis         = ""
 }
 
@@ -446,7 +449,8 @@ internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
                     fail InvalidFormatError{"FITS extension header does not begin with XTENSION"}
                 }
 
-                header.hdu.image = extension == "IMAGE"
+                header.hdu.image   = extension == "IMAGE"
+                header.binaryTable = extension == "BINTABLE"
             }
 
             continue
@@ -470,11 +474,40 @@ internal func readHdu(buffer: const [..] u8, start: u64)->Hdu fail
             header.hdu.layout.headerStart = start
             header.hdu.layout.headerEnd   = position
             header.hdu.layout.offset      = start + padded
+            if header.compressedImage and header.compression != .None
+            {
+                if header.axes != 2 or header.hdu.layout.bitpix != 8 or header.groups != 1
+                {
+                    fail InvalidFormatError{"invalid FITS compressed binary table header"}
+                }
+
+                try readTileHeader(buffer, &header.hdu, header.compression, header.dimensions[0], header.dimensions[1])
+            }
+
             return #move header.hdu
         }
 
         if card.assignment
         {
+            if header.binaryTable
+            {
+                if card.key == "ZIMAGE"
+                {
+                    header.compressedImage = card.value() == "T"
+                }
+                else if card.key == "ZCMPTYPE"
+                {
+                    switch stringValue(card.value())
+                    {
+                    case "RICE_1", "RICE_ONE": header.compression = .Rice
+                    case "GZIP_1":             header.compression = .Gzip
+                    case "GZIP_2":             header.compression = .ShuffledGzip
+                    case "HCOMPRESS_1":        header.compression = .HCompress
+                    case "PLIO_1":             header.compression = .Plio
+                    }
+                }
+            }
+
             try header.assignment(card)
         }
     }

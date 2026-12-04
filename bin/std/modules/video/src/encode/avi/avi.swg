@@ -60,7 +60,7 @@ private func(T) patchValue(sink: *ByteSink, offset: u64, value: T) fail
 // it finishes the current index, records its location in the reserved superindex, and
 // begins an `AVIX` continuation. The header reservation becomes OpenDML during finalization.
 //
-// [[Avi.EncodeOptions]] selects the quality of the frames.
+// [[Avi.EncodeOptions]] selects the quality and chroma sampling of the frames.
 struct Encoder
 {
     internal
@@ -100,6 +100,11 @@ impl IEncoder for Encoder
         {
             Swag.assert(Swag.kindOf(options) == EncodeOptions)
             .options = cast(const *EncodeOptions, unwrap options.buffer)[]
+        }
+
+        if .options.chroma != .Yuv444 and .options.chroma != .Yuv422 and .options.chroma != .Yuv420
+        {
+            fail BadParameterError{"AVI Motion JPEG chroma sampling accepts 4:4:4, 4:2:2, and 4:2:0"}
         }
 
         .beginRiff(sink, AviId)
@@ -148,10 +153,8 @@ impl IEncoder for Encoder
     #[Swag.Propagate]
     mtd impl addFrame(sink: *ByteSink, image: Image) fail
     {
-        var frameOptions: Jpg.EncodeOptions
-        frameOptions.quality = .options.quality
-
-        var encoded = image.encode(JpegName, frameOptions)
+        let frameOptions = Jpg.EncodeOptions{quality: .options.quality, chroma: .options.chroma}
+        var encoded      = image.encode(JpegName, frameOptions)
         encoded.makeLinear()
 
         let payload = unwrap encoded.toSlice()

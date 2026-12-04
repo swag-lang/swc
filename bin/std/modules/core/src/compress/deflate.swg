@@ -118,6 +118,7 @@ internal
     const RleMatches              = 0x10000
     const FilterMatches           = 0x20000
     const ForceAllStaticBlocks    = 0x40000
+    const FastMatching            = 0x80000
 
     const HuffmanOnly   = 0
     const MaxProbesMask = 0xFFF_u32
@@ -221,6 +222,10 @@ impl Deflate
         else if strategy == .Rle
         {
             compFlags |= RleMatches
+        }
+        else if strategy == .FastMatches
+        {
+            compFlags = GreedyParsing | FastMatching | NumProbes[1]
         }
 
         return compFlags
@@ -1373,44 +1378,92 @@ impl Deflate
         }
     }
 
-    // Literal-only and distance-one parsing need no match index.
-    mtd(DetectRuns: bool) compressWithoutDictionary(source: const [..] u8)
+    mtd compressLiterals(source: const [..] u8)
     {
-        let d     = unwrap .state
-        let input = source.buffer
-        let size  = cast(u32, source.count)
+        let d      = unwrap .state
+        let input  = source.buffer
+        let size   = cast(u32, source.count)
+        var origin = 0_u32
+        while origin < size
+        {
+            let count   = Math.min(size - origin, StoredBlockBytes)
+            let current = input + origin
+            let groups  = count >> 3
+            let tail    = count & 7
+            var target  = cast([*] u8, &d.lzCodeBuf[0])
+            for index in count
+            {
+                d.huffCount[0, current[index]] += 1
+            }
+
+            // Each group starts with a zero flag byte and holds eight literal bytes.
+            for index in groups
+            {
+                let word = cast(const [*] u64, current + index * 8)[0]
+                target[0] = 0
+                cast([*] u64, target + 1)[0] = word
+                target    += 9
+            }
+
+            target[0] = 0
+            if tail
+            {
+                Memory.copy(target + 1, current + groups * 8, tail)
+            }
+
+            d.lzCodeBufAddr = target + 1 + tail
+            d.lzFlags       = target
+            d.numFlagsLeft  = 8 - tail
+            d.totalLzBytes  = count
+            origin          += count
+            if count == StoredBlockBytes
+            {
+                let lookahead = Math.min(size - (origin - 1), MaxMatchLen)
+                d.lookaheadPos = origin
+                d.dictSize     = Math.min(origin - 1, LzDictSize - lookahead) + 1
+                .flushBlock(source, finish: false)
+            }
+        }
+
+        d.lookaheadPos = origin
+        d.dictSize     = Math.min(origin, LzDictSize)
+    }
+
+    // Distance-one parsing needs no match index.
+    mtd compressRuns(source: const [..] u8)
+    {
+        let d      = unwrap .state
+        let input  = source.buffer
+        let size   = cast(u32, source.count)
         var origin = 0_u32
         while origin < size
         {
             let lookahead = Math.min(size - origin, MaxMatchLen)
             var run       = 0_u32
-            #static if DetectRuns
+            if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
             {
-                if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
+                let current = input + origin
+                let pattern = cast(const [*] u32, current - 1)[0]
+                if pattern == (pattern & 255) * 0x01010101
                 {
-                    let current = input + origin
-                    let pattern = cast(const [*] u32, current - 1)[0]
-                    if pattern == (pattern & 255) * 0x01010101
+                    let value    = cast(u8, (pattern & 255))
+                    let repeated = Simd.splat(value)
+                    run = MinMatchLen
+                    while lookahead - run >= 16
                     {
-                        let value    = cast(u8, (pattern & 255))
-                        let repeated = Simd.splat(value)
-                        run = MinMatchLen
-                        while lookahead - run >= 16
+                        let mask = Simd.bitmask(Simd.load(current + run) == repeated)
+                        if mask != 0xFFFF
                         {
-                            let mask = Simd.bitmask(Simd.load(current + run) == repeated)
-                            if mask != 0xFFFF
-                            {
-                                run += Math.trailingZeros((~mask) & 0xFFFF)
-                                break
-                            }
-
-                            run += 16
+                            run += Math.trailingZeros((~mask) & 0xFFFF)
+                            break
                         }
 
-                        while run < lookahead and current[run] == value
-                        {
-                            run += 1
-                        }
+                        run += 16
+                    }
+
+                    while run < lookahead and current[run] == value
+                    {
+                        run += 1
                     }
                 }
             }
@@ -1431,6 +1484,147 @@ impl Deflate
             {
                 d.lookaheadPos = origin
                 d.dictSize     = Math.min(origin - length, LzDictSize - lookahead) + length
+                .flushBlock(source, finish: false)
+            }
+        }
+
+        d.lookaheadPos = origin
+        d.dictSize     = Math.min(origin, LzDictSize)
+    }
+
+    #[Swag.Inline, Swag.Safety(.All, false)]
+    func quickMatchLength(current, previous: const [*] u8, lookahead: u32)->u32
+    {
+        var length = 4_u32
+        while lookahead - length >= 16
+        {
+            let equal = Simd.bitmask(Simd.load(current + length) == Simd.load(previous + length))
+            if equal != 0xFFFF
+            {
+                return length + Math.trailingZeros((~equal) & 0xFFFF)
+            }
+
+            length += 16
+        }
+
+        while length < lookahead and current[length] == previous[length]
+        {
+            length += 1
+        }
+
+        return length
+    }
+
+    #[Swag.Safety(.All, false)]
+    mtd(Tagged: bool) compressFastMatches(source: const [..] u8)
+    {
+        let d         = unwrap .state
+        let input     = source.buffer
+        let inputSize = cast(u32, source.count)
+
+        // Reuse the chain storage for the two recent positions and any hash tags.
+        const TagBits = 8_u32
+        const TagMask = (1_u32 << TagBits) - 1
+        #assert(LzHashSize * #sizeof(u32) <= LzDictSize * 2 * #sizeof(u16))
+        let matchHeads = cast([*] u32, &d.next[0])
+        Memory.clear(matchHeads, LzHashSize * #sizeof(u32))
+        #static if Tagged
+        {
+            Memory.clear(&d.hash[0], #sizeof(d.hash))
+        }
+
+        Memory.clear(&d.hash3[0], #sizeof(d.hash3))
+        var origin = 0_u32
+        while origin < inputSize
+        {
+            let current         = input + origin
+            let lookahead       = Math.min(inputSize - origin, MaxMatchLen)
+            let history         = Math.min(origin, LzDictSize - lookahead)
+            var length          = 1_u32
+            var matchedDistance = 0_u32
+            if lookahead >= 4
+            {
+                let word   = cast(const [*] u32, current)[0]
+                let window = Math.bigEndianToNative(word)
+                let mixed  = window * LzHashMultiplier
+                let key    = mixed >> LzHashDiscard
+                let tag    = (mixed >> (LzHashDiscard - TagBits)) & TagMask
+                let key3   = ((window >> 8) * LzHash3Multiplier) >> LzHashDiscard
+                var heads  = matchHeads[key]
+                var tags   = Tagged ? cast(u32, d.hash[key]) : 0_u32
+                let head3  = d.hash3[key3]
+                matchHeads[key] = (heads << 16) | cast(u32, cast(u16, origin))
+                #static if Tagged
+                {
+                    d.hash[key] = cast #wrap (u16, (tags << TagBits) | tag)
+                }
+
+                d.hash3[key3] = cast(u16, origin)
+
+                // A tag rules out a collision without reading the candidate bytes.
+                // Always check the distance and bytes, including after a position wrap.
+                for 2
+                {
+                    let head         = cast(u16, heads & 0xFFFF)
+                    let candidateTag = tags & TagMask
+                    let distance     = cast(u32, cast(u16, (origin - head)))
+                    heads >>= 16
+                    tags  >>= TagBits
+                    if (not Tagged or candidateTag == tag) and
+                       head and
+                       distance and
+                       distance <= history
+                    {
+                        let candidate = current - distance
+                        if cast(const [*] u32, candidate)[0] == word
+                        {
+                            let count = quickMatchLength(current, candidate, lookahead)
+                            if count > length
+                            {
+                                length = count
+                                matchedDistance = distance
+                                if length >= 16
+                                {
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if not matchedDistance
+                {
+                    let shortDistance = cast(u32, cast(u16, (origin - head3)))
+                    if head3 and
+                       shortDistance and
+                       shortDistance <= history and
+                       shortDistance < ShortMatchLimit
+                    {
+                        let candidate  = current - shortDistance
+                        let difference = Math.bigEndianToNative(cast(const [*] u32, candidate)[0]) ^ window
+                        if (difference >> 8) == 0
+                        {
+                            length = difference ? 3 : quickMatchLength(current, candidate, lookahead)
+                            matchedDistance = shortDistance
+                        }
+                    }
+                }
+            }
+
+            if matchedDistance
+            {
+                .recordMatch(length, matchedDistance)
+            }
+            else
+            {
+                .recordLiteral(current[0])
+            }
+
+            origin += length
+            if .shouldFlushBlock()
+            {
+                d.lookaheadPos = origin
+                d.dictSize     = history + length
                 .flushBlock(source, finish: false)
             }
         }
@@ -1588,6 +1782,7 @@ public impl Deflate
         HuffmanOnly     // Codes literals only, without any match search
         Rle             // Matches only runs of the previous byte
         Fixed           // Codes every block with the static Huffman codes
+        FastMatches     // Trades some compression ratio for less indexing on large streams
     }
 
     // Releases the compressor state.
@@ -1662,23 +1857,38 @@ public impl Deflate
             d.outBufOfs = result.count
             if d.compressFlags & RleMatches
             {
-                .compressWithoutDictionary!{true}(source)
+                .compressRuns(source)
             }
             else if not (d.compressFlags & MaxProbesMask)
             {
-                .compressWithoutDictionary!{false}(source)
+                .compressLiterals(source)
             }
             else
             {
-                .prepareMatchIndex(source)
-
-                if Deflate.hasRepeatedRuns(source)
+                let repeated = Deflate.hasRepeatedRuns(source)
+                if (d.compressFlags & FastMatching) and source.count >= 2048 and not repeated
                 {
-                    .compress!{true}(source)
+                    // Clearing the tags costs more than it saves on small inputs.
+                    if source.count >= 64 * 1024
+                    {
+                        .compressFastMatches!{true}(source)
+                    }
+                    else
+                    {
+                        .compressFastMatches!{false}(source)
+                    }
                 }
                 else
                 {
-                    .compress!{false}(source)
+                    .prepareMatchIndex(source)
+                    if repeated
+                    {
+                        .compress!{true}(source)
+                    }
+                    else
+                    {
+                        .compress!{false}(source)
+                    }
                 }
             }
 

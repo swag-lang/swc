@@ -21,6 +21,7 @@ public struct TextReader
         stream:        FileStream     // Owned file stream.
         buffer:        Array!{u8}     // Bytes read from the stream and not yet consumed.
         byteSeek:      u64            // Offset of the first unconsumed byte in `buffer`.
+        sizeHint:      u64            // Reported bytes beyond the current buffered data.
         checkPreamble: bool           // Whether the next refill is the first one, which may start with a byte-order mark.
     }
 }
@@ -30,17 +31,40 @@ impl TextReader
     // Refills the buffer from the stream and skips a byte-order mark on the first refill.
     mtd readBuffer() fail
     {
-        .byteSeek     = 0
+        .byteSeek = 0
+        .buffer.clear()
         .buffer.count = try .stream.read(unwrap .buffer.buffer, .buffer.capacity)
+        .sizeHint     = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
         if not .checkPreamble
         {
             return
         }
 
+        // A short transfer can split the mark across refills.
+        const Bom = "\uFEFF"
+        while .buffer.count and
+              .buffer.count < Bom.count and
+              Slice.equals(.buffer.toSlice(), Bom[until .buffer.count])
+        {
+            let count = try .stream.read(.buffer.storage() + .buffer.count, Bom.count - .buffer.count)
+            if not count
+            {
+                .sizeHint = 0
+                break
+            }
+
+            .buffer.count += count
+            .sizeHint     -= Math.min(.sizeHint, count)
+        }
+
         .checkPreamble = false
         if Text.hasBom(.buffer.toSlice(), .Utf8)
         {
-            .byteSeek = Text.bomLength(.Utf8)
+            .byteSeek = Bom.count
+            if .byteSeek == .buffer.count
+            {
+                try .readBuffer()
+            }
         }
     }
 }
@@ -56,11 +80,12 @@ public impl TextReader
         var stream = try openRead(fullName)
 
         // Small files are read in one refill; large ones through a 64 KiB window.
-        let capacity = Math.clamp(try stream.size(), 16_u64, 64 * 1024_u64)
+        let size = try stream.size()
         .buffer.clear()
-        .buffer.reserve(capacity)
+        .buffer.reserve(Math.clamp(size, 16_u64, 64 * 1024_u64))
         .stream        = #move stream
         .byteSeek      = 0
+        .sizeHint      = size
         .checkPreamble = true
     }
 
@@ -79,6 +104,8 @@ public impl TextReader
     mtd readLine(result: *String)->bool fail
     {
         result.clear()
+        const HighBytes = 0x8080_8080_8080_8080_u64
+        var seen = 0_u64
 
         if .byteSeek == .buffer.count
         {
@@ -101,16 +128,34 @@ public impl TextReader
             {
                 var word: u64
                 Memory.copy(cast([*] void, &word), cast(const [*] void, cursor), #sizeof(word))
-                if Math.hasByte(word, '\r') or Math.hasByte(word, '\n')
+                const Ones = 0x0101_0101_0101_0101_u64
+                word = Math.nativeToLittleEndian(word)
+                let cr = word ^ 0x0D0D_0D0D_0D0D_0D0D_u64
+                let lf = word ^ 0x0A0A_0A0A_0A0A_0A0A_u64
+
+                // A borrow can only affect bytes after the first matching lane.
+                let lineEnds = (((cr - Ones) & ~cr) | ((lf - Ones) & ~lf)) & HighBytes
+                if lineEnds
+                {
+                    let prefix = Swag.trailingZeros(lineEnds) / 8
+                    seen   |= word & ((1_u64 << (prefix * 8)) - 1)
+                    cursor += prefix
+                    break
+                }
+
+                seen   |= word
+                cursor += 8
+            }
+
+            while cursor != bufferEnd
+            {
+                let byte = cursor[]
+                if byte == '\r' or byte == '\n'
                 {
                     break
                 }
 
-                cursor += 8
-            }
-
-            while cursor != bufferEnd and cursor[] != '\r' and cursor[] != '\n'
-            {
+                seen   |= byte
                 cursor += 1
             }
 
@@ -123,7 +168,11 @@ public impl TextReader
                 try .readBuffer()
                 if .buffer.isEmpty()
                 {
-                    try validateUtf8(result)
+                    if seen & HighBytes
+                    {
+                        try validateUtf8(result)
+                    }
+
                     return true
                 }
 
@@ -156,7 +205,11 @@ public impl TextReader
             break
         }
 
-        try validateUtf8(result)
+        if seen & HighBytes
+        {
+            try validateUtf8(result)
+        }
+
         return true
     }
 
@@ -165,21 +218,23 @@ public impl TextReader
     // Invalid UTF-8 fails with [[Core.Errors.InvalidFormatError]].
     mtd readToEnd()->String fail
     {
+        if .checkPreamble
+        {
+            try .readBuffer()
+        }
+
+        // The size seen at open may be stale. Let actual reads drive further growth.
+        let hint   = Math.min(.sizeHint, 64 * 1024 * 1024_u64)
+        let prefix = Swag.makeSlice(.buffer.storage() + .byteSeek, .buffer.count - .byteSeek)
+        .sizeHint = 0
+        defer
+        {
+            .byteSeek = 0
+            .buffer.clear()
+        }
+
         var result: #returntype
-        if .byteSeek == .buffer.count
-        {
-            try .readBuffer()
-        }
-
-        while .byteSeek < .buffer.count
-        {
-            let remainingBytes = .buffer.count - .byteSeek
-            result.grow(result.length + remainingBytes)
-            Memory.copy(unwrap result.buffer + result.length, unwrap .buffer.buffer + .byteSeek, remainingBytes)
-            result.length += remainingBytes
-            try .readBuffer()
-        }
-
+        try readRemainingFile(&.stream, &result, &result.length, prefix, hint, Swag.U64.Max)
         try validateUtf8(&result)
         return result
     }

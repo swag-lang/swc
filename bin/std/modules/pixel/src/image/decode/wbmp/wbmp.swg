@@ -58,7 +58,7 @@ impl IImageDecoder for Decoder
 
     mtd impl decode(bytes: const [..] u8, options: DecodeOptions)->Image fail
     {
-        var stream = ByteStream.openRead(bytes)
+        var stream     = ByteStream.openRead(bytes)
         let bitmapType = try readInteger(&stream)
         let flags      = try stream.readNative!{u8}()
         if bitmapType or flags

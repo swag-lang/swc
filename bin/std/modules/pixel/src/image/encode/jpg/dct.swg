@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) encoder component.
-//! Supported: Baseline Huffman-coded lossy output from 8-bit RGB/BGR images with configurable quality.
-//! Not supported: Progressive, arithmetic, lossless, CMYK/YCCK, and alpha output.
+//! Supported: Sequential and progressive Huffman-coded output from 8-bit RGB/BGR and grayscale images.
+//! Not supported: Arithmetic, lossless, CMYK/YCCK, and alpha output.
 //! Role: This file owns forward DCT and quantization.
 //
 #global namespace Jpg
@@ -9,10 +9,6 @@ using Core
 
 impl Encoder
 {
-    // Lifts one colour channel of four consecutive pixels into four 32-bit lanes.
-    #[Swag.Inline]
-    func channelOf(samples, lanes: Math.Simd.U8x16)->Math.Simd.S32x4 => cast #bit(Math.Simd.S32x4, Math.Simd.shuffle(samples, lanes))
-
     // Rounds the fixed-point dot product to the nearest sample. Chroma ties round down so
     // the top half-step (127.5) fits in the signed range of the centered sample.
     #[Swag.Inline]
@@ -22,68 +18,84 @@ impl Encoder
         return (total + rounding) >> 16
     }
 
+    #[Swag.Inline]
+    func pairLanes(first, second: Math.Simd.U8x16)->Math.Simd.U8x16
+    {
+        using Math.Simd
+        let low  = cast #bit(U32x4, first) & 0xFFFF_u32
+        let high = cast #bit(U32x4, second) << 16
+        return cast #bit(U8x16, (low | high))
+    }
+
     // Reads the eight-by-eight block at the given position as the three components of the format.
     //
     // Each component is a dot product of the pixel, so a row is converted eight pixels at a time
     // and the luma one carries the level shift of the format.
-    mtd loadFromRGB(source: const [*] u8, columns, rows: u32)
+    mtd(Complete: bool) loadFromRGB(source: const [*] u8, columns, rows: u32)
     {
         using Math.Simd
 
         #[Swag.Inline]
-        func(A: s32, B: s32, Rounding: s32) pairComponent(first, second: S16x8)->S16x8
+        func(A: s32, B: s32, Rounding: s32) pairComponent(lowPairs, highPairs: S16x8)->S16x8
         {
             const Weights = cast(S16x8, [cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B),
                                          cast(s16, A), cast(s16, B), cast(s16, A), cast(s16, B)])
-            let a    = cast #bit(U16x8, first)
-            let b    = cast #bit(U16x8, second)
-            let low  = mulAddPairs(cast #bit(S16x8, interleaveLow(a, b)), Weights)
-            let high = mulAddPairs(cast #bit(S16x8, interleaveHigh(a, b)), Weights)
+            let low  = mulAddPairs(lowPairs, Weights)
+            let high = mulAddPairs(highPairs, Weights)
             return packSigned((low + Rounding) >> 16, (high + Rounding) >> 16)
         }
 
+        // Fold the centered luma offset into the fixed-point rounding term.
+        const LumaRounding = 32_768 - 128 * 65_536
         var edge: [32] u8
-        let padded = cast([*] u8, edge)
-        let luma   = cast([*] s16, &.duY[0])
-        let blue   = cast([*] s16, &.duCb[0])
-        let red    = cast([*] s16, &.duCr[0])
+        let luma = cast([*] s16, &.duY[0])
+        let blue = cast([*] s16, &.duCb[0])
+        let red  = cast([*] s16, &.duCr[0])
 
-        let redLanes   = .redLanes
-        let greenLanes = .greenLanes
-        let blueLanes  = .blueLanes
-        var pos        = 0
+        let colorLanes     = .colorLanes
+        let greenLanes     = .greenLanes
+        let colorLanesHigh = .colorLanesHigh
+        let greenLanesHigh = .greenLanesHigh
+        var pos            = 0
 
         for line in 8
         {
-            // Rows are stored bottom up. Repeat the last source row or column at a partial block.
-            var row = source - Math.min(line, rows - 1) * .stride
-            if columns < 8
+            var row: const [*] u8
+            #static if Complete
             {
-                let bytes = columns * .pixelSize
-                let last  = bytes - .pixelSize
-                Memory.copy(padded, row, bytes)
-                for column in columns until 8
+                row = source - line * .stride
+            }
+            else
+            {
+                // Rows are stored bottom up. Repeat the last source row or column at a partial block.
+                row = source - Math.min(line, rows - 1) * .stride
+                if columns < 8
                 {
-                    Memory.copy(padded + column * .pixelSize, padded + last, .pixelSize)
-                }
+                    let padded = cast([*] u8, edge)
+                    let bytes  = columns * .pixelSize
+                    let last   = bytes - .pixelSize
+                    Memory.copy(padded, row, bytes)
+                    for column in columns until 8
+                    {
+                        Memory.copy(padded + column * .pixelSize, padded + last, .pixelSize)
+                    }
 
-                row = padded
+                    row = padded
+                }
             }
 
-            let low         = load(row)
-            let high        = load(row + .rightOffset)
-            let redPixels   = packSigned(channelOf(low, redLanes), channelOf(high, .redLanesHigh))
-            let greenPixels = packSigned(channelOf(low, greenLanes), channelOf(high, .greenLanesHigh))
-            let bluePixels  = packSigned(channelOf(low, blueLanes), channelOf(high, .blueLanesHigh))
+            let low       = load(row)
+            let high      = load(row + .rightOffset)
+            let lowGreen  = cast #bit(S16x8, shuffle(low, greenLanes))
+            let highGreen = cast #bit(S16x8, shuffle(high, greenLanesHigh))
 
-            // The luma weights sum to 65536 and each chroma row sums to zero.
-            // Channel differences keep both weights of each dot product in signed 16-bit lanes.
-            let redGreen  = redPixels - greenPixels
-            let blueGreen = bluePixels - greenPixels
-            let redBlue   = redGreen - blueGreen
-            let y         = pairComponent!{CoeffYR, CoeffYB, 32_768}(redGreen, blueGreen) + greenPixels - 128_s16
-            let cb        = pairComponent!{CoeffCbR, -CoeffCbG, 32_767}(redBlue, blueGreen)
-            let cr        = pairComponent!{-CoeffCrG, -CoeffCrB, 32_767}(redGreen, redBlue)
+            // Use G-R and G-B so both half-scale chroma weights fit signed 16-bit lanes.
+            let lowPairs  = lowGreen - cast #bit(S16x8, shuffle(low, colorLanes))
+            let highPairs = highGreen - cast #bit(S16x8, shuffle(high, colorLanesHigh))
+            let green     = packSigned(cast #bit(S32x4, lowGreen) & 255, cast #bit(S32x4, highGreen) & 255)
+            let y         = pairComponent!{-CoeffYR, -CoeffYB, LumaRounding}(lowPairs, highPairs) + green
+            let cb        = pairComponent!{-CoeffCbR, -CoeffCbB, 32_767}(lowPairs, highPairs)
+            let cr        = pairComponent!{-CoeffCrR, -CoeffCrB, 32_767}(lowPairs, highPairs)
             store(luma + pos, y)
             store(blue + pos, cb)
             store(red + pos, cr)
@@ -134,12 +146,12 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    func transposeFour(values, destination: [*] Math.Simd.F32x4)
+    func transposeFour(a, b, c, d: Math.Simd.F32x4, destination: [*] Math.Simd.F32x4)
     {
-        let row0  = cast #bit(Math.Simd.U32x4, values[0])
-        let row1  = cast #bit(Math.Simd.U32x4, values[1])
-        let row2  = cast #bit(Math.Simd.U32x4, values[2])
-        let row3  = cast #bit(Math.Simd.U32x4, values[3])
+        let row0  = cast #bit(Math.Simd.U32x4, a)
+        let row1  = cast #bit(Math.Simd.U32x4, b)
+        let row2  = cast #bit(Math.Simd.U32x4, c)
+        let row3  = cast #bit(Math.Simd.U32x4, d)
         let low0  = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveLow(row0, row1))
         let high0 = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveHigh(row0, row1))
         let low1  = cast #bit(Math.Simd.U64x2, Math.Simd.interleaveLow(row2, row3))
@@ -185,11 +197,8 @@ impl Encoder
         let z11  = tmp7 + z3
         let z13  = tmp7 - z3
 
-        var values: [8] F32x4 = [
-            floatSamples!{High}(dc), z11 + z4, base + z1, z13 - z2,
-            floatSamples!{High}(even4), z13 + z2, base - z1, z11 - z4]
-        transposeFour(values, left)
-        transposeFour(cast([*] F32x4, values) + 4, right)
+        transposeFour(floatSamples!{High}(dc), z11 + z4, base + z1, z13 - z2, left)
+        transposeFour(floatSamples!{High}(even4), z13 + z2, base - z1, z11 - z4, right)
     }
 
     // The integer part of the horizontal pass fits in signed words for centered byte samples.
@@ -199,16 +208,34 @@ impl Encoder
         using Math.Simd
 
         let input = cast(const [*] U16x8, data)
-        var columns: [8] U16x8 = [input[0], input[1], input[2], input[3], input[4], input[5], input[6], input[7]]
-        transpose8x8(&columns)
-        let x0 = cast #bit(S16x8, columns[0])
-        let x1 = cast #bit(S16x8, columns[1])
-        let x2 = cast #bit(S16x8, columns[2])
-        let x3 = cast #bit(S16x8, columns[3])
-        let x4 = cast #bit(S16x8, columns[4])
-        let x5 = cast #bit(S16x8, columns[5])
-        let x6 = cast #bit(S16x8, columns[6])
-        let x7 = cast #bit(S16x8, columns[7])
+
+        // Transpose directly from the source rows into the horizontal butterfly lanes.
+        let word0 = interleaveLow(input[0], input[1])
+        let word1 = interleaveLow(input[2], input[3])
+        let word2 = interleaveLow(input[4], input[5])
+        let word3 = interleaveLow(input[6], input[7])
+        let word4 = interleaveHigh(input[0], input[1])
+        let word5 = interleaveHigh(input[2], input[3])
+        let word6 = interleaveHigh(input[4], input[5])
+        let word7 = interleaveHigh(input[6], input[7])
+
+        let quad0 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word0), cast #bit(U32x4, word1)))
+        let quad1 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word0), cast #bit(U32x4, word1)))
+        let quad2 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word2), cast #bit(U32x4, word3)))
+        let quad3 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word2), cast #bit(U32x4, word3)))
+        let quad4 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word4), cast #bit(U32x4, word5)))
+        let quad5 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word4), cast #bit(U32x4, word5)))
+        let quad6 = cast #bit(U64x2, interleaveLow(cast #bit(U32x4, word6), cast #bit(U32x4, word7)))
+        let quad7 = cast #bit(U64x2, interleaveHigh(cast #bit(U32x4, word6), cast #bit(U32x4, word7)))
+
+        let x0 = cast #bit(S16x8, interleaveLow(quad0, quad2))
+        let x1 = cast #bit(S16x8, interleaveHigh(quad0, quad2))
+        let x2 = cast #bit(S16x8, interleaveLow(quad1, quad3))
+        let x3 = cast #bit(S16x8, interleaveHigh(quad1, quad3))
+        let x4 = cast #bit(S16x8, interleaveLow(quad4, quad6))
+        let x5 = cast #bit(S16x8, interleaveHigh(quad4, quad6))
+        let x6 = cast #bit(S16x8, interleaveLow(quad5, quad7))
+        let x7 = cast #bit(S16x8, interleaveHigh(quad5, quad7))
 
         let tmp0  = x0 + x7
         let tmp7  = x0 - x7
@@ -402,12 +429,12 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeDc(dc: s16, prior: *s16, table: const [*] u32)
+    mtd(Raw: bool = false) writeDc(dc: s16, prior: *s16, table: const [*] u32)
     {
         let difference = dc - prior[]
         prior[] = dc
         let category = magnitudeCategory(difference)
-        .writePackedCode(withAmplitude(table[category], difference, category))
+        .writePackedCode!{Raw}(withAmplitude(table[category], difference, category))
     }
 
     #[Swag.Inline]
@@ -420,27 +447,32 @@ impl Encoder
         .writePackedCode(acTable[0])
     }
 
-    mtd(Luma: bool) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
+    mtd(Luma: bool, Raw: bool = false) processDU(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)
     {
-        var occupied = quantization(componentDU, fdtbl, .du)
+        let occupied = quantization(componentDU, fdtbl, .du)
+        const DcCodes = Luma ? LumaDcCodes : ChromaDcCodes
+        .writeDc!{Raw}(.du[0], dC, DcCodes)
+        .writeAc!{Luma, Raw}(.du, occupied)
+    }
 
-        const DcCodes    = Luma ? LumaDcCodes : ChromaDcCodes
+    #[Swag.Inline]
+    mtd(Luma: bool, Raw: bool = false) writeAc(coefficients: const [*] s16, occupied: u64)
+    {
         const AcCodes    = Luma ? LumaAcCodes : ChromaAcCodes
         const ShortCodes = Luma ? ShortLumaAcCodes : ShortChromaAcCodes
-        .writeDc(.du[0], dC, DcCodes)
-
-        var next = 1_u64
-        while occupied
+        var remaining = occupied
+        var next      = 1_u64
+        while remaining
         {
-            let index = Math.trailingZeros(occupied)
+            let index = Math.trailingZeros(remaining)
             var run   = index - next
             while run >= 16
             {
-                .writePackedCode(AcCodes[0xF0])
+                .writePackedCode!{Raw}(AcCodes[0xF0])
                 run -= 16
             }
 
-            let value      = .du[ZigzagToBlock[index]]
+            let value      = coefficients[ZigzagToBlock[index]]
             let shortIndex = cast #bit(u32, (cast(s32, value) + cast(s32, ShortAcRadius)))
             var code: u32
             if run < ShortAcRuns and shortIndex < ShortAcWidth
@@ -453,15 +485,15 @@ impl Encoder
                 code = withAmplitude(AcCodes[run * 16 + category], value, category)
             }
 
-            .writePackedCode(code)
+            .writePackedCode!{Raw}(code)
 
-            next     = index + 1
-            occupied &= occupied - 1
+            next      = index + 1
+            remaining &= remaining - 1
         }
 
         if next < 64
         {
-            .writePackedCode(AcCodes[0])
+            .writePackedCode!{Raw}(AcCodes[0])
         }
     }
 }

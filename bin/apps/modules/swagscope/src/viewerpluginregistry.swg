@@ -263,7 +263,7 @@ impl ViewerPluginRegistry
     mtd const offersViewer(fileName: string, pluginIndex: u64)->bool
     {
         let plugin = &.plugins[pluginIndex]
-        let key = NameKey.from(fileName)
+        let key    = NameKey.from(fileName)
         if (plugin.matchNames and key.selectedBy(plugin, wildcard: false)) or key.selectedBy(plugin, wildcard: true)
         {
             return true

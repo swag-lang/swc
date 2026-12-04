@@ -123,25 +123,61 @@ impl ByteSink
             return
         }
 
-        // A payload larger than the window is written once, so it goes straight to the file
-        // rather than through a buffer that would copy it a second time.
+        // Large payloads go straight to the file. Pending bytes can share the same transfer.
         if count >= WindowSize
         {
-            try .flush()
-            try .writeFileAll(bytes)
-            .written += count
+            let prefix = .pendingCount ? Swag.makeSlice(.pending.storage(), .pendingCount) : null
+            try .writeFileAll(bytes, prefix)
+            .pendingCount = 0
+            .written      += count
             return
         }
 
+        let destination = try .prepareFileWrite(count)
+        Memory.copy(destination, bytes.buffer, count)
+        .pendingCount += count
+        .written      += count
+    }
+
+    #[Swag.Inline]
+    private mtd prepareFileWrite(count: u64)->[*] u8 fail
+    {
         if .pendingCount + count > WindowSize
         {
             try .flush()
         }
 
-        .pending.reserve(WindowSize)
-        Memory.copy(.pending.storage() + .pendingCount, bytes.buffer, count)
-        .pendingCount += count
-        .written      += count
+        if .pending.capacity < WindowSize
+        {
+            .pending.reserve(WindowSize)
+        }
+
+        return .pending.storage() + .pendingCount
+    }
+
+    // Appends space for `count` bytes and returns their address in a memory sink.
+    //
+    // The destination buffer owns the returned bytes. Fill them before the next sink operation
+    // or before reading the destination. A successful reservation advances `position` by `count`.
+    // An open file sink and a zero-byte reservation return null and preserve the position.
+    // An overflowing memory reservation fails with [[Core.Errors.OverflowError]] before appending.
+    mtd reserveMemory(count: u64)->[*] u8? fail
+    {
+        try .requireOpen()
+        if .isFile or not count
+        {
+            return null
+        }
+
+        let buffer = unwrap .buffer
+        if count > Swag.U64.Max - .written or count > Swag.U64.Max - buffer.count()
+        {
+            fail OverflowError{"byte sink reservation exceeds the memory position limit"}
+        }
+
+        let reserved = buffer.reserveInPlace(count)
+        .written += count
+        return reserved
     }
 
     // Appends the bytes of `text` to the stream.
@@ -153,8 +189,7 @@ impl ByteSink
     // Appends one byte.
     mtd writeByte(value: u8) fail
     {
-        var stored = value
-        try .write(Swag.makeSlice(&stored, 1))
+        try .writeNative(value)
     }
 
     // Appends one value of type `T` laid out as the host stores it.
@@ -164,13 +199,37 @@ impl ByteSink
     // [[Core.ByteSink.writeBigEndian]] for a persisted or transmitted integer.
     mtd(T) writeNative(value: T) fail
     {
-        if not Reflection.isPod(#typeof(T))
+        #static if not Reflection.isPod(T)
         {
             fail BadParameterError{"byte sink native writes require a POD type"}
         }
+        else if #sizeof(T) and #sizeof(T) <= 8
+        {
+            try .requireOpen()
+            const Size = #sizeof(T)
+            if Size > Swag.U64.Max - .written
+            {
+                fail OverflowError{"byte sink write exceeds the stream position limit"}
+            }
 
-        var stored = value
-        try .write(Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(T)))
+            if .isFile
+            {
+                let destination = try .prepareFileWrite(Size)
+                Memory.copy(destination, &value, Size)
+                .pendingCount += Size
+            }
+            else
+            {
+                .buffer!.addNative(value)
+            }
+
+            .written += Size
+        }
+        else
+        {
+            var stored = value
+            try .write(Swag.makeSlice(cast(const [*] u8, &stored), #sizeof(T)))
+        }
     }
 
     // Appends an integer of type `T` in little-endian byte order.
@@ -257,10 +316,18 @@ impl ByteSink
         .pendingCount = 0
     }
 
-    private mtd writeFileAll(bytes: const [..] u8) fail
+    private mtd writeFileAll(bytes: const [..] u8, prefix: const [..] u8? = null) fail
     {
         var failure: Swag.Error
-        catch .stream.writeAll(bytes) as failure
+        if prefix
+        {
+            catch .stream.writePrefixed(prefix, bytes) as failure
+        }
+        else
+        {
+            catch .stream.writeAll(bytes) as failure
+        }
+
         if not failure.isEmpty()
         {
             try .failFileIo(&failure)
@@ -305,14 +372,14 @@ impl ByteSink
         }
     }
 
-    // Flushes the stream and closes the sink; repeated calls do nothing.
+    // Flushes the stream and closes the sink; reports a write or close failure.
     //
     // This is the operation whose failure decides whether the stream is complete, so an
     // encoder calls it explicitly rather than leaving it to destruction: a sink that leaves
     // scope unclosed drops whatever its window still holds. Further writes, patches, and flushes
     // fail with [[Core.Errors.BadParameterError]]. If a file I/O operation failed, close only
     // releases the already-poisoned stream: pending bytes are abandoned and the destination may
-    // contain a partial stream.
+    // contain a partial stream. Repeated calls do nothing.
     mtd close() fail
     {
         if .isFile
@@ -333,7 +400,7 @@ impl ByteSink
             }
 
             try .flush()
-            .stream.close()
+            try .stream.closeChecked()
         }
         else
         {

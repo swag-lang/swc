@@ -349,6 +349,7 @@ private func seedHmacSha3Sponges(inner, outer: *[25] u64, key: const [..] u8, ra
 
     // Corresponding lanes in the two padded keys use the same Keccak rotations.
     const Pads = cast(Math.Simd.U64x2, [HmacSha3InnerPad, HmacSha3OuterPad])
+
     // Clear both buffers after the permutation has restored its working registers.
     var scratch: [2][25] Math.Simd.U64x2
     defer Crypto.secureClear(scratch)

@@ -11,13 +11,13 @@ func attentionBoard(host: *Testing.HeadlessHost, posters: bool)->*ViewerWindow
     let names    = ["Landscape.mp4", "Portrait.jpg", "Portrait recording.webm"]
     for name, index in names
     {
-        let width  = index == 0 ? 240 : 100
+        let width  = index == 0 ? 240 : 180
         let height = index == 0 ? 120 : 200
         var image  = Image.create(width, height, .RGB8)
         image.fill(Color.fromRgb(28, 32, 38))
         for y in (index == 0 ? 24 : 10) until (index == 0 ? 96 : 70)
         {
-            for x in (index == 0 ? 160 : 32) until (index == 0 ? 216 : 68)
+            for x in (index == 0 ? 160 : 72) until (index == 0 ? 216 : 108)
             {
                 let pixel = image.pixels.storage() + cast(u64, (height - 1 - y) * image.rowStride + x * 3)
                 pixel[0] = 220

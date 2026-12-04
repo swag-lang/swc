@@ -51,7 +51,7 @@ struct ImageView
 
     // Chroma subsampling of the planar texture that is up: its plane textures are sized from it,
     // so a picture that changes it needs a new texture rather than an upload into this one.
-    planarChromaShift: s32
+    planarChromaShift:      s32
     planarFullHeightChroma: bool
 
     // Size the content is laid out and drawn at, when that is not its own pixel size.
@@ -729,7 +729,7 @@ impl ImageView
             .planarHeight           = view.height
             .planarChromaShift      = view.chromaShift
             .planarFullHeightChroma = view.fullHeightChroma
-            .uploadedTexture       = uploaded
+            .uploadedTexture        = uploaded
             .zoomToFit()
             return
         }
@@ -814,7 +814,7 @@ impl ImageView
         }
 
         .clearForReplacement(scaleRatio)
-        .image           = image
+        .image = image
         .uploadedTexture = uploaded
         .sigZoomChanged.call(me)
         .invalidate()
@@ -837,7 +837,7 @@ impl ImageView
         }
 
         .clearForReplacement(scaleRatio)
-        .image           = #move image[]
+        .image = #move image[]
         .uploadedTexture = uploaded
         .sigZoomChanged.call(me)
         .invalidate()
@@ -851,11 +851,11 @@ impl ImageView
         let turns  = .rotationQuarterTurns
         let mirror = .isMirrored
         .clear()
-        .isFitted             = fitted
-        .zoom                 = Math.clamp(scaled, MinZoom, MaxZoom)
-        .panOffset            = offset
+        .isFitted   = fitted
+        .zoom       = Math.clamp(scaled, MinZoom, MaxZoom)
+        .panOffset  = offset
         .rotationQuarterTurns = turns
-        .isMirrored           = mirror
+        .isMirrored = mirror
     }
 
     // Loads an animated GIF and fits its first frame to the viewport.

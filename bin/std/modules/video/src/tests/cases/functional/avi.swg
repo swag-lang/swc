@@ -193,6 +193,47 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     }
 }
 
+// Odd frame sizes exercise JPEG minimum-coded-unit edges inside the AVI path. The full RGB
+// references are FFmpeg decodes; every channel of every frame is checked against them.
+#test
+{
+    const Subsamplings = ["422", "444"]
+    const FrameBytes   = 37_u64 * 29 * 3
+    const FrameCount   = 3_u64
+
+    func compareFrame(reader: *Reader, reference: const [..] u8, rank: u64)
+    {
+        var frame = expect reader.decodeFrame(rank)
+        Swag.require(frame.width == 37 and frame.height == 29 and frame.pixelFormat == .RGB8)
+        Swag.require(frame.pixels.count == FrameBytes)
+        let frameBase = rank * FrameBytes
+        for channel, position in frame.pixels
+        {
+            let expected   = cast(s32, reference[frameBase + position])
+            let difference = Math.abs(cast(s32, channel) - expected)
+            Swag.require(difference <= 4)
+        }
+    }
+
+    for subsampling in Subsamplings
+    {
+        var reader = expect Reader.open(
+            videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.avi", subsampling)))
+        Swag.require(reader.width() == 37 and reader.height() == 29)
+        Swag.require(reader.frameCount() == FrameCount)
+        Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
+
+        let reference = expect File.readAllBytes(
+            videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.rgb", subsampling)).toString())
+        Swag.require(reference.count == FrameBytes * FrameCount)
+        for rank in FrameCount
+        {
+            Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
+            compareFrame(&reader, reference.toSlice(), rank)
+        }
+    }
+}
+
 // A broadcast rate is a ratio, and the stream header is what carries it exactly.
 #test
 {

@@ -57,18 +57,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   snapshot separately from lazy trailer/page indexing, and the parser refuses to allocate past
   a stated budget.
 
-### std.gui.pdf.017 — Link annotation targets are not exposed by the reader
+### std.gui.pdf.017 — Read passive link annotations
 
-- Evidence: `Reader.loadOutline` already returns owned bookmark titles, hierarchy levels and
-  page-space positions. It resolves direct and named destinations and local `GoTo` actions,
-  including cyclic-name/outline protection; `documentoutline.swg` checks cropped and rotated
-  destination coordinates. Swag Scope consumes this outline.
-- Remaining: the page decoder does not read `/Annots`, so a link annotation exposes neither its
-  bounds nor its `/Dest` or `/A` target. Bookmark destinations do not cover links within a page.
-- Next: extract read-only link bounds and resolve local destinations through a shared destination
-  resolver; expose URI targets as data and keep every action unexecuted.
-- Done when: a link annotation reports its page bounds and local destination, URI or explicit
-  unsupported-target result, with direct/named destination and malformed-action fixtures.
+- Implemented: `Reader.loadPageLinks` reads annotation bounds, URI strings and local destinations.
+  Link bounds and destinations use displayed page coordinates, including CropBox and rotation.
+  Direct and named destinations use the same resolver as outline entries.
+- Evidence: the synthetic fixtures cover local `GoTo`, named destinations, URI base, page
+  deletion and malformed actions. The PDFium comparisons check 121 links after content
+  rewrites and 733 links in a metadata-only pass of the OpenMP reference. Actions remain data.
 - Related: std.gui.pdf.003, app.scope.pdf.003
 
 ### std.gui.pdf.038 — PdfView has no facing-page layout
@@ -183,6 +179,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Decoded text outside Windows-1252 can keep its horizontal CID TrueType program, glyph
   mapping and Unicode map when saved. This allows the FileSamples Wingdings and Symbol runs
   to be saved with the original font bytes and extracted characters.
+- Horizontal CID TrueType fonts can also name a local Encoding CMap with one- and
+  two-byte codes. The reader uses the physical code width for text and resolves CID
+  addresses for glyphs and metrics. The writer preserves the original streams,
+  CID map and code sequence. The Mozilla mixed document draws its 50 horizontal
+  runs. Three source documents keep their PDFium and Swag rasters on save at
+  600, 1200, and 2400 px. Inherited CMaps remain open.
+- The reader places Identity-V runs and printable ASCII through UniGB-UTF16-V
+  using CID vertical advances and origins. Vertical TJ adjustments, text bounds,
+  selection and extraction follow the vertical baselines. Saving a page that
+  still contains vertical runs reports an error before creating the destination.
+  Other predefined vertical CMaps and general GB1 code coverage remain open.
 - Authored text and edited runs still use Windows-1252 and the standard faces. The writer
   cannot author new runs in Greek, Cyrillic, Hebrew, CJK or emoji.
 - Next: embed and subset TrueType/OpenType fonts with composite encoding and `ToUnicode` while
@@ -206,6 +213,27 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   down from 4.42 and 5.17 ms on one CPU. Search reads the character mappings and widths,
   and the full page finishes loading the embedded font program. Measure full page loading
   separately, since it still needs the outline data.
+- Parser stream slices borrow the owned file snapshot for the reader lifetime. Inline images
+  borrow only during decoding. The wide JPEG requests 1.43 MB less reallocation during load,
+  and 900 inline images avoid 901 reallocations. Twelve rasters and five saved PDFs keep their
+  bytes. Reader and editable-document lifetime tests overwrite their original inputs.
+- Image, form and page consumers use a borrowed stream view when they need no owned
+  buffer. The 3200 by 2200 unfiltered RGB control skips a 21.12 MB copy. Load CPU
+  drops from 12.65 to 7.56 ms and total CPU from 26.60 to 20.45 ms, with identical
+  pixels. PDFium takes 36.93 ms in the same one-core series.
+- Repeated form XObjects reuse their decoded operator stream within a 4 MiB budget.
+  Resources, transforms, and painting run for every placement. The 4,310-placement
+  fixture loads in 21.07 instead of 33.90 ms of CPU time. At 1200 px, total time goes
+  from 128.27 to 120.88 ms, against PDFium at 124.64 ms. Thirteen paired rasters match.
+- Repeated small numeric Forms can also reuse their tokenized operators. The
+  compact cache keeps each placement's graphics state and resource lookups.
+  The 1200 px Form fixture loads in 19.48 instead of 22.70 ms of CPU time,
+  against 34.25 ms for PDFium's load phase. At 2400 px, load drops from 22.09
+  to 19.67 ms. Sixteen paired bitmaps and item counts match.
+- Repeated `Do` names share the resolved XObject within a content stream's
+  resources. The 3,000-placement control loads in 2.57 instead of 3.16 ms.
+  The repeated stencil control loads in 2.98 instead of 3.37 ms. Ten rasters
+  and extracted texts match.
 - Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
   accumulators inside `decodePage` to split image cost between the decode and the copy an
   image item takes (std.gui.pdf.026).
@@ -256,22 +284,28 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Note: draw appearances only. Never execute an `/AA`, an `/A` action, or embedded JavaScript.
 - Related: std.gui.pdf.017
 
-### std.gui.pdf.005 — Axial and radial shadings are not painted
+### std.gui.pdf.005 — Shading coverage is limited to direct linear axial marks
 
-- Intent: the `sh` operator falls through the content switch and paints nothing, and a shading
-  pattern used as a fill paints nothing. Type 2 and type 3 shadings with sampled, exponential and
-  stitching functions cover the overwhelming majority of gradients in real documents.
-- Next: evaluate the required function types and paint axial and radial shadings through the current
-  clip and shading-pattern fills.
-- Done when: `sh` paints an axial or radial shading through the current clip, a shading
-  pattern selected by `scn` fills a path with the same code, the `/Function` types needed by those
-  two are evaluated, and the remaining shading types are reported per item.
+- The reader paints direct axial shadings in DeviceGray or DeviceRGB with a linear Type 2 function. The
+  current clip, shading bounding box, and endpoint extension delimit the paint. The writer emits the
+  retained function and placement as PDF shading resources.
+  PDFium renders eight classic and seven binary cross-reference round trips identically at three
+  sizes, including affine placement, cropped pages, clips, and constant opacity.
+- Next: evaluate sampled and stitching functions, add radial shadings, and reuse the shading paint in
+  patterns selected with `scn`. Support a soft mask on a shading mark in the renderer and writer.
+- Done when: axial and radial shadings paint through the current clip with their supported functions,
+  shading patterns fill paths, and an unsupported shading is reported per item.
 - Related: std.gui.pdf.006
 
 ### std.gui.pdf.006 — Tiling patterns are not painted
 
 - Intent: a type 1 pattern is a content stream tiled over a region — hatching in engineering
   drawings, texture fills in presentations. None of it is drawn.
+- `colorkeymask.pdf` paints one visible image cell through a colored tiling pattern.
+  Invoking the same RGB image stream and color key under the original rectangular clip
+  restores all 70 sampled ink positions in Swag. In PDFium, the direct invocation
+  matches the pattern pixel for pixel at 2400 px, with a one-column alignment difference
+  at 400 and 1200 px. The cell uses the initial page or Form coordinate system.
 - Next: decode tiling-pattern cells once and tile them under the pattern matrix, preserving colored
   and uncolored paint behavior.
 - Done when: a tiling pattern's cell is decoded once through the existing content parser,
@@ -291,17 +325,28 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   visible, marked-content sections and XObjects belonging to a hidden group are skipped, and the
   group list is exposed so a caller can override the configuration.
 
-### std.gui.pdf.011 — Type3 fonts are not decoded
+### std.gui.pdf.011 — Type3 glyph coverage is partial
 
-- Intent: a Type3 font defines each glyph as a content stream under a `/FontMatrix`. Nothing here
-  recognizes the subtype, so the run is handed to the substitute path, and its `/Widths` — which
-  are in glyph space, not thousandths — are read as though they were normal metrics, so the text
-  is both the wrong shape and the wrong size. Documents produced by older TeX toolchains and by
-  drawing programs that embed bitmap fonts hit this.
-- Next: decode Type3 `CharProcs` under their font and text matrices and interpret widths in glyph
-  space.
-- Done when: a Type3 glyph is drawn by running its `CharProc` through the existing content
-  parser under the font matrix and the text matrix, and its widths are interpreted in glyph space.
+- Evidence: a colored `d0` glyph with a single fill is replayed through the content parser with
+  its font matrix, text transform and inherited opacity. Glyph-space widths determine
+  advance, and the original text remains available for search and selection.
+- The public `type3_d0_alpha.pdf` page takes 4.38 instead of 51.95 ms of one-core CPU
+  time at 2400 px, and 20.99 instead of 192.71 ms at 4800 px. PDFium takes 12.62 and
+  65.52 ms in the same series. At 2400 px, all 5,760,000 pixels match Poppler and
+  Ghostscript. PDFium and PDF.js render the colored glyph opaque. Swag inherits the
+  nonstroking alpha in effect for the glyph, as for the other filled shapes on the page.
+- A `d1` glyph with a single fill takes the current fill color. Flate stencil streams have a
+  fixed inflate limit, and each validated stencil is parsed into reusable glyph geometry. The
+  CPU renderer shares flattened outlines across placements at the same scale and orientation.
+  The public Mozilla case draws 5,319 glyphs and its 2400 px mean RGB difference
+  from PDFium falls from 31.63 to 2.65. Unclipped placements share the original
+  outline. In the paired 2400 px series, load falls from 10.38 to 3.67 ms and
+  the whole page takes 52.77 instead of 63.11 ms. PDFium takes 48.95 ms.
+  The two Swag variants produce the same bitmap and saved PDF bytes.
+- Next: cover general font matrices, more stream filters and glyphs using resources or multiple
+  paint operations. Documents produced by older TeX toolchains often need bitmap glyphs.
+- Done when: Type3 glyphs can use the supported content-stream operations under their own resources
+  and font matrices, with the proper advance and color for both `d0` and `d1`.
 
 ### std.gui.pdf.012 — The `/Decode` array is not applied to a DCT image
 
@@ -332,42 +377,113 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   colour spaces.
 - Related: std.gui.pdf.002
 
-### std.gui.pdf.014 — JBIG2 images are refused
+- DeviceCMYK JPEGs apply the same ink mapping with a soft or stencil mask as without
+  one. The external-mask identity case reduces mean RGB error against PDFium from
+  59.36 to 4.63 byte levels. The fractional-range case reduces error from 26.32 to 7.71
+  while keeping its original mask coverage. Four unrelated rasters retain their checksums.
+
+### std.gui.pdf.014 — JBIG2 support needs additional region types
 
 - Intent: `JBIG2Decode` is the modern successor to CCITT for scanned text, and is what recent
   scanner firmware and PDF optimizers emit.
-- Next: implement bounded JBIG2 generic/text-region decoding including shared `JBIG2Globals`
-  segments.
-- Done when: the generic region and text region decoding procedures are implemented, including
-  the embedded stream form with a shared `/JBIG2Globals` segment.
+- The decoder reads immediate generic MMR regions in bounded, sequential PDF streams.
+  The public PDF.js `bitmap-mmr.pdf` matches all 159,600 decoded samples in PDFium.
+  The 399 by 400 page differs by at most two channel levels on 105 rendered pixels.
+  A three-region composition with unaligned offsets matches the reference raster exactly.
+- Generic arithmetic template 0 shares the MQ decoder with JPEG 2000. It decodes packed
+  context windows and batches identical decisions without changing the arithmetic state.
+  Six images match the PDFium source samples. On the 8.4 MP stress file, the optimized
+  1200 px result takes 23.82 ms of CPU time against 49.00 ms for PDFium. The two measured
+  image sizes preserve the Swag bitmap bytes across the MQ change.
+- Generic arithmetic templates 1 through 3 and striped pages also decode. The three
+  template fixtures match 478,800 raw PDFium samples. The three stripe fixtures
+  match their raw PDFium bitmaps, including an initially unknown page height.
+- A compatible full-page region transfers its bitmap into the result. The 8.4 MP
+  control takes 21.82 instead of 23.98 ms at 1200 px, and 38.86 instead of 41.72 ms
+  at 2400 px, with unchanged pixels.
+- Direct arithmetic template-zero dictionaries feed horizontal text regions with a
+  top-left anchor. The public symbol page matches all 159,600 decoded PDFium pixels.
+- Those dictionaries can come from a bounded `/JBIG2Globals` stream. The ISO 32000-1
+  example with ASCIIHex globals matches all 3,432 PDFium pixels. Two shared-dictionary
+  controls using direct and Flate global streams also match.
+- Next: add Huffman coding, refinements, halftones, and other text placements.
+- Done when: those procedures and regions with multiple dictionaries match independent
+  samples in public PDFs.
 - Related: std.gui.pdf.002, std.gui.pdf.015
 
-### std.gui.pdf.015 — JPEG 2000 images are refused
+### std.gui.pdf.015 — JPEG 2000 support needs more color layouts
 
-- Intent: `JPXDecode` appears in print production and in some scanner output. It is the largest
-  single decoder on this list and the rarest of the three, which is why it sits last.
-- Next: implement the PDF JPEG 2000 codestream subset or report it as an explicit per-item
-  limitation.
-- Done when: the codestream form used by PDF decodes, or the codec is removed from the
-  recognized set and reported as a first-class limitation instead of being half-recognized.
-- Related: std.gui.pdf.002
+- PDF image XObjects use the native Pixel decoder for grayscale and RGB JPEG 2000. It
+  reads boxed and raw codestreams, straight embedded alpha, separate masks, and packets
+  split across interleaved tile parts.
+- Three formerly rejected public pages render at 1200 px. The PDFBox gray page takes
+  4.20 ms against PDFium at 3.97 ms, the PDFBox RGB page takes 9.61 against 16.00 ms,
+  and the PDF.js reset-probability page takes 2.98 against 1.98 ms. The decoded PDFBox
+  images differ by at most one sample level from OpenJPEG and PDFium.
+- Embedded alpha mode 2 restores straight colors using the declared matte or black. All
+  eight decoded samples in the PDF.js fixture match PDF.js, and the rendered pixel centers
+  differ by at most one level per channel.
+- Four co-sampled eight-bit CMYK components decode with independent PDF soft masks.
+  On the PDFBox reference, 369 of 2,440,044 source components differ from OpenJPEG
+  by one level and the alpha array is identical. The DeviceCMYK to RGB conversion
+  uses the same mapping as other Swag PDF ink planes and differs from PDFium.
+- SIMD inverse color transforms reduce the CMYK witness from 22.45 to 10.67 ms
+  of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
+  Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,
+  against PDFium at 3.23 ms in that separate 1200 px series.
+- Single-component Separation images can apply a Type 2 tint function into DeviceRGB.
+  A sample lookup preserves the declared domain, range, and color key. The 3K tint
+  fixture loads in 12.73 instead of 49.09 ms of CPU time. The 1200 px page takes
+  21.75 ms against PDFium at 26.21 ms. Across the four tint fixtures, mean RGB
+  error against PDFium falls to 0.0004 to 0.215 levels.
+- Sampled Separation functions interpolate a bounded Type 0 table into
+  DeviceRGB. The 1.84-megapixel control loads in 2.14 instead of 15.62 ms at
+  1200 px and takes 5.91 ms total, against 12.78 ms in PDFium. Mean RGB error
+  against PDFium falls from 99.325 to 0.022 levels. The controls cover Flate,
+  inversion, color keys and declared encode and decode ranges.
+- DeviceGray alternates use one byte per sample for the same Type 0 tables
+  and for exponential Type 2 functions. The 1.84-megapixel gray control loads
+  in 2.03 instead of 16.33 ms and takes 6.23 ms total at 1200 px, against
+  13.35 ms in PDFium. Mean RGB error against PDFium falls to 0.028 levels.
+- Separation images with DeviceGray or DeviceRGB alternates can evaluate bounded
+  Type 4 arithmetic tint functions once per packed sample value. The public
+  color-space page takes 20.72 instead of 22.41 ms at 1200 px, against 65.88 ms
+  in PDFium. Its 560 by 360 decoded image matches all 604,800 RGB channel values
+  in PDFium. General calculator operators and DeviceN remain open.
+- Single-tile 8-bit JPEG 2000 can align independently sampled components
+  to the reference grid, including a nonzero origin. A declared DeviceRGB or
+  DeviceGray space selects the interpretation. The two-ink DeviceN control
+  uses a bounded constant-zero tint expression with an RGB alternate.
+  The four Mozilla images match PDF.js and the OpenJPEG component oracle.
+  On save, the three device-space codestreams keep their bytes and the DeviceN
+  image keeps its raster through RGB Flate. General DeviceN, custom ink profiles
+  and other component layouts remain open.
+- Related: std.gui.pdf.002.
 
-### std.gui.pdf.018 — Page labels, dates, and XMP metadata are not read
+- `Reader.renderPage` can opt in to reduced JPEG 2000 previews. The reader chooses
+  the native resolution level from the placement's two device axes and caches up
+  to 16 MiB and 256 previews. Ordinary page loading retains the original pixels.
+  At 1200 px, `zoo1` takes 392.63 instead of 919.18 ms cold, against PDFium at
+  345.88 ms. The same image placed four times takes 147.08 instead of 969.46 ms,
+  against PDFium at 352.38 ms. PDFBox native controls and all three FileSamples
+  keep their rasters with the new API. The benchmark generator pins the input.
 
-- Intent: `Metadata` carries the six Info strings. `/CreationDate` and `/ModDate` are not read, the
-  `/Metadata` XMP stream is not read, and `/PageLabels` is not read — so a document numbered
-  `i, ii, iii, 1, 2` reports pages 1 through 5 and no viewer built on this can show the number the
-  page itself carries.
-- Next: read creation/modification dates, XMP metadata, and page labels with their stated source
-  forms.
-- Done when: the two dates are parsed from the PDF date form, the XMP packet is exposed as
-  bytes with its common Dublin Core fields surfaced, and a page reports its label.
+### std.gui.pdf.018 — Expose XMP metadata
+
+- `Document` reads page labels and preserves the Info values of `/CreationDate` and `/ModDate`
+  as their original PDF text, including optional components and time zone notation. Six public
+  documents retain their date values after saving, and 565 labels match PDFium on eight PDFs.
+- `Reader.loadXmpPacket` reads the optional `/Metadata` stream without loading a page.
+  `Document` preserves the packet bytes in classic and binary cross-reference saves,
+  including source encodings and padding. The public controls and a Flate packet keep
+  their decoded bytes and their PDFium rasters.
+- Next: surface common Dublin Core fields.
 
 ### std.gui.pdf.020 — Pages cannot be merged, split, or reordered without being redrawn
 
 - Intent: `Document` can add and remove whole `Page` values, but a page loaded from a reader has
   been decoded into items and can only be written back through the writer — which re-encodes its
-  text with a standard face, rasterizes nothing it cannot express, and loses everything in std.gui.pdf.021.
+  some text with a standard face and rewrites supported items through std.gui.pdf.021.
   Merging two documents and splitting one are the two most common things anyone does to a PDF, and
   neither can be done here without degrading the pages. There is also no insert-at-index and no
   reorder.
@@ -379,19 +495,31 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   produces pages byte-identical in content to their sources.
 - Related: std.gui.pdf.019, std.gui.pdf.024
 
-### std.gui.pdf.021 — A decoded page loses its fill rule, its clips, and its intra-run positions
+### std.gui.pdf.021 — Preserve fill rules, clipping, and text placements when saving
 
-- Intent: the round trip is lossier than it looks. `appendPath` emits `f`, `B` and `S` and never
-  their star forms, so a path decoded with the even-odd rule is written back with the winding rule
-  and a ring drawn as two contours fills solid. An item's clip is decoded and then never written,
-  so trimmed content reappears. And a text item is written as one `Tj` with the standard face's own
-  metrics even though `textAdvances` holds the exact advance the document gave every code, so
-  letters inside a run drift wherever the substitute's metrics differ.
-- Next: preserve fill rules, clips, and per-code text advances through writing and compare the
-  round-trip rendering.
-- Done when: the even-odd rule survives a decode-encode cycle, a clipped item is written back
-  inside `q W n … Q`, a text run is written as a `TJ` array carrying the retained per-code
-  advances, and a round-trip test compares rendered pages rather than only re-reading the model.
+- Implemented: the writer emits even-odd fill operators and retains eligible embedded font codes
+  and per-code `TJ` positions. Adjacent runs can share `BT`, `ET`, and `Tf`, with a `Tm` for each
+  placement. `sample3.pdf` saves in 16.17 instead of 17.30 ms and uses 891 text blocks instead
+  of 14,979. The comparison preserves 89 PDFium page rasters and 418,044 character positions.
+- The writer encloses item clips in `q` and `Q`, with `W` or `W*` for the clipping rule. Adjacent
+  items can share a clip. The repeated clip control saves in 1.07 instead of 2.35 ms. The
+  public map at one pixel per point has 307 pixels that differ from its PDFium source raster,
+  down from 46,640. The cumulative RGB error falls from 7,571,012 to 445 levels.
+- The writer records constant fill and stroke alpha and the supported blend
+  modes in page ExtGState resources. A mixed clipping, line, text, and image
+  control with byte-aligned alpha matches PDFium at 1x, 2x, and 4x. On the
+  public blend page, cumulative RGB error against the source falls from
+  69,463,771 to 267,917 levels at 1x. The opaque controls keep their bytes.
+- The reader applies line caps, joins, miter limits and dash patterns from
+  ExtGState, including partial state changes. On the 5,000-stroke control,
+  page load takes 15.08 instead of 15.66 ms. At 1x, cumulative RGB error
+  against PDFium falls from 10,450,026 to 30,949 levels.
+- Simple standard-font runs retain the source advances with character and word spacing
+  or `TJ` adjustments. Three controls match their PDFium source rasters at three sizes.
+  On the custom-width control, the largest saved glyph position error falls from
+  0.828 to 0.000015 points.
+- Pages without CID fonts can share their standard-font resource dictionary. The
+  2,200-page label control shrinks from 953,328 to 894,002 bytes and keeps its rasters.
 - Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images
@@ -453,30 +581,144 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   193 instead of 309 ms of elapsed time and uses 343 instead of 309 ms of CPU time.
   Its file adds 357 bytes and peak save RSS rises by about 9 MiB. The progressive
   RGB image saves in 61 instead of 106 ms. The decoded samples and PDFium rasters match.
-- Next: retain fractional JPEG decode ranges.
+- Device images and soft masks can also retain a direct Flate stream in either object. The
+  public soft-mask page saves in 0.66 instead of 58.18 ms. The resulting 2.31 MB preserves
+  the source streams, while recompression produces 1.50 MB. PDFium produces identical
+  rasters at scales 0.25, 0.44, 1, and 2. Derived JPEG/Flate pairs save in about 0.16 ms.
+- Supported JPEG and Flate soft masks also retain `/Matte`. The isolated FileSamples
+  photograph saves in 0.13 instead of 0.81 ms. Its twenty occurrences preserve the
+  original encoded samples and matte. Five isolated fixtures have identical PDFium
+  rasters at scales 0.25, 0.44, 1, and 2. A derived RGB case saves in 0.26 instead of
+  7.13 ms and retains its 415 kB source representation, compared with 186 kB after
+  recompression.
+- Large Up-predicted image streams use a faster Deflate match search when four sampled row
+  bands predict comparable compression. The photo takes 246 instead of 304 ms of save CPU
+  time with one worker and 158 instead of 191 ms elapsed with two. The file grows by
+  about 0.4 percent. The three changed documents keep identical image samples and PDFium
+  rasters. The compared grayscale, Flate and retained JPEG files keep their bytes.
+- Page operator streams of at least 16 KiB use a shorter Deflate search. Save CPU falls
+  from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
+  forms page. All 76 rewritten corpus documents preserve their decompressed operators.
+  The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
+- The writer emits single-digit font resource names directly. Save CPU falls from 23.29
+  to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
+  All eight timed documents retain their complete PDF bytes.
+- Canonical CMYK JPEGs retain their original streams and external grayscale masks.
+  An implicit-range control saves in 0.71 instead of 127.56 ms of CPU time and shrinks
+  from 2.96 to 1.36 MB. A mixed-inversion case with a JPEG mask takes 0.34 instead of
+  168.42 ms. Three controls preserve source dictionaries, streams and PDFium rasters.
+- Packed alpha scans stop testing grayscale after finding color, then one packed pass
+  extracts RGB and alpha rows. The 4K opaque RGBA photograph saves in 255.28 instead of
+  284.85 ms with the scan alone. A follow-up against that scan brings the partially
+  transparent photograph from 293.38 to 261.14 ms. Six files and their PDFium rasters
+  retain the same bytes across both changes.
+- Authored gray and RGB images preserve native 16-bit words in PDF byte order. Alpha
+  uses its own 16-bit mask when needed. Floating-point inputs convert to normalized
+  16-bit samples after undoing premultiplication. Seven reference images preserve
+  their expected sample planes and PDFium rasters, including the public 900 by 1160
+  RGB16 control. Seven existing eight-bit outputs retain identical PDF bytes.
+- Packed Gray8 and GrayAlpha8 rows classify samples and write PDF bilevel bytes directly.
+  The public-derived monochrome scan saves in 8.82 instead of 29.16 ms. The same kind
+  of scan with alpha takes 19.68 instead of 41.82 ms. A gray scan with alpha goes
+  from 172.12 to 153.23 ms. Each eight-file comparison retains the PDF bytes and rasters.
+- Explicit default or inverted device Decode ranges can retain unwrapped Flate and
+  CCITT streams up to eight bits per sample. CPU save time on the two-bit gray control
+  falls from 27.21 to 0.096 ms, and the RGB image with a soft mask takes 0.293 instead
+  of 100.18 ms. Four sources retain their dictionaries, payloads and PDFium rasters.
+- Opaque eight-bit Gray and RGB JPEG 2000 can retain their codestream and interpolation
+  setting. The two PDFBox images save in 0.088 and 0.084 ms of CPU time, down from 3.50
+  and 9.73 ms. Four sources preserve their dictionaries, codestreams, and PDFium rasters.
+  Two synthetic gradient codestreams retain their original file sizes. Recomposing those
+  gradients as Flate produced files about 0.21 and 0.51 MB smaller.
+- Direct opaque one-bit JBIG2 can retain its original stream and declared sample
+  direction. The public codec fixture saves in 0.111 instead of 10.34 ms of CPU time
+  and shrinks from 31,895 to 9,978 bytes. Five retained samples, dictionaries, and
+  PDFium rasters match. A 23 by 23 fixture grows by 41 bytes against Flate.
+- Stroke styles write their operands directly and keep the active page state while it
+  remains valid. Direct emission lowers thin-line save CPU from 49.24 to 34.98 ms.
+  A follow-up against that writer saves in 30.17 instead of 33.48 ms and loads in
+  19.57 instead of 24.68 ms. Effective stroke events and eight PDFium rasters match.
+- Sixteen-bit image rows and masks can use PNG Up with their original sample depth.
+  The public RGB16 case takes 40.39 instead of 108.77 ms of save CPU time and
+  shrinks from 1.47 to 1.13 MB with identical decoded samples and PDFium pixels.
+  The writer expands the owned buffer in place for row tags. The large RGB8
+  photograph takes 234.75 instead of 251.24 ms and peak RSS falls from 137 to
+  104 MiB in that comparison. Seven outputs keep their PDF bytes.
+- Sixteen-bit Up rows test a stronger Deflate search on sampled bands. The public
+  RGB16 output shrinks from 1.13 to 1.04 MB and its Inflate CPU time falls
+  from 12.07 to 8.27 ms. Save CPU rises from 40.96 to 42.13 ms. Sub rows also
+  write into their owned buffer. The large RGB8 Sub photo retains its PDF bytes
+  and saves with about 34 MiB less peak RSS.
+- Direct unmasked Gray and RGB JPEGs retain fractional decode bounds and source bytes.
+  The public-derived large RGB case saves in 0.503 instead of 429.47 ms of CPU time
+  and shrinks from 14.37 to 1.43 MB. Four sources preserve exact PDFium pixels at
+  scales 0.25, 0.44, and 1. Distinct bounds and explicit interpolation stay separate.
+- Pages with no items omit the optional content stream. Saving 2,200 blank pages
+  takes 0.61 instead of 11.13 ms and writes 262,139 instead of 526,139 bytes.
+  In the in-memory comparison, Swag encodes in 0.66 ms and PDFium generates
+  and saves in 2.62 ms. A mixed document preserves page labels, links, nonempty
+  content streams and the five PDFium rasters.
+- Page dictionaries, references, and stream lengths emit their decimal tokens directly.
+  Saving 2,200 pages containing four lines takes 23.39 instead of 30.10 ms of CPU
+  time. Eight files retain their bytes and pypdf verifies 4,533 pages and streams.
+  The writer also defers image checksums until distinct owners need comparison.
+  The large fractional-range JPEG takes 0.21 instead of 0.31 ms to save. Five
+  JPEG files retain their bytes and PDFium rasters.
+- Gray Flate soft masks also retain native 1-, 2-, 4- and 16-bit streams. The
+  wide PNG-predicted case saves in 0.045 instead of 18.57 ms and shrinks
+  from 184,703 to 104,026 bytes. A JPEG paired with a wide mask saves in
+  0.030 instead of 8.39 ms. Thirty paired PDFium renders retain exact pixels
+  including `/Matte`. The retained two- and four-bit examples stay near
+  their source sizes of 82 to 84 kB. Recompression produces 27 to 28 kB.
+- The writer reuses formatted media boxes across consecutive pages. Saving
+  50,000 pages takes 11.92 instead of 16.33 ms. The 2,200-page controls take
+  0.42 instead of 0.59 ms for one size and 0.48 instead of 0.60 ms for
+  alternating sizes. The six output files keep their bytes.
+- Repeated image placements share one XObject name per page and write their
+  `Do` instructions directly. On the repeated-image control, 3,000 draws
+  target the same images, save takes 2.87 instead of 4.14 ms, and output
+  falls from 55,839 to 31,955 bytes with the same PDFium raster.
+- Image deduplication groups candidates by payload size before computing checksums.
+  An image catalogue saves in 0.64 instead of 0.76 ms of CPU time. The editable
+  repeated-image case saves in 10.07 instead of 12.63 ms. Eight compared PDFs
+  retain their bytes. Equal-size streams with different pixel formats stay separate.
+- Coordinate decimals emit fractional digits in pairs. A vector control saves in
+  13.49 instead of 13.81 ms, and eight PDFs retain their bytes. Preformatted byte
+  color components take the thin-line fixture from 30.66 to 29.61 ms, with
+  all 256 channel values and nine PDFs byte-identical. Adjacent text runs reuse
+  the nonstroking color. In its paired series, `sample3.pdf` saves in 16.43
+  instead of 17.58 ms. Nine PDFium rasters, text and character positions match.
+- Eligible one-bit Flate stencils keep their encoded samples, decode ranges, and
+  predictor settings. Each placement restores its own fill color. The public
+  700-placement page saves in about 1.5 instead of 47.25 ms of CPU time. Six
+  distinct codestreams and shared resource names reduce the output from 464,995
+  to 20,199 bytes. The source and rewritten PDFium rasters match at three scales.
+  Constant alpha and blend modes can retain the same stencils through ExtGState.
+  The 700-placement transparency control takes 1.43 instead of 32.67 ms to save
+  and falls from 318,577 to 20,894 bytes. Its six Flate streams and the PDFium
+  source raster at three scales match. Graphical soft masks keep their rendered coverage.
+- Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.
 
-### std.gui.pdf.023 — Links, outline, and page labels cannot be written
+### std.gui.pdf.023 — Write PDF metadata and navigation
 
-- Intent: the writer emits a catalog, a page tree, an info dictionary, content, fonts and images.
-  There is no way to write a link, a bookmark, a page label, or a document date, so a generated
-  report cannot have a clickable table of contents — which is most of what a generated report is
-  for.
-- Next: add writer support for link annotations, outline trees, page labels, and document dates.
-- Done when: a page can carry link annotations to a URI or to another page, a document can
-  carry an outline tree and page labels, and `/CreationDate` and `/ModDate` are written.
+- Implemented: the writer emits URI and local page links, outline trees, page labels, and Info
+  dates. Page removal preserves document order and remaps local destinations and labels.
+  Outline entries preserve Unicode titles, depth and expansion state. Local positions use XYZ.
+- Evidence: 739 outline entries match PDFium on ten public documents, with position
+  differences at most 0.000061 pt. Four no-outline controls keep their complete PDF bytes.
 - Related: std.gui.pdf.017, std.gui.pdf.018
 
-### std.gui.pdf.024 — The writer emits only a classic cross-reference table
+### std.gui.pdf.024 — The writer lacks object streams and incremental saves
 
-- Intent: every object is written uncompressed with a classic `xref` table, so a document with
-  many small objects is larger than it needs to be, and there is no way to save a change to an
-  existing file except by rewriting it whole — which, per std.gui.pdf.020, degrades every page it did not
-  originate.
-- Next: add object/cross-reference streams and incremental append-only saves for documents opened
-  from files.
+- `Document.encode` and `Document.save` can select a binary cross-reference stream.
+  The existing overloads use the classic table. On 50,000 pages, the stream takes
+  12.61 instead of 14.02 ms to save and reduces the PDF from 6,078,151 to 5,378,155
+  bytes. Ten PDFium and pypdf controls validate the references and document prefix.
+- Next: add compressed object streams and incremental append-only saves for documents
+  opened from files. The current writer re-emits the document, as tracked in std.gui.pdf.020.
 - Done when: objects can be written into object streams behind a cross-reference stream, and a
   document opened from a file can be saved as an incremental update that appends rather than
   rewrites.
@@ -491,6 +733,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: sharing device images across page resources
   reduces four warmed page loads on the public shared-resource document from 49 to 1.8 ms.
   Named spaces keep their resource context and all 52 supported rasters match.
+- Image stencil XObjects reuse decoded coverage across fill colors and share
+  their tinted image when the paint and retention mode match. On the public page
+  with 700 placements, load falls from 7.05 to 3.59 ms in the 2400 px series.
+  Ten bitmaps and object counts match. Both caches use the document image budget.
 - Related: std.gui.pdf.025.
 
 ### std.gui.pdf.043 — Store a page item's representation in a tagged union
@@ -514,6 +760,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `decode.image.swg`. Different-size masks use exact quotient-and-remainder coordinates.
   Non-default decode arrays, other sample widths and remaining composition paths still need
   separate profiling and vectorization.
+- Indexed RGB images expand 8-bit palettes in four-pixel stores. Four-bit palettes can
+  look up each nibble pair and keep row padding out of the decoded samples. In separate
+  paired 2400 px series, the 8-bit pass lowers public indexed-image load from 8.78 to
+  7.14 ms, and the 4-bit pass lowers it from 7.00 to 3.95 ms. The latter takes
+  28.49 ms total against 47.26 ms in PDFium. All paired Swag rasters match.
 - Inverting complete RGB samples in a packed pass and resolving color-key bounds once per
   image reduces load on the public mask fixture from 58.49 to 27.48 ms. Its matching CPU
   total goes from 73.41 to 43.38 ms against PDFium's 58.06 ms, with identical Swag pixels.
@@ -532,6 +783,67 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Grayscale JPEGs with masks keep one-channel samples until the final packed RGBA write.
   The 4K fractional-range fixture loads in 54.33 ms of CPU time, down from 85.87 ms.
   Its 1200 px bitmap takes 79.58 instead of 107.20 ms overall with the same pixels.
+- A direct DCT filter can borrow the parser stream during page load. Loading 400 short JPEGs
+  takes 5.40 instead of 5.57 ms of CPU time and removes four reallocations per image. The
+  eight compared Swag rasters and three rewritten documents keep their previous bytes.
+- Restoring straight colors from a soft-mask `/Matte` reduces the extracted FileSamples
+  photograph from 0.642 to 0.008 levels of mean channel error against PDFium. A lookup
+  table preserves exact integer rounding and saves about 22 ms of CPU over scalar
+  division on a three-megapixel image. Four pages without a matte keep their checksums.
+- Grayscale 1- and 8-bit image samples stay in one channel until the final packed write.
+  On 4K fixtures, grayscale loads take 28.22 instead of 36.01 ms of CPU with a Flate
+  soft mask and 23.69 instead of 29.97 ms with one-bit color samples. The eight-bit
+  fixture requests about 38 MB less reallocation. All ten rasters are identical.
+- TIFF prediction restores whole samples in place, including packed 1-, 2- and 4-bit
+  rows and 16-bit carries. Seven Flate, LZW and wrapped streams match their unpredicted
+  controls. The 3K RGB fixture loads in 22.83 instead of 28.06 ms of CPU time and needs
+  about 19 MB less reallocation. PNG and six control rasters keep their checksums.
+- Filter dispatch keeps compact codes and borrows the stored bytes for the first filter.
+  A 3K ASCII85/Flate image loads in 23.40 instead of 27.31 ms of CPU time. A Flate
+  image declaring Predictor 1 loads in 12.68 instead of 14.39 ms and requests 26 MB
+  less reallocation. Eleven controls, including 900 inline images, keep their checksums.
+- Eight-bit TIFF prediction uses packed, in-place prefix sums. The grayscale 4K fixture
+  loads in 9.16 instead of 35.84 ms of CPU time. The 3K RGB fixture loads in 11.27
+  instead of 24.10 ms. Both complete pages beat PDFium in that one-core series and
+  retain their previous rasters. The PNG predictor control also retains its raster.
+- Grayscale 2-, 4- and 16-bit samples use packed expansion or SIMD quantization. One-core
+  total CPU drops from 219 to 17 ms for the 3K inverted two-bit image and from 221
+  to 26 ms for the four-bit image with a soft mask. PDFium takes 44 and 65 ms.
+  The grayscale 16-bit case takes 58 instead of 269 ms, against PDFium at 114 ms.
+  Nine rasters and four encoded documents preserve their previous bytes.
+- Lookup tables remap custom grayscale and RGB device ranges while testing color keys
+  against the original samples. The eight-bit RGB control loads in 8.74 instead of
+  192.04 ms of CPU time. The grayscale-with-mask case loads in 9.14 instead of 105.97 ms.
+  Eight rasters and four encoded documents preserve their previous bytes.
+- Unsubsampled CMYK JPEGs with fractional ranges apply the four ink tables before the
+  packed light conversion. The masked control loads in 30.10 instead of 45.88 ms of
+  one-core CPU time. The opaque control loads in 23.42 instead of 39.04 ms. Nine
+  paired pages keep their bitmap checksums, including YCCK and RGB controls.
+- CIE Lab conversion finds the exact eight-bit gamma thresholds once and reuses the
+  decoded sample levels for Lab8 images. The 3K control takes 102.16 ms of one-core
+  CPU time including page open and bitmap rendering, down from 164.29 ms with the
+  gamma table alone. PDFium takes 131.90 ms. Custom ranges take 88.10 instead of
+  148.76 ms, against PDFium at 139.94 ms. Six paired rasters keep their checksums.
+- Sixteen-bit RGB tables apply each device decode range during packed conversion.
+  The custom-range case loads in 12.43 instead of 23.44 ms of CPU time. A follow-up
+  SIMD comparison against the native 16-bit color key takes the combined case from
+  17.58 to 12.28 ms of load. At 1200 px it takes 17.60 ms end to end against
+  PDFium at 36.80 ms. Eight paired bitmaps keep their checksums.
+- Gray color keys compare packed native 1-, 2-, 4- and 16-bit samples. The one-bit
+  key fixture loads in 20.23 instead of 63.24 ms of CPU time. A packed lookup
+  also applies fractional Gray decode ranges through four bits. The two-bit
+  case loads in 7.83 instead of 62.93 ms and renders in 12.97 ms end to end
+  at 1200 px, against PDFium at 42.44 ms. Twelve paired rasters keep their
+  checksums, including keyed, masked, and default-range controls.
+- Owned PNG Up data can restore rows in place and use a bounded Inflate size estimate.
+  The large photo loads in 85.92 instead of 93.88 ms, and the wide RGBA case
+  loads in 7.09 instead of 10.68 ms. Opaque eight-bit device rows can also
+  reuse the decoded allocation. The public gray image loads in 11.75 instead
+  of 13.48 ms and uses about 8 MiB less peak RSS. The paired rasters match.
+- Packed two- and four-bit mask expansion and wide quantization use SIMD before
+  alpha composition. A retained 2573 by 1561 wide mask loads in 32.28 instead
+  of 42.83 ms. The two-bit case takes 11.77 instead of 23.75 ms and the
+  four-bit case takes 12.88 instead of 24.94 ms. The compared rasters match.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
@@ -714,6 +1026,225 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   same comparisons. At 1200 px, 129 of 130 rasters are identical, and the dense curves
   page differs by one level on 37 pixels. At 2400 px, the curves page differs by one
   level on 89 pixels.
+- The CPU surface allocates its stencil on the first clipping region. At 2400 px,
+  `sample2.pdf` takes 14.99 instead of 16.08 ms of CPU time and the rotated PDFBox page
+  takes 10.31 instead of 11.51 ms. All 151 matched rasters keep their checksums at 1200 px.
+- CPU texture lookups check the expected slot for consecutively allocated handles. The
+  page renderer releases its local textures together. On the 700-stencil page, total
+  CPU time goes from 44.53 to 40.64 ms at 1200 px and from 112.80 to 100.71 ms at 2400 px.
+  The six paired pages at each size keep their bitmap checksums.
+- Setting the opaque output alpha directly replaces a full-page raster draw. At 2400 px,
+  CPU time goes from 34.09 to 31.72 ms on `sample1.pdf`, from 15.22 to 13.62 ms on
+  `sample2.pdf`, and from 102.48 to 95.23 ms on the 700-stencil page. All 153 matched
+  pages at 1200 px and six paired pages at 2400 px keep their bitmap checksums.
+- Affine bitmap glyphs trim each row to the triangle edges and sample the atlas four texels
+  at a time. At 1200 px, draw CPU time on the transformed text page drops from 177.77
+  to 159.80 ms. At 2400 px it drops from 310.72 to 289.58 ms. In the same series, PDFium
+  draws the page in 130.27 and 249.74 ms. All 153 matched page bitmaps at 1200 px and
+  six paired bitmaps at 2400 px keep their checksums.
+- Moving the image in each render branch avoids a deep copy from the result ternary.
+  At 2400 px, the PDFBox JPEG 2000 gray page takes 3.47 instead of 8.82 ms of CPU time
+  against PDFium at 4.41 ms. Swag render CPU drops from 7.32 to 1.95 ms. Twelve paired
+  rasters match, including polygon, stacked rectangle, interpolation, and mask controls.
+- Affine glyph outlines now scan-convert up to 512 device pixels. In a one-core 4800 px
+  series, `sample1.pdf` goes from 150.78 to 68.44 ms of CPU time against PDFium at 83.80 ms,
+  and `sample3.pdf` goes from 128.72 to 56.51 ms against 37.71 ms. The transformed text
+  stress page goes from 10.49 s to 530.20 ms against 427.58 ms. At 1200 px, 158 matched
+  bitmaps keep their checksums. At 4800 px, the two FileSamples include changed glyph
+  edges and their mean RGB errors against PDFium rise by less than 0.003 levels. The
+  stress page mean error falls from 17.54 to 17.49 levels.
+- Uniform packed backgrounds use a bulk byte fill. In fifteen paired CPU samples,
+  `sample1.pdf` goes from 63.35 to 61.49 ms at 4800 px, and the 2400 px
+  `sample3.pdf` goes from 20.42 to 19.20 ms. Ten paired bitmaps keep their checksums.
+- SIMD maps the four vertices of stroke quadrilaterals onto device sample rows together.
+  Ten paired runs take the dense curves page from 386.28 to 354.96 ms at 1200 px and
+  from 824.37 to 748.62 ms at 2400 px. PDFium takes 204.45 and 457.10 ms in those
+  series. The six focus pages at each size keep their checksums.
+- Decoding dense ASCII85 blocks four groups at a time takes the 1200 px wrapped Flate
+  page from 38.80 to 32.00 ms of CPU time and the 80-column variant from 43.28
+  to 34.37 ms. PDFium takes 41.44 and 39.73 ms. Seven paired bitmaps retain their
+  checksums, including a narrow-line control and a wrapped JPEG.
+- Linear textures with advanced blend modes batch their bilinear samples on the
+  CPU and composite directly into the opaque backdrop. `blendmode.pdf` takes
+  21.48 instead of 33.34 ms at 1200 px and 82.28 instead of 128.21 ms at
+  2400 px. PDFium takes 16.93 and 37.57 ms. All 183 supported Swag bitmaps in
+  the 1200 px corpus keep their checksums. Eight focus rasters match at 2400 px.
+- Advanced blending batches four samples on the opaque BGRA CPU surface.
+  Solid spans with identical covered backdrops share the scalar result. Other
+  spans keep scalar quantization for channels near integer boundaries. At
+  2400 px, the blend chart takes 206.46 instead of 285.80 ms and the knockout
+  page takes 18.46 instead of 44.48 ms. PDFium takes 241.91 and 34.71 ms.
+  All 220 supported Swag bitmaps and item counts match at 1200 and 2400 px.
+- Advanced CPU textures evaluate the four adjacent texture coordinates in SIMD.
+  In paired runs, `blendmode.pdf` takes 12.51 instead of 19.75 ms at 1200 px
+  and 41.67 instead of 68.76 ms at 2400 px. PDFium takes 17.77 and 36.44 ms.
+  All 220 supported Swag bitmaps and item counts match at each size.
+- The corpus adds 15 public Chromium PDFium fixtures with 19 selected pages. All
+  pages render in both engines. The vertical-text fixture now draws two runs and
+  extracts `Hello World!`. At 1200 px, render dominates the total times of the
+  rotated-text and split-stream fixtures, at 9.40 and 15.55 ms against PDFium
+  at 1.56 and 4.43 ms.
+- A second Chromium PDFium group adds 12 documents and 15 selected pages for
+  rotated images, reflected text, crop boxes and Form XObjects. Both engines
+  render all 15 pages, and 14 agree on dimensions and sampled ink presence.
+  The multiple-widget document exercises a difference in annotation appearance.
+- Substitute text that uses glyph outlines reads the same reference advances without
+  generating an MSDF atlas. At 1200 px, the Chromium rotated-text fixture takes
+  1.24 instead of 7.23 ms and split-stream text takes 3.53 instead of 15.27 ms.
+  PDFium takes 1.50 and 3.78 ms. All 202 supported corpus bitmaps and seven
+  focus bitmaps at 2400 px retain their checksums.
+- The PDF parser copies name spans, reads fixed-width cross-reference rows with
+  SIMD, and resolves a leaf page's own boxes and resources when they are needed.
+  In separate paired runs, the 50,000-entry xref opens in 2.08 instead of
+  3.63 ms, and deferring leaf fields takes the thesis PDF from 1.08 to 0.79 ms
+  of open CPU time and from 11,416 to 9,512 KiB peak RSS. The xref and leaf
+  comparisons retain their bitmap checksums.
+- Stream terminators and trailing cross-reference markers use Core's byte search.
+  The 917 kB fallback stream with no declared length loads in 0.89 instead of
+  3.07 ms. Binary xref streams borrow unfiltered bytes and reserve the first
+  simple range from the available rows. The raw reference opens in 0.64 instead
+  of 0.96 ms, the Flate case in 0.96 instead of 1.28 ms, and `sample3.pdf` in
+  0.59 instead of 0.64 ms. Sixteen paired bitmaps match.
+- The installed font catalog sorts once after adding a directory. On the first
+  render in a fresh process at 2400 px, `sample3.pdf` takes 81.46 instead of
+  120.55 ms against 23.54 ms in PDFium. The split-stream text page takes 75.75
+  instead of 115.29 ms. Twelve paired Swag rasters and item counts match at
+  1200 and 2400 px. These measurements omit the usual initial render for both engines.
+- Plain-text extraction skips unused path construction and computes reading order
+  without allocating per-character boxes. In separate paired runs, the hairline
+  fixture takes 5.16 instead of 9.22 ms to extract, and the transformed-text
+  fixture takes 4.63 instead of 6.44 ms with the lighter text index. The ordered
+  text matches on eleven controls. The selection index keeps character geometry.
+- Native module interfaces carry the copy, move, and drop hooks needed by hidden
+  fields in public types. Releasing a loaded PDF page now releases its image
+  reference. After seven renders of the 40,000 × 512 JPEG, RSS falls from
+  432,280 to 70,872 KiB at 1200 px and from 436,504 to 74,904 KiB at 2400 px.
+  The 1200 px load takes 12.18 instead of 31.02 ms in one paired series.
+  At 2400 px the two load medians are both around 28.5 ms. Ten paired bitmaps
+  and decoded object counts match. A two-module test checks copy, move and drop.
+- A content stream can reuse the decoded image when its inline JPEG dictionary
+  and bytes repeat. At 1200 px, the 900-image fixture loads in 3.53 instead
+  of 7.79 ms and takes 21.14 ms total, against PDFium at 13.68 ms. At 2400 px
+  it takes 41.59 instead of 46.12 ms total, against PDFium at 27.01 ms.
+  Twelve paired bitmaps and object counts match, including all FileSamples.
+- The CPU renderer shares one bilinear sampling pass for the two interior triangles
+  of a small axis-aligned texture rectangle. At 2400 px, render takes 31.61
+  instead of 40.70 ms on the inline-image page and 62.61 instead of 92.29 ms
+  on the stencil page. Twelve paired bitmaps match. The raster test also covers
+  five source formats, fractional transforms, clipping and translucent texels.
+- Fractional texture edges batch four coverage and bilinear samples in SIMD.
+  At 2400 px, render takes 25.16 instead of 31.48 ms on the inline-image page
+  and 56.25 instead of 63.37 ms on the stencil page. PDFium takes 52.46 ms on
+  that stencil page. Eleven paired bitmaps match, including clipped textures
+  with fractional coverage, source alpha and opacity.
+- Larger clipped texture rectangles use the shared bilinear pass when both
+  triangles already use the separable grid. In paired 2400 px renders, the image
+  masks page takes 28.58 instead of 43.94 ms, and the soft-mask page takes 45.41
+  instead of 60.24 ms. PDFium takes 56.05 ms on the soft-mask page. The 14 paired
+  bitmaps match, including wide JPEG, stencil and fractional placement controls.
+- Affine image spans reuse the fractional edge sampler for groups of four
+  interior pixels. The public rotated-image page takes 1.68 instead of 6.21 ms
+  at 1200 px and 5.71 instead of 25.25 ms at 2400 px. PDFium takes 3.58 and
+  13.03 ms. All 16 paired bitmaps match, including masks and all FileSamples.
+- Small borrowed textures with uniform RGB can interpolate their alpha alone.
+  The 2400 px stencil page takes 55.57 instead of 58.48 ms to render, against
+  52.56 ms in PDFium. Twelve paired bitmaps and item counts match.
+- The nearest CPU image sampler batches affine texels. Axis-aligned rectangles
+  can share the sampled columns and rows when both triangles select the same
+  texels after rounding. With nearest sampling on the inline-image fixture,
+  the rectangle pass takes 28.48 instead of 40.30 ms at 2400 px. The 94 paired
+  rasters match, as do the threshold controls at three scales.
+- Larger nearest-sampled rectangles can share the same row and column tables.
+  At 2400 px, the JBIG2 template 2 page takes 5.29 instead of 26.93 ms, against
+  PDFium at 13.41 ms. The JPEG 2000 sampling page takes 5.79 instead of 23.30 ms,
+  against PDFium at 7.81 ms. All 220 paired Swag rasters and item counts match
+  at both 1200 and 2400 px.
+- Opaque CPU pages use nearest sampling for sufficiently enlarged small RGB
+  or gray images without a true interpolation hint. This brings the public
+  inline-image total from 26.42 to 25.41 ms at 2400 px, against PDFium at 25.54 ms.
+  The mean RGB difference against PDFium falls from 8.93 to 3.72 levels.
+  Saved images preserve explicit true and false hints, including after two saves.
+  That round-trip control matches the original PDFium raster at three scales.
+- SIMD decodes dense ASCIIHex blocks, including common byte-spaced data. On the
+  dense image fixture, load takes 8.52 instead of 40.33 ms of CPU time. The 80-column
+  variant takes 8.72 instead of 42.43 ms to load. Their 1200 px totals are 13.79 and
+  16.31 ms, against PDFium at 52.34 and 53.78 ms. Five painted fixtures and three
+  controls keep their bitmaps, including wrapped Flate and JPEG images.
+- LZW dictionaries refer to words already written to the decoded output. An RGB
+  page with EarlyChange 0 loads in 25.77 instead of 46.28 ms of CPU time. On
+  the deep-chain fixture, load falls from 29.66 to 2.41 ms and the 1200 px
+  total is 6.96 ms, against PDFium at 36.23 ms. Nine paired bitmaps match.
+- PDF paths keep their authored dash lengths when a contour ends partway through
+  the pattern. The painter can skip perimeter measurement for these strokes.
+  On the dense curves page, CPU time falls from 376.01 to 333.37 ms at 1200 px
+  and from 798.15 to 749.06 ms at 2400 px. The 2400 px repeat takes 775.86
+  and 775.46 ms. Mean RGB error against PDFium falls from 15.46 to 8.56 levels
+  at 1200 px and from 12.15 to 3.39 at 2400 px.
+- A pinned corpus at `acaedd659c` measures 171 pages from 106 PDFs. At 1200 px, 169
+  pages render at matched dimensions, 66 are faster in Swag and 90 fall within
+  1.25 times PDFium. The median time ratio is 1.17. At 2400 px, 69 are faster,
+  99 fall within 1.25 times, and the median ratio is 1.14. Both engines use CPU
+  BGRA surfaces and one logical CPU. [Reproduce the comparison](../tools/pdf-benchmark/README.md)
+- On the 2400 px dense curve page, native AGG takes 705.48 ms of raster CPU time
+  on the 571,312 projected contours Swag supplies. Given the authored curves and
+  stroke styles, AGG builds 77,757 contours and takes 351.22 ms including geometry
+  preparation. The two paths apply different tessellation and edge coverage.
+  PDFium takes 477.51 ms for the whole page in the corresponding one-core
+  series. The number of stroke fragments is a major cost before pixel blending.
+- Short fixed dash runs can share one outline across their caps and joins.
+  The 2400 px curves page records 436,932 contours and 2,038,712 vertices,
+  down from 579,290 contours and 2,398,348 vertices in the paired build.
+  Its CPU time goes from 345.05 to 321.88 ms at 1200 px and from 778.73 to
+  748.39 ms at 2400 px. PDFium takes 214.64 and 487.72 ms in these series.
+  At 4800 px, Swag takes 2.23 instead of 2.43 seconds, against 1.22 seconds.
+  At 2400 px, 846 of 4,452,000 pixels differ from the prior Swag raster by
+  one level. Mean RGB error against PDFium remains 3.249 levels. The stroke
+  walk buffers at most four segments before using the individual fragments.
+- RunLength packets write repeated bytes in one bulk operation. The gray test takes
+  7.21 instead of 33.63 ms of load and 14.58 ms end to end at 1200 px, against
+  PDFium at 24.52 ms. The mixed RGB page loads in 9.41 instead of 31.16 ms,
+  and the literal control stays at 3.20 ms. Seven paired bitmaps match.
+- Even-odd scanlines fill paired crossings after sorting. The public Type3 stencil
+  page takes 50.04 instead of 51.79 ms of CPU time at 2400 px. The compound
+  SVG stencil test takes 16.91 instead of 17.68 ms. Both retain their rasters,
+  including crossings at equal X and adjoining edges.
+- The follow-up at `a219434a48` adds 14 public PDF.js documents and covers 186 pages
+  from 120 PDFs. At 1200 px, 172 pages agree on bitmap dimensions and sampled
+  ink presence. Swag is faster on 70 and the median ratio is 1.17. At 2400 px,
+  174 pages meet that check, Swag is faster on 65, and the median ratio is 1.14.
+  The CMYK function shading pages expose a coverage gap in the new controls.
+- Large axis-aligned glyphs use their contours once they exceed 256 device pixels.
+  In the solid-text variant of the Mozilla embedded-font page, total CPU falls
+  from 262.88 to 3.78 ms at 2400 px and from 1045.55 to 16.27 ms at 4800 px.
+  PDFium takes 4.30 and 21.79 ms. At 4800 px, mean RGB error against PDFium
+  falls from 0.311 to 0.024 levels. The original patterns are tracked in
+  std.gui.pdf.005 and std.gui.pdf.006.
+- Reflected text can use outlines at the same sizes as other transformed text.
+  The Chromium quarter-turn and upside-down page takes 1.32 instead of 9.90 ms
+  at 1200 px, against PDFium at 1.54 ms. At 2400 px it takes 8.41 instead of
+  29.18 ms, against PDFium at 3.99 ms. Its mean RGB difference against PDFium
+  changes by less than 0.005 levels at both sizes. All six rasters from the
+  other rotated-text page and FileSamples 1 and 3 match their Swag baselines.
+- Open fixed dash runs apply caps where the painted intervals begin and end. The
+  phased butt and square controls match PDFium at 1x and 4x. The maximum
+  rounding difference on the round control is 20 levels at 4x. The dense
+  curve page mean RGB difference at 2400 px falls from 3.39 to 3.25 levels.
+- The comparison on `6d75ddda43` covers 222 selected pages across 149 PDFs.
+  Both engines complete 220. At 1200 px, 209 pages agree on bitmap dimensions and
+  sampled ink presence. Swag is faster on 93, and its median time relative to PDFium
+  is 1.04. At 2400 px, the check includes 211 pages, Swag is faster on 86, and the
+  median ratio is 1.13. The coarse check leaves pixel fidelity to separate comparisons.
+  Each series uses CPU BGRA rendering on one logical CPU and six measured repeats.
+  [Reproduce the corpus runs](../tools/pdf-benchmark/README.md)
+- In a paired CPU comparison from `975e5900be` to `892e4c5f43`, the transformed-text
+  fixture at 4800 px goes from 10.97 seconds to 532 ms, against PDFium at 465 ms.
+  The 4,000-stroke curves page goes from 2.57 to 2.21 seconds, against 1.07 seconds.
+  An instrumented 2400 px run of the curves page spends 167 ms recording commands
+  and 525 ms executing the raster pass in the median measured wall-clock profile.
+- A native AGG microbenchmark on `892e4c5f43` measures 1,200 fills on an opaque
+  1200 by 900 BGRA surface. The Swag triangle route takes 67.37 ms, the scanline
+  route 15.18 ms, and AGG 10.09 ms. The stroke workload takes 18.60 ms in Swag
+  including 4.29 ms of recording, and 14.68 ms in AGG including stroke preparation.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

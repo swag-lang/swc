@@ -155,7 +155,7 @@ func requireSameRawPixels(preview, reference: Image)
 
 const NikonScanSoftwareOffset = 136_u32
 
-func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = false)->Array!{u8}
+func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = false, p7100 = false)->Array!{u8}
 {
     const NoteOffset          = 160_u32
     const TiffOffset          = NoteOffset + 10
@@ -171,12 +171,13 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = fa
     header[1] = header[0]
     rawPutNumber(header, 2, 2, 42, false)
     rawPutNumber(header, 4, 4, 8, false)
-    if scan
+    if scan or p7100
     {
-        let software = cast(const [..] u8, "Nikon Scan 4.0.3 W\0")
-        let root: [4] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [305, 2, cast(u32, software.count), NikonScanSoftwareOffset], [34665, 4, 1, 64]]
+        let identity = cast(const [..] u8, p7100 ? "COOLPIX P7100\0" : "Nikon Scan 4.0.3 W\0")
+        let tag      = p7100 ? 272_u32 : 305_u32
+        let root: [4] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [tag, 2, cast(u32, identity.count), NikonScanSoftwareOffset], [34665, 4, 1, 64]]
         rawPutDirectory(header, 8, root, 0, false)
-        Memory.copy(header.buffer + NikonScanSoftwareOffset, software.buffer, cast(u32, software.count))
+        Memory.copy(header.buffer + NikonScanSoftwareOffset, identity.buffer, identity.count)
     }
     else
     {
@@ -184,7 +185,7 @@ func rawNikonNoteFixture(jpeg: const [..] u8, innerLittleEndian: bool, scan = fa
         rawPutDirectory(header, 8, root, 0, false)
     }
 
-    let exif: [1] [4] u32 = [[37500, 7, 10 + (scan ? PreviewIfdOffset : JpegOffset + size), NoteOffset]]
+    let exif: [1] [4] u32 = [[37500, 7, 10 + (scan or p7100 ? PreviewIfdOffset : JpegOffset + size), NoteOffset]]
     rawPutDirectory(header, 64, exif, 0, false)
     Memory.copy(header.buffer + 128, NikonMake.buffer, NikonMake.count)
     Memory.copy(header.buffer + NoteOffset, NoteHeader.buffer, NoteHeader.count)
@@ -305,6 +306,43 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
 
 #test
 {
+    let jpeg     = expect File.readAllBytes(getTestDataPath("restart-progressive.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-p7100-%.nrw", Guid128.random()))
+    defer discard catch File.delete(fileName)
+
+    // The maker note ends before its PreviewIFD, and the declared JPEG range includes a trailer.
+    // The APP payload and trailer both contain bytes that resemble an EOI marker.
+    const App: [6] u8 = [0xFF, 0xEF, 0, 4, 0xFF, 0xD9]
+    var jpegWithApp: Array!{u8}
+    jpegWithApp.add(jpeg.toSlice()[0 until 2])
+    jpegWithApp.add(App)
+    jpegWithApp.add(jpeg.toSlice()[2 to])
+    var extended = jpegWithApp
+    extended.resize(extended.count + 65)
+    const Trailer: [3] u8 = [1, 0xFF, 0xD9]
+    extended.add(Trailer)
+
+    for encoded in [jpegWithApp.toSlice(), extended.toSlice()[0 until extended.count - Trailer.count], extended.toSlice()]
+    {
+        let raw = rawNikonNoteFixture(encoded, true, p7100: true)
+        expect File.writeAllBytes(fileName, raw.toSlice())
+        let preview = expect Raw.loadPreview(fileName)
+        requireSameRawPixels(preview.image, expected)
+        Swag.require(preview.orientation == 6 and preview.encodedBytes == jpegWithApp.count)
+    }
+
+    // A JPEG with a truncated scan is invalid even when the caller only requests dimensions.
+    jpegWithApp.resize(jpegWithApp.count - 2)
+    jpegWithApp.add(App)
+    let invalid = rawNikonNoteFixture(jpegWithApp.toSlice(), false, p7100: true)
+    var outcome: Swag.Error
+    discard catch Image.decode("truncated.nrw", invalid.toSlice(), {decodePixels: false}) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+#test
+{
     let large    = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let small    = expect File.readAllBytes(getTestDataPath("pillow-gray-1x1.jpg"))
     let main     = expect Image.decode("main.jpg", large.toSlice())
@@ -334,11 +372,11 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
 {
     const Make:    [6] u8  = ['N', 'I', 'K', 'O', 'N', 0]
     const RgbRows: [12] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]
-    const SubOffset  = 176_u32
-    const BitsOffset = 224_u32
-    const MakeOffset = 230_u32
-    const RgbOffset  = 236_u32
-    const JpegOffset = RgbOffset + RgbRows.count
+    const SubOffset        = 176_u32
+    const BitsOffset       = 224_u32
+    const MakeOffset       = 230_u32
+    const RgbOffset        = 236_u32
+    const JpegOffset       = RgbOffset + RgbRows.count
     let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
     let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
     let name     = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-nikon-rgb-%.NEF", Guid128.random()))
@@ -354,8 +392,8 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         rawPutNumber(header, 2, 2, 42, littleEndian)
         rawPutNumber(header, 4, 4, 8, littleEndian)
         const Fields: [13][4] u32 = [[254, 4, 1, 1], [256, 4, 1, 2], [257, 4, 1, 2], [258, 3, 3, BitsOffset],
-                                    [259, 3, 1, 1], [262, 3, 1, 2], [271, 2, Make.count, MakeOffset], [273, 4, 1, RgbOffset],
-                                    [274, 3, 1, 6], [277, 3, 1, 3], [278, 4, 1, 2], [279, 4, 1, RgbRows.count], [330, 4, 1, SubOffset]]
+                                     [259, 3, 1, 1], [262, 3, 1, 2], [271, 2, Make.count, MakeOffset], [273, 4, 1, RgbOffset],
+                                     [274, 3, 1, 6], [277, 3, 1, 3], [278, 4, 1, 2], [279, 4, 1, RgbRows.count], [330, 4, 1, SubOffset]]
         let sub: [2][4] u32 = [[513, 4, 1, JpegOffset], [514, 4, 1, cast(u32, jpeg.count)]]
         rawPutDirectory(header, 8, Fields, 0, littleEndian)
         rawPutDirectory(header, SubOffset, sub, 0, littleEndian)
@@ -382,5 +420,37 @@ func rawRicohNoteFixture(large, small: const [..] u8, innerLittleEndian: bool)->
         raw[raw.count - 1] = 0
         let fallback = expect Image.decode("preview.nrw", raw.toSlice())
         requireSameRawPixels(fallback, thumb.image)
+    }
+}
+
+#test
+{
+    const Make: [6] u8 = ['N', 'I', 'K', 'O', 'N', 0]
+    const Child        = 64_u64
+    const Data         = 160_u64
+    let jpeg     = expect File.readAllBytes(getTestDataPath("h2v2.jpg"))
+    let expected = expect Image.decode("preview.jpg", jpeg.toSlice())
+    for littleEndian in [true, false]
+    {
+        var raw: Array!{u8}
+        raw.resize(Data)
+        let tiff = raw.toSlice()
+        tiff[0] = littleEndian ? 0x49_u8 : 0x4D_u8
+        tiff[1] = tiff[0]
+        rawPutNumber(tiff, 2, 2, 42, littleEndian)
+        rawPutNumber(tiff, 4, 4, 8, littleEndian)
+        const Root: [2][4] u32 = [[271, 2, 6, 40], [330, 4, 1, 64]]
+        let preview: [4][4] u32 = [[259, 3, 1, 6], [513, 4, 1, 160], [514, 4, 1, cast(u32, jpeg.count)], [531, 3, 1, 1]]
+        rawPutDirectory(tiff, 8, Root, 0, littleEndian)
+        Memory.copy(raw.storage() + 40, Make.buffer, Make.count)
+        rawPutDirectory(tiff, Child, preview, 0, littleEndian)
+        rawPutNumber(tiff, Child, 2, 3, littleEndian)
+        raw.add(jpeg.toSlice())
+        requireSameRawPixels(expect Image.decode("camera.nef", raw.toSlice()), expected)
+
+        rawPutNumber(raw.toSlice(), Child + 2 + 3 * 12 + 8, 2, 3, littleEndian)
+        var error: Swag.Error
+        discard catch Image.decode("broken.nef", raw.toSlice()) as error
+        Swag.require(error.value() is InvalidFormatError)
     }
 }

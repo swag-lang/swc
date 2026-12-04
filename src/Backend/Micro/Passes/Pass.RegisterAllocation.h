@@ -68,7 +68,7 @@ public:
         // register can hold a vector, so a value that is only ever a scalar
         // double would otherwise pay a 16-byte slot and a 16-byte move for
         // eight bytes of value. See prepareInstructionData.
-        bool wideFloat = false;
+        MicroOpBits floatBits = MicroOpBits::B64;
     };
 
 #if !SWC_HAS_REF_DEBUG_INFO

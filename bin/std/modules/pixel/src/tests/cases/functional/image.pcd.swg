@@ -4,7 +4,7 @@
 using Swag, Core, Core.Errors
 
 const FixtureOffset = 96 * 2048
-const FixtureWidth = 768
+const FixtureWidth  = 768
 const FixtureHeight = 512
 
 func photoCdFixture(rotation: u8, withPixels = true)->Array!{u8}
@@ -29,25 +29,25 @@ func photoCdFixture(rotation: u8, withPixels = true)->Array!{u8}
         Memory.set(group + FixtureWidth * 5 / 2, 137, FixtureWidth / 2)
     }
 
-    source[0] = 64
-    source[1] = 65
-    source[FixtureWidth] = 70
-    source[FixtureWidth + 1] = 71
-    source[FixtureWidth * 2] = 120
-    source[FixtureWidth * 2 + 1] = 200
-    source[FixtureWidth * 5 / 2] = 115
-    source[FixtureWidth * 5 / 2 + 1] = 155
-    source[FixtureWidth * 5] = 160
-    source[FixtureWidth * 5 + 1] = 140
-    source[FixtureWidth * 11 / 2] = 145
+    source[0]                         = 64
+    source[1]                         = 65
+    source[FixtureWidth]              = 70
+    source[FixtureWidth + 1]          = 71
+    source[FixtureWidth * 2]          = 120
+    source[FixtureWidth * 2 + 1]      = 200
+    source[FixtureWidth * 5 / 2]      = 115
+    source[FixtureWidth * 5 / 2 + 1]  = 155
+    source[FixtureWidth * 5]          = 160
+    source[FixtureWidth * 5 + 1]      = 140
+    source[FixtureWidth * 11 / 2]     = 145
     source[FixtureWidth * 11 / 2 + 1] = 185
     return result
 }
 
 func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
 {
-    let w = cast(u64, image.width)
-    let h = cast(u64, image.height)
+    let w      = cast(u64, image.width)
+    let h      = cast(u64, image.height)
     let offset = 3 * ((h - 1 - y) * w + x)
     return Memory.compare(image.pixels.storage() + offset, rgb.buffer, 3) == 0
 }
@@ -74,8 +74,8 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
     {
         let bytes = photoCdFixture(cast(u8, rotation))
         let image = expect Image.decode("scan.pcd", bytes.toSlice())
-        let w = cast(u64, image.width)
-        let h = cast(u64, image.height)
+        let w     = cast(u64, image.width)
+        let h     = cast(u64, image.height)
         Swag.require(w == (rotation & 1 ? 512 : 768) and h == (rotation & 1 ? 768 : 512))
         switch rotation
         {
@@ -84,16 +84,20 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
             Swag.require(matchesPixel(&image, 1, 0, [62_u8, 65, 72]))
             Swag.require(matchesPixel(&image, 0, 1, [61_u8, 80, 44]))
             Swag.require(matchesPixel(&image, 1, 1, [89_u8, 63, 69]))
+
         case 1:
             Swag.require(matchesPixel(&image, 0, h - 1, [35_u8, 91, 5]))
             Swag.require(matchesPixel(&image, 1, h - 2, [89_u8, 63, 69]))
+
         case 2:
             Swag.require(matchesPixel(&image, w - 1, h - 1, [35_u8, 91, 5]))
             Swag.require(matchesPixel(&image, w - 2, h - 2, [89_u8, 63, 69]))
+
         case 3:
             Swag.require(matchesPixel(&image, w - 1, 0, [35_u8, 91, 5]))
             Swag.require(matchesPixel(&image, w - 2, 1, [89_u8, 63, 69]))
         }
+
         Swag.require(matchesPixel(&image, 10, 10, [128_u8, 128, 128]))
     }
 }
@@ -106,7 +110,7 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
     catch { discard try Image.decode("bad.pcd", header.toSlice(), {decodePixels: false}) } as error
     Swag.require(error.value() is InvalidFormatError)
 
-    header[2048] = 'P'
+    header[2048]   = 'P'
     header[0x0E09] = 2
     catch { discard try Image.decode("audio.pcd", header.toSlice(), {decodePixels: false}) } as error
     Swag.require(error.value() is UnsupportedFormatError)
@@ -114,7 +118,7 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
 
 #test
 {
-    let input = photoCdFixture(1)
+    let input  = photoCdFixture(1)
     var reader = expect ImageReader.decode("variants.pcd", input.toSlice())
     Swag.require(reader.info.representativeIndex == 2 and reader.info.frames.count == 3)
     for i in 3
@@ -128,10 +132,10 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
 
 #test
 {
-    const AlbumStart = 5 * 2048
-    const ThumbWidth = 192
+    const AlbumStart  = 5 * 2048
+    const ThumbWidth  = 192
     const ThumbHeight = 128
-    const ThumbBytes = ThumbWidth * ThumbHeight * 3 / 2
+    const ThumbBytes  = ThumbWidth * ThumbHeight * 3 / 2
     var bytes: Array!{u8}
     bytes.resize(AlbumStart + 2 * ThumbBytes)
     let target = bytes.storage()
@@ -151,7 +155,7 @@ func matchesPixel(image: const *Image, x, y: u64, rgb: const [..] u8)->bool
 
     var reader = expect ImageReader.decode("album.pcd", bytes.toSlice())
     Swag.require(reader.info.frames.count == 2 and reader.info.representativeIndex == 0)
-    let first = expect reader.read(0)
+    let first  = expect reader.read(0)
     let second = expect reader.read(1)
     Swag.require(reader.info.frames[0].kind == .Page and matchesPixel(&first, 0, 0, [50_u8, 50, 50]))
     Swag.require(reader.info.frames[1].kind == .Page and matchesPixel(&second, 0, 0, [180_u8, 180, 180]))
@@ -170,7 +174,7 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
     for y in height
     {
         let packet = target + y * rowBytes
-        let row = plane == 0 ? y : y * 2
+        let row    = plane == 0 ? y : y * 2
         let header = (plane << 14) | (row << 1)
         packet[0] = 0xFF
         packet[1] = 0xFF
@@ -183,26 +187,26 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
 // A one-bit code gives independent signed corrections to the expanded component planes.
 #test
 {
-    const Sector = 2048
-    const Table4 = 388 * Sector
-    const Data4  = 389 * Sector
-    const Rows4 = 1024
-    const End4 = Data4 + Rows4 * (5 + 1536 / 8)
-    const Stop4 = (End4 + 5 + Sector - 1) / Sector
-    const Table16 = (Stop4 + 12) * Sector
-    const Data16  = (Stop4 + 14) * Sector
+    const Sector   = 2048
+    const Table4   = 388 * Sector
+    const Data4    = 389 * Sector
+    const Rows4    = 1024
+    const End4     = Data4 + Rows4 * (5 + 1536 / 8)
+    const Stop4    = (End4 + 5 + Sector - 1) / Sector
+    const Table16  = (Stop4 + 12) * Sector
+    const Data16   = (Stop4 + 14) * Sector
     const Chroma16 = Data16 + 2048 * (5 + 3072 / 8)
-    const End16 = Chroma16 + 2 * 1024 * (5 + 1536 / 8)
+    const End16    = Chroma16 + 2 * 1024 * (5 + 1536 / 8)
     var bytes = photoCdFixture(0)
     bytes.resize(End16 + 5)
     let target = bytes.storage()
-    target[0x0E02] = 8
-    target[0x0E03] = cast(u8, Stop4 >> 8)
-    target[0x0E04] = cast(u8, Stop4 & 0xFF)
-    target[Table4 + 4] = 10
-    target[Table16 + 4] = 5
-    target[Table16 + 9] = 10
-    target[Table16 + 14] = 248  // signed -8 Cr.
+    target[0x0E02]       = 8
+    target[0x0E03]       = cast(u8, Stop4 >> 8)
+    target[0x0E04]       = cast(u8, Stop4 & 0xFF)
+    target[Table4 + 4]   = 10
+    target[Table16 + 4]  = 5
+    target[Table16 + 9]  = 10
+    target[Table16 + 14] = 248     // signed -8 Cr.
     deltaFixtureRows(target + Data4, 1536, Rows4, 0)
     deltaFixtureRows(target + Data16, 3072, 2048, 0)
     deltaFixtureRows(target + Chroma16, 1536, 1024, 2)
@@ -218,12 +222,14 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
 
     var reader = expect ImageReader.decode("enhanced.pcd", bytes.toSlice())
     Swag.require(reader.info.representativeIndex == 2 and reader.info.frames.count == 5)
-    let base4 = expect reader.read(3)
+    let base4  = expect reader.read(3)
     let base16 = expect reader.read(4)
     Swag.require(base4.width == 1536 and base4.height == 1024 and matchesPixel(&base4, 16, 16, [138_u8, 138, 138]))
-    Swag.require(base16.width == 3072 and base16.height == 2048 and matchesPixel(&base16, 16, 16, [133_u8, 146, 160]))
+    Swag.require(base16.width == 3072 and
+                 base16.height == 2048 and
+                 matchesPixel(&base16, 16, 16, [133_u8, 146, 160]))
 
-    target[Data4] = 0  // Break the first synchronization marker.
+    target[Data4] = 0     // Break the first synchronization marker.
     var invalid = expect ImageReader.decode("broken-delta.pcd", bytes.toSlice())
     var error: Swag.Error
     catch { discard try invalid.read(3) } as error

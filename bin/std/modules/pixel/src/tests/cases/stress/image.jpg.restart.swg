@@ -112,7 +112,7 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
     for bytes in [baseline.toSlice(), progressive.toSlice()]
     {
         var start: Swag.AtomicFlag
-        var task: Swag.Task!{Image}
+        var task:  Swag.Task!{Image}
         task.submit(func|bytes, &start|()->Image fail
         {
             while not start.isRaised()

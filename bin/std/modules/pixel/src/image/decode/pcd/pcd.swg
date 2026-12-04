@@ -37,12 +37,12 @@ internal struct Decoder
 private struct TargetRow
 {
     pixels: [*] u8
-    step: s64
+    step:   s64
 }
 
-private const TransferBits = 19
-private const TransferBias = 1400
-private const TransferScale = 1 << TransferBits
+private const TransferBits    = 19
+private const TransferBias    = 1400
+private const TransferScale   = 1 << TransferBits
 private const TransferEntries = 4096
 private const TransferMaximum = 1388
 
@@ -72,11 +72,11 @@ private func createTransfer()->[TransferEntries] u8
     return result
 }
 
-private const Luma    = #run contribution(1.3584000, 0, true)
-private const RedCr   = #run contribution(1.8215000, 137, false)
-private const GreenCb = #run contribution(-0.4302726, 156, false)
-private const GreenCr = #run contribution(-0.9271435, 137, false)
-private const BlueCb  = #run contribution(2.2179000, 156, false)
+private const Luma     = #run contribution(1.3584000, 0, true)
+private const RedCr    = #run contribution(1.8215000, 137, false)
+private const GreenCb  = #run contribution(-0.4302726, 156, false)
+private const GreenCr  = #run contribution(-0.9271435, 137, false)
+private const BlueCb   = #run contribution(2.2179000, 156, false)
 private const Transfer = #run createTransfer()
 
 #[Swag.Inline]
@@ -107,17 +107,17 @@ private func decodeBase(source: const [*] u8, width, height: u64, output: [*] u8
     let groupStride  = width * 3
     for group in chromaHeight
     {
-        let current = source + group * groupStride
-        let next    = current + (group + 1 < chromaHeight ? groupStride : 0)
-        let y0      = current
-        let y1      = current + width
-        let cb0     = current + width * 2
-        let cr0     = cb0 + chromaWidth
-        let cb1     = next + width * 2
-        let cr1     = cb1 + chromaWidth
-        let top     = targetRow(output, group * 2, width, height, rotation)
-        let bottom  = targetRow(output, group * 2 + 1, width, height, rotation)
-        var dstTop  = top.pixels
+        let current   = source + group * groupStride
+        let next      = current + (group + 1 < chromaHeight ? groupStride : 0)
+        let y0        = current
+        let y1        = current + width
+        let cb0       = current + width * 2
+        let cr0       = cb0 + chromaWidth
+        let cb1       = next + width * 2
+        let cr1       = cb1 + chromaWidth
+        let top       = targetRow(output, group * 2, width, height, rotation)
+        let bottom    = targetRow(output, group * 2 + 1, width, height, rotation)
+        var dstTop    = top.pixels
         var dstBottom = bottom.pixels
         for x in chromaWidth
         {
@@ -184,10 +184,10 @@ private impl Catalog
 {
     mtd const readFrame(buffer: const [..] u8, index: u32, options: DecodeOptions)->Image fail
     {
-        let level = Levels[.overview ? 0_u32 : index]
+        let level    = Levels[.overview ? 0_u32 : index]
         let rotation = .rotation
-        let width  = cast(s32, (rotation & 1 ? level.height : level.width))
-        let height = cast(s32, (rotation & 1 ? level.width : level.height))
+        let width    = cast(s32, (rotation & 1 ? level.height : level.width))
+        let height   = cast(s32, (rotation & 1 ? level.width : level.height))
         try options.checkImage(width, height, .RGB8)
         if not options.decodePixels
         {
@@ -198,13 +198,13 @@ private impl Catalog
         {
             try .checkExtent(buffer.count)
             let packed = try readEnhanced(buffer, index)
-            var image = Image.create(width, height, .RGB8)
+            var image  = Image.create(width, height, .RGB8)
             decodeBase(packed.storage(), level.width, level.height, image.pixels.storage(), rotation)
             return #move image
         }
 
         let frameBytes = level.width * level.height * 3 / 2
-        let start = .overview ? AlbumOffset + index * frameBytes : level.sector * SectorBytes
+        let start      = .overview ? AlbumOffset + index * frameBytes : level.sector * SectorBytes
         if buffer.count < start + frameBytes
         {
             fail InvalidFormatError{"Photo CD pixel data is truncated"}
@@ -219,9 +219,9 @@ private impl Catalog
 
     mtd const checkExtent(bufferCount: u64) fail
     {
-        let level = Levels[.overview ? 0 : BaseLevel]
+        let level      = Levels[.overview ? 0 : BaseLevel]
         let frameBytes = level.width * level.height * 3 / 2
-        let required = .overview ? AlbumOffset + .count * frameBytes : level.sector * SectorBytes + frameBytes
+        let required   = .overview ? AlbumOffset + .count * frameBytes : level.sector * SectorBytes + frameBytes
         if bufferCount < required
         {
             fail InvalidFormatError{"Photo CD pixel data is truncated"}
@@ -251,7 +251,7 @@ internal impl IImageSetDecoder for Decoder
         var result: ImageSetInfo
         result.representativeIndex = catalog.representative()
         result.frames.reserve(catalog.count)
-        let kind = catalog.overview ? ImageFrameKind.Page : ImageFrameKind.Variant
+        let kind         = catalog.overview ? ImageFrameKind.Page : ImageFrameKind.Variant
         var probeOptions = options
         probeOptions.decodePixels = false
         for index in catalog.count
@@ -260,7 +260,7 @@ internal impl IImageSetDecoder for Decoder
             result.frames.add(ImageFrameInfo{kind: kind, width: frame.width, height: frame.height, pixelFormat: .RGB8})
         }
 
-        .bytes = buffer
+        .bytes   = buffer
         .catalog = catalog
         return #move result
     }

@@ -53,6 +53,81 @@ func dtoa(dst: *ConcatBuffer, precision: s64, fmt: u8, neg, forceSign: bool, man
     formatDigits(dst, shortest, neg, forceSign, digs, prec, fmt, numberFormat)
 }
 
+// Shortest binary64 has at most 17 digits, and general notation bounds the padding.
+private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, fmt: u8, numberFormat: NumberFormatInfo)
+{
+    var token: [32] u8
+    let start = cast([*] u8, &token[0])
+    var next  = start
+    if neg or forceSign
+    {
+        next[] = neg ? numberFormat.negativeSign : numberFormat.positiveSign
+        next   += 1
+    }
+
+    let exponent = d.dp - 1
+    if exponent < -4 or exponent >= 6
+    {
+        next[] = d.nd ? d.d[0] : '0'_u8
+        next   += 1
+        if d.nd > 1
+        {
+            next[] = numberFormat.decimalSeparator
+            Memory.copy(next + 1, &d.d[1], cast(u64, d.nd - 1))
+            next += cast(u64, d.nd)
+        }
+
+        let magnitude = cast(u64, exponent < 0 ? -exponent : exponent)
+        next[0] = fmt + 'e'_u8 - 'g'_u8
+        next[1] = exponent < 0 ? '-'_u8 : '+'_u8
+        next    += 2
+        if magnitude >= 100
+        {
+            next[] = '0'_u8 + cast(u8, magnitude / 100)
+            next   += 1
+        }
+
+        next[0] = '0'_u8 + cast(u8, (magnitude / 10) % 10)
+        next[1] = '0'_u8 + cast(u8, magnitude % 10)
+        next    += 2
+    }
+    else
+    {
+        let point         = Math.max(d.dp, 0)
+        let integerDigits = Math.min(point, d.nd)
+        if integerDigits
+        {
+            Memory.copy(next, d.d.buffer, cast(u64, integerDigits))
+            next += cast(u64, integerDigits)
+        }
+
+        let integerZeros = cast(u64, Math.max(d.dp, 1) - integerDigits)
+        if integerZeros
+        {
+            Memory.set(next, '0', integerZeros)
+            next += integerZeros
+        }
+
+        if d.nd > point
+        {
+            next[] = numberFormat.decimalSeparator
+            next   += 1
+            let leadingZeros = cast(u64, -Math.min(d.dp, 0))
+            if leadingZeros
+            {
+                Memory.set(next, '0', leadingZeros)
+                next += leadingZeros
+            }
+
+            let fractionDigits = cast(u64, d.nd - point)
+            Memory.copy(next, d.d.buffer + point, fractionDigits)
+            next += fractionDigits
+        }
+    }
+
+    dst.addBytes(Swag.makeSlice(start, cast(u64, next - start)), contiguous: false)
+}
+
 func formatDigits(dst: *ConcatBuffer, shortest: bool, neg, forceSign: bool, digs: DecimalSlice, precision: s64, fmt: u8, numberFormat: NumberFormatInfo)
 {
     var prec = precision
@@ -65,6 +140,10 @@ func formatDigits(dst: *ConcatBuffer, shortest: bool, neg, forceSign: bool, digs
         return fmtF(dst, neg, forceSign, digs, prec, numberFormat)
 
     case 'g'_u8, 'G'_u8:
+        if shortest and digs.nd <= 17
+        {
+            return formatShortestGeneral(dst, neg, forceSign, digs, fmt, numberFormat)
+        }
 
         // trailing fractional zeros in 'e' form will be trimmed.
         var eprec = prec
@@ -75,7 +154,6 @@ func formatDigits(dst: *ConcatBuffer, shortest: bool, neg, forceSign: bool, digs
 
         // %e is used if the exponent from the conversion
         // is less than -4 or greater than or equal to the precision.
-        // if precision was the shortest possible, use precision 6 for this decision.
         if shortest
         {
             eprec = 6
@@ -451,6 +529,32 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
     let shortest = prec < 0
     if shortest
     {
+        // Shortest g/G uses fixed notation below 10^6. Such exact integers occupy
+        // at most 20 significant bits, so nonzero low mantissa bits rule them out.
+        const MaxFixedExponent = 19
+        const FractionMask     = (1_u64 << (Swag.F64.MantBits - MaxFixedExponent)) - 1
+        if not (bits & FractionMask) and
+           (fmt == 'g' or fmt == 'G') and
+           (not mant or (exp >= 0 and exp <= MaxFixedExponent))
+        {
+            let shift   = mant ? cast(u32, Swag.F64.MantBits - exp) : 0_u32
+            let integer = mant >> shift
+            if integer < 1_000_000 and integer << shift == mant
+            {
+                var digits: [8] u8
+                let end   = cast([*] u8, &digits[0]) + digits.count
+                var start = StrConv.writeAsciiDecimal(end, integer, false)
+                if neg or forceSign
+                {
+                    start   -= 1
+                    start[] = neg ? numberFormat.negativeSign : numberFormat.positiveSign
+                }
+
+                buf.addBytes(Swag.makeSlice(start, cast(u64, end - start)), contiguous: false)
+                return
+            }
+        }
+
         // Try Grisu3 algorithm.
         var f:    FloatExt
         var {lower, upper} = f.assignComputeBounds(mant, exp, neg)

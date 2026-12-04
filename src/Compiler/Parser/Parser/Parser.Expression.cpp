@@ -920,6 +920,7 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::IntrinsicVecMulHi:
         case TokenId::IntrinsicVecGather:
         case TokenId::IntrinsicVecPerm:
+        case TokenId::IntrinsicVecRotateRight:
         case TokenId::IntrinsicVecShuffle:
         case TokenId::IntrinsicVecAesEncryptRound:
         case TokenId::IntrinsicVecAesEncryptLastRound:
@@ -944,6 +945,7 @@ AstNodeRef Parser::parsePrimaryExpression()
             return parseIntrinsicCallExpr(3);
 
         case TokenId::IntrinsicVecCarrylessProductSum16:
+        case TokenId::IntrinsicVecWeightedByteSums:
             return parseIntrinsicCallExpr(4);
 
         case TokenId::IntrinsicVecClmul2XorPair:

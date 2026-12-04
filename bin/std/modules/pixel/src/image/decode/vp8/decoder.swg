@@ -3,7 +3,7 @@
 
 using Core, Core.Errors
 
-// Decodes displayed VP8 version 0 pictures to planar 8-bit YUV 4:2:0.
+// Decodes VP8 pictures of versions 0 through 3 to planar 8-bit YUV 4:2:0.
 //
 // Submit the packets in decode order beginning at a key picture. A later key picture
 // restarts prediction. The decoder owns the current picture and the codec references.
@@ -29,10 +29,22 @@ impl Decoder
     // this decoder is released. Rows may be padded to macroblock boundaries. The view uses
     // the default BT.601 studio-range conversion.
     //
-    // Unsupported VP8 versions, scaled pictures, and undisplayed pictures fail with
+    // Reserved VP8 versions, scaled pictures, and undisplayed pictures fail with
     // [[Core.Errors.UnsupportedFormatError]]. Malformed or out-of-sequence packets fail
     // with [[Core.Errors.InvalidFormatError]]. A decode error requires a fresh key picture.
     mtd decodeFrame(source: const [..] u8, width, height: s32)->YuvPlanarView fail
+        => try .decodePacket(source, width, height, true)
+
+    // Decodes one VP8 packet in order and updates the decoder's references.
+    //
+    // The packet may be an undisplayed key or predicted picture. `width` and `height` follow
+    // [[Pixel.Vp8.Decoder.decodeFrame]]. A decode error requires a fresh key picture.
+    mtd advanceFrame(source: const [..] u8, width, height: s32) fail
+    {
+        discard try .decodePacket(source, width, height, false)
+    }
+
+    private mtd decodePacket(source: const [..] u8, width, height: s32, displayedOnly: bool)->YuvPlanarView fail
     {
         defer #fail .prediction.haveKey = false
 
@@ -47,14 +59,15 @@ impl Decoder
             fail InvalidFormatError{"VP8 packet ends before the frame tag"}
         }
 
-        let tag   = source[0]
-        let isKey = (tag & 1) == 0
-        if tag & 0x0E
+        let tag     = source[0]
+        let version = (tag >> 1) & 7
+        let isKey   = (tag & 1) == 0
+        if version > 3
         {
-            fail UnsupportedFormatError{"VP8 video supports version 0 pictures"}
+            fail UnsupportedFormatError{"VP8 frame uses a reserved version"}
         }
 
-        if not (tag & 0x10)
+        if displayedOnly and not (tag & 0x10)
         {
             fail UnsupportedFormatError{"VP8 video needs a displayed picture"}
         }
@@ -72,7 +85,7 @@ impl Decoder
 
         if isKey
         {
-            try Webp.vp8DecodeFrameHeader(state, source)
+            try Webp.vp8DecodeFrameHeader(state, source, displayedOnly)
             if source[7] & 0xC0 or source[9] & 0xC0
             {
                 fail UnsupportedFormatError{"VP8 video needs unscaled pictures"}
@@ -91,6 +104,7 @@ impl Decoder
                 fail InvalidFormatError{"VP8 inter picture needs a preceding key picture"}
             }
 
+            state.header.version       = version
             state.header.firstPartSize = (cast(u32, tag) >> 5) | (cast(u32, source[1]) << 3) | (cast(u32, source[2]) << 11)
             if state.header.firstPartSize > source.count - 3
             {

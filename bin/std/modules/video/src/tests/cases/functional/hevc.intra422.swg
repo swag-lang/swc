@@ -19,7 +19,7 @@ using Swag, Core
     var scanner: AnnexBScanner
     expect scanner.open(&source)
     var decoder: Hevc.Decoder
-    var unit: AnnexBNal
+    var unit:    AnnexBNal
     while expect scanner.next(&source, &unit)
     {
         discard expect decoder.readNalUnit(bytes[unit.payload until unit.payload + unit.size])
@@ -49,7 +49,7 @@ using Swag, Core
     var frame: Hevc.Frame
     var sequence = Hevc.Sps{width: 128, height: 80, subWidthC: 2, subHeightC: 2, bitDepthLuma: 10}
     frame.prepare(&sequence)
-    let lumaSize = frame.luma.count
+    let lumaSize   = frame.luma.count
     let chromaSize = frame.chromaB.count
 
     sequence.subHeightC = 1

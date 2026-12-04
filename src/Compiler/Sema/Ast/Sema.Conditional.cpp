@@ -8,11 +8,43 @@
 #include "Compiler/Sema/Helpers/SemaCheck.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Symbol/Symbol.Variable.h"
 
 SWC_BEGIN_NAMESPACE();
 
 namespace
 {
+    bool selectsTemporaryCall(Sema& sema, AstNodeRef operandRef)
+    {
+        operandRef = sema.resolvedNodeRef(operandRef);
+        while (operandRef.isValid())
+        {
+            const auto& operand = sema.node(operandRef);
+            if (operand.is(AstNodeId::CallExpr))
+            {
+                const auto* lowering = sema.loweringPayload<CodeGenLoweringPayload>(operandRef);
+                return lowering && lowering->runtimeStorageSym &&
+                       lowering->runtimeStorageSym->hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage);
+            }
+
+            if (const auto* paren = operand.safeCast<AstParenExpr>())
+            {
+                operandRef = sema.resolvedNodeRef(paren->nodeExprRef);
+                continue;
+            }
+
+            if (const auto* error = operand.safeCast<AstErrorManagementExpr>(); error && error->nodeFallbackRef.isInvalid())
+            {
+                operandRef = sema.resolvedNodeRef(error->nodeExprRef);
+                continue;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
     Result tryImplicitBranchCast(Sema& sema, const SemaNodeView& branchView, TypeRef bindingTypeRef)
     {
         CastRequest castRequest(CastKind::Implicit);
@@ -345,6 +377,11 @@ Result AstConditionalExpr::semaPostNode(Sema& sema)
         // conditional then adopts each branch in its own storage, and drops what a branch
         // left behind before the join, where only that branch's temporaries exist.
         ownsValue = ownsValue || SemaHelpers::ownsExpressionValue(sema, mutableTrueView.nodeRef()) || SemaHelpers::ownsExpressionValue(sema, mutableFalseView.nodeRef());
+        // Call results live only in their chosen arm. Give the join its own lifetime so
+        // the producing arm can release its temporary before leaving the branch.
+        ownsValue = ownsValue ||
+                    (SemaHelpers::typeHasLifecycle(sema.ctx(), typeRef) &&
+                     (selectsTemporaryCall(sema, mutableTrueView.nodeRef()) || selectsTemporaryCall(sema, mutableFalseView.nodeRef())));
         if (ownsValue)
         {
             SWC_RESULT(SemaCheck::noCopyOfNonCopyable(sema, nodeTrueView.nodeRef(), nodeTrueView.typeRef(), typeRef, AstModifierFlagsE::Zero, false));

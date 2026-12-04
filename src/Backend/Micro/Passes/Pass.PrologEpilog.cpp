@@ -88,13 +88,14 @@ namespace
         }
     }
 
-    void collectUsedConcreteRegs(const MicroPassContext& context, const CallConv& conv, uint64_t& outUsedRegs, uint64_t& outDefinedBeforeUse)
+    void collectUsedConcreteRegs(const MicroPassContext& context, const CallConv& conv, uint64_t& outUsedRegs, uint64_t& outDefinedBeforeUse, uint64_t& outFixedRegs)
     {
         SWC_ASSERT(context.instructions);
         SWC_ASSERT(context.operands);
 
         outUsedRegs         = 0;
         outDefinedBeforeUse = 0;
+        outFixedRegs        = 0;
 
         uint64_t pendingRegs = 0;
         for (const MicroReg reg : conv.intPersistentRegs)
@@ -104,7 +105,8 @@ namespace
                 pendingRegs |= 1ull << bit;
         }
 
-        const auto& operands = *context.operands;
+        const auto&      operands = *context.operands;
+        MicroInstrUseDef explicitEffects, allEffects;
         for (const auto& inst : context.instructions->view())
         {
             uint64_t usedRegs    = 0;
@@ -124,6 +126,18 @@ namespace
                 if (mode == MicroInstrRegMode::Def || mode == MicroInstrRegMode::UseDef)
                     definedRegs |= mask;
             });
+
+            // These fixed effects are absent from the editable operand list.
+            if (context.encoder && MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::EncoderRegUseDef))
+            {
+                // collectUseDef appends encoder uses and definitions after the operand effects.
+                inst.collectUseDef(explicitEffects, operands, nullptr);
+                inst.collectUseDef(allEffects, operands, context.encoder);
+                for (size_t index = explicitEffects.uses.size(); index < allEffects.uses.size(); ++index)
+                    outFixedRegs |= physicalRegMask(allEffects.uses[index]);
+                for (size_t index = explicitEffects.defs.size(); index < allEffects.defs.size(); ++index)
+                    outFixedRegs |= physicalRegMask(allEffects.defs[index]);
+            }
 
             // Aggregate the entire instruction before resolving first touches:
             // a read wins over a definition even when its operand appears later.
@@ -395,7 +409,9 @@ namespace
 
         uint64_t usedRegs         = 0;
         uint64_t definedBeforeUse = 0;
-        collectUsedConcreteRegs(context, conv, usedRegs, definedBeforeUse);
+        uint64_t fixedRegs        = 0;
+        collectUsedConcreteRegs(context, conv, usedRegs, definedBeforeUse, fixedRegs);
+        usedRegs |= fixedRegs;
         if (!usedRegs)
             return false;
 
@@ -405,6 +421,7 @@ namespace
         if (conv.framePointer.isValid() &&
             conv.isIntPersistentReg(conv.framePointer) &&
             (usedRegs & physicalRegMask(conv.framePointer)) &&
+            !(fixedRegs & physicalRegMask(conv.framePointer)) &&
             isFramePointerLocallyInitializedFromStackPointer(context, conv))
         {
             remapCandidates.push_back(conv.framePointer);
@@ -419,7 +436,7 @@ namespace
                 continue;
 
             const uint64_t mask = physicalRegMask(persistentReg);
-            if (!(usedRegs & mask))
+            if (!(usedRegs & mask) || (fixedRegs & mask))
                 continue;
 
             const bool firstIsDef = (definedBeforeUse & mask) != 0;

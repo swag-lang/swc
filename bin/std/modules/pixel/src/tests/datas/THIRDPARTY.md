@@ -24,3 +24,71 @@ Redistribution and use in source and binary forms, with or without modification,
 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### JPEG XL independent modular stills
+
+Libjxl 0.11.1 produced these files from procedural inputs. The three wide
+sample inputs use `(737*x*x + 9979*y + 11*x*y + 1717*c + 3921*c*c) &
+((1 << depth) - 1)` in top-down coordinate order. The C encoder receives
+packed `JXL_TYPE_UINT16` samples with `JXL_BIT_DEPTH_FROM_CODESTREAM`, the
+same declared color and alpha depths, the sRGB color encoding, and lossless
+mode. The RGB12 file uses effort 3 and the others use effort 1.
+
+The 521×13 palette input uses `t = ((x//3) ^ (9*y + x//37)) & 15` and
+`(17*t, (47*t + 18) & 255, (59*t + 3) & 255)`. Libjxl encodes packed
+`JXL_TYPE_UINT8` RGB with the sRGB color encoding and lossless effort 1.
+
+| Fixture | Layout and dimensions | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `libjxl-gray-alpha10.jxl` | GrayAlpha10 41×13 | 1728 | `f5d4f0093c891fe15cf95863aaf685389dadcf7bac9cc75a13fc5f7bcb8a0ac9` |
+| `libjxl-rgb12.jxl` | RGB12 19×7 | 632 | `7f7097679fedefd29fcdb33eaa718db701b5e544cf47522c9b677fae2d5b8a46` |
+| `libjxl-rgba16.jxl` | RGBA16 17×9 | 1362 | `7435765953d201b345ec79d278acd0576b1d9e714ae3e695bdae5e22a27c5420` |
+| `libjxl-tiled-palette.jxl` | RGB8 521×13 | 2524 | `cace6b7ff809ea3382209e647de7930bf5d3ec53aeca28bb8ad05a155db5248a` |
+
+These synthetic fixtures use the same license as this repository.
+
+`libjxl-rgba12-orientation6.jxl` uses the same procedural wide pattern,
+RGBA12 at 7×5 with `JxlBasicInfo.orientation = JXL_ORIENT_ROTATE_90_CW` and
+lossless effort 1. Its upright size is 5×7. The file is 434 bytes with
+SHA-256 `d8f526a76fd21e76be0125326660639197eb370f83c2beb65a8655ace4ada4e3`.
+
+`libjxl-rgb8-icc.jxl` was encoded with libjxl 0.11.1 at lossless effort 1 from
+procedural 37 × 23 RGB8 samples. `libjxl-rgb8-icc.icc` is the input profile
+created with Little CMS 2 using sRGB primaries, D65 and per-channel gamma curves.
+The encoded samples and complete profile bytes are verified independently.
+The ICC fixture has no external image source.
+
+`libjxl-indexed-rct.jxl` was encoded with libjxl 0.11.1 at lossless effort 9
+from procedural 513 × 87 RGB8 samples. It applies a shared single-channel
+palette followed by a reversible color transform across three groups.
+
+- `libjxl-rgb8-icc.jxl` SHA-256 `f73db675bcda20835f4d3087565186e5014bd4ea0a7b884650784ce734af0920`
+- `libjxl-rgb8-icc.icc` SHA-256 `a48f3d9d83cc3bfc93b9fe2db78c95aa746f13fa486e915bbd90a93c62014cbb`
+- `libjxl-indexed-rct.jxl` SHA-256 `43ef07485053dc722a0bb91eb04331ba4d89eacecd1898e770f144afc35166a8`
+
+`libjxl-rgb8-literal-runs.jxl` was encoded with libjxl 0.11.1 at lossless effort 1 from
+procedural 263 × 97 RGB8 samples. It uses gradient prediction and a prefix
+alphabet with a copy token at 224 and two modular groups.
+SHA-256 `762f15ece4eeece8e0c2073246f79df393627ed7adc1f56bb17422857d6e36e8`.
+
+The following libjxl 0.11.1 modular files use default squeeze transforms on
+procedural integer rasters. They were encoded at effort 4 and distance 1,
+with the restoration filter and Gaborish disabled. The checksums cover the
+bottom-up raster rendered independently by FFmpeg and libjxl.
+
+- `libjxl-squeeze-rgb23.jxl` SHA-256 `333eefa0029047f05aefcd819633564e9e51100defdeba97728594c86a639154`
+- `libjxl-squeeze-gray-alpha.jxl` SHA-256 `3dd161eceacfb4a2d0b95c315661e09ef8f652034d373144325019171d460198`
+
+The procedural 71 × 67 RGB8 controls below were encoded with libjxl 0.11.1
+using lossless efforts 2 and 3. Their prediction trees depend on the
+unbounded gradient and weighted error respectively. Both use rANS coding
+and match the known source raster.
+
+- libjxl-spatial-e2.jxl SHA-256 ce711dbef022023195acce56dfd82688d8afe60677a81c1ae684c039dcf6f1ab
+- libjxl-spatial-e3.jxl SHA-256 9f36de1571eb3f780fe97ab06bc6f7a5b2a47c98417cfb1afc788413550c3e3b
+
+libjxl-predicted-palette.jxl was generated with libjxl 0.11.1 at effort 7
+with the modular lossy palette option on 23 × 13 procedural RGB8 samples.
+Its group has a local prediction tree, 31 stored colors, 128 delta entries
+and the Average4 predictor. FFmpeg and libjxl agree on the decoded raster.
+SHA-256 d9056186e1f821cc5fccf9ffe0c5894de09f35397d2d8b51d18d4d9b73362845.

@@ -713,6 +713,7 @@ AstNodeRef Parser::lowerSwagIntrinsicCall(const AstNodeRef nodeExpr, const SpanR
                 case TokenId::IntrinsicVecMulHi:
                 case TokenId::IntrinsicVecGather:
                 case TokenId::IntrinsicVecPerm:
+                case TokenId::IntrinsicVecRotateRight:
                 case TokenId::IntrinsicVecShuffle:
                 case TokenId::IntrinsicVecAesEncryptRound:
                 case TokenId::IntrinsicVecAesEncryptLastRound:
@@ -746,12 +747,16 @@ AstNodeRef Parser::lowerSwagIntrinsicCall(const AstNodeRef nodeExpr, const SpanR
                     break;
 
                 case TokenId::IntrinsicVecCarrylessProductSum16:
+                case TokenId::IntrinsicVecWeightedByteSums:
                     numRequiredArgs = 4;
                     break;
 
                 case TokenId::IntrinsicVecClmul2XorPair:
-                case TokenId::IntrinsicVecClmul2XorQuad:
                     numRequiredArgs = 5;
+                    break;
+
+                case TokenId::IntrinsicVecClmul2XorQuad:
+                    numRequiredArgs = args.size() == 3 ? 3 : 5;
                     break;
 
                 default:

@@ -14,12 +14,11 @@ private const NikonCodebooks: [6][25] u8 = [
     [0, 1, 4, 2, 3, 1, 2, 0, 0, 0, 5, 4, 6, 3, 7, 2, 8, 1, 9, 0, 10, 11, 12, 0, 0],
     [0, 1, 4, 3, 1, 1, 1, 1, 1, 2, 5, 6, 4, 7, 8, 3, 9, 2, 1, 0, 10, 11, 12, 13, 14],
     [0, 1, 5, 1, 1, 1, 1, 1, 1, 2, 8, 0x5C, 0x4B, 0x3A, 0x29, 7, 6, 5, 4, 3, 2, 1, 0, 13, 14],
-    [0, 1, 4, 2, 2, 3, 1, 2, 0, 0, 7, 6, 8, 5, 9, 4, 10, 3, 11, 12, 2, 0, 1, 13, 14],
-]
+    [0, 1, 4, 2, 2, 3, 1, 2, 0, 0, 7, 6, 8, 5, 9, 4, 10, 3, 11, 12, 2, 0, 1, 13, 14]]
 
-private const NikonLookahead  = 12_u32
-private const NikonPrefixMask = (1_u32 << NikonLookahead) - 1
-private const CompleteDelta   = 32_u32
+private const NikonLookahead   = 12_u32
+private const NikonSplitMargin = 16_s32
+private const CompleteDelta    = 32_u32
 private alias NikonLookup = [1 << NikonLookahead] u32
 
 #[Swag.Inline]
@@ -58,10 +57,10 @@ private func buildNikonLookup(table: *NikonLookup, codebook: u32)
                 let fill = extra - residual
                 for amplitude in 1_u32 << residual
                 {
-                    let delta = nikonDelta(amplitude, bits, implied)
-                    let deltaBits = cast #bit(u32, delta) & 0xFFFF_u32
+                    let delta     = nikonDelta(amplitude, bits, implied)
+                    let deltaBits = cast(u32, delta & 0xFFFF_s32)
                     let value     = (deltaBits << 16) | CompleteDelta | (width + residual)
-                    let start = first + (amplitude << fill)
+                    let start     = first + (amplitude << fill)
                     for entry in 1_u32 << fill
                     {
                         table[][start + entry] = value
@@ -86,7 +85,7 @@ private struct NikonBits
 {
     bytes: const [..] u8
     next:  u64
-    bits:  u64
+    bits:  u64     // The next unread bit is at the most significant end.
     left:  u32
 }
 
@@ -103,7 +102,7 @@ private impl NikonBits
         if .bytes.count - .next >= 8
         {
             let source = cast(const [*] u64, .bytes.buffer + .next)[0]
-            .bits = (.bits << #wrap 48) | (Math.bigEndianToNative(source) >> 16)
+            .bits |= (Math.bigEndianToNative(source) & 0xFFFF_FFFF_FFFF_0000_u64) >> .left
             .left += 48
             .next += 6
             return
@@ -111,7 +110,7 @@ private impl NikonBits
 
         while .left < need and .next < .bytes.count
         {
-            .bits = (.bits << #wrap 8) | .bytes[.next]
+            .bits |= cast(u64, .bytes[.next]) << (56 - .left)
             .left += 8
             .next += 1
         }
@@ -121,23 +120,24 @@ private impl NikonBits
     mtd difference(table: const *NikonLookup)->s32 fail
     {
         .fill(NikonLookahead)
-        let prefix = .left >= NikonLookahead ? cast #wrap(u32, .bits >> (.left - NikonLookahead)) : cast #wrap(u32, .bits << #wrap (NikonLookahead - .left))
-        let entry  = table[][prefix & NikonPrefixMask]
+        let prefix = cast(u32, .bits >> (64 - NikonLookahead))
+        let entry  = table[][prefix]
         let width  = entry & 31
         if not width or width > .left
         {
             fail InvalidFormatError{"Nikon sensor Huffman code is invalid or truncated"}
         }
 
+        .bits <<= #wrap width
         .left -= width
         if entry & CompleteDelta
         {
-            return cast #bit(s32, entry) >> 16
+            return cast #wrap(s32, entry) >> 16
         }
 
-        let symbol = (entry >> 8) & 255
-        let bits = symbol & 15
-        let implied = symbol >> 4
+        let symbol   = (entry >> 8) & 255
+        let bits     = symbol & 15
+        let implied  = symbol >> 4
         let residual = bits - implied
         .fill(residual)
         if residual > .left
@@ -145,19 +145,20 @@ private impl NikonBits
             fail InvalidFormatError{"Nikon sensor Huffman difference is truncated"}
         }
 
+        let amplitude = cast(u32, .bits >> (64 - residual))
+        .bits <<= #wrap residual
         .left -= residual
-        let amplitude = cast #wrap(u32, .bits >> .left) & ((1_u32 << residual) - 1)
         return nikonDelta(amplitude, bits, implied)
     }
 }
 
 private struct NikonCurve
 {
-    values:    Array!{u16}
-    predictors:[4] s32
-    table:     u32
-    maxCode:   s32
-    split:     u32
+    values:     Array!{u16}
+    predictors: [4] s32
+    table:      u32
+    maxCode:    s32
+    split:      u32
 }
 
 private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: bool)->NikonCurve fail
@@ -178,22 +179,23 @@ private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: b
 
     let nominal = 1_u32 << bits
     var result: NikonCurve
-    result.values.resize(nominal + 1)
-    for i in nominal + 1
-    {
-        result.values[i] = cast(u16, i)
-    }
-
     for i in 4
     {
         result.predictors[i] = cast(s32, Tiff.rd16(metadata.buffer + start + i * 2, littleEndian))
     }
 
-    result.table = (bits == 14 ? 3_u32 : 0_u32) + (exact ? 2_u32 : 0_u32)
+    result.table   = (bits == 14 ? 3_u32 : 0_u32) + (exact ? 2_u32 : 0_u32)
     result.maxCode = cast(s32, nominal)
     if exact
     {
         return #move result
+    }
+
+    result.values.resize(nominal + 1 + 2 * cast(u32, NikonSplitMargin))
+    let values = result.values.storage() + NikonSplitMargin
+    for i in nominal + 1
+    {
+        values[i] = cast(u16, i)
     }
 
     let positions = start + 10
@@ -215,17 +217,17 @@ private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: b
         result.split = Tiff.rd16(metadata.buffer + 562, littleEndian)
         for i in count
         {
-            result.values[i * step] = cast(u16, Tiff.rd16(metadata.buffer + positions + cast(u64, i) * 2, littleEndian))
+            values[i * step] = cast(u16, Tiff.rd16(metadata.buffer + positions + cast(u64, i) * 2, littleEndian))
         }
 
         for segment in count - 1
         {
             let first = segment * step
-            let low   = cast(u32, result.values[first])
-            let high  = cast(u32, result.values[first + step])
+            let low   = cast(u32, values[first])
+            let high  = cast(u32, values[first + step])
             for i in 1_u32 until step
             {
-                result.values[first + i] = cast(u16, (low * (step - i) + high * i) / step)
+                values[first + i] = cast(u16, (low * (step - i) + high * i) / step)
             }
         }
 
@@ -235,32 +237,40 @@ private func parseNikonCurve(metadata: const [..] u8, bits: u32, littleEndian: b
     {
         for i in count
         {
-            result.values[i] = cast(u16, Tiff.rd16(metadata.buffer + positions + cast(u64, i) * 2, littleEndian))
+            values[i] = cast(u16, Tiff.rd16(metadata.buffer + positions + cast(u64, i) * 2, littleEndian))
         }
 
         result.maxCode = cast(s32, count)
     }
 
+    // A split row can produce sixteen codes past either end of the sensor range.
+    for index in cast(u32, NikonSplitMargin)
+    {
+        result.values[index]        = values[0]
+        values[nominal + 1 + index] = values[nominal]
+    }
+
     return #move result
 }
 
-internal func decodeNikonHuffman(samples: [..] u16, bytes, metadata: const [..] u8, width, height, bits: u32, littleEndian: bool) fail
+private func(ApplyCurve: bool) decodeNikonHuffmanRows(samples: [..] u16, bytes: const [..] u8, width, height: u32, curve: *NikonCurve) fail
 {
-    var curve = try parseNikonCurve(metadata, bits, littleEndian)
     var entropy = NikonBits{bytes: bytes}
     var first, second: NikonLookup
     buildNikonLookup(&first, curve.table)
     var table = &first
-    let split  = curve.split
-    if split and split < height
+    let split = curve.split
+    #static if ApplyCurve
     {
-        buildNikonLookup(&second, curve.table + 1)
+        if split and split < height
+        {
+            buildNikonLookup(&second, curve.table + 1)
+        }
     }
 
     var minimum = 0_s32
     var limit   = curve.maxCode
     let values  = curve.values.storage()
-    let maxIndex = cast(s32, curve.values.count - 1)
     for y in height
     {
         if Swag.isCancelled()
@@ -268,11 +278,14 @@ internal func decodeNikonHuffman(samples: [..] u16, bytes, metadata: const [..] 
             fail NikonDecodeCancelledError{"Nikon sensor decoding was cancelled"}
         }
 
-        if split and y == split
+        #static if ApplyCurve
         {
-            table = &second
-            minimum = -16
-            limit  += 16
+            if split and y == split
+            {
+                table   = &second
+                minimum = -NikonSplitMargin
+                limit   += NikonSplitMargin
+            }
         }
 
         let phase = (y & 1) * 2
@@ -289,13 +302,40 @@ internal func decodeNikonHuffman(samples: [..] u16, bytes, metadata: const [..] 
                 right += try entropy.difference(table)
             }
 
-            if left < minimum or left >= limit or right < minimum or right >= limit
+            #static if ApplyCurve
             {
-                fail InvalidFormatError{"Nikon sensor predictor is outside the linearization range"}
-            }
+                if left < minimum or left >= limit or right < minimum or right >= limit
+                {
+                    fail InvalidFormatError{"Nikon sensor predictor is outside the linearization range"}
+                }
 
-            output[column * 2]     = values[Math.clamp(left, 0, maxIndex)]
-            output[column * 2 + 1] = values[Math.clamp(right, 0, maxIndex)]
+                output[column * 2]     = values[left + NikonSplitMargin]
+                output[column * 2 + 1] = values[right + NikonSplitMargin]
+            }
+            else
+            {
+                // Both unscaled predictors must fit the nominal unsigned sample bits.
+                if cast #bit(u32, left | right) >= cast(u32, limit)
+                {
+                    fail InvalidFormatError{"Nikon sensor predictor is outside its sample precision"}
+                }
+
+                output[column * 2]     = cast(u16, left)
+                output[column * 2 + 1] = cast(u16, right)
+            }
         }
+    }
+}
+
+internal func decodeNikonHuffman(samples: [..] u16, bytes, metadata: const [..] u8, width, height, bits: u32, littleEndian: bool) fail
+{
+    var curve = try parseNikonCurve(metadata, bits, littleEndian)
+    if curve.values.isEmpty()
+    {
+        try decodeNikonHuffmanRows!{false}(samples, bytes, width, height, &curve)
+    }
+    else
+    {
+        try decodeNikonHuffmanRows!{true}(samples, bytes, width, height, &curve)
     }
 }

@@ -15,7 +15,7 @@ const IntraAngular34 = 34_u8
 
 // Chroma directional mode remapping for the rectangular 4:2:2 sampling grid, Table 8-2.
 private const ChromaMode422: [35] u8 = [0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 18, 19, 20,
-                                21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31]
+                                        21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31]
 
 impl Decoder
 {
@@ -237,17 +237,21 @@ impl Decoder
             }
         }
 
-        var chromaMode = .readChromaMode(modes[0])
-        if sps.chromaFormatIdc == 2
+        var chromaMode = IntraDc
+        if sps.chromaArrayType
         {
-            chromaMode = ChromaMode422[chromaMode]
-        }
-        else if split and sps.chromaFormatIdc == 3
-        {
-            // Each 4:4:4 prediction unit has its own chroma mode.
-            for index in 3_u32
+            chromaMode = .readChromaMode(modes[0])
+            if sps.chromaFormatIdc == 2
             {
-                .splitChromaModes[index] = .readChromaMode(modes[index + 1])
+                chromaMode = ChromaMode422[chromaMode]
+            }
+            else if split and sps.chromaFormatIdc == 3
+            {
+                // Each 4:4:4 prediction unit has its own chroma mode.
+                for index in 3_u32
+                {
+                    .splitChromaModes[index] = .readChromaMode(modes[index + 1])
+                }
             }
         }
 
@@ -708,7 +712,7 @@ impl Decoder
         // smallest parent size its four 4x4 luma children share this same pair of flags.
         var cbfCb = parentCbfCb
         var cbfCr = parentCbfCr
-        if log2TrafoSize > 2 or sps.chromaFormatIdc == 3
+        if sps.chromaArrayType and (log2TrafoSize > 2 or sps.chromaFormatIdc == 3)
         {
             let chromaPair = sps.chromaFormatIdc == 2 and (not split or log2TrafoSize == 3)
             cbfCb = 0
@@ -748,7 +752,7 @@ impl Decoder
     private mtd readChromaCbf(depth: u32, pair: bool)->u32
     {
         let context = CtxCbfChroma + depth
-        let first = .cabac.decision(context)
+        let first   = .cabac.decision(context)
         return pair ? first | (.cabac.decision(context) << 1) : first
     }
 
@@ -767,7 +771,7 @@ impl Decoder
         let log2ChromaSize = sharedChroma ? 2_u32 : log2TrafoSize - shiftX
         let xChroma        = sharedChroma ? xBase : x0
         let chromaTop      = sharedChroma ? yBase : y0
-        let hasChroma      = not sharedChroma or blkIdx == 3
+        let hasChroma      = sps.chromaArrayType != 0 and (not sharedChroma or blkIdx == 3)
 
         if cbfLuma or cbfCb or cbfCr
         {
@@ -824,12 +828,28 @@ impl Decoder
         let chromaSize = 1_s32 << log2ChromaSize
         let chroma422  = sps.chromaFormatIdc == 2
         let subBlocks  = chroma422 ? 2_u32 : 1_u32
+        if not .current!.chromaWidth
+        {
+            // Opacity uses luma alone. Chroma coefficients still advance the CABAC stream.
+            for component in 1 to 2_u32
+            {
+                let flags = component == 1 ? cbfCb : cbfCr
+                for index in subBlocks where (flags & (1_u32 << index)) != 0
+                {
+                    let yChroma = chromaTop + cast(s32, index) * chromaSize
+                    discard try .residualCoding(xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
+                }
+            }
+
+            return
+        }
+
         for component in 1 to 2_u32
         {
             let flags = component == 1 ? cbfCb : cbfCr
             for index in subBlocks
             {
-                let coded = (flags & (1_u32 << index)) != 0
+                let coded   = (flags & (1_u32 << index)) != 0
                 let yChroma = chromaTop + cast(s32, index) * chromaSize
                 var chroma: TransformBlock
                 chroma.x         = xChroma

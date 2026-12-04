@@ -22,28 +22,6 @@ internal
     const CodeLengthMask      = (1 << CodeLengthBits) - 1
     const HuffmanMaxBits      = 16
 
-    // Repeat the final distance bytes of the previous eight output bytes.
-    const ShortMatchMasks = #run
-    {
-        var masks: [6] Math.Simd.U8x16
-        for index in 6
-        {
-            let distance = index + 2
-            var lanes: [16] u8
-            for lane in 16
-            {
-                lanes[lane] = cast(u8, (8 - distance + lane % distance))
-            }
-
-            masks[index] = cast(Math.Simd.U8x16, lanes)
-        }
-
-        return masks
-    }
-
-    // Largest number of whole repetitions that one vector can contain.
-    const ShortMatchSteps = [16_u64, 15, 16, 15, 12, 14]
-
     const LengthBase: [31] u16 = [
         3, 4, 5, 6, 7, 8, 9, 10,
         11, 13, 15, 17, 19, 23, 27,
@@ -94,9 +72,9 @@ internal
         return r
     }
 
-    struct(RootBits: u32) HuffmanTable
+    struct(RootBits: u32, Entry = u16) HuffmanTable
     {
-        fast:        [1 << RootBits] u16     // Direct lookup of codes up to 'RootBits' long: code length << SymbolBits | symbol, or 0.
+        fast:        [1 << RootBits] Entry     // Direct lookup for short codes. Zero denotes an empty slot.
         firstCode:   [16] u16      // First canonical code of each code length.
         maxCode:     [17] s64      // Exclusive upper bound of the codes of each length, left-aligned to 16 bits.
         firstSymbol: [16] u16      // Slot in 'size' and 'value' of the first code of each length.
@@ -153,12 +131,25 @@ internal
                     continue
                 }
 
-                let c     = nextCode[v] - .firstCode[v] + .firstSymbol[v]
-                let fastv = (cast(u16, v) << SymbolBits) | cast(u16, ci)
+                let c = nextCode[v] - .firstCode[v] + .firstSymbol[v]
                 .size[c]  = v
                 .value[c] = cast(u16, ci)
                 if v <= RootBits
                 {
+                    var fastv: Entry
+                    #static if Entry == u64
+                    {
+                        // Store the extra-bit mask, total width, code width and base distance.
+                        let extra = cast(u32, DistExtra[ci])
+                        let mask  = (1_u64 << extra) - 1
+                        fastv = (mask << 32) | (cast(u64, v + extra) << 24) |
+                                (cast(u64, v) << 16) | DistBase[ci]
+                    }
+                    else
+                    {
+                        fastv = (cast(u16, v) << SymbolBits) | cast(u16, ci)
+                    }
+
                     var j = reverse16(nextCode[v], v)
                     while j < (1 << RootBits)
                     {
@@ -171,6 +162,8 @@ internal
             }
         }
     }
+
+    alias DistanceDecodeTable = HuffmanTable!{DistanceBits, u64}
 }
 
 private
@@ -185,7 +178,7 @@ private
 
     var fixedDistanceTable = #run
     {
-        var table: HuffmanTable!{DistanceBits}
+        var table: DistanceDecodeTable
         expect table.init(FixedDist)
         return table
     }
@@ -202,8 +195,8 @@ public struct Inflate
     private windowSize: u32
 
     // Maximum number of bytes that this call may append to the destination.
-    private outputLimit: u64
-    private outputStart: u64
+    private outputLimit:  u64
+    private outputStart:  u64
     private computeAdler: bool
 
     // Input cursor and running checksum. The container formats built on top of Inflate read
@@ -316,7 +309,7 @@ impl Inflate
     // through 'me' for the bit cursor and through 'dest' for the output cursor on
     // every symbol is what the loop cannot afford; 'me' and 'dest' are resynced
     // whenever anything else has to see them.
-    mtd(LiteralBits: u32) parseBlock(repeatHt: const *HuffmanTable!{LiteralBits}, repeatZ: const *HuffmanTable!{DistanceBits}, dest: *Array!{u8}) fail
+    mtd(LiteralBits: u32) parseBlock(repeatHt: const *HuffmanTable!{LiteralBits}, repeatZ: const *DistanceDecodeTable, dest: *Array!{u8}) fail
     {
         const LiteralMask = (1 << LiteralBits) - 1
         let startBufCount = dest.count
@@ -553,19 +546,20 @@ impl Inflate
                 nb     -= #wrap lextra
             }
 
-            var dvalue: u32
-            let d = repeatZ.fast[cb & DistanceMask]
-            if d
+            var distance: u64
+            let entry = repeatZ.fast[cb & DistanceMask]
+            if entry
             {
-                let s = cast(u32, (d >> SymbolBits))
-                if nb < s
+                let codeBits  = cast(u32, (entry >> 16) & 255)
+                let totalBits = cast(u32, (entry >> 24) & 255)
+                if nb < totalBits
                 {
                     fail InvalidFormatError{"truncated input"}
                 }
 
-                cb     >>= s
-                nb     -= #wrap s
-                dvalue = d & SymbolMask
+                distance = (entry & 0xFFFF) + ((cb >> codeBits) & (entry >> 32))
+                cb       >>= totalBits
+                nb       -= #wrap totalBits
             }
             else
             {
@@ -597,32 +591,32 @@ impl Inflate
                     fail InvalidFormatError{"bad huffman code"}
                 }
 
-                cb     >>= s
-                nb     -= #wrap cast(u32, s)
-                dvalue = repeatZ.value[b1]
-            }
+                cb >>= s
+                nb -= #wrap cast(u32, s)
+                let dvalue = repeatZ.value[b1]
 
-            // RFC 1951 reserves distance symbols 30 and 31.
-            if dvalue >= 30
-            {
-                fail InvalidFormatError{"bad distance"}
-            }
-
-            var distance = cast(u64, DistBase[dvalue])
-            let dextra   = cast(u32, DistExtra[dvalue])
-            if dextra
-            {
-                if nb < dextra
+                // RFC 1951 reserves distance symbols 30 and 31.
+                if dvalue >= 30
                 {
-                    fail InvalidFormatError{"truncated input"}
+                    fail InvalidFormatError{"bad distance"}
                 }
 
-                distance += cb & ((1_u64 << dextra) - 1)
-                cb       >>= dextra
-                nb       -= #wrap dextra
+                distance = cast(u64, DistBase[dvalue])
+                let dextra = cast(u32, DistExtra[dvalue])
+                if dextra
+                {
+                    if nb < dextra
+                    {
+                        fail InvalidFormatError{"truncated input"}
+                    }
+
+                    distance += cb & ((1_u64 << dextra) - 1)
+                    cb       >>= dextra
+                    nb       -= #wrap dextra
+                }
             }
 
-            if distance > windowSize
+            if not distance or distance > windowSize
             {
                 fail InvalidFormatError{"bad distance"}
             }
@@ -749,7 +743,7 @@ impl Inflate
     private mtd(LiteralBits: u32) parseDynamicBlock(result: *Array!{u8}) fail
     {
         var repeatHt:        HuffmanTable!{LiteralBits}
-        var repeatZ:         HuffmanTable!{DistanceBits}
+        var repeatZ:         DistanceDecodeTable
         var codeLengthHt:    HuffmanTable!{CodeLengthBits}
         var lenCodes:        [286 + 32] u8
         var codeLengthSizes: [19] u8

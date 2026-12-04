@@ -217,20 +217,21 @@ struct Sps
 {
     valid: bool
 
-    chromaFormatIdc:    u32
-    separateColour:     bool
-    width:              u32     // pic_width_in_luma_samples.
-    height:             u32     // pic_height_in_luma_samples.
-    cropLeft:           u32
-    cropRight:          u32
-    cropTop:            u32
-    cropBottom:         u32
-    bitDepthLuma:       u32
-    bitDepthChroma:     u32
-    vpsId:              u32
-    log2MaxPocLsb:      u32
-    maxDecPicBuffering: u32
-    maxNumReorder:      u32
+    chromaFormatIdc:           u32
+    separateColour:            bool
+    width:                     u32     // pic_width_in_luma_samples.
+    height:                    u32     // pic_height_in_luma_samples.
+    cropLeft:                  u32
+    cropRight:                 u32
+    cropTop:                   u32
+    cropBottom:                u32
+    bitDepthLuma:              u32
+    bitDepthChroma:            u32
+    vpsId:                     u32
+    log2MaxPocLsb:             u32
+    maxDecPicBuffering:        u32
+    maxNumReorder:             u32
+    maxLatencyIncreasePlusOne: u32
 
     minCbLog2Size:      u32     // MinCbLog2SizeY.
     ctbLog2Size:        u32     // CtbLog2SizeY.
@@ -257,17 +258,17 @@ struct Sps
     ltPocLsbSps:           [32] u32
     ltUsedByCurrSps:       [32] bool
 
-    temporalMvpEnabled:   bool
-    strongIntraSmoothing: bool
-    fullRange:            bool
-    transferCharacteristics: u8 = 2     // H.273 transfer_characteristics; 2 means unspecified.
-    matrixCoefficients:   u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
-    sampleAspectWidth:    u32 = 1
-    sampleAspectHeight:   u32 = 1
-    fieldSequence:        bool
-    vuiTimingPresent:     bool
-    vuiTimeScale:         u32
-    vuiTicksPerPicture:   u64
+    temporalMvpEnabled:      bool
+    strongIntraSmoothing:    bool
+    fullRange:               bool
+    transferCharacteristics: u8  = 2     // H.273 transfer_characteristics; 2 means unspecified.
+    matrixCoefficients:      u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
+    sampleAspectWidth:       u32 = 1
+    sampleAspectHeight:      u32 = 1
+    fieldSequence:           bool
+    vuiTimingPresent:        bool
+    vuiTimeScale:            u32
+    vuiTicksPerPicture:      u64
 
     // Clause 7.4.3.2.2: the range extensions, which Main 10 leaves off.
     transformSkipRotation:    bool
@@ -306,7 +307,7 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader) fail
+    mtd read(reader: *BitReader, allowIdentityMatrix = false) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
@@ -322,12 +323,12 @@ impl Sps
             .separateColour = reader.bit() != 0
         }
 
-        if .chromaFormatIdc < 1 or .chromaFormatIdc > 3 or .separateColour
+        if .chromaFormatIdc > 3 or .separateColour
         {
             fail UnsupportedFormatError{"HEVC decoder accepts YCbCr with jointly coded color planes"}
         }
 
-        .subWidthC       = .chromaFormatIdc == 3 ? 1 : 2
+        .subWidthC       = .chromaFormatIdc == 1 or .chromaFormatIdc == 2 ? 2 : 1
         .subHeightC      = .chromaFormatIdc == 1 ? 2 : 1
         .chromaArrayType = .chromaFormatIdc
 
@@ -347,12 +348,19 @@ impl Sps
             .cropBottom = reader.ue()
         }
 
-        .bitDepthLuma   = reader.ue() + 8
-        .bitDepthChroma = reader.ue() + 8
-        if .bitDepthLuma > 10 or .bitDepthChroma > 10 or .bitDepthLuma != .bitDepthChroma
+        let lumaMinus8   = reader.ue()
+        let chromaMinus8 = reader.ue()
+        let twelveBit    = lumaMinus8 == 4 and
+                           (chromaMinus8 == 4 or
+                            (not .chromaFormatIdc and chromaMinus8 <= 2))
+        if (.chromaFormatIdc != 0 and lumaMinus8 != chromaMinus8) or
+           (not twelveBit and (lumaMinus8 > 2 or chromaMinus8 > 2))
         {
-            fail UnsupportedFormatError{"HEVC decoder requires matching luma and chroma bit depths from 8 to 10"}
+            fail UnsupportedFormatError{"HEVC decoder supports matching bit depths of 8, 9, 10, or 12"}
         }
+
+        .bitDepthLuma   = lumaMinus8 + 8
+        .bitDepthChroma = chromaMinus8 + 8
 
         let log2MaxPocLsbMinus4 = reader.ue()
         if log2MaxPocLsbMinus4 > 12
@@ -365,9 +373,9 @@ impl Sps
         let subLayerOrdering = reader.bit() != 0
         for (subLayerOrdering ? 0_u32 : maxSubLayersMinus1) to maxSubLayersMinus1
         {
-            .maxDecPicBuffering = reader.ue() + 1
-            .maxNumReorder      = reader.ue()
-            discard reader.ue()
+            .maxDecPicBuffering        = reader.ue() + 1
+            .maxNumReorder             = reader.ue()
+            .maxLatencyIncreasePlusOne = reader.ue()
         }
 
         .minCbLog2Size      = reader.ue() + 3
@@ -474,10 +482,13 @@ impl Sps
                 fail UnsupportedFormatError{"HEVC multilayer, 3D and screen content extensions are not supported"}
             }
 
+            let extra12BitTools = .bitDepthLuma == 12 and
+                                  (.transformSkipRotation or .transformSkipContext or .implicitRdpcm or .intraSmoothingDisabled or .highPrecisionOffsets)
             if .extendedPrecision or
                .explicitRdpcm or
                .persistentRiceAdaptation or
-               .cabacBypassAlignment
+               .cabacBypassAlignment or
+               extra12BitTools
             {
                 fail UnsupportedFormatError{"HEVC range extension tools are not supported"}
             }
@@ -489,7 +500,7 @@ impl Sps
         }
 
         .derive()
-        try .validate()
+        try .validate(allowIdentityMatrix)
         .valid = true
     }
 
@@ -510,9 +521,9 @@ impl Sps
     }
 
     // Rejects a sequence this decoder cannot reconstruct.
-    private mtd const validate() fail
+    private mtd const validate(allowIdentityMatrix: bool) fail
     {
-        if .chromaFormatIdc == 3 and .matrixCoefficients == 0
+        if .chromaFormatIdc == 3 and .matrixCoefficients == 0 and not allowIdentityMatrix
         {
             fail UnsupportedFormatError{"HEVC 4:4:4 video requires YCbCr color"}
         }
@@ -761,6 +772,11 @@ impl Pps
             if .crossComponentPrediction or .chromaQpOffsetListEnabled
             {
                 fail UnsupportedFormatError{"HEVC cross-component prediction and per-unit chroma offsets are not supported"}
+            }
+
+            if sps.bitDepthLuma == 12 and (.log2MaxTransformSkipSize > 2 or .log2SaoOffsetScaleLuma or .log2SaoOffsetScaleChroma)
+            {
+                fail UnsupportedFormatError{"HEVC 12-bit video requires unscaled SAO offsets and 4x4 transform skip"}
             }
         }
 
@@ -1115,7 +1131,7 @@ func readVuiParameters(reader: *BitReader, maxSubLayersMinus1: u32, sps: *Sps) f
         {
             discard reader.read(8)
             sps.transferCharacteristics = cast(u8, reader.read(8))
-            sps.matrixCoefficients       = cast(u8, reader.read(8))
+            sps.matrixCoefficients      = cast(u8, reader.read(8))
         }
     }
 

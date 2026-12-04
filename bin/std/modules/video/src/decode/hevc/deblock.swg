@@ -49,7 +49,7 @@ func filterChromaPair(line: [*] u16, stride: s64, tc, maximum: s32)
 
 // Filters the two rows of a vertical chroma edge. Each row supplies p1, p0,
 // q0 and q1 in one eight-byte load; only p0 and q0 are written back.
-// At ten bits, the unrounded delta is within [-5115, 5119], so s16 lanes hold it.
+// At twelve bits the unrounded chroma delta is within [-20475, 20479].
 #[Swag.Inline]
 func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
 {
@@ -254,7 +254,7 @@ impl Decoder
 
         // Chroma edges are eight samples apart in the chroma grid and require an
         // intra block on one side.
-        if strength == 2 and sps.chromaArrayType != 0
+        if strength == 2 and .current!.chromaWidth
         {
             if vertical
             {
@@ -553,7 +553,21 @@ impl Decoder
         let zeros  = Simd.splat(0_s16)
         let maxima = Simd.splat(cast(s16, maximum))
         let bound  = Simd.splat(cast(s16, tc))
-        var delta  = (Simd.splat(9_s16) * (q0 - p0) - Simd.splat(3_s16) * (q1 - p1) + Simd.splat(8_s16)) >> 4
+        var delta: Simd.S16x8
+        if maximum > 1023
+        {
+            // The unrounded twelve-bit luma delta can exceed sixteen signed bits.
+            const Weights = cast(Simd.S16x8, [9_s16, -3, 9, -3, 9, -3, 9, -3])
+            let edge  = cast #bit(Simd.U16x8, (q0 - p0))
+            let near  = cast #bit(Simd.U16x8, (q1 - p1))
+            let pairs = cast #bit(Simd.S16x8, Simd.interleaveLow(edge, near))
+            let wide  = (Simd.mulAddPairs(pairs, Weights) + Simd.splat(8_s32)) >> 4
+            delta = Simd.packSigned(wide, wide)
+        }
+        else
+        {
+            delta = (Simd.splat(9_s16) * (q0 - p0) - Simd.splat(3_s16) * (q1 - p1) + Simd.splat(8_s16)) >> 4
+        }
 
         // A line the filter would move too far is left alone, and that is the one decision the
         // clause makes per line rather than per segment.

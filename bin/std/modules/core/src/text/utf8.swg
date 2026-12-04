@@ -431,6 +431,32 @@ func decodeRune(buffer: const [..] u8)->{ c: rune, eat: u32 }
     return result
 }
 
+// Decodes the next rune when the entire input has already passed UTF-8 validation.
+#[Swag.Inline]
+internal func decodeValidRune(input: const [*] u8)->{ c: u32, eat: u32 }
+{
+    let first = cast(u32, input[0])
+    if first < 0x80
+    {
+        return {c: first, eat: 1}
+    }
+
+    let second = cast(u32, input[1] & MaskX)
+    if first < 0xE0
+    {
+        return {c: (((first & Mask2) << 6) | second), eat: 2}
+    }
+
+    let third = cast(u32, input[2] & MaskX)
+    if first < 0xF0
+    {
+        return {c: (((first & Mask3) << 12) | (second << 6) | third), eat: 3}
+    }
+
+    let fourth = cast(u32, input[3] & MaskX)
+    return {c: (((first & Mask4) << 18) | (second << 12) | (third << 6) | fourth), eat: 4}
+}
+
 // Encodes `src` as UTF-8 into `dest` and returns the number of bytes written.
 //
 // `dest` must hold at least 4 bytes. A rune UTF-8 cannot encode, a surrogate or a value above
@@ -476,6 +502,17 @@ func encodeRune(dest: [..] u8, src: rune)->u32
 // Size `dest` for the worst case of 4 bytes per rune. A rune UTF-8 cannot encode is written as
 // `RuneError`.
 func fromUnicode(dest: [..] u8, src: const [..] rune)->u64
+    => encodeUnicode!{false}(dest, src)
+
+#[Swag.Inline]
+private func(Swapped: bool) loadUnicodeBlock(source: const [*] s32)->Simd.S32x4
+{
+    const SwapBytes = cast(Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
+    let loaded = Simd.load(source)
+    return Swapped ? cast #bit(Simd.S32x4, Simd.shuffle(cast #bit(Simd.U8x16, loaded), SwapBytes)) : loaded
+}
+
+private func(Swapped: bool) encodeUnicode(dest: [..] u8, src: const [..] rune)->u64
 {
     const ContinuationsToLow = cast(Simd.U8x16, [4_u8, 5, 6, 7, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128])
     const ThreeByteLead      = cast(Simd.U8x16, [0_u8, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 128, 128, 128, 128])
@@ -499,11 +536,29 @@ func fromUnicode(dest: [..] u8, src: const [..] rune)->u64
         // Encode four runes together when they all need the same byte width.
         if srcLength >= 4
         {
-            let values = Simd.load(srcPtr)
+            let values = loadUnicodeBlock!{Swapped}(srcPtr)
+
             if destLength >= 4 and
                Simd.allTrue(cast #bit(Simd.U32x4,
                                       ((values >= Simd.splat(0_s32)) & (values < Simd.splat(0x80_s32)))))
             {
+                if srcLength >= 16 and destLength >= 16
+                {
+                    let second = loadUnicodeBlock!{Swapped}(srcPtr + 4)
+                    let third  = loadUnicodeBlock!{Swapped}(srcPtr + 8)
+                    let fourth = loadUnicodeBlock!{Swapped}(srcPtr + 12)
+                    let more   = cast #bit(Simd.U32x4, second | third | fourth)
+                    if Simd.allTrue(more < Simd.splat(0x80_u32))
+                    {
+                        let low  = cast #bit(Simd.S16x8, Simd.packUnsigned(values, second))
+                        let high = cast #bit(Simd.S16x8, Simd.packUnsigned(third, fourth))
+                        Simd.store(destPtr, Simd.packUnsigned(low, high))
+                        srcPtr, destPtr, total += 16
+                        srcLength, destLength  -= 16
+                        continue
+                    }
+                }
+
                 let words = cast #bit(Simd.S16x8, Simd.packUnsigned(values, values))
                 let bytes = Simd.packUnsigned(words, words)
                 Simd.storeLow4(destPtr, bytes)
@@ -585,7 +640,9 @@ func fromUnicode(dest: [..] u8, src: const [..] rune)->u64
 
         // Mixed widths, invalid runes, and short tails use the scalar encoder.
         Swag.assert(destLength >= 4, "destination buffer is too small")
-        let cpt = encodeRune(Swag.makeSlice(destPtr, destLength), cast(rune, srcPtr[]))
+        let loaded = cast #bit(u32, srcPtr[])
+        let scalar = Swapped ? Math.byteSwap(loaded) : loaded
+        let cpt    = encodeRune(Swag.makeSlice(destPtr, destLength), cast #bit(rune, scalar))
         srcPtr     += 1
         srcLength  -= 1
         destPtr    += cpt
@@ -599,13 +656,20 @@ func fromUnicode(dest: [..] u8, src: const [..] rune)->u64
 // Returns a new [[Core.String]] holding the UTF-8 encoding of the runes of `src`.
 func fromUnicode(src: const [..] rune)->String
 {
-    // Four bytes per rune in the worst case, and one more for the terminator.
     var result: #returntype
-    result.reserve(4 * src.count + 1)
-    let buffer = unwrap result.buffer
-    result.length         = fromUnicode(Swag.makeSlice(buffer, 4 * src.count), src)
-    buffer[result.length] = 0
+    appendUnicode!{false}(&result, src)
     return result
+}
+
+internal func(Swapped: bool) appendUnicode(result: *String, src: const [..] rune)
+{
+    // Four bytes per rune in the worst case, and one more for the terminator.
+    let capacity = 4 * src.count
+    result.grow(result.length + capacity + 1)
+    let target = result.storage() + result.length
+    let count  = encodeUnicode!{Swapped}(Swag.makeSlice(target, capacity), src)
+    result.length += count
+    target[count] = 0
 }
 
 // Converts the UTF-16 units of `src` to UTF-8 in `dest` and returns the number of bytes written.
@@ -613,7 +677,51 @@ func fromUnicode(src: const [..] rune)->String
 // Size `dest` for the worst case of 4 bytes per unit. An unpaired surrogate is written as
 // `RuneError`.
 func fromUtf16(dest: [..] u8, src: const [..] u16)->u64
+    => encodeUtf16!{false}(dest, src)
+
+// Encodes a scalar prefix, finishing a surrogate pair that crosses the requested end.
+#[Swag.Inline]
+private func encodeUtf16Prefix(dest: [..] u8, src: const [..] u16, count: u64)->{ consumed: u64, written: u64 }
 {
+    var result: #returntype
+    while result.consumed < count
+    {
+        let unit = src[result.consumed]
+        if unit < 0x80
+        {
+            dest[result.written] = cast(u8, unit)
+            result.written       += 1
+            result.consumed      += 1
+            continue
+        }
+
+        let {c, eat} = Utf16.decodeRune(src[result.consumed to])
+        result.written  += encodeRune(dest[result.written to], c)
+        result.consumed += eat
+    }
+
+    return result
+}
+
+#[Swag.Inline]
+private func(Swapped: bool) decodeUtf16Unit(src: const [..] u16)->{ c: rune, eat: u32 }
+{
+    #static if Swapped
+    {
+        let first         = Math.byteSwap(src[0])
+        let second        = src.count > 1 ? Math.byteSwap(src[1]) : 0_u16
+        let pair: [2] u16 = [first, second]
+        return Utf16.decodeRune(Swag.makeSlice(&pair[0], Math.min(src.count, 2_u64)))
+    }
+    else
+    {
+        return Utf16.decodeRune(src)
+    }
+}
+
+private func(Swapped: bool) encodeUtf16(dest: [..] u8, src: const [..] u16)->u64
+{
+    const SwapBytes           = cast(Simd.U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
     const ContinuationsToLow  = cast(Simd.U8x16, [8_u8, 9, 10, 11, 12, 13, 14, 15, 128, 128, 128, 128, 128, 128, 128, 128])
     const ThreeByteLeadLow    = cast(Simd.U8x16, [0_u8, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 128, 128, 128, 128])
     const ThreeByteMiddleLow  = cast(Simd.U8x16, [128_u8, 8, 128, 128, 9, 128, 128, 10, 128, 128, 11, 128, 128, 128, 128, 128])
@@ -642,10 +750,25 @@ func fromUtf16(dest: [..] u8, src: const [..] u16)->u64
     {
         if srcLength >= VectorSize
         {
-            let values = Simd.load(srcPtr)
+            let loaded = Simd.load(srcPtr)
+            let values = Swapped ? cast #bit(Simd.U16x8, Simd.shuffle(cast #bit(Simd.U8x16, loaded), SwapBytes)) : loaded
+
             if destLength >= VectorSize and Simd.allTrue(values < Simd.splat(0x80_u16))
             {
                 let signed = cast #bit(Simd.S16x8, values)
+                if srcLength >= 2 * VectorSize and destLength >= 2 * VectorSize
+                {
+                    let next  = Simd.load(srcPtr + VectorSize)
+                    let other = Swapped ? cast #bit(Simd.U16x8, Simd.shuffle(cast #bit(Simd.U8x16, next), SwapBytes)) : next
+                    if Simd.allTrue(other < Simd.splat(0x80_u16))
+                    {
+                        Simd.store(destPtr, Simd.packUnsigned(signed, cast #bit(Simd.S16x8, other)))
+                        srcPtr, destPtr, count += 2 * VectorSize
+                        srcLength, destLength  -= 2 * VectorSize
+                        continue
+                    }
+                }
+
                 Simd.storeLow8(destPtr, Simd.packUnsigned(signed, signed))
                 srcPtr, destPtr       += VectorSize
                 count += VectorSize
@@ -732,10 +855,37 @@ func fromUtf16(dest: [..] u8, src: const [..] u16)->u64
                     continue
                 }
             }
+
+            let available = Math.min(srcLength, VectorSize + 1)
+            let target    = Swag.makeSlice(destPtr, destLength)
+            var decoded: {consumed: u64, written: u64}
+            #static if Swapped
+            {
+                // Reuse the swapped block after the vector-width checks fail. The next unit
+                // lets the scalar decoder finish a pair whose first unit is in the last lane.
+                var units: [VectorSize + 1] u16
+                Simd.store(&units[0], values)
+                if available > VectorSize
+                {
+                    units[VectorSize] = Math.byteSwap(srcPtr[VectorSize])
+                }
+
+                decoded = encodeUtf16Prefix(target, units[until available], VectorSize)
+            }
+            else
+            {
+                decoded = encodeUtf16Prefix(target, Swag.makeSlice(srcPtr, available), VectorSize)
+            }
+
+            srcPtr         += decoded.consumed
+            srcLength      -= decoded.consumed
+            destPtr, count += decoded.written
+            destLength     -= decoded.written
+            continue
         }
 
         // Mixed widths, invalid pairs, and short tails use the scalar decoder.
-        let {c, eat} = Utf16.decodeRune(Swag.makeSlice(srcPtr, srcLength))
+        let {c, eat} = decodeUtf16Unit!{Swapped}(Swag.makeSlice(srcPtr, srcLength))
 
         Swag.assert(destLength >= 4, "destination buffer is too small")
         let eatDest = encodeRune(Swag.makeSlice(destPtr, destLength), c)
@@ -753,12 +903,18 @@ func fromUtf16(dest: [..] u8, src: const [..] u16)->u64
 func fromUtf16(src: const [..] u16)->String
 {
     var result: #returntype
-    result.reserve(4 * src.count)
-    result.length = fromUtf16(Swag.makeSlice(result.buffer, result.capacity), src)
-    Swag.assert(result.length + 1 < result.capacity)
-    let buffer = result.storage()
-    buffer[result.length] = 0
+    appendUtf16!{false}(&result, src)
     return result
+}
+
+internal func(Swapped: bool) appendUtf16(result: *String, src: const [..] u16)
+{
+    let capacity = 4 * src.count
+    result.grow(result.length + capacity + 1)
+    let target = result.storage() + result.length
+    let count  = encodeUtf16!{Swapped}(Swag.makeSlice(target, capacity), src)
+    result.length += count
+    target[count] = 0
 }
 
 // Returns whether `c` is a Unicode scalar value, which UTF-8 can encode.
@@ -1682,73 +1838,140 @@ func visitRunes(buffer: const [..] u8, stmt: #code(c: rune, charIdx: u64, byteId
     }
 }
 
-// Validates up to one vector, returning complete rune bytes or zero for a malformed block.
 #[Swag.Inline]
-private func validUtf8Block(block: Simd.U8x16)->u64
+private func(V) utf8Splat(byte: u8)->V
 {
-    const VectorSize = #sizeof(Simd.U8x16)
-    const ByteMask   = 0xFFFF_u32
-    let high = Simd.bitmask(block)
+    var zero: V
+    return zero | byte
+}
+
+// Validates one vector and returns the continuation lanes expected in the next block.
+#[Swag.Inline]
+private func(V) checkUtf8Block(bytes: const [*] u8, carry: u64, hasNextByte: bool)->u64
+{
+    const VectorSize = #sizeof(V)
+    const ByteMask   = (1_u64 << VectorSize) - 1
+    let block = cast(const [*] V, bytes)[0]
+    let high  = cast(u64, Swag.vecMask(block))
     if not high
     {
-        return VectorSize
+        return carry ? Swag.U64.Max : 0
     }
 
-    let continuation = Simd.bitmask((block >= Simd.splat(0x80_u8)) & (block < Simd.splat(0xC0_u8)))
-    let two          = Simd.bitmask((block >= Simd.splat(0xC2_u8)) & (block < Simd.splat(0xE0_u8)))
-    let three        = Simd.bitmask((block >= Simd.splat(0xE0_u8)) & (block < Simd.splat(0xF0_u8)))
-    let four         = Simd.bitmask((block >= Simd.splat(0xF0_u8)) & (block <= Simd.splat(0xF4_u8)))
-    let leaders      = two | three | four
-    let required     = (leaders << 1) | ((three | four) << 2) | (four << 3)
-    if high != (leaders | continuation) or (required & ByteMask) != continuation
+    let leadPrefix = cast(u64, Swag.vecMask(block >= utf8Splat!{V}(0xC0)))
+    let leaders    = cast(u64, Swag.vecMask((block >= utf8Splat!{V}(0xC2)) & (block <= utf8Splat!{V}(0xF4))))
+    let longer     = cast(u64, Swag.vecMask(block >= utf8Splat!{V}(0xE0)))
+    let four       = cast(u64, Swag.vecMask(block >= utf8Splat!{V}(0xF0)))
+    let required   = (leaders << 1) | (longer << 2) | (four << 3)
+
+    // High bytes must be usable leaders or satisfy a continuation requirement.
+    if leadPrefix != leaders or ((required | carry) & ByteMask) != (high ^ leaders)
     {
-        return 0
+        return Swag.U64.Max
     }
 
-    if three
+    if longer != four
     {
-        let belowA0   = Simd.bitmask(block < Simd.splat(0xA0_u8))
-        let overlong  = (Simd.bitmask(block == Simd.splat(0xE0_u8)) << 1) & belowA0
-        let surrogate = (Simd.bitmask(block == Simd.splat(0xED_u8)) << 1) & (ByteMask ^ belowA0)
+        let overlong  = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xE0))) << 1
+        let surrogate = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xED))) << 1
         if overlong or surrogate
         {
-            return 0
+            let belowA0 = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0xA0)))
+            if ((overlong & belowA0) | (surrogate & ~belowA0)) & ByteMask
+            {
+                return Swag.U64.Max
+            }
         }
     }
 
     if four
     {
-        let below90    = Simd.bitmask(block < Simd.splat(0x90_u8))
-        let overlong   = (Simd.bitmask(block == Simd.splat(0xF0_u8)) << 1) & below90
-        let outOfRange = (Simd.bitmask(block == Simd.splat(0xF4_u8)) << 1) & (ByteMask ^ below90)
+        let overlong   = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF0))) << 1
+        let outOfRange = cast(u64, Swag.vecMask(block == utf8Splat!{V}(0xF4))) << 1
         if overlong or outOfRange
         {
-            return 0
+            let below90 = cast(u64, Swag.vecMask(block < utf8Splat!{V}(0x90)))
+            if ((overlong & below90) | (outOfRange & ~below90)) & ByteMask
+            {
+                return Swag.U64.Max
+            }
         }
     }
 
-    // Leave a rune that crosses the boundary for the next block or the scalar tail.
-    let partial = (two & 0x8000) | (three & 0xC000) | (four & 0xE000)
-    return partial ? cast(u64, Math.trailingZeros(partial)) : VectorSize
+    let next = required >> VectorSize
+    if next and hasNextByte
+    {
+        let first  = bytes[VectorSize - 1]
+        let second = bytes[VectorSize]
+        if (first == 0xE0 and second < 0xA0) or
+           (first == 0xED and second >= 0xA0) or
+           (first == 0xF0 and second < 0x90) or
+           (first == 0xF4 and second >= 0x90)
+        {
+            return Swag.U64.Max
+        }
+    }
+
+    return next
 }
 
 // Returns the first invalid or incomplete rune's byte offset, or the full byte count.
 internal func validPrefixLength(buffer: const [..] u8)->u64
 {
-    const VectorSize = #sizeof(Simd.U8x16)
+    alias WideBlock = #simd [32] u8
+    const AsciiBatchSize = 4 * #sizeof(WideBlock)
     var p         = buffer.buffer
     var remaining = buffer.count
-    while remaining >= VectorSize
+    while remaining >= AsciiBatchSize
     {
-        let valid = validUtf8Block(Simd.load(p))
-        if not valid
+        let blocks = cast(const [*] WideBlock, p)
+        if Swag.vecMask(blocks[0] | blocks[1] | blocks[2] | blocks[3])
         {
-            // Report the exact start of the first invalid rune.
             break
         }
 
-        p         += valid
-        remaining -= valid
+        p         += AsciiBatchSize
+        remaining -= AsciiBatchSize
+    }
+
+    var carry = 0_u64
+    while remaining >= #sizeof(WideBlock)
+    {
+        let next = checkUtf8Block!{WideBlock}(p, carry, remaining > #sizeof(WideBlock))
+        if next == Swag.U64.Max
+        {
+            break
+        }
+
+        carry     = next
+        p         += #sizeof(WideBlock)
+        remaining -= #sizeof(WideBlock)
+    }
+
+    while remaining >= #sizeof(Simd.U8x16)
+    {
+        let next = checkUtf8Block!{Simd.U8x16}(p, carry, remaining > #sizeof(Simd.U8x16))
+        if next == Swag.U64.Max
+        {
+            break
+        }
+
+        carry     = next
+        p         += #sizeof(Simd.U8x16)
+        remaining -= #sizeof(Simd.U8x16)
+    }
+
+    // Resume scalar validation at a rune boundary so errors report the precise leading byte.
+    if carry
+    {
+        let origin = p
+        p -= 1
+        while p[] >= 0x80 and p[] < 0xC0
+        {
+            p -= 1
+        }
+
+        remaining += cast(u64, origin - p)
     }
 
     while remaining

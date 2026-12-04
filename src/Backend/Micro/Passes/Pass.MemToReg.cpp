@@ -66,6 +66,7 @@ namespace
     bool isMemOperandAluOp(MicroInstrOpcode op)
     {
         return op == MicroInstrOpcode::OpBinaryRegMem ||
+               op == MicroInstrOpcode::OpBinaryRegRegMem ||
                op == MicroInstrOpcode::OpBinaryMemReg ||
                op == MicroInstrOpcode::OpBinaryMemImm ||
                op == MicroInstrOpcode::OpUnaryMem ||
@@ -102,6 +103,7 @@ namespace
             case MicroInstrOpcode::LoadSignedExtRegMem:
             case MicroInstrOpcode::LoadZeroExtRegMem:
             case MicroInstrOpcode::OpBinaryRegMem:
+            case MicroInstrOpcode::OpBinaryRegRegMem:
             case MicroInstrOpcode::LoadVecRegMem:
                 return ops[0].reg;
             case MicroInstrOpcode::StoreVecMemReg:
@@ -152,7 +154,7 @@ namespace
     {
         // 128 bits is the vector width, and a float register copy of it is full width too;
         // the class check downstream is what keeps it off the integer file.
-        if (bits == MicroOpBits::B128)
+        if (bits >= MicroOpBits::B128)
             return true;
         // Every scalar width has a register copy of the same shape as its memory
         // access: a 64-bit copy is full width, a 32-bit write zero-extends the
@@ -254,6 +256,12 @@ namespace
             ops[1].reg        = vreg;
             inst->op          = MicroInstrOpcode::OpBinaryRegReg;
             inst->numOperands = 4;
+        }
+        else if (inst->op == MicroInstrOpcode::OpBinaryRegRegMem)
+        {
+            ops[2].reg        = vreg;
+            inst->op          = MicroInstrOpcode::OpBinaryRegRegReg;
+            inst->numOperands = 5;
         }
         else if (inst->op == MicroInstrOpcode::OpBinaryMemReg)
         {
@@ -816,6 +824,15 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     hasPending = true;
                 }
                 break;
+            case MicroInstrOpcode::OpBinaryRegRegMem:
+                resolveBase(ops[2].reg, ops[5].valueU64);
+                valueReg = ops[0].reg;
+                if (baseValid)
+                {
+                    pending    = {ref, baseSlot, ops[3].opBits, false};
+                    hasPending = true;
+                }
+                break;
             // `[slot] op= reg` and `[slot] op= imm` — read-modify-write.
             case MicroInstrOpcode::OpBinaryMemReg:
                 resolveBase(ops[0].reg, ops[4].valueU64);
@@ -962,7 +979,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             if (pending.isWrite)
             {
                 slot.hasWrite = true;
-                hasVectorWrite |= pending.bits == MicroOpBits::B128;
+                hasVectorWrite |= pending.bits >= MicroOpBits::B128;
             }
         }
     }
@@ -1454,7 +1471,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 break;
             }
 
-            const bool plainScalar = (inst->op == MicroInstrOpcode::LoadRegMem || inst->op == MicroInstrOpcode::LoadMemReg) && bits != MicroOpBits::B128;
+            const bool plainScalar = (inst->op == MicroInstrOpcode::LoadRegMem || inst->op == MicroInstrOpcode::LoadMemReg) && bits < MicroOpBits::B128;
             if (plainScalar)
             {
                 uint32_t& counter = acc.isWrite ? (regFloat ? plainWritesFloat : plainWritesInt) : (regFloat ? plainReadsFloat : plainReadsInt);
@@ -1486,7 +1503,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             continue;
 
         // The integer file has no 128-bit register to promote into.
-        if (bits == MicroOpBits::B128 && !isFloat)
+        if (bits >= MicroOpBits::B128 && !isFloat)
             continue;
 
         if (isFloat)
@@ -1681,11 +1698,14 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     // write and every read follows it on the same straight line, the store
     // becomes a copy into a vector register and each lane comes out with a
     // shuffle that brings it to lane zero and one move to an integer register,
-    // which is how LLVM extracts a lane without SSE4.1.
+    // which is how LLVM extracts a lane without SSE4.1. A bitcast of a 256-bit
+    // vector to two 128-bit vectors uses the same slot shape, with the upper
+    // half projected by a lane permutation.
     struct LaneSplit
     {
         uint64_t                offset   = 0;
         MicroInstrRef           writeRef = MicroInstrRef::invalid();
+        MicroOpBits             bits     = MicroOpBits::Zero;
         SmallVector<SlotAccess> reads;
     };
     SmallVector<LaneSplit> laneSplits;
@@ -1737,7 +1757,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 }
                 write = &acc;
             }
-            if (!usable || !write || write->bits != MicroOpBits::B128)
+            if (!usable || !write || (write->bits != MicroOpBits::B128 && write->bits != MicroOpBits::B256))
                 continue;
             if (slot.selectedForPromotion)
                 continue;
@@ -1745,18 +1765,22 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             if (!writeInst || (writeInst->op != MicroInstrOpcode::LoadMemReg && writeInst->op != MicroInstrOpcode::StoreVecMemReg) ||
                 !writeInst->ops(operands)[1].reg.isVirtualFloat())
                 continue;
-            const uint64_t end = offset + 16;
+            const bool     wide = write->bits == MicroOpBits::B256;
+            const uint64_t end  = offset + getNumBytes(write->bits);
             if (overlapsPoisonedVariable(offset, end) || (unknownSpaceEscaped && !insideKnownVariable(offset, end)))
                 continue;
 
             // Only a vector some narrower read overlaps is a candidate.
-            bool narrowRead = false;
-            for (const auto& [other, otherSlot] : slots)
+            bool narrowRead = wide && (slot.accesses.size() > 1 || slots.contains(offset + getNumBytes(MicroOpBits::B128)));
+            if (!wide)
             {
-                if (other > offset && other < end)
+                for (const auto& [other, otherSlot] : slots)
                 {
-                    narrowRead = true;
-                    break;
+                    if (other > offset && other < end)
+                    {
+                        narrowRead = true;
+                        break;
+                    }
                 }
             }
             if (!narrowRead)
@@ -1768,6 +1792,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             LaneSplit split;
             split.offset        = offset;
             split.writeRef      = write->ref;
+            split.bits          = write->bits;
             bool beyondLaneZero = false;
             for (const auto& [other, otherSlot] : slots)
             {
@@ -1782,22 +1807,25 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 {
                     if (acc.ref == write->ref)
                         continue;
-                    const MicroInstr* read     = storage.ptr(acc.ref);
-                    const uint64_t    at       = other - offset;
-                    const bool        laneRead = (acc.bits == MicroOpBits::B32 && at % 4 == 0) || (acc.bits == MicroOpBits::B64 && at % 8 == 0);
-                    if (acc.isWrite || !read || !isFieldReadOp(read->op) || !laneRead)
+                    const MicroInstr* read = storage.ptr(acc.ref);
+                    const uint64_t    at   = other - offset;
+                    if (acc.isWrite || !read)
+                    {
+                        usable = false;
+                        break;
+                    }
+                    const MicroReg valueReg = slotValueRegister(read->op, read->ops(operands));
+                    const bool     halfRead = wide && acc.bits == MicroOpBits::B128 && (at == 0 || at == getNumBytes(MicroOpBits::B128)) &&
+                                          valueReg.isVirtualFloat() && (read->op == MicroInstrOpcode::LoadVecRegMem || read->op == MicroInstrOpcode::LoadRegMem || read->op == MicroInstrOpcode::OpBinaryRegRegMem);
+                    const bool laneRead = !wide && isFieldReadOp(read->op) && (!valueReg.isValid() || valueReg.isAnyInt()) &&
+                                          ((acc.bits == MicroOpBits::B32 && at % 4 == 0) || (acc.bits == MicroOpBits::B64 && at % 8 == 0));
+                    if (!halfRead && !laneRead)
                     {
                         usable = false;
                         break;
                     }
                     const InstructionPosition readPosition = positions->getOrInsert(acc.ref.get());
                     if (readPosition.ordinal <= writePosition.ordinal || readPosition.breaks != writePosition.breaks)
-                    {
-                        usable = false;
-                        break;
-                    }
-                    const MicroReg valueReg = slotValueRegister(read->op, read->ops(operands));
-                    if (valueReg.isValid() && !valueReg.isAnyInt())
                     {
                         usable = false;
                         break;
@@ -1809,7 +1837,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     break;
             }
 
-            if (usable && beyondLaneZero)
+            if (usable && (wide ? !split.reads.empty() : beyondLaneZero))
                 laneSplits.push_back(std::move(split));
         }
     }
@@ -1849,7 +1877,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             }
             for (const LaneSplit& split : laneSplits)
             {
-                if (lo < split.offset + 16 && split.offset < hi)
+                if (lo < split.offset + getNumBytes(split.bits) && split.offset < hi)
                     return true;
             }
             return false;
@@ -2210,17 +2238,55 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     {
         const MicroReg vector = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
 
-        // The store becomes the copy of the stored vector.
-        MicroInstr*        writeInst = storage.ptr(split.writeRef);
-        MicroInstrOperand* writeOps  = writeInst->ops(operands);
-        const MicroReg     source    = writeOps[1].reg;
-        writeOps[0].reg              = vector;
-        writeOps[1].reg              = source;
-        writeOps[2].opBits           = MicroOpBits::B128;
-        writeInst->op                = MicroInstrOpcode::LoadRegReg;
-        writeInst->numOperands       = 3;
+        // Snapshot the value here in case its source register is reused.
+        rewriteSlotAccess(storage, operands, {split.writeRef, split.offset, split.bits, true}, vector);
 
         const MicroInstrRef afterWrite = storage.findNextInstructionRef(split.writeRef);
+        if (split.bits == MicroOpBits::B256)
+        {
+            MicroReg upper = MicroReg::invalid();
+            for (const SlotAccess& acc : split.reads)
+            {
+                if (acc.offset == split.offset)
+                {
+                    MicroInstr* read = storage.ptr(acc.ref);
+                    if (read->op == MicroInstrOpcode::OpBinaryRegRegMem)
+                    {
+                        rewriteSlotAccess(storage, operands, acc, vector);
+                        continue;
+                    }
+                    // This is a narrowing move. A plain 128-bit copy can be
+                    // coalesced with the 256-bit source by later passes, which
+                    // would expose the upper bits cleared by the load.
+                    MicroInstrOperand lowOps[5];
+                    lowOps[0].reg     = read->ops(operands)[0].reg;
+                    lowOps[1].reg     = vector;
+                    lowOps[2].reg     = vector;
+                    lowOps[3].opBits  = MicroOpBits::B128;
+                    lowOps[4].microOp = MicroOp::VecAnd;
+                    read->opsRef      = operands.append(lowOps);
+                    read->op          = MicroInstrOpcode::OpBinaryRegRegReg;
+                    read->numOperands = 5;
+                    continue;
+                }
+                if (!upper.isValid())
+                {
+                    upper = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
+                    MicroInstrOperand permuteOps[6];
+                    permuteOps[0].reg     = upper;
+                    permuteOps[1].reg     = vector;
+                    permuteOps[2].reg     = vector;
+                    permuteOps[3].opBits  = MicroOpBits::B256;
+                    permuteOps[4].microOp = MicroOp::VecPermute128;
+                    // Match a 128-bit load, which clears the upper half.
+                    permuteOps[5].valueU64 = 0x81;
+                    storage.insertDerivedBefore(operands, afterWrite, MicroInstrOpcode::OpTernaryRegRegRegImm, permuteOps);
+                }
+                rewriteSlotAccess(storage, operands, acc, upper);
+            }
+            continue;
+        }
+
         // Eligibility admits only aligned 32- and 64-bit reads within one 16-byte vector.
         std::array<MicroReg, 8> lanes{};
         for (const SlotAccess& acc : split.reads)

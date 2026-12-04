@@ -55,7 +55,6 @@ impl BitReader
             .offset += 1
             .bits   += 8
         }
-
     }
 
     #[Swag.Inline]
@@ -71,7 +70,7 @@ impl BitReader
 private func newPlanes(width, height: u64)->Planes
 {
     var result = Planes{width: width, height: height}
-    let size = width * height * 3 / 2
+    let size   = width * height * 3 / 2
     result.bytes.grow(size)
     result.bytes.count = size
     return #move result
@@ -82,8 +81,8 @@ impl Planes
     mtd view()->PlaneView
     {
         let lumaSize = .width * .height
-        let y  = .bytes.storage()
-        let cb = y + lumaSize
+        let y        = .bytes.storage()
+        let cb       = y + lumaSize
         return {y, cb, cb + lumaSize / 4}
     }
 }
@@ -95,7 +94,7 @@ private func readBasePlanes(source: const [*] u8)->Planes
     for i in BaseHeight / 2
     {
         let row = source + i * BaseWidth * 3
-        Memory.copy(target.y  + i * BaseWidth * 2, row, BaseWidth * 2)
+        Memory.copy(target.y + i * BaseWidth * 2, row, BaseWidth * 2)
         Memory.copy(target.cb + i * BaseWidth / 2, row + BaseWidth * 2, BaseWidth / 2)
         Memory.copy(target.cr + i * BaseWidth / 2, row + BaseWidth * 5 / 2, BaseWidth / 2)
     }
@@ -115,10 +114,10 @@ private func upscalePlane(source: const [*] u8, target: [*] u8, width, height: u
         for x in width
         {
             let right = Math.min(x + 1, width - 1)
-            let a = cast(u32, row0[x])
-            let b = cast(u32, row0[right])
-            let c = cast(u32, row1[x])
-            let d = cast(u32, row1[right])
+            let a     = cast(u32, row0[x])
+            let b     = cast(u32, row0[right])
+            let c     = cast(u32, row1[x])
+            let d     = cast(u32, row1[right])
             dest0[x * 2]     = cast(u8, a)
             dest0[x * 2 + 1] = cast(u8, (a + b + 1) >> 1)
             dest1[x * 2]     = cast(u8, (a + c + 1) >> 1)
@@ -129,7 +128,7 @@ private func upscalePlane(source: const [*] u8, target: [*] u8, width, height: u
 
 private func upscale(source: *Planes)->Planes
 {
-    let from = source.view()
+    let from   = source.view()
     var result = newPlanes(source.width * 2, source.height * 2)
     let target = result.view()
     upscalePlane(from.y, target.y, source.width, source.height)
@@ -146,7 +145,7 @@ private func readLookup(source: const [*] u8, end: const [*] u8, result: *Huffma
     }
 
     let count = cast(u64, source[0]) + 1
-    let size = count * 4 + 1
+    let size  = count * 4 + 1
     if source + size > end
     {
         fail InvalidFormatError{"Photo CD Huffman table entries are truncated"}
@@ -195,10 +194,10 @@ private func readLookup(source: const [*] u8, end: const [*] u8, result: *Huffma
 
 private func applyRows(encoded: const [..] u8, tables: const [..] HuffmanLookup, planes: *Planes) fail
 {
-    var reader = BitReader{source: encoded}
+    var reader     = BitReader{source: encoded}
     let components = planes.view()
-    let width  = planes.width
-    let height = planes.height
+    let width      = planes.width
+    let height     = planes.height
     var rows: [3] u64
     while true
     {
@@ -207,15 +206,15 @@ private func applyRows(encoded: const [..] u8, tables: const [..] HuffmanLookup,
             fail InvalidFormatError{"Photo CD Huffman row has no synchronization marker"}
         }
 
-        let header  = try reader.read(16)
-        let plane   = header >> 14
-        let row     = cast(u64, (header >> 1) & 0x1FFF)
+        let header = try reader.read(16)
+        let plane  = header >> 14
+        let row    = cast(u64, (header >> 1) & 0x1FFF)
         if row == height
         {
             break
         }
 
-        var target = components.y
+        var target    = components.y
         var scanWidth = width
         var rowIndex  = row
         var table     = 0_u64
@@ -225,8 +224,9 @@ private func applyRows(encoded: const [..] u8, tables: const [..] HuffmanLookup,
             {
                 fail InvalidFormatError{"Photo CD Huffman row identifies an invalid component"}
             }
-            table = plane - 1
-            target = plane == 2 ? components.cb : components.cr
+
+            table     = plane - 1
+            target    = plane == 2 ? components.cb : components.cr
             scanWidth /= 2
             rowIndex  /= 2
         }
@@ -266,7 +266,7 @@ private func applyRows(encoded: const [..] u8, tables: const [..] HuffmanLookup,
 private func applyDeltas(buffer: const [..] u8, tableSector, streamSector, count: u64, planes: *Planes) fail
 {
     let stream = streamSector * SectorBytes
-    let table = tableSector * SectorBytes
+    let table  = tableSector * SectorBytes
     if stream >= buffer.count or table >= stream
     {
         fail InvalidFormatError{"Photo CD differential level has invalid sector offsets"}
@@ -286,7 +286,7 @@ private func applyDeltas(buffer: const [..] u8, tableSector, streamSector, count
 
 internal func readEnhanced(buffer: const [..] u8, level: u32)->Array!{u8} fail
 {
-    var base = readBasePlanes(buffer.buffer + BaseSector * SectorBytes)
+    var base   = readBasePlanes(buffer.buffer + BaseSector * SectorBytes)
     var planes = upscale(&base)
     try applyDeltas(buffer, Table4, Data4, 1, &planes)
     if level == 4
@@ -304,7 +304,7 @@ internal func readEnhanced(buffer: const [..] u8, level: u32)->Array!{u8} fail
 
     var packed: Array!{u8}
     let width = planes.width
-    let size = width * planes.height * 3 / 2
+    let size  = width * planes.height * 3 / 2
     packed.grow(size)
     packed.count = size
     let output = packed.storage()

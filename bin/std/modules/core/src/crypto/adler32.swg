@@ -24,9 +24,9 @@ private func updateAdlerBlock16(input: const [*] u8, byteSum, weightedSum: *u32)
 // Reduce the block sums once so the short SIMD path can keep its accumulators packed.
 private func updateAdlerBlocks16(input: const [*] u8, count: u64, byteSum, weightedSum: *u32)
 {
-    let zero = Simd.splat(0_u8)
-    let end  = input + count * 16
-    let first = Simd.load(input)
+    let zero     = Simd.splat(0_u8)
+    let end      = input + count * 16
+    let first    = Simd.load(input)
     var sum      = Simd.absoluteDifferences(first, zero)
     var weighted = adlerWeights(first, AdlerWeights16)
     var prefixes = cast(Simd.U64x2, [0_u64, 0])
@@ -45,43 +45,79 @@ private func updateAdlerBlocks16(input: const [*] u8, count: u64, byteSum, weigh
     byteSum[] += cast(u32, Simd.sum(sum))
 }
 
+private alias AdlerWideBytes        = #simd [32] u8
+private alias AdlerWideCoefficients = #simd [32] s8
+private alias AdlerWidePairs        = #simd [16] s16
+private alias AdlerWideSums         = #simd [4] u64
+private alias AdlerWideDot          = #simd [8] s32
+
+#[Swag.Inline]
+private func adlerWideByteSums(first, second: AdlerWideBytes)->AdlerWideSums
+{
+    const Zero = cast(AdlerWideBytes, [0_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    return Swag.vecSumAbsDiff(first, Zero) + Swag.vecSumAbsDiff(second, Zero)
+}
+
+#[Swag.Inline]
+private func adlerWideProducts(first, second: AdlerWideBytes)->AdlerWideDot
+{
+    const Weights32 = cast(AdlerWideCoefficients, [32_s8, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17,
+                                                   16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+    const Weights0 = cast(AdlerWideCoefficients, [0_s8, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -15,
+                                                  -16, -17, -18, -19, -20, -21, -22, -23, -24, -25, -26, -27, -28, -29, -30, -31])
+    const Ones = cast(AdlerWidePairs, [1_s16, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+
+    // Center the weights so each pair sum fits in signed 16 bits.
+    let products = Swag.vecMulAddPairsSat(first, Weights32) + Swag.vecMulAddPairsSat(second, Weights0)
+    return Swag.vecMulAddPairs(products, Ones)
+}
+
 private func updateAdlerBlocks64(input: const [*] u8, count: u64, byteSum, weightedSum: *u32)
 {
-    // Center the byte weights so four partial pair sums fit in signed 16 bits.
-    const Weights32      = cast(Simd.S8x16, [32_s8, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17])
-    const Weights0       = cast(Simd.S8x16, [0_s8, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14, -15])
-    const WeightsMinus16 = cast(Simd.S8x16, [-16_s8, -17, -18, -19, -20, -21, -22, -23, -24, -25, -26, -27, -28, -29, -30, -31])
-    let zero = Simd.splat(0_u8)
-    let ones = Simd.splat(1_s16)
-    var sum, prefixes: Simd.U64x2
-    var weighted:      Simd.S32x4
-
-    // Keep block sums and their prefixes packed until the end of the reduction period.
-    for block in count
+    const ZeroSums = cast(AdlerWideSums, [0_u64, 0, 0, 0])
+    let source        = cast(const [*] AdlerWideBytes, input)
+    let end           = source + count * 2
+    let initialFirst  = source[0]
+    let initialSecond = source[1]
+    var sum           = adlerWideByteSums(initialFirst, initialSecond)
+    var weighted      = adlerWideProducts(initialFirst, initialSecond)
+    var prefixes      = ZeroSums
+    var bytes         = source + 2
+    while bytes != end
     {
-        let bytes  = input + block * 64
-        let first  = Simd.load(bytes)
-        let second = Simd.load(bytes + 16)
-        let third  = Simd.load(bytes + 32)
-        let fourth = Simd.load(bytes + 48)
-
+        let first  = bytes[0]
+        let second = bytes[1]
         prefixes += sum
-        sum      += Simd.absoluteDifferences(first, zero) + Simd.absoluteDifferences(second, zero) +
-                    Simd.absoluteDifferences(third, zero) + Simd.absoluteDifferences(fourth, zero)
-
-        // Each signed pair total lies between -22,950 and 23,970.
-        let highPairs = Simd.mulAddPairs(first, Weights32) + Simd.mulAddPairs(second, AdlerWeights16)
-        let lowPairs  = Simd.mulAddPairs(third, Weights0) + Simd.mulAddPairs(fourth, WeightsMinus16)
-        weighted += Simd.mulAddPairs(highPairs + lowPairs, ones)
+        sum      += adlerWideByteSums(first, second)
+        weighted += adlerWideProducts(first, second)
+        bytes    += 2
     }
 
-    let blockBytes = cast(u32, Simd.sum(sum))
+    let blockBytes    = cast(u32, Swag.vecReduceAdd(sum))
+    let blockPrefixes = cast(u32, Swag.vecReduceAdd(prefixes))
+    let blockWeights  = Swag.vecReduceAdd(weighted) + cast(s32, 32 * blockBytes)
 
-    // Restore the 32 removed from each byte's weight.
-    let blockWeights = Simd.sum(weighted) + cast(s32, 32 * blockBytes)
-    weightedSum[] += 64 * (cast(u32, count) * byteSum[] + cast(u32, Simd.sum(prefixes))) +
-                     cast(u32, blockWeights)
-    byteSum[] += blockBytes
+    weightedSum[] += 64 * (cast(u32, count) * byteSum[] + blockPrefixes) + cast(u32, blockWeights)
+    byteSum[]     += blockBytes
+}
+
+private alias AdlerDotLanes = #simd [8] s32
+
+#[Swag.Inline]
+private func updateAdlerDotBlocks(input: const [*] u8, count: u64, byteSum, weightedSum: *u32)
+{
+    const Weights: [64] s8 = [64_s8, 63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50, 49,
+                              48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33,
+                              32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17,
+                              16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+    var result: [2, 16] u32
+    Swag.vecWeightedByteSums(&result, input, cast(const *[64] s8, Weights.buffer), count)
+    let pieces = cast(const [*] AdlerDotLanes, &result)
+    let bytes  = cast #bit(u32, Swag.vecReduceAdd(pieces[0] + pieces[1]))
+    let weight = cast #bit(u32, Swag.vecReduceAdd(pieces[2] + pieces[3]))
+    weightedSum[] += cast(u32, count) * 64 * byteSum[] + weight
+    byteSum[]     += bytes
 }
 
 #[Swag.Inline, Swag.Safety(.Overflow, false)]
@@ -199,36 +235,80 @@ private impl Adler32
     #[Swag.NoInline]
     mtd updateLarge(input: const [*] u8, byteCount: u64)
     {
-        if byteCount >= 4 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
+        if byteCount >= 2048
         {
-            .updateParallel(input, byteCount)
-            return
+            if byteCount >= 5 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
+            {
+                .updateParallel(input, byteCount)
+                return
+            }
+
+            if Swag.hasCpuFeature(.WideByteDot)
+            {
+                .updateLargeDot(input, byteCount)
+                return
+            }
         }
 
+        .updateLargeSerial!{false}(input, byteCount)
+    }
+
+    #[Swag.NoInline]
+    mtd updateLargeDot(input: const [*] u8, byteCount: u64)
+    {
+        .updateLargeSerial!{true}(input, byteCount)
+    }
+
+    #[Swag.Inline]
+    mtd(UseDot: bool) updateLargeSerial(input: const [*] u8, byteCount: u64)
+    {
         // Round the worst-case modulo interval down to a whole SIMD block.
         const BlocksPerReduction = 5552 / 64
         var byteSum     = .currentValue & 0xFFFF
         var weightedSum = .currentValue >> 16
-        var offset      = 0_u64
+        var processed   = 0_u64
 
-        while byteCount - offset >= 64
+        #static if UseDot
         {
-            let blocks = Swag.min((byteCount - offset) / 64, BlocksPerReduction)
-            updateAdlerBlocks64(input + offset, blocks, &byteSum, &weightedSum)
-            offset      += blocks * 64
+            if byteCount >= 64 * 1024_u64
+            {
+                let residue = cast(u64, input) & 63
+                if residue
+                {
+                    processed = 64 - residue
+                    updateAdlerShort(input, processed, &byteSum, &weightedSum)
+                    byteSum     %= Modulus
+                    weightedSum %= Modulus
+                }
+            }
+        }
+
+        while byteCount - processed >= 64
+        {
+            let blocks = Swag.min((byteCount - processed) / 64, BlocksPerReduction)
+            #static if UseDot
+            {
+                updateAdlerDotBlocks(input + processed, blocks, &byteSum, &weightedSum)
+            }
+            else
+            {
+                updateAdlerBlocks64(input + processed, blocks, &byteSum, &weightedSum)
+            }
+
+            processed   += blocks * 64
             byteSum     %= Modulus
             weightedSum %= Modulus
         }
 
-        if offset < byteCount
+        if processed < byteCount
         {
-            while byteCount - offset >= 16
+            while byteCount - processed >= 16
             {
-                updateAdlerBlock16(input + offset, &byteSum, &weightedSum)
-                offset += 16
+                updateAdlerBlock16(input + processed, &byteSum, &weightedSum)
+                processed += 16
             }
 
-            for index in offset until byteCount
+            for index in processed until byteCount
             {
                 byteSum     += input[index]
                 weightedSum += byteSum

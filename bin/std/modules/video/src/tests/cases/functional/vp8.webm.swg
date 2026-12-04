@@ -10,7 +10,7 @@ const Reference: [8] [3] u32 = [
     [0x4269AD89, 0xF849F6FD, 0xCE617872], [0x7F56E960, 0x75A05C07, 0xCE274451],
     [0xF9C227D8, 0xA93C1763, 0xF77E2C98], [0xEC23A9AC, 0x3E390A20, 0x1B7C7AA4]]
 
-func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u32)
+func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u32, timestamp = -1.0)
 {
     expect reader.decodeFramePlanesInto(picture, rank)
     Swag.require(picture.isValid() and picture.width == 79 and picture.height == 53)
@@ -19,7 +19,8 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == crc[0])
     Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == crc[1])
     Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == crc[2])
-    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
+    let expectedTime = timestamp < 0 ? cast(f64, rank) / 25 : timestamp
+    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), expectedTime, 0.000001))
 }
 
 // Use the file-backed index, seek across cluster cues and cross-check the packed output path.
@@ -100,10 +101,10 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
         Swag.require(outcome.value() is InvalidFormatError)
     }
 
-    // The frame tag does not describe a displayed key picture after either change.
+    // A reserved version and an undisplayed key picture fail as unsupported.
     var mutated: Array!{u8}
     mutated.add(body)
-    for flag in [0x02_u8, 0x10]
+    for flag in [0x08_u8, 0x10]
     {
         mutated[0] = body[0] ^ flag
         discard catch decoder.decodeFrame(mutated.toSlice(), 79, 53) as outcome
@@ -164,6 +165,23 @@ const InterReference: [8] [3] u32 = [
     Swag.require(outcome.value() is InvalidFormatError)
     discard catch decoder.decodeFrame(inter, 79, 53) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
+
+    let controlBytes = (cast(u64, inter[0]) >> 5) | (cast(u64, inter[1]) << 3) | (cast(u64, inter[2]) << 11)
+    Swag.require(controlBytes == 136)
+
+    // Keep the frame tag and control partition intact. The residual end can
+    // follow a one-byte refill, a wide refill and short tail, or several
+    // full refills before the coefficient reader runs out.
+    for coefficientBytes in [1_u64, 8, 64]
+    {
+        discard expect decoder.decodeFrame(key, 79, 53)
+        discard catch decoder.decodeFrame(inter[until 3 + controlBytes + coefficientBytes], 79, 53) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+        let details = cast(const *InvalidFormatError, unwrap outcome.value().buffer)
+        Swag.require(details.message == "VP8 data ends inside a coefficient partition")
+        discard catch decoder.decodeFrame(inter, 79, 53) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
 
     discard expect decoder.decodeFrame(key, 79, 53)
     let view = expect decoder.decodeFrame(inter, 79, 53)
@@ -227,5 +245,224 @@ const InterReference: [8] [3] u32 = [
     for rank in [0_u64, 1, 2, 0, 2]
     {
         checkPicture(&reader, &picture, rank, Crcs[rank])
+    }
+}
+
+// Check the bilinear interpolation profiles, including version 3's whole-sample chroma.
+#test
+{
+    const Fixtures = ["vp8-version-1.webm", "vp8-version-2.webm", "vp8-version-3.webm"]
+    const Crcs: [3] [10] [3] u32 = [
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0x46D54CD5, 0x69F1C8AC, 0x49206802],
+            [0xDDE863CE, 0x31B21640, 0xB6B8B287], [0xFB4930A7, 0x4A587666, 0xBC06A57F],
+            [0x8E58EC59, 0x70EF49F0, 0x34E32C75], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0xCAF6AF9D, 0x49D5E45B, 0x0E24565C], [0xBCB2EF81, 0x328A30FA, 0x24AE6002],
+            [0x9D6B694F, 0x0740576F, 0x9DCEA8CB], [0x99E2590F, 0xDBA5B9F8, 0x78BFF051]],
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0x73AAD2BE, 0x69F1C8AC, 0x49206802],
+            [0xEF7634CD, 0xE6D226BA, 0x02C1277E], [0x4FF94A33, 0x1432029B, 0x1994002B],
+            [0x850BDEFC, 0x6962D612, 0xACECEFBA], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0xE595E798, 0x49D5E45B, 0x0E24565C], [0x9777FD46, 0x328A30FA, 0x24AE6002],
+            [0x68A5343D, 0xAD238179, 0x0D9D2073], [0x0AB1B27F, 0x9FC506C8, 0x91DCB6D1]],
+        [
+            [0x4A6B76F1, 0x94DA72D0, 0xD37F61E2], [0xC0841316, 0x2702B574, 0xB4E80616],
+            [0x475B538C, 0x0C48BBE8, 0x57CD195E], [0x0F7EA56B, 0xA225204D, 0x26E2255E],
+            [0xFC517D4D, 0x3EE6BDF9, 0x2CDBD9B1], [0xF216236F, 0xDB4F851E, 0xE6F3C86A],
+            [0x6B1DBE74, 0x50DF4AB3, 0x126A6399], [0x3AC0D4F9, 0x74401B7D, 0x2959E6B5],
+            [0x9D5CE2D5, 0x00E6A93E, 0x15DBA7D8], [0xEB888992, 0x1658D564, 0x33871B54]]]
+
+    var picture: PlanarFrame
+    for fixture, index in Fixtures
+    {
+        var reader = expect Reader.open(videoFixturePath(fixture), pictureOnly: true)
+        for rank in [9_u64, 2, 1, 4, 7, 0, 3, 5, 6, 8, 8]
+        {
+            checkPicture(&reader, &picture, rank, Crcs[index][rank])
+        }
+    }
+}
+
+private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u32)
+{
+    expect reader.decodeFramePlanesInto(picture, rank)
+    Swag.require(picture.width == 640 and picture.height == 360)
+    Swag.require(picture.strideLuma == 640 and picture.strideChroma == 320)
+    Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == crc[0])
+    Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == crc[1])
+    Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == crc[2])
+    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
+}
+
+// A larger synthetic sequence checks inter prediction and hidden alternate-reference frames.
+#test
+{
+    const Crcs: [12] [3] u32 = [
+        [0x56C71C5E, 0x48800D2E, 0x9634338F], [0x332B814D, 0xDEC64DAA, 0x41148C52],
+        [0x1529543A, 0xB3A2074A, 0x73CE3598], [0xF391D077, 0x8306EE7D, 0xB482308D],
+        [0x4EB521CB, 0x4CB63793, 0x57418D9B], [0x3D1E252B, 0x55746F2A, 0xDD9242E0],
+        [0xDC7925FC, 0x33AA3AC8, 0xB84AFAAF], [0x56BB4CF6, 0xDAA58D57, 0x1B4E0BFA],
+        [0x40602D04, 0xD049CEBC, 0x4264733C], [0x014CA77C, 0x96193131, 0x66FD3762],
+        [0x6FD36856, 0xA97D3A90, 0xB74687BF], [0x2683C153, 0xC38FED77, 0x4A646897]]
+
+    let path  = videoFixturePath("ffmpeg-vp8-testsrc2-640x360.webm")
+    let bytes = expect File.readAllBytes(path)
+    var reader = expect Reader.openMemory(path, bytes.toSlice(), pictureOnly: true)
+    Swag.require(reader.streamInfo().codecName == "VP8")
+    Swag.require(reader.width() == 640 and reader.height() == 360)
+    Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
+    Swag.require(reader.frameCount() == Crcs.count)
+
+    var picture: PlanarFrame
+    for rank in Crcs.count
+    {
+        checkLargeVp8Picture(&reader, &picture, rank, Crcs[rank])
+    }
+
+    for rank in [11_u64, 0, 7, 1, 10, 4]
+    {
+        checkLargeVp8Picture(&reader, &picture, rank, Crcs[rank])
+    }
+}
+
+// The two undisplayed ALTREF packets advance prediction and leave gaps in the display times.
+#test
+{
+    const Crcs: [8] [3] u32 = [
+        [0x556FA88D, 0xF1624578, 0xEC1C5D69], [0xD0850DCA, 0x47128D3F, 0x9F6AF2CB],
+        [0xF5FCE38A, 0xB18A2160, 0x543BC7CC], [0xBC96FB0A, 0xDA6821D1, 0x5D8A376C],
+        [0x1E8AFF50, 0xDB4F851E, 0xE6F3C86A], [0x4DAAF9D6, 0x34F00281, 0x988995E4],
+        [0xE79801FE, 0x37F5D501, 0xE9692B5D], [0xC4472509, 0x4B752F63, 0x79CD79ED]]
+    const Times = [0.0, 0.04, 0.12, 0.16, 0.20, 0.24, 0.32, 0.36]
+    let path   = videoFixturePath("vp8-hidden.webm")
+    let bytes  = expect File.readAllBytes(path)
+    var memory = expect Reader.openMemory("hidden.webm", bytes.toSlice(), pictureOnly: true)
+    Swag.require(memory.frameCount() == Crcs.count)
+    Swag.require(Math.isEqualEpsilon(memory.durationInSeconds(), 0.4, 0.000001))
+    Swag.require(memory.frameAtTime(0.35) == 6)
+    var picture: PlanarFrame
+    for rank in Crcs.count
+    {
+        checkPicture(&memory, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    var reader = expect Reader.open(path)
+    for rank in [7_u64, 1, 6, 3, 0, 2, 5, 4, 7]
+    {
+        checkPicture(&reader, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    var tries = 0
+    while reader.audioTrackCount() == 0 and tries < 1000
+    {
+        Threading.Thread.sleep(1_ms)
+        tries += 1
+    }
+
+    Swag.require(reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .Opus and sound.sampleRateHz() == 48_000)
+    Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 19_200)
+    Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
+    Swag.require(reader.frameCount() == Crcs.count)
+    Swag.require(reader.frameAtTime(0.10) == 1 and reader.frameAtTime(0.35) == 6)
+}
+
+// A cue at an undisplayed key starts at the first displayed picture it can decode.
+#test
+{
+    const Crcs: [6] [3] u32 = [
+        [0xD0850DCA, 0x47128D3F, 0x9F6AF2CB], [0xF5FCE38A, 0xB18A2160, 0x543BC7CC],
+        [0xBC96FB0A, 0xDA6821D1, 0x5D8A376C], [0x4DAAF9D6, 0x34F00281, 0x988995E4],
+        [0xE79801FE, 0x37F5D501, 0xE9692B5D], [0xC4472509, 0x4B752F63, 0x79CD79ED]]
+    const Times = [0.0, 0.08, 0.12, 0.20, 0.28, 0.32]
+    let path   = videoFixturePath("vp8-hidden-keys.webm")
+    let bytes  = expect File.readAllBytes(path)
+    var memory = expect Reader.openMemory("hidden-keys.webm", bytes.toSlice(), pictureOnly: true)
+    Swag.require(memory.frameCount() == Crcs.count)
+    Swag.require(memory.syncFrameAt(0) == 0 and memory.syncFrameAt(1) == 3)
+    Swag.require(memory.frameAtTime(0.18) == 2 and memory.frameAtTime(0.21) == 3)
+    var picture: PlanarFrame
+    for rank in [5_u64, 0, 3, 1, 4, 2]
+    {
+        checkPicture(&memory, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    var reader         = expect Reader.open(path)
+    let first          = expect reader.decodeKeyPicture(0.0)
+    let firstDisplayed = expect reader.decodeFrame(0)
+    Swag.require(Slice.equals(first.pixels.toSlice(), firstDisplayed.pixels.toSlice()))
+    for rank in [5_u64, 0, 3, 1, 4, 2]
+    {
+        checkPicture(&reader, &picture, rank, Crcs[rank], Times[rank])
+    }
+
+    Swag.require(reader.frameCount() == Crcs.count)
+    Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(1) == 3)
+    let second = expect reader.decodeKeyPicture(0.18)
+    let secondDisplayed = expect reader.decodeFrame(3)
+    Swag.require(Slice.equals(second.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
+    checkPicture(&reader, &picture, 1, Crcs[1], Times[1])
+
+    var previewer = expect Reader.open(path, pictureOnly: true)
+    let fresh     = expect previewer.decodeKeyPicture(0.18)
+    Swag.require(Slice.equals(fresh.pixels.toSlice(), secondDisplayed.pixels.toSlice()))
+    checkPicture(&previewer, &picture, 0, Crcs[0], Times[0])
+
+    var source = expect ByteSource.openFile(path.toString())
+    var decoder:  Matroska.Decoder
+    let pictures: IPictureOnlyDecoder = &decoder
+    let video:    IDecoder            = &decoder
+    let key:      IKeyPictureDecoder  = &decoder
+    let planes:   IPlanarDecoder      = &decoder
+    pictures.skipOtherTracks()
+    discard expect video.open(&source)
+    Swag.require(expect key.seekKeyPicture(&source, 0.18))
+    Swag.require(decoder.keyWindow and decoder.presentationOrigin == 40_000_000)
+    expect planes.decodeFramePlanes(&source, &picture)
+    Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == Crcs[3][0])
+    Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == Crcs[3][1])
+    Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == Crcs[3][2])
+
+    var tries = 0
+    while reader.audioTrackCount() == 0 and tries < 1000
+    {
+        Threading.Thread.sleep(1_ms)
+        tries += 1
+    }
+
+    Swag.require(reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .Opus and sound.sampleRateHz() == 48_000)
+    Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 19_200)
+    Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
+}
+
+// Retrying a preview after the index completed with zero displayed pictures reports a format error.
+#test
+{
+    let fixture = videoFixturePath("vp8-hidden-keys.webm")
+    var reader  = expect Reader.open(fixture, pictureOnly: true)
+    discard expect reader.decodeKeyPicture(0.18)
+    reader.close()
+
+    // These are the six displayed VP8 frame-tag positions in the fixture's SimpleBlocks.
+    const DisplayTags = [3714_u64, 5442, 6518, 9975, 11443, 12392]
+    var bytes = expect File.readAllBytes(fixture)
+    for offset in DisplayTags
+    {
+        Swag.require((bytes[offset] & 0x11) == 0x11)
+        bytes[offset] &= 0xEF
+    }
+
+    let path = videoTempPath("vp8-no-displayed-pictures", "webm")
+    defer catch File.delete(path)
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    reader = expect Reader.open(path, pictureOnly: true)
+    for 2
+    {
+        var outcome: Swag.Error
+        discard catch reader.decodeKeyPicture(0.18) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
     }
 }

@@ -93,8 +93,9 @@ private func kodakPayloadBits(header: const [*] u8, count: u32)->s32
             return -1
         }
 
-        // Eight valid pairs sum to at most 192, so the byte sums cannot carry.
-        result += cast(s32, ((low + high) * LaneSum) >> 56)
+        // The lane product intentionally wraps; its top byte sums all eight pairs.
+        let laneSum = (low + high) * #wrap LaneSum
+        result += cast(s32, laneSum >> 56)
     }
 
     for pair in groups * 8 until count

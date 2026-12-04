@@ -365,10 +365,14 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 
     let pictures = registry.filesSharingViewer("a.png", files.toSlice())
     Swag.require(pictures.count == 5 and
-                 pictures[0] == "B.JPG" and pictures[1] == "capture.IIQ" and
-                 pictures[2] == "a.png" and pictures[3] == "scan.DCR" and pictures[4] == "phone.HEIC")
+                 pictures[0] == "B.JPG" and
+                 pictures[1] == "capture.IIQ" and
+                 pictures[2] == "a.png" and
+                 pictures[3] == "scan.DCR" and
+                 pictures[4] == "phone.HEIC")
     let image = registry.choices("capture.IIQ")[0].pluginIndex
     Swag.require(registry.offersViewer("B.JPG", image) and not registry.offersViewer("b.wav", image))
+    Swag.require(registry.offersViewer("palette.AVIF", image))
 
     let unknown = registry.filesSharingViewer("x.foo", files.toSlice())
     Swag.require(unknown.count == 2 and unknown[0] == "y.FOO" and unknown[1] == "x.foo")

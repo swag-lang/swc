@@ -120,10 +120,12 @@ private
     }
 
     // Writes the twenty-four bytes of eight interleaved pixels.
-    func storeTriplets(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
+    func(SecondRow: bool = false) storeTriplets(destination: [*] u8, firstGreen, last: Math.Simd.U8x16)
     {
-        Math.Simd.store(destination, Math.Simd.shuffle(firstGreen, TripletLowFirstGreen) | Math.Simd.shuffle(last, TripletLowLast))
-        Math.Simd.storeLow8(destination + 16, Math.Simd.shuffle(firstGreen, TripletHighFirstGreen) | Math.Simd.shuffle(last, TripletHighLast))
+        // The second row occupies the upper half of the shared last-channel pack.
+        const LastOffset = SecondRow ? 8_u8 : 0_u8
+        Math.Simd.store(destination, Math.Simd.shuffle(firstGreen, TripletLowFirstGreen) | Math.Simd.shuffle(last, TripletLowLast + LastOffset))
+        Math.Simd.storeLow8(destination + 16, Math.Simd.shuffle(firstGreen, TripletHighFirstGreen) | Math.Simd.shuffle(last, TripletHighLast + LastOffset))
     }
 
     func multiplyLight(a, b: Math.Simd.U8x16)->Math.Simd.S16x8
@@ -146,6 +148,18 @@ private
     }
 
     func(Rgb: bool) storeColor(destination: [*] u8, luma: const [*] u8, bias: ChromaBias) => storeColorSamples!{Rgb}(destination, Math.Simd.load(luma), bias)
+
+    func(Rgb: bool) storeColorPair(firstRow, secondRow: [*] u8, luma: const [*] u8, bias: ChromaBias)
+    {
+        using Math.Simd
+        let y0    = cast #bit(S16x8, widenLow(load(luma)))
+        let y1    = cast #bit(S16x8, widenLow(load(luma + 8)))
+        let first = Rgb ? bias.rc : bias.bc
+        let last  = Rgb ? bias.bc : bias.rc
+        let ends  = packUnsigned(y0 + last, y1 + last)
+        storeTriplets(firstRow, packUnsigned(y0 + first, y0 + bias.gc), ends)
+        storeTriplets!{true}(secondRow, packUnsigned(y1 + first, y1 + bias.gc), ends)
+    }
 }
 
 // The transform coefficients, paired the way a multiply-add of adjacent lanes consumes them.
@@ -456,7 +470,21 @@ impl Decoder
         }
     }
 
-    mtd(Rgb: bool) convertMappedCmykH1V1(output: [*] u8)
+    // Map the eight consecutive samples in an unsubsampled ink row.
+    #[Inline]
+    mtd mappedInkRow(source: const [*] u8, component: s32)->Math.Simd.U8x16
+    {
+        let table = cast(const [*] u8, &.cmykSamples[component][0])
+        var mapped: [16] u8
+        for lane in 8
+        {
+            mapped[lane] = table[source[lane]]
+        }
+
+        return cast(Math.Simd.U8x16, mapped)
+    }
+
+    mtd(Rgb: bool, Simple: bool) convertMappedCmykH1V1(output: [*] u8)
     {
         using Math.Simd
 
@@ -471,11 +499,24 @@ impl Decoder
         var destination = output
         for .maxMcusPerRow
         {
-            let black = load(source + 192) ^ blackMask
-            let first = multiplyLight(load(source + First * 64) ^ firstMask, black)
-            let green = multiplyLight(load(source + 64) ^ greenMask, black)
-            let last  = multiplyLight(load(source + Last * 64) ^ lastMask, black)
-            storeTriplets(destination, packUnsigned(first, green), packUnsigned(last, last))
+            var black, first, green, last: U8x16
+            #static if Simple
+            {
+                black = load(source + 192) ^ blackMask
+                first = load(source + First * 64) ^ firstMask
+                green = load(source + 64) ^ greenMask
+                last  = load(source + Last * 64) ^ lastMask
+            }
+            else
+            {
+                black = .mappedInkRow(source + 192, 3)
+                first = .mappedInkRow(source + First * 64, First)
+                green = .mappedInkRow(source + 64, 1)
+                last  = .mappedInkRow(source + Last * 64, Last)
+            }
+
+            let end = multiplyLight(last, black)
+            storeTriplets(destination, packUnsigned(multiplyLight(first, black), multiplyLight(green, black)), packUnsigned(end, end))
             destination += 24
             source      += 256
         }
@@ -493,7 +534,15 @@ impl Decoder
     {
         if .mapCmyk
         {
-            .convertMappedCmykH1V1!{Rgb}(output)
+            if .simpleCmyk
+            {
+                .convertMappedCmykH1V1!{Rgb, true}(output)
+            }
+            else
+            {
+                .convertMappedCmykH1V1!{Rgb, false}(output)
+            }
+
             return
         }
 
@@ -624,10 +673,8 @@ impl Decoder
         let bias  = chromaBias8(c, c + 64)
         let left  = duplicateBias!{false}(bias)
         let right = duplicateBias!{true}(bias)
-        storeColor!{Rgb}(d0, y, left)
-        storeColor!{Rgb}(d1, y + 8, left)
-        storeColor!{Rgb}(d0 + 24, y + 64, right)
-        storeColor!{Rgb}(d1 + 24, y + 72, right)
+        storeColorPair!{Rgb}(d0, d1, y, left)
+        storeColorPair!{Rgb}(d0 + 24, d1 + 24, y + 64, right)
     }
 
     mtd(Rgb: bool) convertH2V2(output0, output1: [*] u8, clipTail: bool)

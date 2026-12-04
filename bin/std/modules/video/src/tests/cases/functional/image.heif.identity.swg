@@ -43,6 +43,7 @@ func sourcePicture(name: string)->Image
     let first  = sourcePicture("ffmpeg-hevc-main.mp4")
     let second = sourcePicture("ffmpeg-hevc-sao-boundary-main.mp4")
     Swag.require(image.width == 60 and image.height == 22)
+
     // Both identity tiles begin at (32, 20) in their source. Stay clear of edges where
     // the grid interpolates chroma between the tiles or extends its own visible samples.
     for x in [3, 10, 23]
@@ -58,8 +59,8 @@ func sourcePicture(name: string)->Image
 #test
 {
     Heif.registerImageDecoder()
-    let path = videoFixturePath(IdentityPicture)
-    var data = expect File.readAllBytes(path)
+    let path     = videoFixturePath(IdentityPicture)
+    var data     = expect File.readAllBytes(path)
     let geometry = DecodeOptions{decodePixels: false}
     var rejected: Swag.Error
 
@@ -80,8 +81,9 @@ func sourcePicture(name: string)->Image
     discard catch Image.decode(path, data.toSlice(), geometry) as rejected
     Swag.require(rejected.value() is InvalidFormatError)
 
-    let grid = videoFixturePath(IdentityGrid)
+    let grid  = videoFixturePath(IdentityGrid)
     var tiles = expect File.readAllBytes(grid)
+
     // Link identity 3 to its own grid (item 6), leaving the grid's outgoing link intact.
     const GridTarget = 0x105_u64
     Swag.require(tiles[GridTarget] == 0 and tiles[GridTarget + 1] == 2)
@@ -99,7 +101,7 @@ func sourcePicture(name: string)->Image
     const Target = 0x113_u64
     Swag.require(data[Target] == 0 and data[Target + 1] == 4)
     data[Target + 1] = 1
-    let image = expect Image.decode(path, data.toSlice())
+    let image     = expect Image.decode(path, data.toSlice())
     let reference = sourcePicture("ffmpeg-hevc-main.mp4")
     Swag.require(image.width == 60 and image.height == 22)
     for x in [3, 10, 23]

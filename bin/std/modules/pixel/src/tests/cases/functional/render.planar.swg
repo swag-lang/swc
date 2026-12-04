@@ -522,7 +522,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 #test
 {
     const Height = 3_s32
-    var cpu: RenderCpu
+    var cpu:      RenderCpu
     let renderer: IRenderer = &cpu
     renderer.init()
 

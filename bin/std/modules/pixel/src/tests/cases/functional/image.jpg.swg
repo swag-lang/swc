@@ -188,7 +188,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     }
 
     Swag.require(not Jpg.matchesFileName("photo.jxl"))
-    Swag.require(not Image.canLoad("photo.jxl"))
+    Swag.require(not Image.canLoad("photo.unsupported"))
     Swag.require(not Image.canSave("photo.jps"))
     Swag.require(not Image.canSave("photo.pjp"))
     Swag.require(not Image.canSave("photo.pjpeg"))
@@ -293,6 +293,16 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     assertNearByte(blue[0], 255_u8, 8_u8)
     assertNearByte(blue[1], 0_u8, 8_u8)
     assertNearByte(blue[2], 0_u8, 8_u8)
+}
+
+// The four direct ink tables map the unsubsampled Adobe bands before mixing black.
+#test
+{
+    let bytes = expect File.readAllBytes(getTestDataPath("cmyk.jpg"))
+    let image = expect Jpg.decodeCmyk(bytes.toSlice(), [{0.25, 1}, {0.75, 0}, {0.25, 0.75}, {0.95, 0.05}])
+    Swag.require(image.pixelColor(8, 16) == Color.fromRgb(0, 61, 181))
+    Swag.require(image.pixelColor(24, 16) == Color.fromRgb(181, 242, 181))
+    Swag.require(image.pixelColor(40, 16) == Color.fromRgb(181, 61, 61))
 }
 
 // A single padded MCU has 2×2 cyan and black sampling, with constant ink values 20, 80, 140 and 50.
@@ -473,13 +483,13 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
 #test
 {
-    let image = Image.create(1, 1, .Gray8)
+    let image = Image.create(1, 1, .Gray16)
     var encoded:      ConcatBuffer
     var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("unsupported-gray.jpg") } as errorOutcome
+    catch { encoded = try image.encode("unsupported-gray16.jpg") } as errorOutcome
     let error = errorOutcome.value()
     Swag.require(error is UnsupportedFormatError)
-    Swag.require(Errors.message(error) == "JPEG encoder supports only BGR8, RGB8, BGRA8, and RGBA8")
+    Swag.require(Errors.message(error) == "JPEG encoder supports Gray8, BGR8, RGB8, BGRA8, and RGBA8")
 }
 
 // Invalid and truncated buffers should fail without producing an image.
@@ -820,6 +830,84 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
             Swag.require(Memory.compare(actual.storage(), expected.storage(), expected.count) == 0)
         }
     }
+}
+
+// Each sampling mode averages the expected component samples through odd and partial blocks.
+#test
+{
+    const Sizes:      [6, 2] s32 = [[1, 1], [5, 7], [9, 8], [16, 16], [19, 17], [35, 19]]
+    const Colors:     [4, 3] u8  = [[255, 0, 0], [0, 0, 255], [0, 255, 0], [255, 255, 255]]
+    const Components: [4, 3] s32 = [[76, 85, 255], [29, 255, 107], [150, 44, 21], [255, 128, 128]]
+
+    for size in 6
+    {
+        let width  = Sizes[size, 0]
+        let height = Sizes[size, 1]
+        var source = Image.create(width, height, .RGB8)
+        for y in height
+        {
+            for x in width
+            {
+                let color = (y & 1) * 2 + (x & 1)
+                let pixel = source.pixels.storage() + ((height - 1 - y) * width + x) * 3
+                pixel[0] = Colors[color, 0]
+                pixel[1] = Colors[color, 1]
+                pixel[2] = Colors[color, 2]
+            }
+        }
+
+        for mode in [Jpg.EncodeChromaMode.Yuv422, .Yuv420]
+        {
+            let bytes  = expect source.encodeToBytes("memory.jpg", Jpg.EncodeOptions{quality: 100, chroma: mode})
+            let result = expect Image.decode("memory.jpg", bytes.toSlice(), {keepJpegRgbSamples: true})
+            Swag.require(result.width == width and result.height == height)
+
+            var foundSof = false
+            for offset in bytes.count - 18 where bytes[offset] == 0xFF and bytes[offset + 1] == 0xC0
+            {
+                Swag.require(bytes[offset + 11] == (mode == .Yuv420 ? 0x22 : 0x21))
+                Swag.require(bytes[offset + 14] == 0x11 and bytes[offset + 17] == 0x11)
+                foundSof = true
+                break
+            }
+
+            Swag.require(foundSof)
+            for y in height
+            {
+                for x in width
+                {
+                    let color  = (y & 1) * 2 + (x & 1)
+                    let firstX = x & ~1
+                    let lastX  = Math.min(firstX + 1, width - 1)
+                    let firstY = mode == .Yuv420 ? y & ~1 : y
+                    let lastY  = mode == .Yuv420 ? Math.min(firstY + 1, height - 1) : firstY
+                    let a      = (firstY & 1) * 2 + (firstX & 1)
+                    let b      = (firstY & 1) * 2 + (lastX & 1)
+                    let c      = (lastY & 1) * 2 + (firstX & 1)
+                    let d      = (lastY & 1) * 2 + (lastX & 1)
+
+                    let actual = result.pixelColor(x, y)
+                    let cb     = cast(u8, (Components[a, 1] + Components[b, 1] + Components[c, 1] + Components[d, 1] + 2) / 4)
+                    let cr     = cast(u8, (Components[a, 2] + Components[b, 2] + Components[c, 2] + Components[d, 2] + 2) / 4)
+                    assertNearByte(actual.r, cast(u8, Components[color, 0]), 3)
+                    assertNearByte(actual.g, cb, 3)
+                    assertNearByte(actual.b, cr, 3)
+                }
+            }
+        }
+    }
+}
+
+// The old positional quality and the explicit full chroma mode emit the same JPEG.
+#test
+{
+    var source = Image.create(9, 17, .BGRA8)
+    fillSolidImage(&source, 120, 35, 211, 99)
+    let defaults = expect source.encodeToBytes("memory.jpg")
+    let legacy   = expect source.encodeToBytes("memory.jpg", Jpg.EncodeOptions{95_u8})
+    let explicit = expect source.encodeToBytes("memory.jpg", Jpg.EncodeOptions{95_u8, .Yuv444})
+    Swag.require(Slice.equals(defaults.toSlice(), legacy.toSlice()))
+    Swag.require(Slice.equals(legacy.toSlice(), explicit.toSlice()))
 }
 
 // Adobe APP14 transform 0 marks three equally sampled components as direct RGB.

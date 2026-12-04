@@ -119,6 +119,89 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     }
 }
 
+// PPS ID zero changes before the second IDR and is inherited by the third IDR.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
+    Swag.require(reader.frameCount() == 18 and reader.frameRate() == expect FrameRate.create(24, 1))
+    Swag.require(reader.syncFrameAt(1) == 6 and reader.syncFrameAt(7) == 12)
+    Swag.require(hashes.count == reader.frameCount() * DigestSize)
+
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index)
+    }
+
+    for index in [16_u64, 1, 7, 0, 13, 5]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index)
+    }
+}
+
+// A fresh seek to a later IDR installs the effective PPS before any picture can run.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
+    for start in [6_u64, 12]
+    {
+        var source = ByteSource.openMemory(bytes.toSlice())
+        var reader:  Hevc.AnnexBReader
+        let decoder: IDecoder       = &reader
+        let planar:  IPlanarDecoder = &reader
+        discard expect decoder.open(&source)
+        Swag.require(reader.stream.laneCount == Math.clamp(Swag.workerCount(), 1_u32, 2_u32))
+        expect decoder.seekFrame(&source, start)
+        Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
+
+        var picture: PlanarFrame
+        for index in start until start + 6
+        {
+            expect planar.decodeFramePlanes(&source, &picture)
+            requireReferenceDigest(&picture, hashes.toSlice(), index)
+        }
+    }
+}
+
+// A fourth IDR restores the first PPS. Replaying the first GOP supplies its original oracle.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
+    const FirstGopEnd = 7089_u64
+    bytes.add(bytes.toSlice()[until FirstGopEnd])
+    var reader = expect Reader.openMemory("restore-pps.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 24)
+    var picture: PlanarFrame
+    for index in [18_u64, 22, 8, 1, 15, 23]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index % 18)
+    }
+}
+
+// The compatible replacement before a B slice leaves the FFmpeg output unchanged but is
+// outside this reader's IDR boundary. The last slice does not use weighted P prediction.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    const LastFirstGopSlice = 6226_u64
+    const FirstGopEnd       = 7089_u64
+    var midGop: Array!{u8}
+    midGop.add(bytes.toSlice()[until LastFirstGopSlice])
+    midGop.add(bytes.toSlice()[7168 until 7178])
+    midGop.add(bytes.toSlice()[LastFirstGopSlice until FirstGopEnd])
+
+    var rejected: Swag.Error
+    discard catch Reader.openMemory("mid-gop-pps.hevc", midGop.toSlice()) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    Swag.require(Core.Errors.message(rejected.value()) == "H.265 Annex B stream changes its parameter sets")
+}
+
 // The internal CRAs retain their RASLs, including the groups on both sides of the POC wrap.
 #test
 {
@@ -206,6 +289,104 @@ func requireReferenceDigest(picture: const *PlanarFrame, digests: const [..] u8,
     {
         expect cut.decodeFramePlanesInto(&picture, index)
         requireReferenceDigest(&picture, hashes.toSlice(), 4 + index)
+    }
+}
+
+// A BLA starts a fresh POC range even when its LSB goes back through the wrap.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    const Entry = 25311_u64
+    const Nal   = 25398_u64
+    Swag.require(bytes[Nal] == cast(u8, Hevc.NalCraNut * 2))
+    bytes[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
+    scope
+    {
+        var reader = expect Reader.openMemory("bla-w-lp.hevc", bytes.toSlice())
+        Swag.require(reader.frameCount() == 70 and reader.syncFrameAt(63) == 64)
+        var picture: PlanarFrame
+        for index in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index < 64 ? index : index + 2)
+        }
+
+        for index in [64_u64, 69, 63, 64, 65, 66, 7, 0]
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index < 64 ? index : index + 2)
+        }
+    }
+
+    scope
+    {
+        var cut = expect Reader.openMemory("bla-entry.hevc", bytes.toSlice()[Entry to])
+        Swag.require(cut.frameCount() == 6 and cut.syncFrameAt(0) == 0)
+        var picture: PlanarFrame
+        for index in cut.frameCount()
+        {
+            expect cut.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), 66 + index)
+        }
+    }
+}
+
+// A BLA with RADLs keeps them at the start of its own coded video sequence.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-w-radl.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))
+    scope
+    {
+        var reader = expect Reader.openMemory("bla-w-radl.hevc", bytes.toSlice())
+        Swag.require(reader.frameCount() == 14 and reader.syncFrameAt(4) == 6)
+        var picture: PlanarFrame
+        for index in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index)
+        }
+
+        for index in [6_u64, 5, 6, 9, 4, 3, 10, 9]
+        {
+            expect reader.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), index)
+        }
+    }
+
+    scope
+    {
+        var cut = expect Reader.openMemory("bla-radl-entry.hevc", bytes.toSlice()[1633 to])
+        Swag.require(cut.frameCount() == 10 and cut.syncFrameAt(0) == 2)
+        var picture: PlanarFrame
+        for index in cut.frameCount()
+        {
+            expect cut.decodeFramePlanesInto(&picture, index)
+            requireReferenceDigest(&picture, hashes.toSlice(), 4 + index)
+        }
+    }
+}
+
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-n-lp.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))
+    var reader = expect Reader.openMemory("bla-n-lp.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 12 and reader.syncFrameAt(4) == 4)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 4 ? index : index + 2)
+    }
+
+    var cut = expect Reader.openMemory("bla-no-leading-entry.hevc", bytes.toSlice()[1633 to])
+    Swag.require(cut.frameCount() == 8 and cut.syncFrameAt(0) == 0)
+    for index in [0_u64, 4, 7, 5, 1]
+    {
+        expect cut.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index + 6)
     }
 }
 
@@ -306,4 +487,237 @@ func expectNativePicture(picture: *Hevc.Frame, reference: const [..] u8, rank: u
     let last = unwrap expect decoder.finishPicture()
     expectNativePicture(last, reference.toSlice(), first + cast(u64, last.poc))
     Swag.require(count + 1 == 12)
+}
+
+// EOS before the CRA at control rank 42 drops two pending outputs and two leading RASLs.
+const EosMarker: [6] u8 = [0, 0, 1, 0x48, 1, 0x80]
+const FirstEosOffset    = 15_894_u64
+const SecondEosOffset   = 25_311_u64
+
+func withEosMarkers(bytes: const [..] u8, boundaries: const [..] u64)->Array!{u8}
+{
+    var result: Array!{u8}
+    var begin = 0_u64
+    for end in boundaries
+    {
+        result.add(bytes[begin until end])
+        result.add(EosMarker)
+        begin = end
+    }
+
+    result.add(bytes[begin to])
+    return result
+}
+
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    let bytes  = withEosMarkers(input.toSlice(), [FirstEosOffset])
+    var reader = expect Reader.openMemory("eos-cra.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 68 and reader.syncFrameAt(37) == 38)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+
+    for index in [38_u64, 37, 38, 39, 67, 0]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+
+    var cut = expect Reader.openMemory("eos-entry.hevc", bytes.toSlice()[FirstEosOffset to])
+    Swag.require(cut.frameCount() == 30 and cut.syncFrameAt(0) == 0)
+    for index in cut.frameCount()
+    {
+        expect cut.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), 42 + index)
+    }
+}
+
+// Only the sequence after EOS carries an explicit picture output flag. Replaying the
+// preceding sequence must read its original PPS. The last CRA inherits the new PPS.
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let tail   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-cra-pps-tail.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    var bytes: Array!{u8}
+    bytes.add(input.toSlice()[until FirstEosOffset])
+    bytes.add(EosMarker)
+    bytes.add(tail.toSlice())
+
+    var reader = expect Reader.openMemory("eos-cra-pps.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 68 and reader.syncFrameAt(37) == 38 and reader.syncFrameAt(61) == 62)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+
+    for index in [38_u64, 37, 39, 61, 62, 67, 0]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index < 38 ? index : index + 4)
+    }
+
+    var cut = expect Reader.openMemory("eos-cra-pps-entry.hevc", tail.toSlice())
+    Swag.require(cut.frameCount() == 30 and cut.syncFrameAt(0) == 0)
+    for index in cut.frameCount()
+    {
+        expect cut.decodeFramePlanesInto(&picture, index)
+        requireReferenceDigest(&picture, hashes.toSlice(), index + 42)
+    }
+}
+
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let tail   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-cra-pps-tail.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    var bytes: Array!{u8}
+    bytes.add(input.toSlice()[until FirstEosOffset])
+    bytes.add(EosMarker)
+    bytes.add(tail.toSlice())
+    for entry in [38_u64, 62]
+    {
+        var source = ByteSource.openMemory(bytes.toSlice())
+        var reader:  Hevc.AnnexBReader
+        let decoder: IDecoder       = &reader
+        let planar:  IPlanarDecoder = &reader
+        discard expect decoder.open(&source)
+        expect decoder.seekFrame(&source, entry)
+        Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[entry])
+
+        var picture: PlanarFrame
+        for index in entry until entry + 6
+        {
+            expect planar.decodeFramePlanes(&source, &picture)
+            requireReferenceDigest(&picture, hashes.toSlice(), index + 4)
+        }
+    }
+}
+
+// A second EOS closes the new sequence. The CRA after the POC wrap starts a fresh range.
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    let bytes  = withEosMarkers(input.toSlice(), [FirstEosOffset, SecondEosOffset])
+    var reader = expect Reader.openMemory("eos-cra-twice.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == 64 and reader.syncFrameAt(37) == 38 and reader.syncFrameAt(57) == 58)
+    var picture: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        let original = index + (index >= 38 ? 4 : 0) + (index >= 58 ? 4 : 0)
+        requireReferenceDigest(&picture, hashes.toSlice(), original)
+    }
+
+    for index in [58_u64, 57, 58, 38, 37, 38, 63, 0]
+    {
+        expect reader.decodeFramePlanesInto(&picture, index)
+        let original = index + (index >= 38 ? 4 : 0) + (index >= 58 ? 4 : 0)
+        requireReferenceDigest(&picture, hashes.toSlice(), original)
+    }
+}
+
+// A hidden P picture remains available for motion compensation after a seek.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-hevc-annexb-hidden-reference.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-hidden-reference.sha256"))
+    Swag.require(reader.frameCount() == 8 and reader.syncFrameAt(0) == 0)
+    Swag.require(reader.syncFrameAt(1) == 5 and reader.syncFrameAt(5) == 5)
+    Swag.require(reader.hasPlanarFrames() and hashes.count == 8 * DigestSize)
+
+    var picture: PlanarFrame
+    for rank in [4_u64, 0, 1, 2, 3, 4, 5, 6, 7, 3, 1, 5, 0, 4, 6]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        Swag.require(picture.width == 96 and picture.height == 64 and picture.isValid())
+        Swag.require(picture.chromaShift == 1 and not picture.fullHeightChroma)
+        requireReferenceDigest(&picture, hashes.toSlice(), rank)
+    }
+}
+
+// EOS followed by BLA honors no_output_of_prior_pics_flag. The fixtures have
+// two preceding pictures still pending when the BLA resets the picture order.
+func checkBlaAfterEos(input, hashes: const [..] u8, boundary, nal, preceding, referenceStart, leading: u64)
+{
+    let following = hashes.count / DigestSize - referenceStart
+    for suppress in [false, true]
+    {
+        var bytes = withEosMarkers(input, [boundary])
+        let flag  = nal + 2 + EosMarker.count
+        Swag.require((bytes[flag] & 0xC0) == 0x80)
+        if suppress
+        {
+            bytes[flag] |= 0x40
+        }
+
+        let prefix = preceding - (suppress ? 2_u64 : 0_u64)
+        var reader = expect Reader.openMemory("eos-bla.hevc", bytes.toSlice())
+        var picture: PlanarFrame
+        Swag.require(reader.frameCount() == prefix + following and reader.syncFrameAt(prefix) == prefix + leading)
+        for rank in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, rank)
+            requireReferenceDigest(&picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
+        }
+
+        for rank in [prefix + leading, prefix - 1, prefix, reader.frameCount() - 1, 0_u64]
+        {
+            expect reader.decodeFramePlanesInto(&picture, rank)
+            requireReferenceDigest(&picture, hashes, rank < prefix ? rank : referenceStart + rank - prefix)
+        }
+
+        var cut = expect Reader.openMemory("eos-bla-entry.hevc", bytes.toSlice()[boundary to])
+        Swag.require(cut.frameCount() == following and cut.syncFrameAt(0) == leading)
+        for rank in cut.frameCount()
+        {
+            expect cut.decodeFramePlanesInto(&picture, rank)
+            requireReferenceDigest(&picture, hashes, referenceStart + rank)
+        }
+    }
+}
+
+#test
+{
+    var input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    const Nal = 15981_u64
+    Swag.require(input[Nal] == cast(u8, Hevc.NalCraNut * 2))
+    input[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
+    checkBlaAfterEos(input.toSlice(), hashes.toSlice(), FirstEosOffset, Nal, 40, 42, 0)
+}
+
+// Only the BLA sequence uses the renewed PPS's explicit picture output flag. With
+// no_output_of_prior_pics_flag set, the preceding sequence needs its original syntax.
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.sha256"))
+    var tail   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-cra-pps-tail.hevc"))
+    const Nal = 88_u64
+    Swag.require(tail[Nal] == cast(u8, Hevc.NalCraNut * 2))
+    tail[Nal] = cast(u8, Hevc.NalBlaWLp * 2)
+
+    var bytes: Array!{u8}
+    bytes.add(input.toSlice()[until FirstEosOffset])
+    bytes.add(tail.toSlice())
+    checkBlaAfterEos(bytes.toSlice(), hashes.toSlice(), FirstEosOffset, FirstEosOffset + Nal, 40, 42, 0)
+}
+
+#test
+{
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.sha256"))
+    let radl   = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-w-radl.hevc"))
+    let noLead = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-bla-n-lp.hevc"))
+    checkBlaAfterEos(radl.toSlice(), hashes.toSlice(), 1633, 1719, 4, 4, 2)
+    checkBlaAfterEos(noLead.toSlice(), hashes.toSlice(), 1633, 1719, 4, 6, 0)
 }

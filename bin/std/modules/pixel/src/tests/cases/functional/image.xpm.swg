@@ -28,7 +28,7 @@ using Swag, Core, Core.Errors
 #test
 {
     let source = "! XPM2\r\n! comment\n\n6 1 6 1\n  c None\ng c green\na c Gray\np c purple\nh g4 grEy50\nr m rgb:a/0/ff\n gaphr\n"
-    let image = expect Image.decode("icon.picon", cast(const [..] u8, source))
+    let image  = expect Image.decode("icon.picon", cast(const [..] u8, source))
     const Expected: [24] u8 = [0, 0, 0, 0, 0, 255, 0, 255, 190, 190, 190, 255,
                                160, 32, 240, 255, 127, 127, 127, 255, 170, 0, 255, 255]
     Swag.require(image.width == 6 and image.height == 1 and image.pixelFormat == .RGBA8)
@@ -39,7 +39,7 @@ using Swag, Core, Core.Errors
 #test
 {
     let source = cast(const [..] u8, "/* XPM */\nstatic char * pix[] = {\"8 4 3 2\"")
-    let image = expect Image.decode("probe.xpm", source, {decodePixels: false})
+    let image  = expect Image.decode("probe.xpm", source, {decodePixels: false})
     Swag.require(image.width == 8 and image.height == 4 and image.pixelFormat == .RGBA8 and image.pixels.isEmpty())
 
     var error: Swag.Error
@@ -66,7 +66,7 @@ using Swag, Core, Core.Errors
 #test
 {
     let source = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefghabcdefg2        \n"
-    let bytes = cast(const [..] u8, source)
+    let bytes  = cast(const [..] u8, source)
     var error: Swag.Error
     catch { discard try Image.decode("wide.xpm", bytes) } as error
     Swag.require(error.value() is InvalidFormatError)
@@ -85,13 +85,15 @@ using Swag, Core, Core.Errors
     {
         source += "aa"
     }
+
     source += "a\\\"\"};"
 
-    let image = expect Image.decode("dense.xpm", source.toSlice())
+    let image  = expect Image.decode("dense.xpm", source.toSlice())
     let pixels = cast(const [*] u32, image.pixels.storage())
     for i in 2047
     {
         Swag.require(pixels[i] == Math.littleEndianToNative(0xFF30_2010_u32))
     }
+
     Swag.require(pixels[2047] == 0)
 }

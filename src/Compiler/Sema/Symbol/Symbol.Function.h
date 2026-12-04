@@ -192,6 +192,13 @@ public:
             s_freesMaskVersion.fetch_add(1, std::memory_order_release);
     }
 
+    std::span<const SymbolVariable* const> freedGlobals() const noexcept { return freedGlobals_; }
+    bool                                   hasFreedGlobal(const SymbolVariable& global) const noexcept;
+    void                                   addFreedGlobal(const SymbolVariable& global);
+    std::span<const SymbolVariable* const> writtenGlobals() const noexcept { return writtenGlobals_; }
+    bool                                   hasWrittenGlobal(const SymbolVariable& global) const noexcept;
+    void                                   addWrittenGlobal(const SymbolVariable& global);
+
     // Version release-summary growth to avoid recomputing the same call-graph
     // fixpoint for every compile-time call.
     static uint64_t freesMaskVersion() noexcept { return s_freesMaskVersion.load(std::memory_order_acquire); }
@@ -655,15 +662,17 @@ private:
     uint32_t numComputedLocals_ = 0;
     uint32_t localStackOffset_  = 0;
 
-    uint64_t                       returnBorrowsParamsMask_ = 0;
-    std::vector<ReturnFieldBorrow> returnFieldBorrows_;
-    std::vector<ReturnFieldBorrow> freedParamFields_;
-    std::vector<ReturnFieldBorrow> resetParamFields_;
-    std::vector<ReturnFieldBorrow> writtenParamFields_;
-    bool                           unknownCallMayWriteParamFields_ = false;
-    uint64_t                       returnsStorageParamsMask_       = 0;
-    bool                           observesExternalBorrows_        = false;
-    bool                           borrowEffectsComputed_          = false;
+    uint64_t                           returnBorrowsParamsMask_ = 0;
+    std::vector<ReturnFieldBorrow>     returnFieldBorrows_;
+    std::vector<ReturnFieldBorrow>     freedParamFields_;
+    std::vector<ReturnFieldBorrow>     resetParamFields_;
+    std::vector<ReturnFieldBorrow>     writtenParamFields_;
+    std::vector<const SymbolVariable*> freedGlobals_;
+    std::vector<const SymbolVariable*> writtenGlobals_;
+    bool                               unknownCallMayWriteParamFields_ = false;
+    uint64_t                           returnsStorageParamsMask_       = 0;
+    bool                               observesExternalBorrows_        = false;
+    bool                               borrowEffectsComputed_          = false;
 
     uint64_t storesParamsMask_     = 0;
     uint64_t storesIntoParamPairs_ = 0;

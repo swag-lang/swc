@@ -193,9 +193,10 @@ impl Decoder
             return
         }
 
-        let frame   = unwrap .current
-        let columns = cast(u64, sps.widthInCtbs)
-        for component in 3_u32
+        let frame      = unwrap .current
+        let columns    = cast(u64, sps.widthInCtbs)
+        let components = frame.chromaWidth ? 3_u32 : 1_u32
+        for component in components
         {
             // A plane without offsets already holds its final samples.
             var hasOffsets = false

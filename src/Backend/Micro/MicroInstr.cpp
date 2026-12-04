@@ -7,23 +7,33 @@
 
 SWC_BEGIN_NAMESPACE();
 
-bool MicroInstr::has128BitOperands(const MicroInstrOperand* operands) const
+MicroOpBits MicroInstr::packedOperandBits(const MicroInstrOperand* operands) const
 {
     const MicroInstrDef& definition = info(op);
-    if (definition.flags.has(MicroInstrFlagsE::Fixed128BitOperands))
-        return true;
+    MicroOpBits          bits       = definition.flags.has(MicroInstrFlagsE::Fixed128BitOperands) ? MicroOpBits::B128 : MicroOpBits::Zero;
     for (uint32_t remaining = definition.opBitsMask; remaining; remaining &= remaining - 1)
     {
         const auto index = std::countr_zero(remaining);
         SWC_ASSERT(index < numOperands);
-        if (operands[index].opBits == MicroOpBits::B128)
-            return true;
+        if (operands[index].opBits >= MicroOpBits::B128)
+            bits = std::max(bits, operands[index].opBits);
     }
-    return false;
+    return bits;
 }
 
 MicroOpBits MicroInstr::packedFloatInputBits(const MicroInstrOperand* operands) const
 {
+    if (op == MicroInstrOpcode::VecUnaryRegReg)
+    {
+        const MicroOp operation = operands[info(op).microOpIndex].microOp;
+        if (operation == MicroOp::VecBroadcast32)
+            return MicroOpBits::B32;
+        if (operation == MicroOp::VecBroadcast64)
+            return MicroOpBits::B64;
+    }
+    if (packedOperandBits(operands) == MicroOpBits::B256)
+        return MicroOpBits::B256;
+
     switch (op)
     {
         case MicroInstrOpcode::OpBinaryRegReg:

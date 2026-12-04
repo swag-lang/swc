@@ -26,20 +26,20 @@ private const TerminateAll  = 0x04_u8
 private const Vertical      = 0x08_u8
 private const Segmentation  = 0x20_u8
 
-private const Neighbors   = 0x00FF_u16
-private const Significant = 0x1000_u16
-private const Visited     = 0x2000_u16
-private const Refined     = 0x4000_u16
-private const RunContext  = 17_u32
-private const Uniform     = 18_u32
+internal const Neighbors   = 0x00FF_u16
+internal const Significant = 0x1000_u16
+internal const Visited     = 0x2000_u16
+internal const Refined     = 0x4000_u16
+internal const RunContext  = 17_u32
+internal const Uniform     = 18_u32
 
 // Four rows per column, with a surrounding column and stripe on each side.
 // The checked width and area limits keep this padded grid below MaxFlags entries.
-private const MaxFlags         = 16384
-private const LaneStride       = 0x0001_0001_0001_0001_u64
-private const GroupNeighbors   = Neighbors * LaneStride
-private const GroupSignificant = Significant * LaneStride
-private const GroupVisited     = Visited * LaneStride
+internal const MaxFlags         = 16384
+private const LaneStride        = 0x0001_0001_0001_0001_u64
+internal const GroupNeighbors   = Neighbors * LaneStride
+internal const GroupSignificant = Significant * LaneStride
+internal const GroupVisited     = Visited * LaneStride
 
 private struct Block
 {
@@ -137,6 +137,86 @@ private func buildSign()->[4096] u8
 private const ZeroContexts = #run buildSignificance()
 private const SignContexts = #run buildSign()
 
+#[Swag.Inline]
+internal func zeroCoding(orientation: Orientation, flags: u16)->u32
+{
+    return ZeroContexts[cast(u32, orientation) * 256 + (flags & Neighbors)]
+}
+
+#[Swag.Inline]
+internal func signCoding(flags: u16)->u32 => SignContexts[flags & 0x0FFF]
+
+private struct SignificanceColumnMasks
+{
+    left, middle, right: u64
+}
+
+private func significanceWordShift(row: u32)->u32 => (Core.BIG_ENDIAN ? 3 - row : row) * 16
+
+private func buildSignificanceMasks()->[2][4] SignificanceColumnMasks
+{
+    var masks: #returntype
+    for negative in 2
+    {
+        let sign = cast(u64, negative)
+        for row in 4
+        {
+            let shift = significanceWordShift(cast(u32, row))
+            var group = SignificanceColumnMasks{(0x10_u64 | (sign << 10)) << shift,
+                                                cast(u64, Significant) << shift,
+                                                (0x08_u64 | (sign << 9)) << shift}
+            if row
+            {
+                let above = significanceWordShift(cast(u32, row - 1))
+                group.left   |= 0x80_u64 << above
+                group.middle |= (0x40_u64 | (sign << 11)) << above
+                group.right  |= 0x20_u64 << above
+            }
+
+            if row < 3
+            {
+                let below = significanceWordShift(cast(u32, row + 1))
+                group.left   |= 0x04_u64 << below
+                group.middle |= (0x02_u64 | (sign << 8)) << below
+                group.right  |= 0x01_u64 << below
+            }
+
+            masks[negative, row] = group
+        }
+    }
+
+    return masks
+}
+
+private const SignificanceMasks = #run buildSignificanceMasks()
+
+#[Swag.Inline]
+internal func updateSignificance(flag: [*] u16, negative, row, stride: u32, verticalCausal: bool)
+{
+    let signBit = cast(u16, negative)
+
+    // Merge the neighbors on this stripe using one word per column.
+    let columns = cast([*] u64, flag - row)
+    let group   = SignificanceMasks[negative, row]
+    (columns - 1)[0] |= group.left
+    columns[0]       |= group.middle
+    columns[1]       |= group.right
+    if row == 3
+    {
+        let south = flag + stride - 3
+        (south - 4)[0] |= 0x04
+        south[0]       |= 0x02 | (signBit << 8)
+        south[4]       |= 0x01
+    }
+    else if row == 0 and not verticalCausal
+    {
+        let north = flag - stride + 3
+        (north - 4)[0] |= 0x80
+        north[0]       |= 0x40 | (signBit << 11)
+        north[4]       |= 0x20
+    }
+}
+
 private impl Block
 {
     #[Swag.Inline]
@@ -162,32 +242,18 @@ private impl Block
         }
         else
         {
-            let sign = cast(u32, SignContexts[flag[0] & 0x0FFF])
+            let sign = signCoding(flag[0])
             negative = .coder.read(sign & 31) ^ (sign >> 5)
         }
 
         coefficient[] = negative ? -midpoint : midpoint
-        flag[0]       |= Significant
-        let signBit = cast(u16, negative)
-        (flag - 4)[0] |= 0x10 | (signBit << 10)
-        flag[4]       |= 0x08 | (signBit << 9)
-        let south = row == 3 ? flag + .stride - 3 : flag + 1
-        (south - 4)[0] |= 0x04
-        south[0]       |= 0x02 | (signBit << 8)
-        south[4]       |= 0x01
-        if row != 0 or not .verticalCausal
-        {
-            let north = row == 0 ? flag - .stride + 3 : flag - 1
-            (north - 4)[0] |= 0x80
-            north[0]       |= 0x40 | (signBit << 11)
-            north[4]       |= 0x20
-        }
+        updateSignificance(flag, negative, row, .stride, .verticalCausal)
     }
 
     #[Swag.Inline]
     mtd const zeroContext(flags: u16)->u32
     {
-        return ZeroContexts[cast(u32, .orientation) * 256 + (flags & Neighbors)]
+        return zeroCoding(.orientation, flags)
     }
 
     mtd(RAW: bool, BLOCK64: bool) significancePass(midpoint: s32)
@@ -444,7 +510,7 @@ private func(BLOCK64: bool) decodeSegments(block: *Block, codingStyle: u8, bitPl
             }
         }
 
-        if block.coder.unexpectedMarker
+        if block.coder.unexpectedMarker()
         {
             fail InvalidFormatError{"marker inside JPEG 2000 code block segment"}
         }

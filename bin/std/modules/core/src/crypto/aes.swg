@@ -25,6 +25,52 @@ public struct Aes
 
 private const AesSoftwareShiftRows = cast(U8x16, [0_u8, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11])
 
+// Doubles a big-endian block with the CMAC and SIV reduction polynomial.
+#[Swag.NoInline]
+internal func aesDoubleBigEndianBlock(value: *[AesBlockSize] u8)
+{
+    #static if #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        var carry = 0_u8
+        for index in AesBlockSize
+        {
+            let byteIndex = AesBlockSize - 1 - index
+            let next      = value[][byteIndex] >> 7
+            value[][byteIndex] = cast(u8, (value[][byteIndex] << 1) | carry)
+            carry = next
+        }
+
+        value[][AesBlockSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
+    }
+    else
+    {
+        let words     = cast([*] u64, &value[][0])
+        let high      = Math.bigEndianToNative(words[0])
+        let low       = Math.bigEndianToNative(words[1])
+        let reduction = 0x87_u64 & (0_u64 - (high >> 63))
+        words[0] = Math.nativeToBigEndian((high << 1) | (low >> 63))
+        words[1] = Math.nativeToBigEndian((low << 1) ^ reduction)
+    }
+}
+
+#[Swag.Inline]
+internal func(LastScheduleKey: bool) aesRoundKeyPair(schedule: const [*] u32, round: u32)->#simd [8] u32
+{
+    alias KeyPair = #simd [8] u32
+    #static if LastScheduleKey
+    {
+        const Broadcast: KeyPair = [4, 5, 6, 7, 4, 5, 6, 7]
+        let keys = cast(const [*] KeyPair, schedule + (round - 1) * 4)[0]
+        return Swag.vecShuffle(keys, Broadcast)
+    }
+    else
+    {
+        const Broadcast: KeyPair = [0, 1, 2, 3, 0, 1, 2, 3]
+        let keys = cast(const [*] KeyPair, schedule + round * 4)[0]
+        return Swag.vecShuffle(keys, Broadcast)
+    }
+}
+
 #[Swag.Inline]
 private func aesDouble(value: u8)->u8
 {
@@ -126,6 +172,14 @@ private func aesSubWord(value: u32)->u32
     return cast #bit (U32x4, aesSubstitute(columns))[0]
 }
 
+#[Swag.Inline]
+private func aesAdvanceHardwareKey(current, substituted: U8x16)->U8x16
+{
+    const Zero = Swag.vecSplat(0_u8)
+    let pairs = current ^ align(Zero, current, 12)
+    return pairs ^ align(Zero, pairs, 8) ^ substituted
+}
+
 public impl Aes
 {
     // Creates an AES cipher from a 16, 24, or 32-byte key.
@@ -152,6 +206,14 @@ public impl Aes
         if useHardware
         {
             .expandHardwareKey(key)
+
+            // Expansion replaces the active schedule before the old suffix is cleared.
+            let scheduleWords = 4 * (rounds + 1)
+            if scheduleWords < .roundKeys.count
+            {
+                Crypto.secureClear(.roundKeys[scheduleWords until])
+            }
+
             .rounds      = rounds
             .ready       = true
             .useHardware = true
@@ -287,6 +349,7 @@ public impl Aes
         }
     }
 
+    #[Swag.NoInline]
     private mtd expandHardwareKey(key: const [..] u8)
     {
         const RoundConstants: [10] u32 = [1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
@@ -294,24 +357,16 @@ public impl Aes
         const RotatedWord = cast(U8x16, [13_u8, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12])
         const LastWord    = cast(U8x16, [12_u8, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15])
 
-        #[Swag.Inline]
-        func nextKey(current, substituted: U8x16)->U8x16
-        {
-            let pairs = current ^ align(Zero, current, 12)
-            return pairs ^ align(Zero, pairs, 8) ^ substituted
-        }
-
         var left   = load(key.buffer)
         let output = cast([*] u8, &.roundKeys[0])
         if key.count == 16
         {
-            .clear()
             store(output, left)
             for round in 1 until 11
             {
                 let roundConstant = cast #bit (U8x16, splat(RoundConstants[round - 1]))
                 let substituted   = Swag.vecAesEncryptLastRound(shuffle(left, RotatedWord), roundConstant)
-                left = nextKey(left, substituted)
+                left = aesAdvanceHardwareKey(left, substituted)
                 store(output + round * AesBlockSize, left)
             }
 
@@ -321,9 +376,9 @@ public impl Aes
         if key.count == 24
         {
             const RotateLast192Word = cast(U8x16, [5_u8, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4])
-            let tail  = cast(const [*] u64, key.buffer + AesBlockSize)[0]
-            var right = cast #bit (U8x16, cast(U64x2, [tail, 0_u64]))
-            .clear()
+            let tail = cast(const [*] u64, key.buffer + AesBlockSize)[0]
+            const LowerWord: U64x2 = [Swag.U64.Max, 0]
+            var right = cast #bit (U8x16, Swag.vecSplat(tail) & LowerWord)
             store(output, left)
             cast([*] u64, output + AesBlockSize)[0] = tail
 
@@ -332,7 +387,7 @@ public impl Aes
             {
                 let roundConstant = cast #bit (U8x16, splat(RoundConstants[group - 1]))
                 let substituted   = Swag.vecAesEncryptLastRound(shuffle(right, RotateLast192Word), roundConstant)
-                left = nextKey(left, substituted)
+                left = aesAdvanceHardwareKey(left, substituted)
                 let block = output + group * 24
                 store(block, left)
                 if group == 8
@@ -348,7 +403,6 @@ public impl Aes
         }
 
         var right = load(key.buffer + AesBlockSize)
-        .clear()
         store(output, left)
         store(output + AesBlockSize, right)
         for pair in 1 until 8
@@ -356,14 +410,14 @@ public impl Aes
             let round         = pair * 2
             let roundConstant = cast #bit (U8x16, splat(RoundConstants[pair - 1]))
             let substituted   = Swag.vecAesEncryptLastRound(shuffle(right, RotatedWord), roundConstant)
-            left = nextKey(left, substituted)
+            left = aesAdvanceHardwareKey(left, substituted)
             store(output + round * AesBlockSize, left)
             if pair == 7
             {
                 break
             }
 
-            right = nextKey(right, Swag.vecAesEncryptLastRound(shuffle(left, LastWord), Zero))
+            right = aesAdvanceHardwareKey(right, Swag.vecAesEncryptLastRound(shuffle(left, LastWord), Zero))
             store(output + (round + 1) * AesBlockSize, right)
         }
     }
@@ -372,6 +426,12 @@ public impl Aes
     internal mtd roundKey(round: u32)->U8x16
     {
         return load(cast(const [*] u8, &.roundKeys[round * 4]))
+    }
+
+    #[Swag.Inline]
+    internal mtd hardwareRoundKeyWords()->const [..] u32
+    {
+        return .roundKeys[until 4 * (cast(u64, .rounds) + 1)]
     }
 
     #[Swag.Inline]
@@ -384,6 +444,18 @@ public impl Aes
         }
 
         return Swag.vecAesEncryptLastRound(state, .roundKey(.rounds))
+    }
+
+    #[Swag.NoInline]
+    internal mtd encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: const [*] u8, blocks: u64)
+    {
+        var chained = load(&state[][0])
+        for block in blocks
+        {
+            chained = .encryptBlockHardware(chained ^ load(data + block * AesBlockSize))
+        }
+
+        store(&state[][0], chained)
     }
 
     #[Swag.Inline]

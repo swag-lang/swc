@@ -1,0 +1,810 @@
+//! Lowpass coding and reconstruction for grayscale and full-resolution components.
+#global namespace Jxr
+
+using Swag, Core, Core.Errors
+
+internal struct LowContext
+{
+    levels:    RunLevels
+    model:     CoefficientModel
+    scan:      ScanOrder
+    zeroCount: s32 = 1
+    fullCount: s32 = 1
+}
+
+internal const ChromaOrder: [8]u8 = [0, 2, 1, 3, 4, 6, 5, 7]
+internal const ChromaRemap: [7]u8 = [4, 2, 1, 3, 6, 5, 7]
+
+private func readLowPattern(input: *BitInput, narrow: bool)->u32
+{
+    if not (input.entropyFlag())
+    {
+        return 0
+    }
+
+    if narrow
+    {
+        return input.entropyFlag() ? 2 + input.entropy(1) : 1_u32
+    }
+
+    let upper = input.entropy(2)
+    if not upper
+    {
+        return 1
+    }
+
+    return upper * 2 + (input.entropy(1))
+}
+
+private func refineLow(input: *BitInput, value: s64, bits: u32)->s64
+{
+    let fraction = cast(s64, input.entropy(bits))
+    if value > 0
+    {
+        return (value << bits) + fraction
+    }
+
+    if value < 0
+    {
+        return (value << bits) - fraction
+    }
+
+    return fraction and (input.entropyFlag()) ? -fraction : fraction
+}
+
+internal impl LowContext
+{
+    mtd reset()
+    {
+        .model.reset(1)
+        .scan.reset(false)
+    }
+
+    mtd decode(input: *BitInput, plane: const *PlaneHeader, coefficients: *[4] [16] s64, reset, adapt: bool) fail
+    {
+        if reset
+        {
+            .scan.resetTotals()
+        }
+
+        let narrow        = subsampled(plane.model)
+        let encodedPlanes = narrow ? 2_u32 : plane.channels
+        let maximum       = narrow ? 3_u32 : 7_u32
+        var pattern: u32
+        if plane.model == .Yuv444 or narrow
+        {
+            if .zeroCount <= 0 or .fullCount < 0
+            {
+                let value = readLowPattern(input, narrow)
+                pattern = .fullCount < .zeroCount ? maximum - value : value
+            }
+            else
+            {
+                pattern = input.entropy(encodedPlanes)
+            }
+
+            .zeroCount = Math.clamp(.zeroCount + (pattern == 0 ? -3 : 1), -8, 7)
+            .fullCount = Math.clamp(.fullCount + (pattern == maximum ? -3 : 1), -8, 7)
+        }
+        else
+        {
+            for component in plane.channels
+            {
+                pattern |= (input.entropy(1)) << component
+            }
+        }
+
+        var count: [2] u32
+        for component in encodedPlanes
+        {
+            let group = component ? 1_u32 : 0_u32
+            if narrow and component
+            {
+                let size  = plane.model == .Yuv420 ? 4_u32 : 8_u32
+                let start = 16 - ((size - 1) * 2)
+                if (pattern >> component) & 1
+                {
+                    var combined: [16]s64
+                    count[1] = try .levels.decode!{false}(input, 1, start, null, &combined)
+                    for sample in size - 1
+                    {
+                        let idx = ChromaRemap[sample + (size == 4 ? 1 : 0)]
+                        coefficients[][1][idx] = combined[start + sample * 2]
+                        coefficients[][2][idx] = combined[start + sample * 2 + 1]
+                    }
+                }
+
+                let bits = .model.bits[1]
+                if bits
+                {
+                    for sample in 1 until size
+                    {
+                        let index = ChromaOrder[sample]
+                        let u     = &coefficients[][1]
+                        let v     = &coefficients[][2]
+                        u[][index] = refineLow(input, u[][index], bits)
+                        v[][index] = refineLow(input, v[][index], bits)
+                    }
+                }
+
+                continue
+            }
+
+            var discarded: [16]s64
+            let keep   = component < retainedChannels(plane)
+            let output = keep ? &coefficients[][component] : &discarded
+            if (pattern >> component) & 1
+            {
+                let decoded = try .levels.decode!{true}(input, group, 1, &.scan, output)
+                count[group] += decoded
+            }
+
+            let bits = .model.bits[group]
+            if bits
+            {
+                for column in 4
+                {
+                    for row in 4
+                    {
+                        let index = row * 4 + column
+                        if index
+                        {
+                            output[][index] = refineLow(input, output[][index], bits)
+                        }
+                    }
+                }
+            }
+        }
+
+        .model.update(1, plane, count)
+        if adapt
+        {
+            .levels.adapt()
+        }
+    }
+}
+
+internal struct LowMacroblock
+{
+    dc:           [16] s64
+    coefficients: [4] [16] s64
+    quant:        u8
+}
+
+internal func predictLow(block: *LowMacroblock, left, above: const *LowMacroblock, mode: DcPrediction, plane: const *PlaneHeader)
+{
+    let fromLeft  = mode == .Left and block.quant == left.quant
+    let fromAbove = mode == .Above and block.quant == above.quant
+    for component in retainedChannels(plane)
+    {
+        let destination = &block.coefficients[component]
+        if component and subsampled(plane.model)
+        {
+            if fromLeft
+            {
+                let source = &left.coefficients[component]
+                destination[][2] += source[][2]
+                if plane.model == .Yuv422
+                {
+                    destination[][4] += source[][4]
+                    destination[][6] += source[][6]
+                }
+            }
+            else if plane.model == .Yuv422
+            {
+                if fromAbove
+                {
+                    let source = &above.coefficients[component]
+                    destination[][4] += source[][4]
+                    destination[][1] += source[][5]
+                }
+
+                if mode == .Above
+                {
+                    destination[][5] += destination[][1]
+                }
+            }
+            else if fromAbove
+            {
+                let source = &above.coefficients[component]
+                destination[][1] += source[][1]
+            }
+        }
+        else if fromLeft or fromAbove
+        {
+            let source = fromLeft ? &left.coefficients[component] : &above.coefficients[component]
+            let step   = fromLeft ? 4 : 1
+            for offset in 1 until 4
+            {
+                let index = step * offset
+                destination[][index] += source[][index]
+            }
+        }
+    }
+}
+
+private struct TileInputs
+{
+    dc, low, high: *BitInput
+    flex: *BitInput? = null
+    trim: u32
+}
+
+private struct SpatialProjection
+{
+    output:         [*]u8
+    channels:       u8
+    wide, bottomUp: bool
+}
+
+#[Swag.Inline]
+private func(Sample) projectSample(value, round: s64, shift: u32)->Sample
+{
+    const Maximum = #sizeof(Sample) == 2 ? 65535_s64 : 255_s64
+    const Offset  = (Maximum + 1) / 2
+    return cast(Sample, Math.clamp(((value + round) >> shift) + Offset, 0_s64, Maximum))
+}
+
+private func(Sample, Channels: u32, Bilevel: bool = false) projectMacroblock(stream: const *StreamHeader, target: const *SpatialProjection, pixels: const *[Channels][256]s64, x, y: u64)
+{
+    const Round = #sizeof(Sample) == 2 or Bilevel ? 4_s64 : 3_s64
+    let width    = cast(u64, stream.width)
+    let height   = cast(u64, stream.height)
+    let right    = Math.min(width - x, 16_u64)
+    let bottom   = Math.min(height - y, 16_u64)
+    let shift    = stream.primary.scaled ? 3_u32 : 0_u32
+    let rounding = stream.primary.scaled ? Round : 0_s64
+    let output   = cast([*]Sample, target.output)
+    #static if Bilevel
+    {
+        let inverted = stream.depth == .BilevelInverted
+    }
+
+    #static if Channels == 3 and Sample == u8
+    {
+        let useVectors = width * height >= MinimumVectorPixels
+    }
+
+    for row in bottom
+    {
+        let line = y + row
+        let dest = output + ((target.bottomUp ? height - 1 - line : line) * width + x) * Channels
+        let luma = pixels[][0].buffer + row * 16
+        #static if Channels == 1
+        {
+            for col in right
+            {
+                #static if Bilevel
+                {
+                    let positive = ((luma[col] + rounding) >> shift) > 0
+                    dest[col] = positive != inverted ? 255 : 0
+                }
+                else
+                {
+                    dest[col] = projectSample!{Sample}(luma[col], rounding, shift)
+                }
+            }
+        }
+        else
+        {
+            let first  = pixels[][1].buffer + row * 16
+            let second = pixels[][2].buffer + row * 16
+            var start: u64
+            #static if Sample == u8
+            {
+                while useVectors and
+                      start + 4 <= right and
+                      projectFourRgb8(dest + start * 3, luma + start, first + start, second + start, stream.primary.scaled)
+                {
+                    start += 4
+                }
+            }
+
+            for col in start until right
+            {
+                let c1    = first[col]
+                let c2    = second[col]
+                let green = luma[col] - ((-c1) >> 1)
+                let red   = green - c1 - ((c2 + 1) >> 1)
+                let pixel = dest + col * Channels
+                pixel[0] = projectSample!{Sample}(red, rounding, shift)
+                pixel[1] = projectSample!{Sample}(green, rounding, shift)
+                pixel[2] = projectSample!{Sample}(red + c2, rounding, shift)
+            }
+        }
+    }
+}
+
+private func(Sample) projectGrayAlphaMacroblock(stream: const *StreamHeader, target: const *SpatialProjection, gray, opacity: const *[256]s64, x, y: u64)
+{
+    let width  = cast(u64, stream.width)
+    let height = cast(u64, stream.height)
+    let right  = Math.min(width - x, 16_u64)
+    let bottom = Math.min(height - y, 16_u64)
+    let output = cast([*]Sample, target.output)
+    let bias   = Sample == u8 and stream.alpha.scaled ? 1_s64 : 0_s64
+    let vector = Sample == u8 or (not stream.primary.sampleShift and not stream.alpha.sampleShift)
+
+    for row in bottom
+    {
+        let line  = y + row
+        let dest  = output + ((target.bottomUp ? height - 1 - line : line) * width + x) * 4
+        let first = row * 16
+        var start: u64
+        while vector and
+              start + 4 <= right and
+              projectFourGrayAlpha!{Sample}(cast([*]u8, dest + start * 4), gray[].buffer + first + start, opacity[].buffer + first + start, stream.primary.scaled, stream.alpha.scaled, bias)
+        {
+            start += 4
+        }
+
+        for column in start until right
+        {
+            let index = first + column
+            let pixel = dest + column * 4
+            #static if Sample == u16
+            {
+                let value = sampleWord(gray[][index], stream.primary.sampleShift, stream.primary.scaled)
+                let alpha = sampleWord(opacity[][index], stream.alpha.sampleShift, stream.alpha.scaled)
+            }
+            else
+            {
+                let value = sampleByte(gray[][index], stream.primary.scaled)
+                let alpha = sampleByte(opacity[][index] + bias, stream.alpha.scaled)
+            }
+
+            pixel[0] = value
+            pixel[1] = value
+            pixel[2] = value
+            pixel[3] = alpha
+        }
+    }
+}
+
+private struct TileCoding
+{
+    dc:       DcContext
+    low:      LowContext
+    high:     HighContext
+    quant:    Quantization
+    steps:    [3][16][4]s64
+    edge:     LowMacroblock
+    diagonal: LowMacroblock
+    previous: Array!{LowMacroblock}
+    masks:    Array!{[16]u32}
+}
+
+private impl TileCoding
+{
+    mtd start(inputs: const *TileInputs, plane: const *PlaneHeader, width: u64) fail
+    {
+        .previous.resize(width)
+        if plane.bands > 2
+        {
+            .masks.resize(width)
+        }
+
+        .dc.reset()
+        .low.reset()
+        .high.reset()
+        try readTileQuantizers(inputs.dc, plane, 0, &.quant)
+        if plane.bands > 1
+        {
+            try readTileQuantizers(inputs.low, plane, 1, &.quant)
+        }
+
+        if plane.bands > 2
+        {
+            try readTileQuantizers(inputs.high, plane, 2, &.quant)
+        }
+
+        for band in 3
+        {
+            // An omitted LP band consists entirely of zero coefficients.
+            for index in Math.max(1_u8, .quant.counts[band])
+            {
+                for component in retainedChannels(plane)
+                {
+                    let shift = band == 2 or not component ? 1_u32 : 0_u32
+                    .steps[band][index][component] = dequantizationStep(.quant.values[band][index][component], plane.scaled, shift)
+                }
+            }
+        }
+    }
+
+    mtd decode(inputs: const *TileInputs, plane: const *PlaneHeader, block: *LowMacroblock, hp: *HighMacroblock, x, y: u64) fail
+    {
+        let withLow  = plane.bands > 1
+        let withHigh = plane.bands > 2
+        let prior    = x ? &.previous[x - 1] : &.edge
+        let above    = y ? &.previous[x] : &.edge
+        let diagonal = x and y ? &.diagonal : &.edge
+        let reset    = (x & 15) == 0
+        let adapt    = reset or x + 1 == .previous.count
+        if withLow
+        {
+            block.quant = try readQpIndex(inputs.low, .quant.counts[1])
+        }
+
+        var highQp: u8
+        if withHigh
+        {
+            highQp = .quant.inherits[2] ? block.quant : (try readQpIndex(inputs.high, .quant.counts[2]))
+        }
+
+        .dc.decode(inputs.dc, plane, &block.dc, adapt)
+        let choice = dcPredictor(&prior.dc, &above.dc, &diagonal.dc, plane.model, x, y)
+        applyDcPrediction(&block.dc, &prior.dc, &above.dc, choice, plane)
+        if withLow
+        {
+            try .low.decode(inputs.low, plane, &block.coefficients, reset, adapt)
+            predictLow(block, prior, above, choice, plane)
+        }
+
+        if withHigh
+        {
+            let hpLeft    = x ? &.masks[x - 1] : null
+            let hpAbove   = y ? &.masks[x] : null
+            let direction = highPredictor(&block.coefficients, plane)
+            let flex      = plane.bands == 4 ? inputs.flex : null
+            .high.decodePattern(inputs.high, &hp.pattern, hpLeft, hpAbove, plane)
+            .masks[x] = hp.pattern
+            try .high.decode(inputs.high, flex, plane, hp, direction, .steps[2][highQp], inputs.trim, reset, adapt)
+        }
+
+        if y
+        {
+            .diagonal = above[]
+        }
+
+        .previous[x] = block[]
+    }
+
+    #[Swag.Inline]
+    mtd lowSamples(plane: const *PlaneHeader, block: const *LowMacroblock, component: u64, columns, rows: u32)->[16]s64 fail
+    {
+        let quantDc = .steps[0][0][component]
+        let quantLp = .steps[1][block.quant][component]
+        let values  = &block.coefficients[component]
+        var coefficients: [16]s64
+        coefficients[0] = try quantizeCoefficient(block.dc[component], quantDc)
+        let count = columns * rows
+        for coefficient in 1 until count
+        {
+            coefficients[coefficient] = try quantizeCoefficient(values[][coefficient], quantLp)
+        }
+
+        var lows = inverseLow(&coefficients, columns, rows)
+        if component and plane.scaled
+        {
+            for sample in count
+            {
+                lows[sample] *= 2
+            }
+        }
+
+        return lows
+    }
+
+    mtd store(plane: const *PlaneHeader, block: const *LowMacroblock, hp: const *HighMacroblock, samples: *[4]ReconstructedPlane, x, y: u64) fail
+    {
+        for component in retainedChannels(plane)
+        {
+            let dst  = &samples[][component]
+            let lows = try .lowSamples(plane, block, component, dst.columns, dst.rows)
+            dst.write(x, y, &lows, &hp.coefficients[component], hp.active[component])
+        }
+    }
+
+    mtd(Channels: u32) storeSpatial(stream: const *StreamHeader, block: const *LowMacroblock, hp: const *HighMacroblock, target: const *SpatialProjection, x, y: u64) fail
+    {
+        let left    = x * 16
+        let top     = y * 16
+        let visible = left < stream.width and top < stream.height
+        var samples: [Channels][256]s64
+        for component in Channels
+        {
+            let lows = try .lowSamples(&stream.primary, block, component, 4, 4)
+            if visible
+            {
+                writeSpatialMacroblock(samples[component].buffer, 16, 4, 4, &lows, &hp.coefficients[component], hp.active[component])
+            }
+        }
+
+        if not visible
+        {
+            return
+        }
+
+        if target.wide
+        {
+            projectMacroblock!{u16, Channels}(stream, target, &samples, left, top)
+        }
+        else
+        {
+            #static if Channels == 1
+            {
+                if stream.depth == .Bilevel or stream.depth == .BilevelInverted
+                {
+                    projectMacroblock!{u8, Channels, true}(stream, target, &samples, left, top)
+                    return
+                }
+            }
+
+            projectMacroblock!{u8, Channels}(stream, target, &samples, left, top)
+        }
+    }
+}
+
+private func storeSpatialGrayAlpha(stream: const *StreamHeader, color, alpha: *TileCoding, block, opacity: const *LowMacroblock, high, opacityHigh: const *HighMacroblock, target: const *SpatialProjection, x, y: u64) fail
+{
+    let grayLows  = try color.lowSamples(&stream.primary, block, 0, 4, 4)
+    let alphaLows = try alpha.lowSamples(&stream.alpha, opacity, 0, 4, 4)
+    let left      = x * 16
+    let top       = y * 16
+    if left >= stream.width or top >= stream.height
+    {
+        return
+    }
+
+    var graySamples, alphaSamples: [256]s64
+    writeSpatialMacroblock(graySamples.buffer, 16, 4, 4, &grayLows, &high.coefficients[0], high.active[0])
+    writeSpatialMacroblock(alphaSamples.buffer, 16, 4, 4, &alphaLows, &opacityHigh.coefficients[0], opacityHigh.active[0])
+    if target.wide
+    {
+        projectGrayAlphaMacroblock!{u16}(stream, target, &graySamples, &alphaSamples, left, top)
+    }
+    else
+    {
+        projectGrayAlphaMacroblock!{u8}(stream, target, &graySamples, &alphaSamples, left, top)
+    }
+}
+
+private func decodeLowTile(stream: const *StreamHeader, index, left, top, width, height: u64, color, alpha: *[4]ReconstructedPlane, projection: const *SpatialProjection?) fail
+{
+    let packet   = index * (stream.frequency ? stream.primary.bands : 1)
+    let withFlex = stream.primary.bands == 4 and (not stream.frequency or stream.offsets[packet + 3] != MissingPacket)
+    var dcBits, lpBits, hpBits, flexBits: BitInput = {data: []}
+    try startTile(stream, packet, &dcBits)
+    var trim: u32
+    if stream.frequency
+    {
+        if stream.primary.bands > 1
+        {
+            try startTile(stream, packet + 1, &lpBits)
+        }
+
+        if stream.primary.bands > 2
+        {
+            try startTile(stream, packet + 2, &hpBits)
+        }
+
+        if withFlex
+        {
+            try startTile(stream, packet + 3, &flexBits)
+            if stream.trimFlexbits
+            {
+                trim = try flexBits.read(4)
+            }
+        }
+    }
+    else if stream.trimFlexbits
+    {
+        trim = try dcBits.read(4)
+    }
+
+    let inputs = TileInputs{
+        dc: &dcBits,
+        low: stream.frequency ? &lpBits : &dcBits,
+        high: stream.frequency ? &hpBits : &dcBits,
+        flex: withFlex ? (stream.frequency ? &flexBits : &dcBits) : null,
+        trim: trim}
+    var colorState, alphaState: TileCoding
+    try colorState.start(&inputs, &stream.primary, width)
+    if stream.alphaPlane
+    {
+        try alphaState.start(&inputs, &stream.alpha, width)
+    }
+
+    for y in height
+    {
+        for x in width
+        {
+            var block: LowMacroblock
+            var hp:    HighMacroblock
+            try colorState.decode(&inputs, &stream.primary, &block, &hp, x, y)
+            if stream.alphaPlane
+            {
+                var opacity:     LowMacroblock
+                var opacityHigh: HighMacroblock
+                try alphaState.decode(&inputs, &stream.alpha, &opacity, &opacityHigh, x, y)
+                if projection
+                {
+                    try storeSpatialGrayAlpha(stream, &colorState, &alphaState, &block, &opacity, &hp, &opacityHigh, projection, left + x, top + y)
+                    continue
+                }
+
+                try alphaState.store(&stream.alpha, &opacity, &opacityHigh, alpha, left + x, top + y)
+            }
+
+            if projection
+            {
+                if projection.channels == 1
+                {
+                    try colorState.storeSpatial!{1}(stream, &block, &hp, projection, left + x, top + y)
+                }
+                else
+                {
+                    try colorState.storeSpatial!{3}(stream, &block, &hp, projection, left + x, top + y)
+                }
+            }
+            else
+            {
+                try colorState.store(&stream.primary, &block, &hp, color, left + x, top + y)
+            }
+        }
+    }
+
+    if dcBits.truncated or lpBits.truncated or hpBits.truncated or flexBits.truncated
+    {
+        fail InvalidFormatError{"JPEG XR tile ends inside an entropy-coded element"}
+    }
+}
+
+private struct TileRect
+{
+    left, top, width, height: u64
+}
+
+private struct ParallelTiles
+{
+    stream:       const *StreamHeader
+    tiles:        const [..]TileRect
+    color, alpha: *[4]ReconstructedPlane
+    allocator:    IAllocator?
+    projection:   const *SpatialProjection?
+}
+
+private func decodeTileLane(work: const *ParallelTiles, lane, lanes: u64) fail
+{
+    var index = lane
+    while index < work.tiles.count
+    {
+        let tile = work.tiles[index]
+        try decodeLowTile(work.stream, index, tile.left, tile.top, tile.width, tile.height, work.color, work.alpha, work.projection)
+        index += lanes
+    }
+}
+
+private func decodeTiles(stream: const *StreamHeader, color, alpha: *[4]ReconstructedPlane, projection: const *SpatialProjection? = null) fail
+{
+    const MinimumParallelPixels = 262144_u64
+    const MaximumWorkers        = 4_u64
+    let count     = stream.tileWidths.count * stream.tileHeights.count
+    let workers   = Math.min(Math.min(cast(u64, Swag.workerCount()) + 1, MaximumWorkers), count)
+    let pixels    = cast(u64, stream.width) * stream.height
+    let allocator = Swag.getContext().allocator
+    let defaultAllocator: typeinfo = Swag.Allocator
+    if pixels < MinimumParallelPixels or
+       workers < 2 or
+       not allocator or
+       Swag.kindOf(allocator) != defaultAllocator
+    {
+        var y, index: u64
+        for height in stream.tileHeights
+        {
+            var x: u64
+            for width in stream.tileWidths
+            {
+                try decodeLowTile(stream, index, x, y, width, height, color, alpha, projection)
+                x     += width
+                index += 1
+            }
+
+            y += height
+        }
+
+        return
+    }
+
+    var tileBounds: Array!{TileRect}
+    tileBounds.reserve(count)
+    var y: u64
+    for height in stream.tileHeights
+    {
+        var x: u64
+        for width in stream.tileWidths
+        {
+            tileBounds.add({x, y, width, height})
+            x += width
+        }
+
+        y += height
+    }
+
+    let batch = ParallelTiles{stream, tileBounds.toSlice(), color, alpha, allocator, projection}
+    let work  = &batch
+
+    // Packet contexts and predictor rows belong to one tile. After all tiles have written
+    // their disjoint rectangles, the frame reconstruction applies cross-tile overlap.
+    var tasks: Swag.TaskGroup
+    for lane in 1 until workers
+    {
+        tasks.spawn(func|work, lane, workers|() fail
+        {
+            Memory.withAllocator(work.allocator)
+            {
+                try decodeTileLane(work, lane, workers)
+            }
+        })
+    }
+
+    var error: Swag.Error
+    catch { try decodeTileLane(work, 0, workers) } as error
+    {
+        tasks.cancel()
+        try error.raise()
+    }
+
+    try tasks.join()
+}
+
+internal struct FrameSamples
+{
+    color: [4]Array!{s64}
+    alpha: Array!{s64}
+}
+
+private func requireBoundedGrid(stream: const *StreamHeader) fail
+{
+    let count = cast(u64, stream.columns) * stream.rows
+    if count > 524288
+    {
+        fail UnsupportedFormatError{"JPEG XR transform grid exceeds the pixel limit"}
+    }
+}
+
+internal func projectSpatialFrame(stream: const *StreamHeader, output: [..]u8, channels: u8, bottomUp: bool) fail
+{
+    try requireBoundedGrid(stream)
+    let projection = SpatialProjection{output.buffer, channels, stream.depth == .Word, bottomUp}
+    var color, alpha: [4]ReconstructedPlane
+    try decodeTiles(stream, &color, &alpha, &projection)
+}
+
+internal func reconstructFrame(stream: const *StreamHeader)->FrameSamples fail
+{
+    let channels = retainedChannels(&stream.primary)
+    if channels > 4
+    {
+        fail UnsupportedFormatError{"unsupported JPEG XR component count"}
+    }
+
+    try requireBoundedGrid(stream)
+    var color, alpha: [4]ReconstructedPlane
+    for component in channels
+    {
+        color[component].allocate(stream, &stream.primary, component)
+    }
+
+    if stream.alphaPlane
+    {
+        alpha[0].allocate(stream, &stream.alpha, 0)
+    }
+
+    try decodeTiles(stream, &color, &alpha)
+    var frame: FrameSamples
+    for component in channels
+    {
+        color[component].finish(stream)
+        frame.color[component] = #move color[component].samples
+    }
+
+    if stream.alphaPlane
+    {
+        alpha[0].finish(stream)
+        frame.alpha = #move alpha[0].samples
+    }
+
+    return #move frame
+}

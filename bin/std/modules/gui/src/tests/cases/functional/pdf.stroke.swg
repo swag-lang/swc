@@ -40,6 +40,44 @@ private func strokedPath(y: f32)->LinePathList
     Swag.require(image.pixelColor(45, 15).r < 32)
 }
 
+// Writer reuse follows changes to stroke color, width and patterns across other item types.
+#test
+{
+    var style = PathStrokeStyle{cap: .Round, join: .Bevel, miterLimit: 7, dashPhase: 1}
+    style.dashPattern.add(6)
+    style.dashPattern.add(4)
+    var changed = style
+    changed.dashPattern[1] = 9
+
+    let red  = Color.fromRgb(255, 0, 0)
+    let blue = Color.fromRgb(0, 0, 255)
+    var page = Page.create(100, 75)
+    page.addPath(strokedPath(15), fill: false, stroke: true, strokeColor: red, strokeWidth: 3, strokeStyle: style)
+    page.addText("Between", 10, 5, 8)
+    page.addImage(Image.create(1, 1, .Gray8, [128_u8]), 22, 24, 5, 5)
+    page.addPath(strokedPath(35), fill: false, stroke: true, strokeColor: red, strokeWidth: 3, strokeStyle: style)
+    page.addPath(strokedPath(50), fill: false, stroke: true, strokeColor: blue, strokeWidth: 5, strokeStyle: style)
+    page.addPath(strokedPath(65), fill: false, stroke: true, strokeColor: blue, strokeWidth: 5, strokeStyle: changed)
+    var document = Document.create()
+    document.addPage(#move page)
+
+    let encoded = expect document.encode()
+    let decoded = expect Document.decode(encoded.toSlice())
+    let items   = decoded.pages[0].items.toSlice()
+    Swag.require(items.count == 6 and items[1].kind == .Text and items[2].kind == .Image)
+    for index in [0_u64, 3, 4, 5]
+    {
+        let item = &items[index]
+        Swag.require(item.kind == .Path and item.hasStroke)
+        Swag.require(item.strokeWidth == (index < 4 ? 3 : 5))
+        Swag.require(item.strokeColor == (index < 4 ? red : blue))
+        let actual = item.pathStrokeStyle()
+        Swag.require(actual.cap == .Round and actual.join == .Bevel and actual.miterLimit == 7)
+        Swag.require(actual.dashPhase == 1 and actual.dashPattern.count == 2)
+        Swag.require(actual.dashPattern[0] == 6 and actual.dashPattern[1] == (index == 5 ? 9 : 4))
+    }
+}
+
 // The graphics-state stack restores the complete stroke style, including its owned dash array.
 #test
 {
@@ -101,4 +139,79 @@ private func strokedPath(y: f32)->LinePathList
         let strokeError = strokeErrorOutcome.value()
         Swag.require(strokeError != null)
     }
+}
+
+// A partial final repeat leaves the earlier dash lengths and phase in page units.
+#test
+{
+    let content  = "0 J 4 w [10 6] 0 d 10 20 m 83 20 l S"
+    var document = expect Document.decode(singlePagePdf("", cast(const [..] u8, content), "", "[0 0 100 50]").toSlice())
+    let image    = expect document.editPage(0).render({scale: 2, background: Color.fromArgb(Argb.White)})
+    Swag.require(image.pixelColor(32, 60).r < 32)
+    Swag.require(image.pixelColor(44, 60).r > 223)
+    Swag.require(image.pixelColor(54, 60).r < 32)
+    Swag.require(image.pixelColor(78, 60).r > 223)
+    Swag.require(image.pixelColor(86, 60).r < 32)
+}
+
+// A saved path keeps even-odd fill, including the closing edge of a stroked `b*` path.
+#test
+{
+    let content  = """
+        1 0 0 rg 0 0 0 RG 2 w
+        10 20 40 40 re 20 30 20 20 re f*
+        70 20 40 40 re 80 30 20 20 re B*
+        130 20 40 40 re 140 30 m 160 30 l 160 50 l 140 50 l b*
+        """
+    let source   = singlePagePdf("", cast(const [..] u8, content), "")
+    let document = expect Document.decode(source.toSlice())
+    var page     = document.pages[0]
+    let image    = expect page.render()
+
+    let saved    = expect document.encode()
+    let reopened = expect Document.decode(saved.toSlice())
+    var decoded  = reopened.pages[0]
+    Swag.require(decoded.items.count == 3)
+    for item in decoded.items
+    {
+        Swag.require(item.pathUsesEvenOddFill())
+    }
+
+    let paths = (unwrap decoded.items[2].pathValue()).toSlice()
+    Swag.require(paths.count == 2 and paths[1].isClosed)
+    let raster = expect decoded.render()
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == Hash.Crc32.compute(raster.pixels.toSlice()))
+    for x in [30_s32, 90, 150]
+    {
+        Swag.require(raster.pixelColor(x, 60).argb == Argb.White)
+    }
+
+    Swag.require(raster.pixelColor(140, 60).argb == Argb.Black)
+}
+
+// A fixed open dash pattern caps painted runs at partial endpoints and leaves gaps blank.
+#test
+{
+    const Scale = 4
+    let content  = """
+        1 J 6 w [4 8] 5 d 10 115 m 40 115 l S
+        2 J 6 w [7 5] -4 d 10 85 m 47 85 l S
+        """
+    let source   = singlePagePdf("", cast(const [..] u8, content), "", "[0 0 180 160]")
+    let document = expect Document.decode(source.toSlice())
+    var page     = document.pages[0]
+    let image    = expect page.render({scale: Scale})
+    for x in [10_s32, 40]
+    {
+        Swag.require(image.pixelColor(x * Scale, 45 * Scale).r == 255)
+    }
+
+    for x in [17_s32, 29]
+    {
+        Swag.require(image.pixelColor(x * Scale, 45 * Scale).r < 32)
+    }
+
+    Swag.require(image.pixelColor(10 * Scale, 75 * Scale).r == 255)
+    Swag.require(image.pixelColor(47 * Scale, 75 * Scale).r < 32)
+    Swag.require(image.pixelColor(50 * Scale, 75 * Scale).r == 255)
 }

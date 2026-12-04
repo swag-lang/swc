@@ -85,6 +85,21 @@ private func skippedResidual(coefficients: const [*] s16, residual: [*] s32, cou
     }
 }
 
+// Higher quantizer offsets can push the scaled level past 32 bits before the 16-bit clamp.
+#[Swag.Inline]
+private func(Wide: bool) scaleCoefficient(level, factor: s32, shift: u32, rounding, bdShift: s32)->s16
+{
+    #static if Wide
+    {
+        let scaled = (((cast(s64, level) * factor) << shift) + rounding) >> bdShift
+        return cast(s16, Math.clamp(scaled, cast(s64, CoeffMin), cast(s64, CoeffMax)))
+    }
+    else
+    {
+        return cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+    }
+}
+
 impl Decoder
 {
     // Starts a quantization group and predicts its quantization parameter, clause 8.6.1.
@@ -233,7 +248,14 @@ impl Decoder
             return
         }
 
-        .scaleCoefficients(block, bitDepth)
+        if bitDepth == 12
+        {
+            .scaleCoefficients!{true}(block, bitDepth)
+        }
+        else
+        {
+            .scaleCoefficients!{false}(block, bitDepth)
+        }
 
         let bdShift = Math.max(20 - cast(s32, bitDepth), 0)
         if block.transformSkip
@@ -255,7 +277,7 @@ impl Decoder
     }
 
     // Scales the parsed coefficients into the coefficient array, clause 8.6.3.
-    private mtd scaleCoefficients(block: const *TransformBlock, bitDepth: u32)
+    private mtd(Wide: bool) scaleCoefficients(block: const *TransformBlock, bitDepth: u32)
     {
         let sps      = unwrap .activeSps
         let pps      = unwrap .activePps
@@ -282,7 +304,7 @@ impl Decoder
                     rowMask &= rowMask - 1
                     let index = y * size + x
                     let level = cast(s32, .coefficients[index])
-                    .coefficients[index] = cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+                    .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
                 }
             }
 
@@ -304,7 +326,7 @@ impl Decoder
                 let index  = y * size + x
                 let level  = cast(s32, .coefficients[index])
                 let factor = scale * cast(s32, .scalingFactor(&pps.scalingLists, sizeId, matrixId, x, y, size))
-                .coefficients[index] = cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
+                .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
             }
         }
     }
@@ -484,7 +506,7 @@ impl Decoder
         let maxima = Simd.splat(CoeffMax)
         for row in 4_u32
         {
-            let values  = (cast #bit(Simd.S32x4, rows[row]) + 64) >> 7
+            let values = (cast #bit(Simd.S32x4, rows[row]) + 64) >> 7
             rows[row] = cast #bit(Simd.U32x4, Math.max(Math.min(values, maxima), minima))
         }
 
@@ -503,13 +525,13 @@ impl Decoder
     #[Swag.Inline]
     private func inverseDst4Pass(rows: *[4] Simd.U32x4)
     {
-        let a = cast #bit(Simd.S32x4, rows[][0])
-        let b = cast #bit(Simd.S32x4, rows[][1])
-        let c = cast #bit(Simd.S32x4, rows[][2])
-        let d = cast #bit(Simd.S32x4, rows[][3])
-        let ac = a + c
-        let cd = c + d
-        let ad = a - d
+        let a      = cast #bit(Simd.S32x4, rows[][0])
+        let b      = cast #bit(Simd.S32x4, rows[][1])
+        let c      = cast #bit(Simd.S32x4, rows[][2])
+        let d      = cast #bit(Simd.S32x4, rows[][3])
+        let ac     = a + c
+        let cd     = c + d
+        let ad     = a - d
         let scaled = b * 74
         rows[][0] = cast #bit(Simd.U32x4, ac * 29 + cd * 55 + scaled)
         rows[][1] = cast #bit(Simd.U32x4, ad * 55 - cd * 29 + scaled)

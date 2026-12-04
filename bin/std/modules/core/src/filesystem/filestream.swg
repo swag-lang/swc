@@ -2,7 +2,10 @@
 #global namespace File
 
 // Opaque platform handle of an open file, owned by a [[Core.File.FileStream]].
-alias FileHandle = const *void?
+alias FileHandle         = const *void?
+
+internal alias WriteSpan = const [..] u8?
+internal const WriteSpanBatchSize = 64
 
 // Exposes byte-oriented reading, writing, and seeking over a file.
 //
@@ -61,6 +64,9 @@ impl FileStream
         return try .readImpl(buffer, length, exact: false)
     }
 
+    private mtd const reopenLiveReader()->FileStream fail
+        => try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
+
     private mtd readImpl(buffer: *void, length: u64, exact: bool)->u64 fail
     {
         Swag.assert(.isOpen())
@@ -72,7 +78,7 @@ impl FileStream
 
         if .liveRead
         {
-            var stream = try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
+            var stream = try .reopenLiveReader()
             try stream.seek(.Begin, .livePosition)
             let count = try stream.readImpl(buffer, length, exact)
             .livePosition += count
@@ -127,15 +133,30 @@ impl FileStream
     // Closes the stream; repeated calls do nothing.
     mtd close()
     {
+        let owned = .takeHandle()
+        if owned
+        {
+            discard .closeNative(owned)
+        }
+    }
+
+    // Completes a write operation, surfacing a native close failure after releasing the handle.
+    internal mtd closeChecked() fail
+    {
+        let owned = .takeHandle()
+        if owned
+        {
+            try .closeCheckedNative(owned)
+        }
+    }
+
+    private mtd takeHandle()->FileHandle
+    {
+        let owned = .handle
+        .handle       = null
         .liveRead     = false
         .livePosition = 0
-        if not .handle
-        {
-            return
-        }
-
-        .closeNative()
-        .handle = null
+        return owned
     }
 
     // Returns the current file length in bytes.
@@ -145,7 +166,7 @@ impl FileStream
         Swag.assert(.canSeek)
         if .liveRead
         {
-            var stream = try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
+            var stream = try .reopenLiveReader()
             return try stream.size()
         }
 
@@ -202,14 +223,17 @@ impl FileStream
 
         if .liveRead
         {
-            var stream = try File.open(.name, .Open, .Read, .ReadWrite | .Delete)
-            try stream.seek(.Begin, .livePosition)
-            try stream.seek(origin, offset)
-            .livePosition = try stream.position()
+            var stream = try .reopenLiveReader()
+            if origin == .Current
+            {
+                try stream.seek(.Begin, .livePosition)
+            }
+
+            .livePosition = try stream.seekNative(origin, offset)
             return
         }
 
-        try .seekNative(origin, offset)
+        discard try .seekNative(origin, offset)
     }
 
     // Advances by `count` bytes from the current position.
@@ -226,7 +250,7 @@ impl FileStream
     }
 
     // Reads one native value and returns whether all of its bytes were available.
-    mtd(T) readValue(buffer: *T)->bool fail => try .read(buffer, #sizeof(T)) == #sizeof(T)
+    mtd(T) readValue(buffer: *T)->bool fail => try .readImpl(buffer, #sizeof(T), exact: true) == #sizeof(T)
 
     // Reads at most the size of `buffer` and returns the number of bytes read.
     mtd read(buffer: [..] u8)->u64 fail => try .read(buffer.buffer, buffer.count)
@@ -244,18 +268,37 @@ impl FileStream
             fail Errors.BadParameterError{"UTF-8 chunk size needs at least four bytes"}
         }
 
-        let start    = try .position()
-        let fileSize = try .size()
+        if .liveRead
+        {
+            var stream = try .reopenLiveReader()
+            let result = try stream.readUtf8ChunkAt(maxBytes, .livePosition, reposition: true)
+            .livePosition += result.length
+            return result
+        }
+
+        let start = try .position()
+        return try .readUtf8ChunkAt(maxBytes, start)
+    }
+
+    #[Swag.Inline]
+    private mtd readUtf8ChunkAt(maxBytes, start: u64, reposition = false)->String fail
+    {
+        let fileSize = try .sizeNative()
         if start >= fileSize
         {
             return {}
+        }
+
+        if reposition
+        {
+            try .seek(.Begin, start)
         }
 
         let target = Math.min(maxBytes, fileSize - start)
         var result: #returntype
         result.reserve(target + 1)
         let buffer = unwrap result.buffer
-        let count  = try .read(buffer, target)
+        let count  = try .readImpl(buffer, target, exact: true)
         if not count
         {
             return {}
@@ -302,11 +345,31 @@ impl FileStream
             fail Errors.BadParameterError{"text chunk size needs at least four bytes"}
         }
 
-        let start    = try .position()
-        let fileSize = try .size()
+        var consumed: u64
+        if .liveRead
+        {
+            var stream = try .reopenLiveReader()
+            let result = try stream.readTextChunkAt(maxBytes, encoding, .livePosition, &consumed, reposition: true)
+            .livePosition += consumed
+            return result
+        }
+
+        let start = try .position()
+        return try .readTextChunkAt(maxBytes, encoding, start, &consumed)
+    }
+
+    #[Swag.Inline]
+    private mtd readTextChunkAt(maxBytes: u64, encoding: Text.Encoding, start: u64, consumed: *u64, reposition = false)->String fail
+    {
+        let fileSize = try .sizeNative()
         if start >= fileSize
         {
             return {}
+        }
+
+        if reposition
+        {
+            try .seek(.Begin, start)
         }
 
         let unit   = Text.unitSize(encoding)
@@ -318,16 +381,16 @@ impl FileStream
         }
 
         var bytes: Array!{u8}
-        bytes.resize(target)
-        let count         = try .read(bytes.toSlice())
+        bytes.reserve(target)
+        let count         = try .readImpl(bytes.storage(), target, exact: true)
         let completeCount = count - count % unit
         if not count
         {
-            try .seek(.Begin, start)
             return {}
         }
 
-        bytes.resize(completeCount)
+        // Only complete units from the bytes actually read are passed to the decoder.
+        bytes.count = completeCount
 
         // A high surrogate at the very end spells a character whose second half is in the next
         // segment. Leaving it there costs two bytes and keeps every segment self-contained. When
@@ -338,20 +401,23 @@ impl FileStream
             let lastUnit     = cast(u32, encoding == .Utf16Le ? littleEndian : Math.byteSwap(littleEndian))
             if lastUnit >= Utf16.Surr1 and lastUnit < Utf16.Surr2 and bytes.count > 2
             {
-                bytes.resize(bytes.count - 2)
+                bytes.count -= 2
             }
         }
 
-        let decoded = Text.decode(bytes.toSlice(), encoding)
-        if count != completeCount
+        consumed[] = count
+        if bytes.count != completeCount
         {
-            try .seek(.Begin, start + count)
-            var result = decoded
-            result += "\uFFFD"
-            return result
+            try .seek(.Begin, start + bytes.count)
+            consumed[] = bytes.count
         }
 
-        try .seek(.Begin, start + bytes.count)
+        var decoded = Text.decode(bytes.toSlice(), encoding)
+        if count != completeCount
+        {
+            decoded += "\uFFFD"
+        }
+
         return decoded
     }
 
@@ -369,6 +435,15 @@ impl FileStream
     // The resulting stream position follows the bytes read.
     mtd readExactAt(offset: u64, buffer: [..] u8)->bool fail
     {
+        if .liveRead
+        {
+            var stream = try .reopenLiveReader()
+            .livePosition = try stream.seekNative(.Begin, offset)
+            let count = try stream.readImpl(buffer.buffer, buffer.count, exact: true)
+            .livePosition += count
+            return count == buffer.count
+        }
+
         try .seek(.Begin, offset)
         return try .readExact(buffer)
     }

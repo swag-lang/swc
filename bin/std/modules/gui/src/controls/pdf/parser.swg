@@ -2,6 +2,141 @@
 
 using Core, Core.Errors
 
+private func imageCodecForFilter(filter: string)->string
+{
+    switch filter
+    {
+    case "DCTDecode": return "DCTDecode"
+    case "DCT":       return "DCT"
+    case "JPXDecode": return "JPXDecode"
+    default:          return ""
+    }
+}
+
+private enum StreamFilter
+{
+    Unknown
+    Image
+    Flate
+    Lzw
+    AsciiHex
+    Ascii85
+    RunLength
+    CcittFax
+    Jbig2
+    Crypt
+}
+
+private func streamFilterCode(name: string)->StreamFilter
+{
+    switch name
+    {
+    case "FlateDecode", "Fl":     return .Flate
+    case "LZWDecode", "LZW":      return .Lzw
+    case "ASCIIHexDecode", "AHx": return .AsciiHex
+    case "ASCII85Decode", "A85":  return .Ascii85
+    case "RunLengthDecode", "RL": return .RunLength
+    case "CCITTFaxDecode", "CCF": return .CcittFax
+    case "JBIG2Decode":           return .Jbig2
+    case "Crypt":                 return .Crypt
+    default:                      return imageCodecForFilter(name).count ? .Image : .Unknown
+    }
+}
+
+// TIFF prediction works on samples, including those packed together in a byte.
+private func(const Bits: u64) restorePackedTiffRow(row: [*] u8, components, samples: u64)
+{
+    const Mask = cast(u8, (1 << Bits) - 1)
+    for i in components until samples
+    {
+        let target   = i * Bits
+        let previous = (i - components) * Bits
+        let shift    = 8 - Bits - (target & 7)
+        let before   = 8 - Bits - (previous & 7)
+        let delta    = (row[target / 8] >> shift) & Mask
+        let left     = (row[previous / 8] >> before) & Mask
+        let value    = (delta + left) & Mask
+        row[target / 8] = (row[target / 8] & ~(Mask << shift)) | (value << shift)
+    }
+}
+
+// Compacts PNG rows with None or Up filters. Check every tag before overwriting the input.
+private func restorePdfUpInPlace(data: *Array!{u8}, rowBytes: u64)->bool
+{
+    using Math.Simd
+    let stride = rowBytes + 1
+    let rows   = data.count / stride
+    let buffer = data.storage()
+    for row in rows
+    {
+        let filter = buffer[row * stride]
+        if filter != 0 and filter != 2
+        {
+            return false
+        }
+    }
+
+    for row in rows
+    {
+        let input  = buffer + row * stride
+        let target = buffer + row * rowBytes
+        let source = input + 1
+        if not row or input[0] == 0
+        {
+            Memory.copyOverlapping(target, source, rowBytes)
+            continue
+        }
+
+        let previous = target - rowBytes
+        var offset: u64
+        while rowBytes - offset >= 16
+        {
+            let restored = load(source + offset) + load(previous + offset)
+            store(target + offset, restored)
+            offset += 16
+        }
+
+        for byte in offset until rowBytes
+        {
+            target[byte] = source[byte] + #wrap previous[byte]
+        }
+    }
+
+    data.count = rows * rowBytes
+    return true
+}
+
+private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, depth: u64)
+{
+    for y in data.count / rowBytes
+    {
+        let row = data.buffer + y * rowBytes
+        switch depth
+        {
+        case 1:
+            restorePackedTiffRow!{1}(row, components, samples)
+
+        case 2:
+            restorePackedTiffRow!{2}(row, components, samples)
+
+        case 4:
+            restorePackedTiffRow!{4}(row, components, samples)
+
+        case 8:
+            Swag.require(Pixel.PackedPixel.restoreHorizontalDeltasInPlace(Swag.makeSlice(row, rowBytes), components))
+
+        case 16:
+            let words = cast([*] u16, row)
+            for i in components until samples
+            {
+                let left  = Math.bigEndianToNative(words[i - components])
+                let value = Math.bigEndianToNative(words[i]) + #wrap left
+                words[i] = Math.nativeToBigEndian(value)
+            }
+        }
+    }
+}
+
 impl PdfParser
 {
     mtd skip()
@@ -159,12 +294,12 @@ impl PdfParser
         return .addNode(#move real)
     }
 
-    mtd parseName()->u32 fail
+    private mtd readNameText()->String
     {
         Swag.assert(.bytes[.pos] == '/')
         .pos += 1
-        var node: Node
-        node.kind = .Name
+        var result: #returntype
+        var span = .pos
         while .pos < .bytes.count and not isDelimiter(.bytes[.pos])
         {
             if .bytes[.pos] == '#' and
@@ -172,16 +307,26 @@ impl PdfParser
                isHex(.bytes[.pos + 1]) and
                isHex(.bytes[.pos + 2])
             {
-                node.text += hexValue(.bytes[.pos + 1]) * 16 + hexValue(.bytes[.pos + 2])
-                .pos      += 3
+                result += Swag.makeString(.bytes.buffer + span, .pos - span)
+                result += hexValue(.bytes[.pos + 1]) * 16 + hexValue(.bytes[.pos + 2])
+                .pos   += 3
+                span   = .pos
             }
             else
             {
-                node.text += .bytes[.pos]
-                .pos      += 1
+                .pos += 1
             }
         }
 
+        result += Swag.makeString(.bytes.buffer + span, .pos - span)
+        return result
+    }
+
+    mtd parseName()->u32 fail
+    {
+        var node: Node
+        node.kind = .Name
+        node.text = #move .readNameText()
         return .addNode(#move node)
     }
 
@@ -376,8 +521,7 @@ impl PdfParser
                 fail InvalidFormatError{"PDF dictionary needs a name key"}
             }
 
-            let keyNode = try .parseName()
-            let key     = .nodes[keyNode].text
+            let key = #move .readNameText()
             node.entries[key] = try .parseValue()
         }
 
@@ -439,30 +583,6 @@ impl PdfParser
         }
 
         return .addNode(#move node)
-    }
-
-    mtd findFrom(start: u64, text: string)->u64
-    {
-        if not text.count or start >= .bytes.count
-        {
-            return Swag.U64.Max
-        }
-
-        let last = .bytes.count - text.count
-        if start > last
-        {
-            return Swag.U64.Max
-        }
-
-        for i in start to last
-        {
-            if not Memory.compare(.bytes.buffer + i, text.buffer, text.count)
-            {
-                return i
-            }
-        }
-
-        return Swag.U64.Max
     }
 
     // Resolves a forward indirect integer before the main object scan has reached it. Stream
@@ -552,7 +672,7 @@ impl PdfParser
             return
         }
 
-        let end = .findFrom(start, "endstream")
+        let end = Utf8.indexOf(.bytes, "endstream", start)
         if end == Swag.U64.Max
         {
             fail InvalidFormatError{"PDF stream has no endstream marker"}
@@ -719,32 +839,16 @@ impl PdfParser
     mtd findStartXref()->u64
     {
         const TailSearchLimit = 2048_u64
-        let size = .bytes.count
-        if size < 9
-        {
-            return Swag.U64.Max
-        }
-
-        var probe = size > TailSearchLimit ? size - TailSearchLimit : 0
-        var found = Swag.U64.Max
-        for
-        {
-            let at = .findFrom(probe, "startxref")
-            if at == Swag.U64.Max
-            {
-                break
-            }
-
-            found = at
-            probe = at + 1
-        }
-
+        const Marker = "startxref"
+        let size  = .bytes.count
+        let tail  = size > TailSearchLimit ? size - TailSearchLimit : 0
+        let found = Utf8.lastIndexOf(.bytes[tail until size], Marker)
         if found == Swag.U64.Max
         {
             return Swag.U64.Max
         }
 
-        .pos = found + ("startxref").count
+        .pos = tail + found + Marker.count
         var offset = 0_u64
         if not .parseUnsigned(&offset)
         {
@@ -770,6 +874,50 @@ impl PdfParser
         }
 
         return .readXrefStreamSection(offset)
+    }
+
+    // A standard row has ten offset digits, a space, five generation digits, a space
+    // and an entry type. Other spellings still use the tolerant token reader.
+    private mtd readClassicXrefRow(position, generation: *u64, kind: *u8)->bool
+    {
+        using Math.Simd
+        .skip()
+        if .bytes.count - .pos >= 18
+        {
+            let row = .bytes.buffer + .pos
+            if row[10] == ' ' and row[16] == ' ' and (row[17] == 'n' or row[17] == 'f')
+            {
+                let digits = load(row) - splat('0'_u8)
+                const DigitLanes = 0xFBFF_u32
+                if (Swag.vecMask(cast #bit(U8x16, digits <= splat(9_u8))) & DigitLanes) == DigitLanes
+                {
+                    const Pair = cast(S8x16, [10_s8, 1, 10, 1, 10, 1, 10, 1, 10, 1, 0, 1, 10, 1, 10, 1])
+                    const Quad = cast(S16x8, [100_s16, 1, 100, 1, 1, 0, 100, 1])
+                    let pairs = mulAddPairs(digits, Pair)
+                    let quads = mulAddPairs(pairs, Quad)
+                    position[]   = (cast(u64, quads[0]) * 10000 + cast(u64, quads[1])) * 100 + cast(u64, quads[2])
+                    generation[] = cast(u64, pairs[5]) * 10000 + cast(u64, quads[3])
+                    kind[]       = row[17]
+                    .pos         += 18
+                    return true
+                }
+            }
+        }
+
+        if not .parseUnsigned(position) or not .parseUnsigned(generation)
+        {
+            return false
+        }
+
+        .skip()
+        if .pos >= .bytes.count
+        {
+            return false
+        }
+
+        kind[] = .bytes[.pos]
+        .pos   += 1
+        return true
     }
 
     // Reads a classic cross-reference table and the trailer that follows it.
@@ -798,21 +946,12 @@ impl PdfParser
 
             for i in count
             {
-                var position   = 0_u64
-                var generation = 0_u64
-                if not .parseUnsigned(&position) or not .parseUnsigned(&generation)
+                var position, generation: u64
+                var kind: u8
+                if not .readClassicXrefRow(&position, &generation, &kind)
                 {
                     return result
                 }
-
-                .skip()
-                if .pos >= .bytes.count
-                {
-                    return result
-                }
-
-                let kind = .bytes[.pos]
-                .pos += 1
 
                 let number = first + i
                 if number > Swag.U32.Max
@@ -916,7 +1055,8 @@ impl PdfParser
             return result
         }
 
-        let data = catch .decodeStream(nodeId) { return result }
+        var owned: Array!{u8}
+        let data = catch .decodeStreamView(nodeId, &owned) { return result }
 
         // The index defaults to every object the file declares.
         var ranges: Array!{u64}
@@ -932,6 +1072,16 @@ impl PdfParser
         {
             ranges.add(0)
             ranges.add(cast(u64, Math.max(0_s64, .integer(.dict(nodeId, "Size")))))
+        }
+
+        if .xref.isEmpty() and ranges.count == 2 and ranges[0] <= Swag.U32.Max
+        {
+            // A single, unread range can reserve the number of records actually present.
+            let records = Math.min(ranges[1], data.count / entryBytes, cast(u64, Swag.U32.Max) - ranges[0] + 1)
+            if records >= 64 and records <= 65536
+            {
+                .xref.reserve(records * 2)
+            }
         }
 
         var cursor = 0_u64
@@ -1018,14 +1168,11 @@ impl PdfParser
     // Files an entry unless a newer section of the chain already named that object.
     mtd recordXrefEntry(number: u32, entry: XrefEntry)
     {
-        if .xref.tryFind(number)
-        {
-            return
-        }
-
-        .xref[number] = entry
+        .xref.add(number, entry, updateValue: false)
     }
 
+    // Imports a value from an object stream or an inline image dictionary.
+    // Those contexts contain values without an attached stream body.
     mtd importNode(source: const *PdfParser, sourceId: u32, imported: *HashTable!{u32, u32})->u32
     {
         let existing = imported.tryFind(sourceId)
@@ -1042,7 +1189,6 @@ impl PdfParser
         node.boolean   = sourceNode.boolean
         node.text      = sourceNode.text
         node.reference = sourceNode.reference
-        node.stream    = sourceNode.stream
         let result = .addNode(#move node)
         imported[sourceId] = result
 
@@ -1158,7 +1304,7 @@ impl PdfParser
         var search = 0_u64
         for
         {
-            let found = .findFrom(search, "trailer")
+            let found = Utf8.indexOf(.bytes, "trailer", search)
             if found == Swag.U64.Max
             {
                 break
@@ -1489,8 +1635,11 @@ impl PdfParser
         return id != InvalidNode and .nodes[id].kind == .String ? .nodes[id].text.toString() : ""
     }
 
-    // Returns the names of the filters applied to a stream, outermost first.
-    mtd streamFilters(nodeId: u32)->Array!{String}
+    mtd hasStreamFilters(nodeId: u32)->bool => .readStreamFilters(nodeId).count != 0
+
+    // Keep the first filter in a local value. A wrapper chain only needs compact
+    // codes for the remaining filters instead of copies of their names.
+    private mtd readStreamFilters(nodeId: u32, rest: *Array!{StreamFilter}? = null)->{first: StreamFilter, count: u64}
     {
         var result: #returntype
         let filterId = .dict(nodeId, "Filter")
@@ -1501,21 +1650,35 @@ impl PdfParser
 
         if .nodes[filterId].kind == .Name
         {
-            result.add(.nodes[filterId].text)
-            return result
+            return {first: streamFilterCode(.nodes[filterId].text.toString()), count: 1}
         }
 
-        if .nodes[filterId].kind != .Array
+        if .nodes[filterId].kind == .Array
         {
-            return result
-        }
-
-        for value in .nodes[filterId].values
-        {
-            let name = .name(value)
-            if name.count
+            let filters = .nodes[filterId].values.toSlice()
+            for value in filters
             {
-                result.add(name)
+                let name = .name(value)
+                if not name.count
+                {
+                    continue
+                }
+
+                let code = streamFilterCode(name)
+                if not result.count
+                {
+                    result.first = code
+                    result.count = 1
+                    if not rest
+                    {
+                        return result
+                    }
+                }
+                else
+                {
+                    rest!.add(code)
+                    result.count += 1
+                }
             }
         }
 
@@ -1544,25 +1707,95 @@ impl PdfParser
         return .resolve(.nodes[parametersId].values[index])
     }
 
-    // Returns the name of the trailing image codec of a stream, or an empty string.
-    //
-    // These codecs carry their own container, so they are handed to the image decoder
-    // whole instead of being expanded into samples by decodeStream.
-    mtd imageCodec(nodeId: u32)->String
+    // Finds the trailing image codec without building a copy of the filter chain.
+    mtd imageCodec(nodeId: u32)->string
     {
-        var result: #returntype
-        let filters = #move .streamFilters(nodeId)
-        if not filters.count
+        let filter = .dict(nodeId, "Filter")
+        if filter == InvalidNode
         {
-            return result
+            return ""
         }
 
-        switch filters.back().toString()
+        switch .nodes[filter].kind
         {
-        case "DCTDecode", "DCT", "JPXDecode", "JBIG2Decode": result = filters.back()
+        case .Name:
+            return imageCodecForFilter(.nodes[filter].text.toString())
+
+        case .Array:
+            let filters = .nodes[filter].values.toSlice()
+            for i in filters.count
+            {
+                let name = .name(filters[filters.count - i - 1])
+                if name.count
+                {
+                    return imageCodecForFilter(name)
+                }
+            }
+
+        default:
+            break
         }
 
-        return result
+        return ""
+    }
+
+    // Reads only the byte wrappers supported on a JBIG2 shared dictionary stream.
+    // These wrappers cannot recurse into another image stream.
+    private mtd readJbig2Globals(nodeId: u32, owned: *Array!{u8})->const [..] u8 fail
+    {
+        let id = .resolve(nodeId)
+        if id == InvalidNode
+        {
+            fail InvalidFormatError{"PDF JBIG2 globals reference is unresolved"}
+        }
+
+        if .nodes[id].kind == .Null
+        {
+            return []
+        }
+
+        if .nodes[id].kind != .Dictionary or not cast(const [*] u8?, .nodes[id].stream.buffer)
+        {
+            fail InvalidFormatError{"PDF JBIG2 globals must refer to a stream"}
+        }
+
+        let bytes = .nodes[id].stream
+        if bytes.count > Jbig2GlobalsByteLimit
+        {
+            fail UnsupportedFormatError{"PDF JBIG2 globals exceed the encoded byte limit"}
+        }
+
+        let filter = .dict(id, "Filter")
+        if filter == InvalidNode or .nodes[filter].kind == .Null
+        {
+            return bytes
+        }
+
+        var name = .name(filter)
+        if .nodes[filter].kind == .Array and .nodes[filter].values.count == 1
+        {
+            name = .name(.nodes[filter].values[0])
+        }
+
+        switch streamFilterCode(name)
+        {
+        case .AsciiHex:
+            owned[] = #move try decodeAsciiHex(bytes)
+
+        case .Flate:
+            if .integer(.dict(.filterParameters(id, 0), "Predictor"), 1) != 1
+            {
+                fail UnsupportedFormatError{"PDF JBIG2 globals do not support Flate predictors"}
+            }
+
+            var zlib: Compress.ZLib
+            owned[] = #move try zlib.decompress(bytes, maxOutputSize: Jbig2GlobalsByteLimit)
+
+        default:
+            fail UnsupportedFormatError{"PDF JBIG2 globals stream filter is unsupported"}
+        }
+
+        return owned.toSlice()
     }
 
     // Expands a stream through its filter chain.
@@ -1571,106 +1804,129 @@ impl PdfParser
     // bytes are returned, which is what imageCodec names.
     mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64)->Array!{u8} fail
     {
+        var result: #returntype
+        let input = try .decodeStreamView(nodeId, &result, stopAtImageCodec, outputHint)
+        if not result.count
+        {
+            result.add(input)
+        }
+
+        return result
+    }
+
+    // Returns a slice of the input or the caller's decoded buffer. The buffer stays
+    // empty when the payload can be borrowed from the document or active inline image.
+    mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64)->const [..] u8 fail
+    {
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Dictionary
         {
             fail InvalidFormatError{"PDF stream dictionary is missing"}
         }
 
-        let filters = #move .streamFilters(id)
-        var count   = filters.count
-        if stopAtImageCodec and count and .imageCodec(id).count
+        var rest: Array!{StreamFilter}
+        let chain = .readStreamFilters(id, &rest)
+        var count = chain.count
+        if stopAtImageCodec and count and (rest.count ? rest.back() : chain.first) == .Image
         {
             count -= 1
         }
 
-        // A lone Flate filter can borrow the stored payload. Other filter chains and
-        // unfiltered results start from their own buffer.
-        let directFlate = count == 1 and (filters[0] == "FlateDecode" or filters[0] == "Fl")
-        var result: Array!{u8}
-        if not directFlate
-        {
-            result = .nodes[id].stream
-        }
-
+        // The initial payload lives with the document or active inline image.
+        owned.clear()
+        var input = .nodes[id].stream
         for index in count
         {
+            let filter     = index ? rest[index - 1] : chain.first
             let parameters = .filterParameters(id, index)
-            switch filters[index].toString()
+            var decoded: Array!{u8}
+            switch filter
             {
-            case "FlateDecode", "Fl":
-                let input = directFlate ? .nodes[id].stream.toSlice() : result.toSlice()
+            case .Flate:
+                let predictor = .integer(.dict(parameters, "Predictor"), 1)
 
-                // Dimensions suggest the size, but inflate still sizes the output. Limit
-                // this unverified hint by the stored payload size and a fixed ceiling.
-                let reserve = directFlate and parameters == InvalidNode ? Math.min(outputHint, Math.min(input.count * 8, 16_777_216_u64)) : 0_u64
+                // Bound the provisional allocation by the stored data and a fixed ceiling.
+                // PNG predictors have one extra filter byte per expected image row.
+                let png = predictor >= 10 and predictor <= 15
+                var reserve: u64
+                if count == 1 and outputHint and (predictor <= 2 or png)
+                {
+                    const Ceiling = 16_777_216_u64
+                    let limit = Math.min(input.count, Ceiling / 8) * 8
+                    reserve = Math.min(outputHint, limit)
+                    if png
+                    {
+                        reserve += Math.min(outputRows, limit - reserve)
+                    }
+                }
+
                 var zlib: Compress.ZLib
-                var decoded = #move try zlib.decompress(input, hintSize: reserve)
-                result.free()
-                result = #move decoded
-                if parameters != InvalidNode
+                decoded = #move try zlib.decompress(input, hintSize: reserve)
+                if predictor > 1
                 {
-                    var predicted = #move try .applyPredictor(result.toSlice(), parameters)
-                    result.free()
-                    result = #move predicted
+                    try .applyPredictor(&decoded, parameters)
                 }
 
-            case "LZWDecode", "LZW":
+            case .Lzw:
                 let earlyChange = .integer(.dict(parameters, "EarlyChange"), 1) != 0
-                var decoded     = #move try decodeLzw(result.toSlice(), earlyChange)
-                result.free()
-                result = #move decoded
+                decoded = #move try decodeLzw(input, earlyChange)
                 if parameters != InvalidNode
                 {
-                    var predicted = #move try .applyPredictor(result.toSlice(), parameters)
-                    result.free()
-                    result = #move predicted
+                    try .applyPredictor(&decoded, parameters)
                 }
 
-            case "ASCIIHexDecode", "AHx":
-                var decoded = #move try decodeAsciiHex(result.toSlice())
-                result.free()
-                result = #move decoded
+            case .AsciiHex:
+                decoded = #move try decodeAsciiHex(input)
 
-            case "ASCII85Decode", "A85":
-                var decoded = #move try decodeAscii85(result.toSlice())
-                result.free()
-                result = #move decoded
+            case .Ascii85:
+                decoded = #move try decodeAscii85(input)
 
-            case "RunLengthDecode", "RL":
-                var decoded = #move try decodeRunLength(result.toSlice())
-                result.free()
-                result = #move decoded
+            case .RunLength:
+                decoded = #move try decodeRunLength(input)
 
-            case "CCITTFaxDecode", "CCF":
+            case .CcittFax:
                 var ccitt: CcittParameters
                 ccitt.k         = .integer(.dict(parameters, "K"), 0)
                 ccitt.columns   = .integer(.dict(parameters, "Columns"), 1728)
                 ccitt.rows      = .integer(.dict(parameters, "Rows"), .integer(.dict(id, "Height"), 0))
                 ccitt.blackIs1  = .boolean(.dict(parameters, "BlackIs1"), false)
                 ccitt.byteAlign = .boolean(.dict(parameters, "EncodedByteAlign"), false)
-                var expanded = #move try decodeCcittFax(result.toSlice(), ccitt)
-                result.free()
-                result = #move expanded
+                decoded         = #move try decodeCcittFax(input, ccitt)
 
-            case "Crypt":
-                break
+            case .Jbig2:
+                var sharedBytes: Array!{u8}
+                var globals:     const [..] u8 = []
+                let shared = .dictRaw(parameters, "JBIG2Globals")
+                if shared != InvalidNode
+                {
+                    globals = try .readJbig2Globals(shared, &sharedBytes)
+                }
+
+                let width  = .integer(.dict(id, "Width"))
+                let height = .integer(.dict(id, "Height"))
+                decoded = #move try decodeJbig2Bitmap(input, width, height, globals)
+
+            case .Crypt:
+                continue
 
             default:
                 fail UnsupportedFormatError{"PDF stream filter is not supported"}
             }
+
+            owned.free()
+            owned[] = #move decoded
+            input   = owned.toSlice()
         }
 
-        return result
+        return input
     }
 
-    mtd applyPredictor(data: const [..] u8, parametersId: u32)->Array!{u8} fail
+    mtd applyPredictor(data: *Array!{u8}, parametersId: u32) fail
     {
         let predictor = .integer(.dict(parametersId, "Predictor"), 1)
         if predictor <= 1
         {
-            var result: #returntype = data
-            return result
+            return
         }
 
         let colors  = .integer(.dict(parametersId, "Colors"), 1)
@@ -1686,36 +1942,26 @@ impl PdfParser
             fail UnsupportedFormatError{"PDF predictor bit depth is not supported"}
         }
 
-        let sampleBits    = cast(u64, colors) * cast(u64, bits)
-        let bytesPerPixel = Math.max(1_u64, (sampleBits + 7) / 8)
-        let rowBytes      = (sampleBits * cast(u64, columns) + 7) / 8
+        let components = cast(u64, colors)
+        let width      = cast(u64, columns)
+        let depth      = cast(u64, bits)
+        if components > ((Swag.U64.Max - 7) / depth) / width
+        {
+            fail InvalidFormatError{"PDF predictor row dimensions are too large"}
+        }
 
+        let samples       = components * width
+        let rowBytes      = (samples * depth + 7) / 8
+        let bytesPerPixel = Math.max(1_u64, (components * depth + 7) / 8)
         if predictor == 2
         {
-            // The TIFF predictor accumulates per component, so a sample must be a whole
-            // number of bytes for the sum to stay inside one component.
-            if bits != 8 and bits != 16
-            {
-                fail UnsupportedFormatError{"PDF TIFF predictor bit depth is not supported"}
-            }
-
             if data.count % rowBytes
             {
                 fail InvalidFormatError{"PDF TIFF predictor rows are truncated"}
             }
 
-            var result: #returntype = data
-            let stride = cast(u64, colors) * cast(u64, (bits / 8))
-            for row in data.count / rowBytes
-            {
-                let base = row * rowBytes
-                for x in stride until rowBytes
-                {
-                    result[base + x] += #wrap result[base + x - stride]
-                }
-            }
-
-            return result
+            restoreTiffPredictor(data.toSlice(), rowBytes, components, samples, depth)
+            return
         }
 
         if predictor < 10 or predictor > 15
@@ -1729,13 +1975,29 @@ impl PdfParser
             fail InvalidFormatError{"PDF PNG predictor rows are truncated"}
         }
 
-        var result: #returntype
-        result.resize(data.count / encodedRow * rowBytes)
-        if not Pixel.Png.restorePredictorRows(data, result.toSlice(), rowBytes, bytesPerPixel)
+        if not data.count
+        {
+            return
+        }
+
+        let count = data.count / encodedRow * rowBytes
+
+        // Bound the spare inflate capacity retained during pixel conversion.
+        if data.capacity - count <= count / 2 and restorePdfUpInPlace(data, rowBytes)
+        {
+            return
+        }
+
+        var result: Array!{u8}
+        result.reserve(count)
+        let output = Swag.makeSlice(result.storage(), count)
+        if not Pixel.Png.restorePredictorRows(data.toSlice(), output, rowBytes, bytesPerPixel)
         {
             fail InvalidFormatError{"PDF PNG predictor has an invalid filter"}
         }
 
-        return result
+        result.count = count
+        data.free()
+        data[] = #move result
     }
 }

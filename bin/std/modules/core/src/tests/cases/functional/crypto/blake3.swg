@@ -81,8 +81,14 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
     assertBlake3(input1024.toSlice(), "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7")
     let input1025 = blake3Pattern(1025)
     assertBlake3(input1025.toSlice(), "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444")
+    let input2048 = blake3Pattern(2048)
+    assertBlake3(input2048.toSlice(), "e776b6028c7cd22a4d0ba182a8bf62205d2ef576467e838ed6f2529b85fba24a")
     let input2049 = blake3Pattern(2049)
     assertBlake3(input2049.toSlice(), "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030")
+    let input4096 = blake3Pattern(4096)
+    assertBlake3(input4096.toSlice(), "015094013f57a5277b59d8475c0501042c0b642e531b0a1c8f58d2163229e969")
+    let input8192 = blake3Pattern(8192)
+    assertBlake3(input8192.toSlice(), "aae792484c8efe4f19e2ca7d371d8c467ffb10748d8a5a1ae579948f718a2a63")
 }
 
 #test
@@ -226,9 +232,9 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
 
 #test
 {
-    // BLAKE3 C 1.8.7 extends the 8193-byte official input vector to two four-block root batches and a tail.
+    // BLAKE3 C 1.8.7 extends the 8193-byte official input vector to an eight-block batch, a four-block batch, and a tail.
     let input = blake3Pattern(8193)
-    var digest: [513] u8
+    var digest: [769] u8
     expect Hash.Blake3.compute(input.toSlice(), digest)
     assertBlake3Output(digest, [
         "bab6c09cb8ce8cf459261398d2e7aef35700bf488116ceb94a36d0f5f1b7bc3bb2282aa69be089359ea1154b9a9286c4a56af4de975a9aa4a5c497654914d279",
@@ -239,10 +245,14 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
         "9bfe4da395c3173b2a3f48fc9706dbaf9f478d8b2cecce4c3236c6e396a6835d9c12cb199d9316e4881e2a1e1bc8b0bc188996ba8fcf91350e3b81f602e9538a",
         "17689f1960420774a040a03f8cead51e9eb3f06915234c20eef02f6965bc31ef207b0aa6816b273afffa8c4594a0adc78c93336d78d90e73df372487ec0681ef",
         "ade0827736d71772386337da3f0e814b397c38ea7d624f628f4f1915396f2d8a62a9870b0eccccfd2aa8dbfc9f7dfef164c572cecefb5150f7a845ea4eb244a2",
-        "9e"])
+        "9e17a8308710f344ac95d683ebf371298eac26a08b80b4711792eb1b6d8512f30f5774ae08cdb3dd98d1b4ebc251bb82201a5212ed3fa8c25cc4f644c49ccd57",
+        "697b1f57de72cdfae41df9e49360d5f1dc7b7d1a6680ebc8d1eb4489cba9877d671ff4fe780f4027bb303c58f210b60edf2837ddf728b94f877e2ec5808319b6",
+        "d70b1567f3acd30e312210218cfebd7f878adb101b3d6657f7d6df6c7e3a3e36bb8cd4c2719c9cf9ffd0cca5094dce77f73408c9b4845eeffefed1fedbf375b6",
+        "c98c5db4636e79d3b41b429193264930ff5b6fe0e290bb1c3c139c723e3a85bc8bd77f2798fd4d226e91512c9f735f822f5bfd1d971b75ab1c864f0b42e8d5b3",
+        "2a"])
 
-    var storage: [515] u8
-    for length in [255_u64, 256, 257, 511, 512, 513]
+    var storage: [771] u8
+    for length in [255_u64, 256, 257, 511, 512, 513, 767, 768, 769]
     {
         storage[0] = 0xA5
         storage[length + 1] = 0x5A

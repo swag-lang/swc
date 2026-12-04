@@ -9,8 +9,7 @@
 // 'opPostCopy' adds 10 to the value so the assertions can tell which storage the hook
 // ran on: the binding must observe the increment, the source must not.
 //
-// The selected temporary arm is copied too; the abandoned temporary is not dropped
-// today (temporaries have no drop scope yet), which keeps the drop counts below.
+// The selected temporary arm is copied and then dropped in its producing branch.
 
 var DropCount:     u32 = 0
 var DropTrace:     s64 = 0
@@ -84,8 +83,7 @@ func makeTracked(v: s32)->Tracked
     Swag.require(DropTrace == 1101)
 }
 
-// Selecting the temporary arm copies it the same way; the untouched lvalue arm keeps
-// its resources.
+// The selected temporary is released after copying it; the untouched lvalue keeps its resources.
 #test
 {
     resetHooks()
@@ -99,11 +97,12 @@ func makeTracked(v: s32)->Tracked
             Swag.require(picked.value == 12)
             Swag.require(source.value == 1)
             Swag.require(PostCopyCount == 1)
+            Swag.require(DropCount == 1 and DropTrace == 2)
         }
-        Swag.require(DropCount == 1)
+        Swag.require(DropCount == 2 and DropTrace == 212)
     }
-    Swag.require(DropCount == 2)
-    Swag.require(DropTrace == 1201)
+    Swag.require(DropCount == 3)
+    Swag.require(DropTrace == 21201)
 }
 
 // Two lvalue arms: whichever wins is copied, the loser is not touched.
@@ -148,4 +147,23 @@ func makeTracked(v: s32)->Tracked
         Swag.require(DropTrace == 8)
     }
     Swag.require(DropCount == 2)
+}
+
+// Either call can produce the sole selected temporary. Its copy is dropped at scope exit.
+#test
+{
+    for flag in [false, true]
+    {
+        resetHooks()
+        g_pick = flag
+        let original = flag ? 3 : 4
+        scope
+        {
+            let picked = g_pick ? makeTracked(3) : makeTracked(4)
+            Swag.require(picked.value == original + 10)
+            Swag.require(PostCopyCount == 1)
+            Swag.require(DropCount == 1 and DropTrace == original)
+        }
+        Swag.require(DropCount == 2 and DropTrace == original * 101 + 10)
+    }
 }

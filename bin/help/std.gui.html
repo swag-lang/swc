@@ -59,7 +59,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">235</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">237</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Gui_Clipboard_ValueFormat">Clipboard.ValueFormat</a></li>
@@ -289,6 +289,8 @@
 <li><a href="#Gui_Pdf_Metadata">Pdf.Metadata</a></li>
 <li><a href="#Gui_Pdf_OutlineEntry">Pdf.OutlineEntry</a></li>
 <li><a href="#Gui_Pdf_Page">Pdf.Page</a></li>
+<li><a href="#Gui_Pdf_PageLabel">Pdf.PageLabel</a></li>
+<li><a href="#Gui_Pdf_PageLink">Pdf.PageLink</a></li>
 <li><a href="#Gui_Pdf_PathStrokeStyle">Pdf.PathStrokeStyle</a></li>
 <li><a href="#Gui_Pdf_Reader">Pdf.Reader</a></li>
 <li><a href="#Gui_Pdf_RenderOptions">Pdf.RenderOptions</a></li>
@@ -300,7 +302,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">116</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">119</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Gui_CommandStateEvent_Kind">CommandStateEvent.Kind</a></li>
@@ -408,7 +410,10 @@
 <li><a href="#Gui_OptionSheet_Placement">OptionSheet.Placement</a></li>
 <li><a href="#Gui_OptionSheet_RowKind">OptionSheet.RowKind</a></li>
 <li><a href="#Gui_PaintEvent_Kind">PaintEvent.Kind</a></li>
+<li><a href="#Gui_Pdf_CrossReferenceFormat">Pdf.CrossReferenceFormat</a></li>
 <li><a href="#Gui_Pdf_ItemKind">Pdf.ItemKind</a></li>
+<li><a href="#Gui_Pdf_LinkTargetKind">Pdf.LinkTargetKind</a></li>
+<li><a href="#Gui_Pdf_PageLabelStyle">Pdf.PageLabelStyle</a></li>
 <li><a href="#Gui_Pdf_StandardFont">Pdf.StandardFont</a></li>
 <li><a href="#Gui_Pdf_StrokeCap">Pdf.StrokeCap</a></li>
 <li><a href="#Gui_Pdf_StrokeJoin">Pdf.StrokeJoin</a></li>
@@ -451,7 +456,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">1537</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">1544</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Gui_AboutDlg_addSection">AboutDlg.addSection</a></li>
@@ -1026,6 +1031,7 @@
 <li><a href="#Gui_ImageView_setPaused">ImageView.setPaused</a></li>
 <li><a href="#Gui_ImageView_setZoom">ImageView.setZoom</a></li>
 <li><a href="#Gui_ImageView_takeImage">ImageView.takeImage</a></li>
+<li><a href="#Gui_ImageView_takeReplacementImage">ImageView.takeReplacementImage</a></li>
 <li><a href="#Gui_ImageView_updateImage">ImageView.updateImage</a></li>
 <li><a href="#Gui_ImageView_updateVideoFrame">ImageView.updateVideoFrame</a></li>
 <li><a href="#Gui_ImageView_zoomIn">ImageView.zoomIn</a></li>
@@ -1277,11 +1283,13 @@
 <li><a href="#Gui_OptionSheet_Page_addHeading">Page.addHeading</a></li>
 <li><a href="#Gui_Pdf_Page_addImage">Page.addImage</a></li>
 <li><a href="#Gui_OptionSheet_Page_addLink">Page.addLink</a></li>
+<li><a href="#Gui_Pdf_Page_addPageLink">Page.addPageLink</a></li>
 <li><a href="#Gui_Pdf_Page_addPath">Page.addPath</a></li>
 <li><a href="#Gui_OptionSheet_Page_addSegments">Page.addSegments</a></li>
 <li><a href="#Gui_OptionSheet_Page_addStepper">Page.addStepper</a></li>
 <li><a href="#Gui_Pdf_Page_addText">Page.addText</a></li>
 <li><a href="#Gui_OptionSheet_Page_addToggle">Page.addToggle</a></li>
+<li><a href="#Gui_Pdf_Page_addUriLink">Page.addUriLink</a></li>
 <li><a href="#Gui_Pdf_Page_clear">Page.clear</a></li>
 <li><a href="#Gui_Pdf_Page_create">Page.create</a></li>
 <li><a href="#Gui_OptionSheet_Page_isChoiceList">Page.isChoiceList</a></li>
@@ -1478,11 +1486,15 @@
 <li><a href="#Gui_Pdf_Reader_loadOutline">Reader.loadOutline</a></li>
 <li><a href="#Gui_Pdf_Reader_loadPage">Reader.loadPage</a></li>
 <li><a href="#Gui_Pdf_Reader_loadPageLabels">Reader.loadPageLabels</a></li>
+<li><a href="#Gui_Pdf_Reader_loadPageLinks">Reader.loadPageLinks</a></li>
 <li><a href="#Gui_Pdf_Reader_loadPageText">Reader.loadPageText</a></li>
+<li><a href="#Gui_Pdf_Reader_loadXmpPacket">Reader.loadXmpPacket</a></li>
 <li><a href="#Gui_Pdf_Reader_metadata">Reader.metadata</a></li>
 <li><a href="#Gui_Pdf_Reader_open">Reader.open</a></li>
 <li><a href="#Gui_Pdf_Reader_pageCount">Reader.pageCount</a></li>
 <li><a href="#Gui_Pdf_Reader_pageSize">Reader.pageSize</a></li>
+<li><a href="#Gui_Pdf_Reader_renderPage">Reader.renderPage</a></li>
+<li><a href="#Gui_Pdf_Reader_uriBase">Reader.uriBase</a></li>
 <li><a href="#Gui_Lens_Results_addSection">Results.addSection</a></li>
 <li><a href="#Gui_Lens_Results_entryCount">Results.entryCount</a></li>
 <li><a href="#Gui_RichEditCtrl_addMapping">RichEditCtrl.addMapping</a></li>
@@ -2907,6 +2919,10 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page">Pdf.Page</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stores one editable PDF page.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_PageLabel">Pdf.PageLabel</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gives an editable page its displayed label.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_PageLink">Pdf.PageLink</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A passive link annotation in displayed page coordinates, measured in PDF points.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_PathStrokeStyle">Pdf.PathStrokeStyle</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes the geometry of a PDF path stroke.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader">Pdf.Reader</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a mapped PDF snapshot and decodes its pages on demand.</p>
@@ -3139,7 +3155,13 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_PaintEvent_Kind">PaintEvent.Kind</a></td><td><p>Identifies the phase of window painting.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_CrossReferenceFormat">Pdf.CrossReferenceFormat</a></td><td><p>Selects how a saved PDF indexes its indirect objects.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_ItemKind">Pdf.ItemKind</a></td><td><p>Identifies one page item in paint order.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_LinkTargetKind">Pdf.LinkTargetKind</a></td><td><p>Identifies the target carried by a page link.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_PageLabelStyle">Pdf.PageLabelStyle</a></td><td><p>Selects how a PDF page label adds a number after its prefix.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_StandardFont">Pdf.StandardFont</a></td><td><p>One of the fourteen typefaces every PDF consumer provides without an embedded font file.</p>
 </td></tr>
@@ -4362,6 +4384,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_ImageView_takeImage">ImageView.takeImage</a></td><td><p>Takes an image's pixel storage and fits it to the viewport.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_ImageView_takeReplacementImage">ImageView.takeReplacementImage</a></td><td><p>Takes <span class="code-inline">image</span> as a new rendering of the current content, preserving the view as in</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_ImageView_updateImage">ImageView.updateImage</a></td><td><p>Updates a still image while reusing its renderer texture and viewing position.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_ImageView_updateVideoFrame">ImageView.updateVideoFrame</a></td><td><p>Displays a planar picture, which the renderer converts while it draws.</p>
@@ -4864,6 +4888,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_OptionSheet_Page_addLink">Page.addLink</a></td><td><p>Adds a row naming a setting and its current value, which opens the page <span class="code-inline">build</span> fills.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Page_addPageLink">Page.addPageLink</a></td><td><p>Appends a link from <span class="code-inline">bounds</span> to a position on a page of the same document.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page_addPath">Page.addPath</a></td><td><p>Appends one vector path.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_OptionSheet_Page_addSegments">Page.addSegments</a></td><td><p>Adds an exclusive choice whose labels appear side by side. <span class="code-inline">selected</span> is the zero-based</p>
@@ -4873,6 +4899,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <tr><td class="code-type"><a href="#Gui_Pdf_Page_addText">Page.addText</a></td><td><p>Appends one UTF-8 text run.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_OptionSheet_Page_addToggle">Page.addToggle</a></td><td><p>Adds an on/off setting and calls <span class="code-inline">toggle</span> with the requested state.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Page_addUriLink">Page.addUriLink</a></td><td><p>Appends a link for the given URI reference inside <span class="code-inline">bounds</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page_clear">Page.clear</a></td><td><p>Removes every page item while preserving the page dimensions.</p>
 </td></tr>
@@ -5266,7 +5294,11 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadPageLabels">Reader.loadPageLabels</a></td><td><p>Returns the label assigned to each page by the document.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadPageLinks">Reader.loadPageLinks</a></td><td><p>Returns the page's owned link annotations without decoding its content.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadPageText">Reader.loadPageText</a></td><td><p>Returns the text of the page at zero-based <span class="code-inline">index</span>, in reading order.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadXmpPacket">Reader.loadXmpPacket</a></td><td><p>Returns the catalog's owned XMP packet without decoding page contents.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_metadata">Reader.metadata</a></td><td><p>Returns the document's descriptive fields.</p>
 </td></tr>
@@ -5275,6 +5307,10 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_pageCount">Reader.pageCount</a></td><td><p>Returns the number of pages found in the page tree.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_pageSize">Reader.pageSize</a></td><td><p>Returns the size of the page at zero-based <span class="code-inline">index</span>, in PDF points, without decoding it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_renderPage">Reader.renderPage</a></td><td><p>Renders the page at zero-based <span class="code-inline">index</span> directly to an owned CPU image.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_uriBase">Reader.uriBase</a></td><td><p>Returns the owned base URI for relative link targets, or an empty string if none is set.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Lens_Results_addSection">Results.addSection</a></td><td><p>Appends a section labelled <span class="code-inline">label</span> and returns it, to be filled with rows.</p>
 </td></tr>
@@ -7216,6 +7252,10 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page">Pdf.Page</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stores one editable PDF page.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_PageLabel">Pdf.PageLabel</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gives an editable page its displayed label.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_PageLink">Pdf.PageLink</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A passive link annotation in displayed page coordinates, measured in PDF points.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_PathStrokeStyle">Pdf.PathStrokeStyle</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes the geometry of a PDF path stroke.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader">Pdf.Reader</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a mapped PDF snapshot and decodes its pages on demand.</p>
@@ -7228,7 +7268,13 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Gui_Pdf_CrossReferenceFormat">Pdf.CrossReferenceFormat</a></td><td><p>Selects how a saved PDF indexes its indirect objects.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_ItemKind">Pdf.ItemKind</a></td><td><p>Identifies one page item in paint order.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_LinkTargetKind">Pdf.LinkTargetKind</a></td><td><p>Identifies the target carried by a page link.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_PageLabelStyle">Pdf.PageLabelStyle</a></td><td><p>Selects how a PDF page label adds a number after its prefix.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_StandardFont">Pdf.StandardFont</a></td><td><p>One of the fourteen typefaces every PDF consumer provides without an embedded font file.</p>
 </td></tr>
@@ -10527,6 +10573,8 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <tr><td class="code-type"><a href="#Gui_ImageView_setZoom">setZoom</a></td><td><p>Sets an explicit image scale and leaves fitted mode.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_ImageView_takeImage">takeImage</a></td><td><p>Takes an image's pixel storage and fits it to the viewport.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_ImageView_takeReplacementImage">takeReplacementImage</a></td><td><p>Takes <span class="code-inline">image</span> as a new rendering of the current content, preserving the view as in</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_ImageView_updateImage">updateImage</a></td><td><p>Updates a still image while reusing its renderer texture and viewing position.</p>
 </td></tr>
@@ -17827,7 +17875,7 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_Pdf_Document" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.Document</span> <a class="api-item-permalink" href="#Gui_Pdf_Document" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L21">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_Pdf_Document" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.Document</span> <a class="api-item-permalink" href="#Gui_Pdf_Document" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L43">src</a></div>
 <p>Owns an editable PDF document.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Document</span></span></div>
 </section>
@@ -17837,10 +17885,22 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <tbody>
 <tr><td id="Gui_Pdf_Document_metadata" class="code-type">metadata</td><td class="code-type"><a href="#Gui_Pdf_Metadata">Gui.Pdf.Metadata</a></td><td><p>Descriptive document fields.</p>
 </td></tr>
+<tr><td id="Gui_Pdf_Document_outline" class="code-type">outline</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gui_Pdf_OutlineEntry">Gui.Pdf.OutlineEntry</a>}</td><td><p>Bookmarks in depth-first order with levels starting at one.</p>
+</td></tr>
 <tr><td id="Gui_Pdf_Document_pages" class="code-type">pages</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gui_Pdf_Page">Gui.Pdf.Page</a>}</td><td><p>Pages in display order.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_Document_uriBase" class="code-type">uriBase</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Optional base URI for relative link targets.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Document_xmpPacket">xmpPacket</a></td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{u8}</td><td><p>The catalog's optional XMP packet, including its original encoding and padding.</p>
 </td></tr>
 </tbody>
 </table>
+<h3 id="Gui_Pdf_Document_member-details">Field details</h3>
+<div class="api-member-details">
+<section class="api-member-detail"><h4 id="Gui_Pdf_Document_xmpPacket"><span class="api-member-name">xmpPacket</span><a class="api-member-permalink" href="#Gui_Pdf_Document_xmpPacket" aria-label="Permalink">#</a></h4>
+<p>The catalog's optional XMP packet, including its original encoding and padding. Encoding the document writes these bytes verbatim alongside the Info dictionary.</p>
+</section>
+</div>
 <h3 id="Gui_Pdf_Document_methods">Methods</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
@@ -17864,7 +17924,7 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_Pdf_Item" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.Item</span> <a class="api-item-permalink" href="#Gui_Pdf_Item" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L49">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_Pdf_Item" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.Item</span> <a class="api-item-permalink" href="#Gui_Pdf_Item" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L96">src</a></div>
 <p>Describes one page item in Pixel's top-left coordinate system.</p>
 <p>Use the matching <a href="#Gui_Pdf_Page_addText">Gui.Pdf.Page.addText</a>, <a href="#Gui_Pdf_Page_addPath">Gui.Pdf.Page.addPath</a>, or <a href="#Gui_Pdf_Page_addImage">Gui.Pdf.Page.addImage</a> operation to construct an item. Fields unrelated to <span class="code-inline">kind</span> retain their defaults. Decoded invisible text remains in the item sequence for search and selection, but contributes no painted marks.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Item</span></span></div>
@@ -17918,9 +17978,13 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <tbody>
 <tr><td id="Gui_Pdf_Metadata_author" class="code-type">author</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Person or organization that created the content.</p>
 </td></tr>
+<tr><td id="Gui_Pdf_Metadata_creationDate" class="code-type">creationDate</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Original creation date in PDF date syntax, when present.</p>
+</td></tr>
 <tr><td id="Gui_Pdf_Metadata_creator" class="code-type">creator</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Application that created the source content.</p>
 </td></tr>
 <tr><td id="Gui_Pdf_Metadata_keywords" class="code-type">keywords</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Search terms associated with the document.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_Metadata_modificationDate" class="code-type">modificationDate</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Stored modification date in PDF date syntax, when present.</p>
 </td></tr>
 <tr><td id="Gui_Pdf_Metadata_producer" class="code-type">producer</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Application that wrote the PDF representation.</p>
 </td></tr>
@@ -17931,7 +17995,7 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_Pdf_OutlineEntry" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.OutlineEntry</span> <a class="api-item-permalink" href="#Gui_Pdf_OutlineEntry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L16">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_Pdf_OutlineEntry" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.OutlineEntry</span> <a class="api-item-permalink" href="#Gui_Pdf_OutlineEntry" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/outline.swg#L6">src</a></div>
 <p>One document bookmark, in depth-first reading order.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">OutlineEntry</span></span></div>
 </section>
@@ -17939,9 +18003,11 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td id="Gui_Pdf_OutlineEntry_expanded" class="code-type">expanded</td><td class="code-type">bool</td><td><p>Whether descendants of this entry are initially shown.</p>
+</td></tr>
 <tr><td id="Gui_Pdf_OutlineEntry_level" class="code-type">level</td><td class="code-type">u32</td><td><p>Hierarchy depth, starting at one.</p>
 </td></tr>
-<tr><td id="Gui_Pdf_OutlineEntry_pageIndex" class="code-type">pageIndex</td><td class="code-type">u64</td><td><p>Zero-based destination page; Max denotes a group or an unresolved destination.</p>
+<tr><td id="Gui_Pdf_OutlineEntry_pageIndex" class="code-type">pageIndex</td><td class="code-type">u64</td><td><p>Zero-based destination page. Max denotes a group or an unresolved destination.</p>
 </td></tr>
 <tr><td id="Gui_Pdf_OutlineEntry_position" class="code-type">position</td><td class="code-type"><a href="std.core.html#Core_Math_Point">Core.Math.Point</a></td><td><p>Destination in displayed page points, from its top-left corner.</p>
 </td></tr>
@@ -17963,6 +18029,10 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </td></tr>
 <tr><td id="Gui_Pdf_Page_items" class="code-type">items</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gui_Pdf_Item">Gui.Pdf.Item</a>}</td><td><p>Page content in paint order.</p>
 </td></tr>
+<tr><td id="Gui_Pdf_Page_label" class="code-type">label</td><td class="code-type"><a href="#Gui_Pdf_PageLabel">Gui.Pdf.PageLabel</a></td><td><p>Label authored for this page or retained by Document loading.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_Page_links" class="code-type">links</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Gui_Pdf_PageLink">Gui.Pdf.PageLink</a>}</td><td><p>Passive link annotations in page order.</p>
+</td></tr>
 <tr><td id="Gui_Pdf_Page_width" class="code-type">width</td><td class="code-type">f32</td><td><p>Page width in PDF points.</p>
 </td></tr>
 </tbody>
@@ -17973,9 +18043,13 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <tbody>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page_addImage">addImage</a></td><td><p>Appends one raster image in the requested page rectangle.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Page_addPageLink">addPageLink</a></td><td><p>Appends a link from <span class="code-inline">bounds</span> to a position on a page of the same document.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page_addPath">addPath</a></td><td><p>Appends one vector path.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page_addText">addText</a></td><td><p>Appends one UTF-8 text run.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Page_addUriLink">addUriLink</a></td><td><p>Appends a link for the given URI reference inside <span class="code-inline">bounds</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Page_clear">clear</a></td><td><p>Removes every page item while preserving the page dimensions.</p>
 </td></tr>
@@ -18006,6 +18080,45 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Gui_Pdf_PageLabel" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.PageLabel</span> <a class="api-item-permalink" href="#Gui_Pdf_PageLabel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/labels.swg#L21">src</a></div>
+<p>Gives an editable page its displayed label.</p>
+<p>Selecting <a href="#Gui_Pdf_PageLabelStyle_Automatic">Gui.Pdf.PageLabelStyle.Automatic</a> uses the position of the page in its document. Explicit labels belong to the page and keep their prefix and number when its position changes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PageLabel</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gui_Pdf_PageLabel_number" class="code-type">number</td><td class="code-type">u64</td><td><p>Positive number for the selected style.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabel_prefix" class="code-type">prefix</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>UTF-8 text before any number.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabel_style" class="code-type">style</td><td class="code-type"><a href="#Gui_Pdf_PageLabelStyle">Gui.Pdf.PageLabelStyle</a></td><td><p>Numbering style.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Gui_Pdf_PageLink" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.PageLink</span> <a class="api-item-permalink" href="#Gui_Pdf_PageLink" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/link.swg#L15">src</a></div>
+<p>A passive link annotation in displayed page coordinates, measured in PDF points.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PageLink</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gui_Pdf_PageLink_bounds" class="code-type">bounds</td><td class="code-type"><a href="std.core.html#Core_Math_Rectangle">Core.Math.Rectangle</a></td><td><p>The rectangle that contains the link, from the page top-left.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLink_kind" class="code-type">kind</td><td class="code-type"><a href="#Gui_Pdf_LinkTargetKind">Gui.Pdf.LinkTargetKind</a></td><td><p>Which destination fields are populated.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLink_pageIndex" class="code-type">pageIndex</td><td class="code-type">u64</td><td><p>For Page targets, the zero-based destination page index.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLink_position" class="code-type">position</td><td class="code-type"><a href="std.core.html#Core_Math_Point">Core.Math.Point</a></td><td><p>For Page targets, the destination position from that page's top-left.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLink_uri" class="code-type">uri</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>For Uri targets, the owned URI reference. It can be relative to the document URI base.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Gui_Pdf_PathStrokeStyle" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.PathStrokeStyle</span> <a class="api-item-permalink" href="#Gui_Pdf_PathStrokeStyle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L31">src</a></div>
 <p>Describes the geometry of a PDF path stroke.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PathStrokeStyle</span></span></div>
@@ -18027,7 +18140,7 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Gui_Pdf_Reader" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.Reader</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L34">src</a></div>
+<div class="api-item api-item-struct"><span id="Gui_Pdf_Reader" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pdf.Reader</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L22">src</a></div>
 <p>Owns a mapped PDF snapshot and decodes its pages on demand.</p>
 <p>Opening indexes the object and page trees but does not decompress page content, images, or fonts. Each call to <a href="#Gui_Pdf_Reader_loadPage">Gui.Pdf.Reader.loadPage</a> returns an independent owned page; releasing that page releases its decoded resources without affecting this reader. Pages can share immutable image pixels while each page holds its own reference.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
@@ -18045,7 +18158,11 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadPageLabels">loadPageLabels</a></td><td><p>Returns the label assigned to each page by the document.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadPageLinks">loadPageLinks</a></td><td><p>Returns the page's owned link annotations without decoding its content.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadPageText">loadPageText</a></td><td><p>Returns the text of the page at zero-based <span class="code-inline">index</span>, in reading order.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_loadXmpPacket">loadXmpPacket</a></td><td><p>Returns the catalog's owned XMP packet without decoding page contents.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_metadata">metadata</a></td><td><p>Returns the document's descriptive fields.</p>
 </td></tr>
@@ -18054,6 +18171,10 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_pageCount">pageCount</a></td><td><p>Returns the number of pages found in the page tree.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_Reader_pageSize">pageSize</a></td><td><p>Returns the size of the page at zero-based <span class="code-inline">index</span>, in PDF points, without decoding it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_renderPage">renderPage</a></td><td><p>Renders the page at zero-based <span class="code-inline">index</span> directly to an owned CPU image.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_Reader_uriBase">uriBase</a></td><td><p>Returns the owned base URI for relative link targets, or an empty string if none is set.</p>
 </td></tr>
 </tbody>
 </table>
@@ -18074,6 +18195,8 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </td></tr>
 <tr><td id="Gui_Pdf_RenderOptions_maxPixels" class="code-type">maxPixels</td><td class="code-type">u64</td><td><p>Largest accepted output pixel count.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Pdf_RenderOptions_reduceJpeg2000Images">reduceJpeg2000Images</a></td><td class="code-type">bool</td><td><p><a href="#Gui_Pdf_Reader_renderPage">Gui.Pdf.Reader.renderPage</a> may decode suitable JPEG 2000 images at the smallest</p>
+</td></tr>
 <tr><td id="Gui_Pdf_RenderOptions_scale" class="code-type">scale</td><td class="code-type">f32</td><td><p>Output pixels per PDF point.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_RenderOptions_sourceRect">sourceRect</a></td><td class="code-type"><a href="std.core.html#Core_Math_Rectangle">Core.Math.Rectangle</a></td><td><p>Page region to rasterize, in PDF points from the page's top-left corner. An empty</p>
@@ -18082,6 +18205,9 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </table>
 <h3 id="Gui_Pdf_RenderOptions_member-details">Field details</h3>
 <div class="api-member-details">
+<section class="api-member-detail"><h4 id="Gui_Pdf_RenderOptions_reduceJpeg2000Images"><span class="api-member-name">reduceJpeg2000Images</span><a class="api-member-permalink" href="#Gui_Pdf_RenderOptions_reduceJpeg2000Images" aria-label="Permalink">#</a></h4>
+<p><a href="#Gui_Pdf_Reader_renderPage">Gui.Pdf.Reader.renderPage</a> may decode suitable JPEG 2000 images at the smallest native level that supplies the requested raster scale. The result can differ from sampling the full-resolution image. <a href="#Gui_Pdf_Page_render">Gui.Pdf.Page.render</a> uses its owned pixels.</p>
+</section>
 <section class="api-member-detail"><h4 id="Gui_Pdf_RenderOptions_sourceRect"><span class="api-member-name">sourceRect</span><a class="api-member-permalink" href="#Gui_Pdf_RenderOptions_sourceRect" aria-label="Permalink">#</a></h4>
 <p>Page region to rasterize, in PDF points from the page's top-left corner. An empty rectangle renders the complete page. A viewer zooming into one part of a page renders that part alone, so the cost of a deep zoom is the visible region, never the page.</p>
 </section>
@@ -20855,6 +20981,21 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Gui_Pdf_CrossReferenceFormat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Pdf.CrossReferenceFormat</span> <a class="api-item-permalink" href="#Gui_Pdf_CrossReferenceFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L23">src</a></div>
+<p>Selects how a saved PDF indexes its indirect objects.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">CrossReferenceFormat</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gui_Pdf_CrossReferenceFormat_ClassicTable" class="code-type">ClassicTable</td><td><p>Writes the classic textual cross-reference table.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_CrossReferenceFormat_Stream" class="code-type">Stream</td><td><p>Writes a compact binary cross-reference stream.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Gui_Pdf_ItemKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Pdf.ItemKind</span> <a class="api-item-permalink" href="#Gui_Pdf_ItemKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L7">src</a></div>
 <p>Identifies one page item in paint order.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">ItemKind</span></span></div>
@@ -20868,6 +21009,48 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <tr><td id="Gui_Pdf_ItemKind_Path" class="code-type">Path</td><td><p>One filled and/or stroked vector path.</p>
 </td></tr>
 <tr><td id="Gui_Pdf_ItemKind_Text" class="code-type">Text</td><td><p>A UTF-8 text run.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Gui_Pdf_LinkTargetKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Pdf.LinkTargetKind</span> <a class="api-item-permalink" href="#Gui_Pdf_LinkTargetKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/link.swg#L7">src</a></div>
+<p>Identifies the target carried by a page link.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">LinkTargetKind</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gui_Pdf_LinkTargetKind_Page" class="code-type">Page</td><td><p>A destination in this document.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_LinkTargetKind_Unsupported" class="code-type">Unsupported</td><td><p>The link has no usable URI or local page destination.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_LinkTargetKind_Uri" class="code-type">Uri</td><td><p>A URI reference.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Gui_Pdf_PageLabelStyle" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Pdf.PageLabelStyle</span> <a class="api-item-permalink" href="#Gui_Pdf_PageLabelStyle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/labels.swg#L6">src</a></div>
+<p>Selects how a PDF page label adds a number after its prefix.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">PageLabelStyle</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Gui_Pdf_PageLabelStyle_Automatic" class="code-type">Automatic</td><td><p>Uses the page's one-based position without a prefix.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabelStyle_Decimal" class="code-type">Decimal</td><td><p>Uses decimal digits.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabelStyle_LowercaseLetter" class="code-type">LowercaseLetter</td><td><p>Uses a through z, then aa through zz, and so on.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabelStyle_LowercaseRoman" class="code-type">LowercaseRoman</td><td><p>Uses lowercase Roman numerals.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabelStyle_PrefixOnly" class="code-type">PrefixOnly</td><td><p>Uses only the prefix, which may be empty.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabelStyle_UppercaseLetter" class="code-type">UppercaseLetter</td><td><p>Uses A through Z, then AA through ZZ, and so on.</p>
+</td></tr>
+<tr><td id="Gui_Pdf_PageLabelStyle_UppercaseRoman" class="code-type">UppercaseRoman</td><td><p>Uses uppercase Roman numerals.</p>
 </td></tr>
 </tbody>
 </table>
@@ -21228,12 +21411,12 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">Voltage</span>: <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span> = <span class="SNum">0xFFF7F900</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gui_ImageView_MaxZoom" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ImageView.MaxZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_MaxZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L437">src</a></div>
+<div class="api-item api-item-const"><span id="Gui_ImageView_MaxZoom" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ImageView.MaxZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_MaxZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L438">src</a></div>
 <p>Largest supported scale.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MaxZoom</span> = <span class="SNum">64.0_</span><span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Gui_ImageView_MinZoom" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ImageView.MinZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_MinZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L436">src</a></div>
+<div class="api-item api-item-const"><span id="Gui_ImageView_MinZoom" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ImageView.MinZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_MinZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L437">src</a></div>
 <p>Smallest supported scale.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MinZoom</span> = <span class="SNum">0.02_</span><span class="STpe">f32</span></span></div>
 </section>
@@ -22483,48 +22666,55 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">splitPane</span>(targetPaneId: <span class="SCst"><a href="#Gui_WndId">WndId</a></span>, id: <span class="SCst"><a href="#Gui_WndId">WndId</a></span>, title: <span class="STpe">string</span>, view: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, orientation: <span class="SCst"><a href="#Gui_DockSplitOrientation">DockSplitOrientation</a></span>, after = <span class="SKwd">true</span>, splitSize: <span class="STpe">f32</span> = <span class="SNum">0</span>, minimumSize: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span> = {})</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_addPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.addPage</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_addPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L65">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_addPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.addPage</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_addPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L106">src</a></div>
 <p>Appends a page and transfers its owned content into the document.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addPage</span>(page: <span class="SItr">#move</span> <span class="SCst"><a href="#Gui_Pdf_Page">Page</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.create</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L33">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.create</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L61">src</a></div>
 <p>Creates an empty PDF document.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>()-&gt;<span class="SCst"><a href="#Gui_Pdf_Document">Document</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.decode</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L40">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.decode</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L70">src</a></div>
 <p>Decodes one complete PDF byte buffer.</p>
-<p>The document copies all content it retains. The input may be released after this function returns. Eligible image and font streams are retained for saving. Encryption and embedded executable content are unsupported. Embedded actions are ignored.</p>
+<p>The document copies all content it retains. The input may be released after this function returns. Eligible image and font streams and explicit page labels are retained for saving. The document retains URI and local page link targets as data. Encryption and embedded executable content are unsupported.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Gui_Pdf_Document">Document</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_editPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.editPage</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_editPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L85">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_editPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.editPage</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_editPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L146">src</a></div>
 <p>Returns a mutable borrowed page for editing.</p>
 <p>The pointer remains valid until a page is added to or removed from the document.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">editPage</span>(index: <span class="STpe">u64</span>)-&gt;*<span class="SCst"><a href="#Gui_Pdf_Page">Page</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.encode</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L98">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.encode</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L161">src</a></div>
 <p>Encodes the complete document as PDF 1.7 bytes.</p>
+<p>Bookmark levels describe a depth-first outline starting at one. A destination may be omitted.</p>
 <p>The writer emits a deterministic classic cross-reference table and Flate compressed content and image streams. It preserves eligible image and font streams in their source format. Text uses the standard PDF faces and Windows-1252. For decoded runs outside that encoding, the writer can preserve an embedded horizontal CID TrueType font and its character map. Other unsupported text fails.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">encode</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+<p>Encodes the complete document as PDF 1.7 bytes with the selected cross-reference format.</p>
+<p>The stream format reduces the index size for documents with many objects.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">encode</span>(format: <span class="SCst"><a href="#Gui_Pdf_CrossReferenceFormat">CrossReferenceFormat</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.load</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L49">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.load</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L80">src</a></div>
 <p>Loads and decodes every page of a PDF file.</p>
-<p>Eligible image and font streams are retained for saving. Use <a href="#Gui_Pdf_Reader_open">Gui.Pdf.Reader.open</a> when pages should be decoded on demand.</p>
+<p>Eligible image and font streams, explicit page labels, and supported link targets are retained for saving. Use <a href="#Gui_Pdf_Reader_open">Gui.Pdf.Reader.open</a> when pages should be decoded on demand.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Gui_Pdf_Document">Document</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_removePage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.removePage</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_removePage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L76">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_removePage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.removePage</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_removePage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L120">src</a></div>
 <p>Removes the page at <span class="code-inline">index</span> and preserves the order of the remaining pages.</p>
+<p>Links to the removed page are removed. A bookmark to the removed page keeps its title and children. Links and bookmarks to later pages follow their destinations.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">removePage</span>(index: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Document_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.save</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L104">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Document_save" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.save</span> <a class="api-item-permalink" href="#Gui_Pdf_Document_save" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/document.swg#L175">src</a></div>
 <p>Encodes and writes the complete document to <span class="code-inline">fileName</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">save</span>(fileName: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
+<p>Encodes and writes the complete document to <span class="code-inline">fileName</span> with the selected cross-reference format.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">save</span>(fileName: <span class="STpe">string</span>, format: <span class="SCst"><a href="#Gui_Pdf_CrossReferenceFormat">CrossReferenceFormat</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_DragContent_data" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DragContent.data</span> <a class="api-item-permalink" href="#Gui_DragContent_data" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/dragdrop.swg#L68">src</a></div>
@@ -24294,40 +24484,40 @@ view.<span class="SFct">setDocumentStyle</span>(style)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTexture</span>(texture: <span class="SCst"><a href="std.pixel.html#Pixel_Texture">Texture</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_actualSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.actualSize</span> <a class="api-item-permalink" href="#Gui_ImageView_actualSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L978">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_actualSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.actualSize</span> <a class="api-item-permalink" href="#Gui_ImageView_actualSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1008">src</a></div>
 <p>Displays one image pixel per logical unit and recentres it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">actualSize</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_canZoomIn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.canZoomIn</span> <a class="api-item-permalink" href="#Gui_ImageView_canZoomIn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L944">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_canZoomIn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.canZoomIn</span> <a class="api-item-permalink" href="#Gui_ImageView_canZoomIn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L974">src</a></div>
 <p>Reports whether <a href="#Gui_ImageView_zoomIn">Gui.ImageView.zoomIn</a> would enlarge the image: it is shown below <a href="#Gui_ImageView_MaxZoom">Gui.ImageView.MaxZoom</a>.</p>
 <p>A host disables its zoom-in command when this is false. A small image fitted to a large viewport can already show past the limit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">canZoomIn</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_canZoomOut" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.canZoomOut</span> <a class="api-item-permalink" href="#Gui_ImageView_canZoomOut" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L951">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_canZoomOut" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.canZoomOut</span> <a class="api-item-permalink" href="#Gui_ImageView_canZoomOut" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L981">src</a></div>
 <p>Reports whether <a href="#Gui_ImageView_zoomOut">Gui.ImageView.zoomOut</a> would shrink the image: it is shown above <a href="#Gui_ImageView_MinZoom">Gui.ImageView.MinZoom</a>.</p>
 <p>A host disables its zoom-out command when this is false. A large image fitted to a small viewport can already show below the limit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">canZoomOut</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.clear</span> <a class="api-item-permalink" href="#Gui_ImageView_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L450">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.clear</span> <a class="api-item-permalink" href="#Gui_ImageView_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L451">src</a></div>
 <p>Releases renderer-owned content and restores an empty fitted view.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.create</span> <a class="api-item-permalink" href="#Gui_ImageView_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L441">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.create</span> <a class="api-item-permalink" href="#Gui_ImageView_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L442">src</a></div>
 <p>Creates an empty image viewer.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">create</span>(parent: *<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span>, position: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span> = {}, id: <span class="SCst"><a href="#Gui_WndId">WndId</a></span>? = <span class="SKwd">null</span>)-&gt;*<span class="SCst"><a href="#Gui_ImageView">ImageView</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_effectiveZoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.effectiveZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_effectiveZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L891">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_effectiveZoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.effectiveZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_effectiveZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L921">src</a></div>
 <p>Returns the scale currently used to paint the image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">effectiveZoom</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_exchangeImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.exchangeImage</span> <a class="api-item-permalink" href="#Gui_ImageView_exchangeImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L758">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_exchangeImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.exchangeImage</span> <a class="api-item-permalink" href="#Gui_ImageView_exchangeImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L761">src</a></div>
 <p>Displays <span class="code-inline">image</span> by exchanging pixel storage with the view instead of copying it.</p>
 <p>A source that produces a new picture many times a second — a decoded video stream, a camera, a live render — otherwise pays a full copy of every picture on the very thread that has to present it, and at high resolutions that copy is the same order of magnitude as the upload it feeds. Here the view takes the pixels of <span class="code-inline">image</span> and leaves its own in their place, so the caller keeps a buffer of exactly the right shape to produce the next picture into and nothing is copied.</p>
 <p><span class="code-inline">image</span> must carry the geometry and pixel format the view is already showing. Anything else behaves like <a href="#Gui_ImageView_setImage">Gui.ImageView.setImage</a>, which copies and refits.</p>
@@ -24336,63 +24526,63 @@ view.<span class="SFct">exchangeImage</span>(&amp;frame)     <span class="SCmt">
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">exchangeImage</span>(image: *<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_exchangeMovie" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.exchangeMovie</span> <a class="api-item-permalink" href="#Gui_ImageView_exchangeMovie" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L857">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_exchangeMovie" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.exchangeMovie</span> <a class="api-item-permalink" href="#Gui_ImageView_exchangeMovie" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L887">src</a></div>
 <p>Displays a prepared movie by exchanging its owned decoding state with the view.</p>
 <p>This is the publication counterpart to loading or decoding a <a href="#Gui_Movie">Gui.Movie</a> outside the GUI thread. On return, <span class="code-inline">movie</span> owns the content that previously belonged to the view, or an empty movie when the view had none. An invalid movie clears the view. Returns false and preserves both values when the renderer cannot allocate the first frame.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">exchangeMovie</span>(movie: *<span class="SCst"><a href="#Gui_Movie">Movie</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_fittedZoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.fittedZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_fittedZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L905">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_fittedZoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.fittedZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_fittedZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L935">src</a></div>
 <p>Returns the scale that fits the current content into the padded viewport.</p>
 <p>The scale uses the content's display dimensions and orientation. Returns one before content or a viewport is available.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">fittedZoom</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_loadGif" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.loadGif</span> <a class="api-item-permalink" href="#Gui_ImageView_loadGif" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L834">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_loadGif" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.loadGif</span> <a class="api-item-permalink" href="#Gui_ImageView_loadGif" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L864">src</a></div>
 <p>Loads an animated GIF and fits its first frame to the viewport.</p>
 <p>Existing content remains unchanged when decoding fails.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadGif</span>(fileName: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_loadMovie" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.loadMovie</span> <a class="api-item-permalink" href="#Gui_ImageView_loadMovie" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L840">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_loadMovie" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.loadMovie</span> <a class="api-item-permalink" href="#Gui_ImageView_loadMovie" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L870">src</a></div>
 <p>Loads a registered image set and fits its representative image to the viewport, preserving content on failure.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadMovie</span>(fileName: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_mirrorHorizontally" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.mirrorHorizontally</span> <a class="api-item-permalink" href="#Gui_ImageView_mirrorHorizontally" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1007">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_mirrorHorizontally" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.mirrorHorizontally</span> <a class="api-item-permalink" href="#Gui_ImageView_mirrorHorizontally" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1037">src</a></div>
 <p>Reflects the displayed content across the viewport's vertical axis.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">mirrorHorizontally</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_mirrorVertically" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.mirrorVertically</span> <a class="api-item-permalink" href="#Gui_ImageView_mirrorVertically" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1018">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_mirrorVertically" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.mirrorVertically</span> <a class="api-item-permalink" href="#Gui_ImageView_mirrorVertically" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1048">src</a></div>
 <p>Reflects the displayed content across the viewport's horizontal axis.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">mirrorVertically</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_picture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.picture</span> <a class="api-item-permalink" href="#Gui_ImageView_picture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L537">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_picture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.picture</span> <a class="api-item-permalink" href="#Gui_ImageView_picture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L538">src</a></div>
 <p>Returns the decoded bitmap shown by the view, before rotation, mirroring, and zoom.</p>
 <p>This is the still image or current movie frame. Returns null for a vector drawing or an empty view.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">picture</span>()-&gt;<span class="SKwd">const</span> *<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_pixelAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.pixelAt</span> <a class="api-item-permalink" href="#Gui_ImageView_pixelAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L554">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_pixelAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.pixelAt</span> <a class="api-item-permalink" href="#Gui_ImageView_pixelAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L555">src</a></div>
 <p>Returns the pixel of the content drawn under <span class="code-inline">local</span>, a point in the view's own coordinates, through the zoom, the pan, the rotation and the mirror the view shows.</p>
 <p>The coordinates count the content's own pixels from its top-left corner, before any view transform: the samples of a bitmap, or the units of a drawing. <span class="code-inline">inside</span> is false where the point falls beside the content or the view holds none.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pixelAt</span>(local: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)-&gt;{ x: <span class="STpe">s32</span>, y: <span class="STpe">s32</span>, inside: <span class="STpe">bool</span> }</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_presentationTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.presentationTexture</span> <a class="api-item-permalink" href="#Gui_ImageView_presentationTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L516">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_presentationTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.presentationTexture</span> <a class="api-item-permalink" href="#Gui_ImageView_presentationTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L517">src</a></div>
 <p>Borrows the renderer texture of the picture currently presented.</p>
 <p>The view may replace the resource on its next update. Use the returned texture immediately with the same renderer. Empty views and vector drawings return an invalid texture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">presentationTexture</span>()-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Texture">Texture</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_rasterizeDrawing" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.rasterizeDrawing</span> <a class="api-item-permalink" href="#Gui_ImageView_rasterizeDrawing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L520">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_rasterizeDrawing" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.rasterizeDrawing</span> <a class="api-item-permalink" href="#Gui_ImageView_rasterizeDrawing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L521">src</a></div>
 <p>Returns a bitmap of the displayed vector drawing with its longer side at most <span class="code-inline">maxSide</span>. The caller owns the pixels. Returns an empty image when no drawing is displayed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">rasterizeDrawing</span>(maxSide: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_replaceImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.replaceImage</span> <a class="api-item-permalink" href="#Gui_ImageView_replaceImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L799">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_replaceImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.replaceImage</span> <a class="api-item-permalink" href="#Gui_ImageView_replaceImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L802">src</a></div>
 <p>Replaces the image with another rendering of the same content, keeping the view.</p>
 <p>A viewer whose content is scalable — a document page, a drawing — does not zoom by magnifying pixels: it rasterizes again at the resolution it is now being shown at, so the result stays as sharp as the display allows. What it must not do is lose the reader's place while doing so. <span class="code-inline">scaleRatio</span> is how much larger the new image is than the one it replaces, which is what lets the zoom follow the content instead of the pixel count and leaves the visible region exactly where it was.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> sharper = <span class="SFct">renderPage</span>(pageIndex, newScale)
@@ -24400,75 +24590,80 @@ view.<span class="SFct">replaceImage</span>(sharper, newScale / oldScale)</span>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">replaceImage</span>(image: <span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>, scaleRatio: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_resetTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.resetTransform</span> <a class="api-item-permalink" href="#Gui_ImageView_resetTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1029">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_resetTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.resetTransform</span> <a class="api-item-permalink" href="#Gui_ImageView_resetTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1059">src</a></div>
 <p>Removes every temporary rotation and reflection without changing zoom.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">resetTransform</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_rotateClockwise" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.rotateClockwise</span> <a class="api-item-permalink" href="#Gui_ImageView_rotateClockwise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L985">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_rotateClockwise" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.rotateClockwise</span> <a class="api-item-permalink" href="#Gui_ImageView_rotateClockwise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1015">src</a></div>
 <p>Rotates the displayed content clockwise without changing its source pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rotateClockwise</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_rotateCounterClockwise" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.rotateCounterClockwise</span> <a class="api-item-permalink" href="#Gui_ImageView_rotateCounterClockwise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L996">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_rotateCounterClockwise" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.rotateCounterClockwise</span> <a class="api-item-permalink" href="#Gui_ImageView_rotateCounterClockwise" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1026">src</a></div>
 <p>Rotates the displayed content counter-clockwise without changing its source pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rotateCounterClockwise</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_setDisplaySize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setDisplaySize</span> <a class="api-item-permalink" href="#Gui_ImageView_setDisplaySize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L675">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_setDisplaySize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setDisplaySize</span> <a class="api-item-permalink" href="#Gui_ImageView_setDisplaySize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L676">src</a></div>
 <p>States the size the content is shown at, whatever size it is stored in.</p>
 <p>A picture mastered for a television standard stores samples that are not square: 720 by 576 samples shown across sixteen units by nine. Pass that shown size here and the view lays out and draws the picture with it; pass zero to go back to the content's own size. The texture is untouched, so nothing is resampled twice.</p>
 <div class="code-block"><span class="SCde">view.<span class="SFct">setDisplaySize</span>(reader.<span class="SFct">displayWidth</span>(), reader.<span class="SFct">displayHeight</span>())</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setDisplaySize</span>(width, height: <span class="STpe">s32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_setDrawing" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setDrawing</span> <a class="api-item-permalink" href="#Gui_ImageView_setDrawing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L482">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_setDrawing" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setDrawing</span> <a class="api-item-permalink" href="#Gui_ImageView_setDrawing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L483">src</a></div>
 <p>Displays a vector document and fits it to the viewport.</p>
 <p>The view takes ownership of <span class="code-inline">drawing</span> and paints its contours at the scale it is showing them at, so zooming stays sharp and costs a repaint instead of a new rasterization. Zoom, pan, fit, rotation, and mirroring behave as they do for a picture; the document's view box is the size they work from.</p>
 <div class="code-block"><span class="SCde">view.<span class="SFct">setDrawing</span>(<span class="SKwd">try</span> <span class="SCst"><a href="std.pixel.html#namespace_Pixel_Svg">Svg</a></span>.<span class="SCst"><a href="std.pixel.html#Pixel_Svg_Drawing">Drawing</a></span>.<span class="SFct">parse</span>(source))</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setDrawing</span>(drawing: <span class="SCst"><a href="std.pixel.html#namespace_Pixel_Svg">Svg</a></span>.<span class="SCst"><a href="std.pixel.html#Pixel_Svg_Drawing">Drawing</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_setFrameIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setFrameIndex</span> <a class="api-item-permalink" href="#Gui_ImageView_setFrameIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1047">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_setFrameIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setFrameIndex</span> <a class="api-item-permalink" href="#Gui_ImageView_setFrameIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1077">src</a></div>
 <p>Selects one image, clamped to the available frame range.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setFrameIndex</span>(index: <span class="STpe">s32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_setImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setImage</span> <a class="api-item-permalink" href="#Gui_ImageView_setImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L492">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_setImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setImage</span> <a class="api-item-permalink" href="#Gui_ImageView_setImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L493">src</a></div>
 <p>Displays an owned copy of <span class="code-inline">image</span> and fits it to the viewport.</p>
 <p>Keeps the current image when the renderer cannot allocate a texture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setImage</span>(image: <span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_setPanOffset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setPanOffset</span> <a class="api-item-permalink" href="#Gui_ImageView_setPanOffset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L965">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_setPanOffset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setPanOffset</span> <a class="api-item-permalink" href="#Gui_ImageView_setPanOffset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L995">src</a></div>
 <p>Sets the image-centre offset from the viewport centre in logical units, without changing zoom.</p>
 <p>Like pointer panning, the offset is not clamped to the image bounds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPanOffset</span>(offset: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_setPaused" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setPaused</span> <a class="api-item-permalink" href="#Gui_ImageView_setPaused" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1040">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_setPaused" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setPaused</span> <a class="api-item-permalink" href="#Gui_ImageView_setPaused" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L1070">src</a></div>
 <p>Pauses or resumes image-set playback.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPaused</span>(paused: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_setZoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_setZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L918">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_setZoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.setZoom</span> <a class="api-item-permalink" href="#Gui_ImageView_setZoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L948">src</a></div>
 <p>Sets an explicit image scale and leaves fitted mode.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setZoom</span>(value: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_takeImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.takeImage</span> <a class="api-item-permalink" href="#Gui_ImageView_takeImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L612">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_takeImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.takeImage</span> <a class="api-item-permalink" href="#Gui_ImageView_takeImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L613">src</a></div>
 <p>Takes an image's pixel storage and fits it to the viewport.</p>
 <p><span class="code-inline">image</span> is left empty after a successful upload; on GPU allocation failure both values stay unchanged. Use this after a one-shot decode when the caller has no reason to retain a second pixel buffer; use <a href="#Gui_ImageView_setImage">Gui.ImageView.setImage</a> when the caller keeps its own independent image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">takeImage</span>(image: *<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_updateImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.updateImage</span> <a class="api-item-permalink" href="#Gui_ImageView_updateImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L637">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_takeReplacementImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.takeReplacementImage</span> <a class="api-item-permalink" href="#Gui_ImageView_takeReplacementImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L825">src</a></div>
+<p>Takes <span class="code-inline">image</span> as a new rendering of the current content, preserving the view as in <a href="#Gui_ImageView_replaceImage">Gui.ImageView.replaceImage</a>. The caller keeps its image if the texture allocation fails.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">takeReplacementImage</span>(image: *<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>, scaleRatio: <span class="STpe">f32</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_ImageView_updateImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.updateImage</span> <a class="api-item-permalink" href="#Gui_ImageView_updateImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L638">src</a></div>
 <p>Updates a still image while reusing its renderer texture and viewing position.</p>
 <p><span class="code-inline">image</span> is borrowed for the call and its pixels are copied. When its dimensions or pixel format differ from the current still image, this behaves like <a href="#Gui_ImageView_setImage">Gui.ImageView.setImage</a> and fits the replacement to the viewport. An animated image is replaced by a still one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">updateImage</span>(image: <span class="SKwd">const</span> *<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_updateVideoFrame" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.updateVideoFrame</span> <a class="api-item-permalink" href="#Gui_ImageView_updateVideoFrame" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L704">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_updateVideoFrame" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.updateVideoFrame</span> <a class="api-item-permalink" href="#Gui_ImageView_updateVideoFrame" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L705">src</a></div>
 <p>Displays a planar picture, which the renderer converts while it draws.</p>
 <p>This is what a video stream should reach the screen through. Converting a picture to packed RGB costs more processor time at high resolutions than decoding it did, and none of it is needed: the renderer holds the planes the decoder produced and converts them where it samples. The view never owns the picture, so <span class="code-inline">view</span> is borrowed for the call alone.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">try</span> reader.<span class="SFct">decodeFramePlanesInto</span>(&amp;picture, index)
@@ -24477,19 +24672,19 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">updateVideoFrame</span>(view: <span class="SKwd">const</span> *<span class="SCst"><a href="std.pixel.html#Pixel_YuvPlanarView">YuvPlanarView</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_zoomIn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.zoomIn</span> <a class="api-item-permalink" href="#Gui_ImageView_zoomIn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L926">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_zoomIn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.zoomIn</span> <a class="api-item-permalink" href="#Gui_ImageView_zoomIn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L956">src</a></div>
 <p>Increases the current image scale by one viewer step, up to <a href="#Gui_ImageView_MaxZoom">Gui.ImageView.MaxZoom</a>.</p>
 <p>Nothing changes while <a href="#Gui_ImageView_canZoomIn">Gui.ImageView.canZoomIn</a> is false.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">zoomIn</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_zoomOut" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.zoomOut</span> <a class="api-item-permalink" href="#Gui_ImageView_zoomOut" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L934">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_zoomOut" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.zoomOut</span> <a class="api-item-permalink" href="#Gui_ImageView_zoomOut" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L964">src</a></div>
 <p>Decreases the current image scale by one viewer step, down to <a href="#Gui_ImageView_MinZoom">Gui.ImageView.MinZoom</a>.</p>
 <p>Nothing changes while <a href="#Gui_ImageView_canZoomOut">Gui.ImageView.canZoomOut</a> is false.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">zoomOut</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ImageView_zoomToFit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.zoomToFit</span> <a class="api-item-permalink" href="#Gui_ImageView_zoomToFit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L954">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ImageView_zoomToFit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageView.zoomToFit</span> <a class="api-item-permalink" href="#Gui_ImageView_zoomToFit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/imageview.swg#L984">src</a></div>
 <p>Fits the complete image inside the viewport and recentres it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">zoomToFit</span>()</span></div>
 </section>
@@ -24818,65 +25013,65 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setupTheme</span>(ed: *<span class="SCst"><a href="#Gui_RichEditCtrl">RichEditCtrl</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_imageValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.imageValue</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_imageValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L323">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_imageValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.imageValue</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_imageValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L429">src</a></div>
 <p>Returns a borrowed image for an image item, or null for another kind.</p>
 <p>The pointer remains valid until the owning page or its item array is mutated.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">imageValue</span>()-&gt;<span class="SKwd">const</span> *<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemClip" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemClip</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemClip" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L289">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemClip" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemClip</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemClip" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L382">src</a></div>
 <p>Returns the page-space region this item is confined to; <span class="code-inline">clipped</span> is false, and <span class="code-inline">rect</span> the whole page, without a clip.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">itemClip</span>()-&gt;{ rect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>, clipped: <span class="STpe">bool</span> }</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemFillColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemFillColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemFillColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L292">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemFillColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemFillColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemFillColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L385">src</a></div>
 <p>Returns the fill color of text and filled paths.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">itemFillColor</span>()-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemStrokeColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemStrokeColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemStrokeColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L295">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemStrokeColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemStrokeColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemStrokeColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L388">src</a></div>
 <p>Returns the stroke color of a stroked path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">itemStrokeColor</span>()-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemTransform</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L286">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_itemTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.itemTransform</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_itemTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L379">src</a></div>
 <p>Returns the transform applied when this item is rendered.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">itemTransform</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Transform2">Transform2</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathStrokeStyle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathStrokeStyle</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathStrokeStyle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L313">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathStrokeStyle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathStrokeStyle</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathStrokeStyle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L406">src</a></div>
 <p>Returns the stroke geometry of a path item, or the default solid style for another kind.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pathStrokeStyle</span>()-&gt;<span class="SCst"><a href="#Gui_Pdf_PathStrokeStyle">PathStrokeStyle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathStrokeWidth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathStrokeWidth</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathStrokeWidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L307">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathStrokeWidth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathStrokeWidth</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathStrokeWidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L400">src</a></div>
 <p>Returns the stroke width in PDF points, or zero for a hairline or an item with no stroke.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pathStrokeWidth</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathUsesEvenOddFill" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathUsesEvenOddFill</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathUsesEvenOddFill" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L310">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathUsesEvenOddFill" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathUsesEvenOddFill</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathUsesEvenOddFill" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L403">src</a></div>
 <p>Returns whether a filled path uses the alternating rule rather than the winding count.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pathUsesEvenOddFill</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathValue</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L318">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_pathValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.pathValue</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_pathValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L411">src</a></div>
 <p>Returns a borrowed path list for a path item, or null for another kind.</p>
 <p>The pointer remains valid until the owning page or its item array is mutated.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pathValue</span>()-&gt;<span class="SKwd">const</span> *<span class="SCst"><a href="std.pixel.html#Pixel_LinePathList">LinePathList</a></span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_textFont" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.textFont</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_textFont" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L304">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_textFont" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.textFont</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_textFont" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L397">src</a></div>
 <p>Returns the standard face this text is written with.</p>
 <p>A decoded page reports the standard face closest to the font the file names, which is the face the writer would use again.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">textFont</span>()-&gt;<span class="SCst"><a href="#Gui_Pdf_StandardFont">StandardFont</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_textSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.textSize</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_textSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L298">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_textSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.textSize</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_textSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L391">src</a></div>
 <p>Returns the text size in PDF points, or zero for another kind.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">textSize</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Item_textValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.textValue</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_textValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L283">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Item_textValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Item.textValue</span> <a class="api-item-permalink" href="#Gui_Pdf_Item_textValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/item.swg#L376">src</a></div>
 <p>Returns the text carried by a text item, or an empty string for another kind.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">textValue</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
@@ -25878,7 +26073,7 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addHeading</span>(label: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addImage</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L152">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addImage</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L167">src</a></div>
 <p>Appends one raster image in the requested page rectangle.</p>
 <p>The image pixels are copied. <span class="code-inline">width</span> and <span class="code-inline">height</span> are expressed in PDF points and must be positive.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addImage</span>(image: <span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>, x, y, width, height: <span class="STpe">f32</span>)</span></div>
@@ -25890,7 +26085,13 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addLink</span>(label: <span class="STpe">string</span>, value: <span class="STpe">string</span>, build: <span class="SCst"><a href="#Gui_OptionSheet_Builder">Builder</a></span>, icon: <span class="SCst"><a href="#Gui_Icon">Icon</a></span> = {}, disabled = <span class="SKwd">false</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addPath</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L129">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addPageLink" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addPageLink</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addPageLink" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L200">src</a></div>
+<p>Appends a link from <span class="code-inline">bounds</span> to a position on a page of the same document.</p>
+<p><span class="code-inline">pageIndex</span> starts at zero and <span class="code-inline">position</span> is measured from that page's top-left. The destination index must be valid when the document is saved.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addPageLink</span>(bounds: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>, pageIndex: <span class="STpe">u64</span>, position: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span> = {})</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addPath</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L144">src</a></div>
 <p>Appends one vector path.</p>
 <p><span class="code-inline">fill</span> and <span class="code-inline">stroke</span> independently select the two paint operations. At least one must be enabled. <span class="code-inline">strokeStyle</span> selects the cap, join, miter, and dash geometry when stroking. Path coordinates and dash data are copied into the page.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addPath</span>(path: <span class="SCst"><a href="std.pixel.html#Pixel_LinePathList">LinePathList</a></span>, fill = <span class="SKwd">true</span>, fillColor = <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>.<span class="SFct"><a href="std.pixel.html#Pixel_Color_fromArgb">fromArgb</a></span>(<span class="SCst"><a href="std.pixel.html#Pixel_Argb">Argb</a></span>.<span class="SCst">Black</span>), stroke = <span class="SKwd">false</span>, strokeColor = <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>.<span class="SFct"><a href="std.pixel.html#Pixel_Color_fromArgb">fromArgb</a></span>(<span class="SCst"><a href="std.pixel.html#Pixel_Argb">Argb</a></span>.<span class="SCst">Black</span>), strokeWidth = <span class="SNum">1.0</span>, strokeStyle: <span class="SCst"><a href="#Gui_Pdf_PathStrokeStyle">PathStrokeStyle</a></span> = {})</span></div>
@@ -25907,7 +26108,7 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addStepper</span>(label: <span class="STpe">string</span>, value: <span class="STpe">string</span>, step: <span class="SKwd">func</span>||(<span class="STpe">s32</span>), canDecrease = <span class="SKwd">true</span>, canIncrease = <span class="SKwd">true</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addText</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L109">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addText</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L124">src</a></div>
 <p>Appends one UTF-8 text run.</p>
 <p><span class="code-inline">(x, y)</span> is the top-left of the text line box. <span class="code-inline">font</span> selects one of the standard faces every reader provides; the writer accepts the characters Windows-1252 can represent. Use <a href="#Gui_Pdf_StandardFont_textWidth">Gui.Pdf.StandardFont.textWidth</a> to measure the run before placing it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addText</span>(text: <span class="STpe">string</span>, x, y, size: <span class="STpe">f32</span>, color = <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>.<span class="SFct"><a href="std.pixel.html#Pixel_Color_fromArgb">fromArgb</a></span>(<span class="SCst"><a href="std.pixel.html#Pixel_Argb">Argb</a></span>.<span class="SCst">Black</span>), font = <span class="SCst"><a href="#Gui_Pdf_StandardFont">StandardFont</a></span>.<span class="SCst"><a href="#Gui_Pdf_StandardFont_Helvetica">Helvetica</a></span>)</span></div>
@@ -25919,12 +26120,18 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addToggle</span>(label: <span class="STpe">string</span>, on: <span class="STpe">bool</span>, toggle: <span class="SKwd">func</span>||(<span class="STpe">bool</span>), disabled = <span class="SKwd">false</span>, icon: <span class="SCst"><a href="#Gui_Icon">Icon</a></span> = {})</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.clear</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L265">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_addUriLink" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.addUriLink</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_addUriLink" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L190">src</a></div>
+<p>Appends a link for the given URI reference inside <span class="code-inline">bounds</span>.</p>
+<p>Use a nonempty URI reference. The document may supply a base for relative references.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addUriLink</span>(bounds: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>, uri: <span class="STpe">string</span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.clear</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L311">src</a></div>
 <p>Removes every page item while preserving the page dimensions.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.create</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L95">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.create</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L110">src</a></div>
 <p>Creates an empty page with positive dimensions in PDF points.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(width, height: <span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#Gui_Pdf_Page">Page</a></span></span></div>
 </section>
@@ -25935,7 +26142,7 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isChoiceList</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_prepare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.prepare</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_prepare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L296">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_prepare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.prepare</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_prepare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L346">src</a></div>
 <p>Prepares the page's vector geometry for a draw at <span class="code-inline">scale</span> device pixels per point.</p>
 <p>Drawing a page flattens its curves and triangulates its fills at the scale it is drawn at, and keeps both inside the page, which is what makes drawing it again cheap. The frame that first draws it at a given scale therefore pays for the whole page, and a page of a few thousand marks takes long enough that a reader enlarging a window sees it stop following the pointer. This does that work on its own, so a caller that knows the scale before the frame does — a viewer that has just decoded a page, or one whose view has just been resized — can pay it away from the frame, and on a worker.</p>
 <p>It reads and writes the page, so it must not run while the page is being drawn.</p>
@@ -25943,55 +26150,55 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">prepare</span>(scale: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_removeItem" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.removeItem</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_removeItem" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L173">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_removeItem" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.removeItem</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_removeItem" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L207">src</a></div>
 <p>Removes the item at <span class="code-inline">index</span> and preserves the paint order of the rest.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">removeItem</span>(index: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.render</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L276">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.render</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L326">src</a></div>
 <p>Renders the complete page to an owned Pixel image.</p>
 <p>Rendering caches each path's tessellation inside the page, so drawing the same page again — another scale, another region — does not pay that preparation twice.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">render</span>(options: <span class="SCst"><a href="#Gui_Pdf_RenderOptions">RenderOptions</a></span> = {})-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setItemFillColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setItemFillColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setItemFillColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L225">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setItemFillColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setItemFillColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setItemFillColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L263">src</a></div>
 <p>Replaces the fill color of a text or path item.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setItemFillColor</span>(index: <span class="STpe">u64</span>, color: <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setItemTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setItemTransform</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setItemTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L208">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setItemTransform" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setItemTransform</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setItemTransform" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L245">src</a></div>
 <p>Replaces the transform applied to an item during rendering and writing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setItemTransform</span>(index: <span class="STpe">u64</span>, transform: <span class="SCst"><a href="std.core.html#Core_Math_Transform2">Transform2</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setPathStrokeColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setPathStrokeColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setPathStrokeColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L232">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setPathStrokeColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setPathStrokeColor</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setPathStrokeColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L275">src</a></div>
 <p>Replaces the stroke color of a path item and enables its stroke.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPathStrokeColor</span>(index: <span class="STpe">u64</span>, color: <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setPathStrokeStyle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setPathStrokeStyle</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setPathStrokeStyle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L255">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setPathStrokeStyle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setPathStrokeStyle</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setPathStrokeStyle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L300">src</a></div>
 <p>Replaces the cap, join, miter, and dash geometry of a path stroke and enables the stroke.</p>
 <p>Dash lengths and phase are expressed in PDF points; the phase may be negative. An odd-length pattern is repeated once, as required by PDF, before its painted and blank intervals alternate.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPathStrokeStyle</span>(index: <span class="STpe">u64</span>, style: <span class="SCst"><a href="#Gui_Pdf_PathStrokeStyle">PathStrokeStyle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setPathStrokeWidth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setPathStrokeWidth</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setPathStrokeWidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L243">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setPathStrokeWidth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setPathStrokeWidth</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setPathStrokeWidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L287">src</a></div>
 <p>Replaces the non-negative stroke width of a path item and enables its stroke.</p>
 <p>A zero width is rendered as a device-pixel hairline.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPathStrokeWidth</span>(index: <span class="STpe">u64</span>, width: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setText</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L180">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setText</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L214">src</a></div>
 <p>Replaces the UTF-8 content of a text item.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setText</span>(index: <span class="STpe">u64</span>, text: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setTextFont" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setTextFont</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setTextFont" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L199">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setTextFont" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setTextFont</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setTextFont" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L235">src</a></div>
 <p>Replaces the standard face a text item is written with.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTextFont</span>(index: <span class="STpe">u64</span>, font: <span class="SCst"><a href="#Gui_Pdf_StandardFont">StandardFont</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setTextSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setTextSize</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setTextSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L189">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Page_setTextSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Page.setTextSize</span> <a class="api-item-permalink" href="#Gui_Pdf_Page_setTextSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/page.swg#L224">src</a></div>
 <p>Replaces the point size of a text item.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTextSize</span>(index: <span class="STpe">u64</span>, size: <span class="STpe">f32</span>)</span></div>
 </section>
@@ -26139,7 +26346,7 @@ view.<span class="SFct">updateVideoFrame</span>(&amp;planes)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setText</span>(path: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_pageNumberText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Pdf.pageNumberText</span> <a class="api-item-permalink" href="#Gui_Pdf_pageNumberText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L440">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_pageNumberText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Pdf.pageNumberText</span> <a class="api-item-permalink" href="#Gui_Pdf_pageNumberText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L219">src</a></div>
 <p>Formats <span class="code-inline">number</span> using a page-label range's numbering style.</p>
 <p><span class="code-inline">D</span> is decimal, <span class="code-inline">R</span> and <span class="code-inline">r</span> Roman, <span class="code-inline">A</span> and <span class="code-inline">a</span> letters repeated past Z (AA, BB...). Any other style, or none, writes nothing: the label is its prefix alone.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">pageNumberText</span>(style: <span class="STpe">string</span>, number: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
@@ -26997,55 +27204,77 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">updateFlags</span>(add: <span class="SCst"><a href="#Gui_RadioButtonFlags">RadioButtonFlags</a></span> = .<span class="SCst"><a href="#Gui_RadioButtonFlags_None">None</a></span>, remove = <span class="SCst"><a href="#Gui_RadioButtonFlags">RadioButtonFlags</a></span>.<span class="SCst"><a href="#Gui_RadioButtonFlags_None">None</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_fileName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.fileName</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_fileName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L70">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_fileName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.fileName</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_fileName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L58">src</a></div>
 <p>Returns the path the document was opened from.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">fileName</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadOutline</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L83">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadOutline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadOutline</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadOutline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L81">src</a></div>
 <p>Returns owned bookmarks and their local destinations without decoding page content.</p>
 <p>Direct destinations, named destinations, and local GoTo actions are resolved. Entries without a usable local destination retain their hierarchy and have <span class="code-inline">pageIndex</span> set to <span class="code-inline">Swag.U64.Max</span>. An absent outline returns an empty array; cycles in damaged outline and name trees are ignored.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadOutline</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Gui_Pdf_OutlineEntry">OutlineEntry</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadPage</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L376">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadPage</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L121">src</a></div>
 <p>Decodes and returns the page at zero-based <span class="code-inline">index</span>.</p>
-<p>The returned page owns all content it retains and remains valid after this reader is released. An out-of-range index reports <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
+<p>The returned page owns its content and remains valid after this reader is released. Use <a href="#Gui_Pdf_Reader_loadPageLinks">Gui.Pdf.Reader.loadPageLinks</a> to read link annotations. An out-of-range index reports <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadPage</span>(index: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Gui_Pdf_Page">Page</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadPageLabels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadPageLabels</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadPageLabels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L280">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadPageLabels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadPageLabels</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadPageLabels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L88">src</a></div>
 <p>Returns the label assigned to each page by the document.</p>
-<p>Labels come from its <span class="code-inline">/PageLabels</span> number tree: each range a prefix and a decimal, Roman or alphabetic count from its own start, so a book's front matter reads <span class="code-inline">i</span>, <span class="code-inline">ii</span>, <span class="code-inline">iii</span> before page <span class="code-inline">1</span>. Returns an empty array when the document labels no page; a page before the first range is named by its position.</p>
+<p>Each range in the <span class="code-inline">/PageLabels</span> number tree can have a prefix and its own decimal, Roman or alphabetic numbering. Returns an empty array if the document has no labels. Pages preceding the first range use their one-based position.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadPageLabels</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadPageText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadPageText</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadPageText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L414">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadPageLinks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadPageLinks</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadPageLinks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L145">src</a></div>
+<p>Returns the page's owned link annotations without decoding its content.</p>
+<p>Direct and named local destinations become page-space positions. URI references and unsupported targets are exposed as data. An out-of-range index reports <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadPageLinks</span>(index: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Gui_Pdf_PageLink">PageLink</a></span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadPageText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadPageText</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadPageText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L200">src</a></div>
 <p>Returns the text of the page at zero-based <span class="code-inline">index</span>, in reading order.</p>
 <p>Invisible text layers are included, so stored OCR text remains searchable without painting over the scan. Lines run from top to bottom and words from left to right, one space per word gap and one line feed per line break, whatever order the file painted them in: the shape a search or a copy expects. Only the text is decoded, with no image, path, or mask, so a page costs a fraction of <a href="#Gui_Pdf_Reader_loadPage">Gui.Pdf.Reader.loadPage</a>; and the result is byte for byte the text that page indexes once displayed, so an offset found here locates the same characters there. An out-of-range index reports <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadPageText</span>(index: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_metadata" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.metadata</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_metadata" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L73">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_loadXmpPacket" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.loadXmpPacket</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_loadXmpPacket" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L65">src</a></div>
+<p>Returns the catalog's owned XMP packet without decoding page contents. An absent packet returns an empty array. A present stream is decoded to its original XML bytes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">loadXmpPacket</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_metadata" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.metadata</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_metadata" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L61">src</a></div>
 <p>Returns the document's descriptive fields.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">metadata</span>()-&gt;<span class="SCst"><a href="#Gui_Pdf_Metadata">Metadata</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.open</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L58">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.open</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L46">src</a></div>
 <p>Copies a PDF file to temporary storage, maps the copy, and indexes its pages.</p>
-<p>The source is released before returning, so it can be overwritten or replaced while pages remain readable. Temporary disk storage lasts until the reader is released. Page streams and resources are decoded only by <a href="#Gui_Pdf_Reader_loadPage">Gui.Pdf.Reader.loadPage</a>. Encryption and embedded executable content are not supported; embedded actions are ignored rather than executed.</p>
+<p>The source is released before returning, so it can be overwritten or replaced while pages remain readable. Temporary disk storage lasts until the reader is released. Page streams and resources are decoded only by <a href="#Gui_Pdf_Reader_loadPage">Gui.Pdf.Reader.loadPage</a>. Encryption and embedded executable content are unsupported. Link targets can be read separately as data.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Gui_Pdf_Reader">Reader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_pageCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.pageCount</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_pageCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L76">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_pageCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.pageCount</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_pageCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L74">src</a></div>
 <p>Returns the number of pages found in the page tree.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pageCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_pageSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.pageSize</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_pageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L394">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_pageSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.pageSize</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_pageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L180">src</a></div>
 <p>Returns the size of the page at zero-based <span class="code-inline">index</span>, in PDF points, without decoding it.</p>
 <p>The size is the displayed region — the MediaBox intersected with the CropBox — turned by the page's rotation. It costs the page's own attributes and nothing else, so a viewer can lay a whole document out before a single page is decoded. An out-of-range index reports <a href="std.core.html#Core_Errors_BadParameterError">Core.Errors.BadParameterError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pageSize</span>(index: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_renderPage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.renderPage</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_renderPage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L163">src</a></div>
+<p>Renders the page at zero-based <span class="code-inline">index</span> directly to an owned CPU image.</p>
+<p>Checks the raster limits in <span class="code-inline">options</span> before decoding the page content. Enable <a href="#Gui_Pdf_RenderOptions_reduceJpeg2000Images">Gui.Pdf.RenderOptions.reduceJpeg2000Images</a> to decode suitable JPEG 2000 images at the native resolution level required by the raster. The reader keeps these previews in a separate, bounded cache. When working with editable pages, call <a href="#Gui_Pdf_Reader_loadPage">Gui.Pdf.Reader.loadPage</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">renderPage</span>(index: <span class="STpe">u64</span>, options: <span class="SCst"><a href="#Gui_Pdf_RenderOptions">RenderOptions</a></span> = {})-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Pdf_Reader_uriBase" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reader.uriBase</span> <a class="api-item-permalink" href="#Gui_Pdf_Reader_uriBase" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/pdf/reader.swg#L71">src</a></div>
+<p>Returns the owned base URI for relative link targets, or an empty string if none is set.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">uriBase</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Lens_Results_addSection" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Results.addSection</span> <a class="api-item-permalink" href="#Gui_Lens_Results_addSection" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/lens/results.swg#L205">src</a></div>
@@ -29855,7 +30084,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1182</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1183</div>
 </footer>
 </section>
 </main>
@@ -31018,25 +31247,43 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "v|Gui.OptionSheet.View.wnd|Gui_OptionSheet_View_wnd|Embedded window behavior and presentation.",
 "s|Gui.Pdf.Document|Gui_Pdf_Document|Owns an editable PDF document.",
 "v|Gui.Pdf.Document.metadata|Gui_Pdf_Document_metadata|Descriptive document fields.",
+"v|Gui.Pdf.Document.outline|Gui_Pdf_Document_outline|Bookmarks in depth-first order with levels starting at one.",
 "v|Gui.Pdf.Document.pages|Gui_Pdf_Document_pages|Pages in display order.",
+"v|Gui.Pdf.Document.uriBase|Gui_Pdf_Document_uriBase|Optional base URI for relative link targets.",
+"v|Gui.Pdf.Document.xmpPacket|Gui_Pdf_Document_xmpPacket|The catalog's optional XMP packet, including its original encoding and padding.",
 "s|Gui.Pdf.Item|Gui_Pdf_Item|Describes one page item in Pixel's top-left coordinate system.",
 "v|Gui.Pdf.Item.kind|Gui_Pdf_Item_kind|Active item representation.",
 "s|Gui.Pdf.Metadata|Gui_Pdf_Metadata|Stores the standard descriptive fields of a PDF document.",
 "v|Gui.Pdf.Metadata.author|Gui_Pdf_Metadata_author|Person or organization that created the content.",
+"v|Gui.Pdf.Metadata.creationDate|Gui_Pdf_Metadata_creationDate|Original creation date in PDF date syntax, when present.",
 "v|Gui.Pdf.Metadata.creator|Gui_Pdf_Metadata_creator|Application that created the source content.",
 "v|Gui.Pdf.Metadata.keywords|Gui_Pdf_Metadata_keywords|Search terms associated with the document.",
+"v|Gui.Pdf.Metadata.modificationDate|Gui_Pdf_Metadata_modificationDate|Stored modification date in PDF date syntax, when present.",
 "v|Gui.Pdf.Metadata.producer|Gui_Pdf_Metadata_producer|Application that wrote the PDF representation.",
 "v|Gui.Pdf.Metadata.subject|Gui_Pdf_Metadata_subject|Short description of the document.",
 "v|Gui.Pdf.Metadata.title|Gui_Pdf_Metadata_title|Document title.",
 "s|Gui.Pdf.OutlineEntry|Gui_Pdf_OutlineEntry|One document bookmark, in depth-first reading order.",
+"v|Gui.Pdf.OutlineEntry.expanded|Gui_Pdf_OutlineEntry_expanded|Whether descendants of this entry are initially shown.",
 "v|Gui.Pdf.OutlineEntry.level|Gui_Pdf_OutlineEntry_level|Hierarchy depth, starting at one.",
-"v|Gui.Pdf.OutlineEntry.pageIndex|Gui_Pdf_OutlineEntry_pageIndex|Zero-based destination page; Max denotes a group or an unresolved destination.",
+"v|Gui.Pdf.OutlineEntry.pageIndex|Gui_Pdf_OutlineEntry_pageIndex|Zero-based destination page. Max denotes a group or an unresolved destination.",
 "v|Gui.Pdf.OutlineEntry.position|Gui_Pdf_OutlineEntry_position|Destination in displayed page points, from its top-left corner.",
 "v|Gui.Pdf.OutlineEntry.title|Gui_Pdf_OutlineEntry_title|Owned bookmark title.",
 "s|Gui.Pdf.Page|Gui_Pdf_Page|Stores one editable PDF page.",
 "v|Gui.Pdf.Page.height|Gui_Pdf_Page_height|Page height in PDF points.",
 "v|Gui.Pdf.Page.items|Gui_Pdf_Page_items|Page content in paint order.",
+"v|Gui.Pdf.Page.label|Gui_Pdf_Page_label|Label authored for this page or retained by Document loading.",
+"v|Gui.Pdf.Page.links|Gui_Pdf_Page_links|Passive link annotations in page order.",
 "v|Gui.Pdf.Page.width|Gui_Pdf_Page_width|Page width in PDF points.",
+"s|Gui.Pdf.PageLabel|Gui_Pdf_PageLabel|Gives an editable page its displayed label.",
+"v|Gui.Pdf.PageLabel.number|Gui_Pdf_PageLabel_number|Positive number for the selected style.",
+"v|Gui.Pdf.PageLabel.prefix|Gui_Pdf_PageLabel_prefix|UTF-8 text before any number.",
+"v|Gui.Pdf.PageLabel.style|Gui_Pdf_PageLabel_style|Numbering style.",
+"s|Gui.Pdf.PageLink|Gui_Pdf_PageLink|A passive link annotation in displayed page coordinates, measured in PDF points.",
+"v|Gui.Pdf.PageLink.bounds|Gui_Pdf_PageLink_bounds|The rectangle that contains the link, from the page top-left.",
+"v|Gui.Pdf.PageLink.kind|Gui_Pdf_PageLink_kind|Which destination fields are populated.",
+"v|Gui.Pdf.PageLink.pageIndex|Gui_Pdf_PageLink_pageIndex|For Page targets, the zero-based destination page index.",
+"v|Gui.Pdf.PageLink.position|Gui_Pdf_PageLink_position|For Page targets, the destination position from that page's top-left.",
+"v|Gui.Pdf.PageLink.uri|Gui_Pdf_PageLink_uri|For Uri targets, the owned URI reference. It can be relative to the document URI base.",
 "s|Gui.Pdf.PathStrokeStyle|Gui_Pdf_PathStrokeStyle|Describes the geometry of a PDF path stroke.",
 "v|Gui.Pdf.PathStrokeStyle.cap|Gui_Pdf_PathStrokeStyle_cap|Shape at open path ends and dash ends.",
 "v|Gui.Pdf.PathStrokeStyle.dashPattern|Gui_Pdf_PathStrokeStyle_dashPattern|Alternating painted and blank lengths in PDF points; empty means solid.",
@@ -31049,6 +31296,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "v|Gui.Pdf.RenderOptions.fallbackFontFile|Gui_Pdf_RenderOptions_fallbackFontFile|Optional TrueType font used when a PDF font cannot be decoded or safely addressed.",
 "v|Gui.Pdf.RenderOptions.maxDimension|Gui_Pdf_RenderOptions_maxDimension|Largest accepted output width or height in pixels.",
 "v|Gui.Pdf.RenderOptions.maxPixels|Gui_Pdf_RenderOptions_maxPixels|Largest accepted output pixel count.",
+"v|Gui.Pdf.RenderOptions.reduceJpeg2000Images|Gui_Pdf_RenderOptions_reduceJpeg2000Images|Gui.Pdf.Reader.renderPage may decode suitable JPEG 2000 images at the smallest",
 "v|Gui.Pdf.RenderOptions.scale|Gui_Pdf_RenderOptions_scale|Output pixels per PDF point.",
 "v|Gui.Pdf.RenderOptions.sourceRect|Gui_Pdf_RenderOptions_sourceRect|Page region to rasterize, in PDF points from the page's top-left corner. An empty",
 "s|Gui.PdfReadingPosition|Gui_PdfReadingPosition|A place in a PDF document, with the scale it was read at.",
@@ -32776,10 +33024,25 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "k|Gui.OptionSheet.RowKind.Segments|Gui_OptionSheet_RowKind_Segments|An exclusive choice presented side by side.",
 "k|Gui.OptionSheet.RowKind.Stepper|Gui_OptionSheet_RowKind_Stepper|A value stepped down or up in place.",
 "k|Gui.OptionSheet.RowKind.Toggle|Gui_OptionSheet_RowKind_Toggle|A setting that is on or off, switched in place.",
+"e|Gui.Pdf.CrossReferenceFormat|Gui_Pdf_CrossReferenceFormat|Selects how a saved PDF indexes its indirect objects.",
+"k|Gui.Pdf.CrossReferenceFormat.ClassicTable|Gui_Pdf_CrossReferenceFormat_ClassicTable|Writes the classic textual cross-reference table.",
+"k|Gui.Pdf.CrossReferenceFormat.Stream|Gui_Pdf_CrossReferenceFormat_Stream|Writes a compact binary cross-reference stream.",
 "e|Gui.Pdf.ItemKind|Gui_Pdf_ItemKind|Identifies one page item in paint order.",
 "k|Gui.Pdf.ItemKind.Image|Gui_Pdf_ItemKind_Image|One decoded raster image.",
 "k|Gui.Pdf.ItemKind.Path|Gui_Pdf_ItemKind_Path|One filled and/or stroked vector path.",
 "k|Gui.Pdf.ItemKind.Text|Gui_Pdf_ItemKind_Text|A UTF-8 text run.",
+"e|Gui.Pdf.LinkTargetKind|Gui_Pdf_LinkTargetKind|Identifies the target carried by a page link.",
+"k|Gui.Pdf.LinkTargetKind.Page|Gui_Pdf_LinkTargetKind_Page|A destination in this document.",
+"k|Gui.Pdf.LinkTargetKind.Unsupported|Gui_Pdf_LinkTargetKind_Unsupported|The link has no usable URI or local page destination.",
+"k|Gui.Pdf.LinkTargetKind.Uri|Gui_Pdf_LinkTargetKind_Uri|A URI reference.",
+"e|Gui.Pdf.PageLabelStyle|Gui_Pdf_PageLabelStyle|Selects how a PDF page label adds a number after its prefix.",
+"k|Gui.Pdf.PageLabelStyle.Automatic|Gui_Pdf_PageLabelStyle_Automatic|Uses the page's one-based position without a prefix.",
+"k|Gui.Pdf.PageLabelStyle.Decimal|Gui_Pdf_PageLabelStyle_Decimal|Uses decimal digits.",
+"k|Gui.Pdf.PageLabelStyle.LowercaseLetter|Gui_Pdf_PageLabelStyle_LowercaseLetter|Uses a through z, then aa through zz, and so on.",
+"k|Gui.Pdf.PageLabelStyle.LowercaseRoman|Gui_Pdf_PageLabelStyle_LowercaseRoman|Uses lowercase Roman numerals.",
+"k|Gui.Pdf.PageLabelStyle.PrefixOnly|Gui_Pdf_PageLabelStyle_PrefixOnly|Uses only the prefix, which may be empty.",
+"k|Gui.Pdf.PageLabelStyle.UppercaseLetter|Gui_Pdf_PageLabelStyle_UppercaseLetter|Uses A through Z, then AA through ZZ, and so on.",
+"k|Gui.Pdf.PageLabelStyle.UppercaseRoman|Gui_Pdf_PageLabelStyle_UppercaseRoman|Uses uppercase Roman numerals.",
 "e|Gui.Pdf.StandardFont|Gui_Pdf_StandardFont|One of the fourteen typefaces every PDF consumer provides without an embedded font file.",
 "k|Gui.Pdf.StandardFont.Courier|Gui_Pdf_StandardFont_Courier|Fixed pitch, regular.",
 "k|Gui.Pdf.StandardFont.CourierBold|Gui_Pdf_StandardFont_CourierBold|Fixed pitch, bold.",
@@ -34037,8 +34300,10 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.Pdf.Item.textSize|Gui_Pdf_Item_textSize|Returns the text size in PDF points, or zero for another kind.",
 "f|Gui.Pdf.Item.textValue|Gui_Pdf_Item_textValue|Returns the text carried by a text item, or an empty string for another kind.",
 "f|Gui.Pdf.Page.addImage|Gui_Pdf_Page_addImage|Appends one raster image in the requested page rectangle.",
+"f|Gui.Pdf.Page.addPageLink|Gui_Pdf_Page_addPageLink|Appends a link from bounds to a position on a page of the same document.",
 "f|Gui.Pdf.Page.addPath|Gui_Pdf_Page_addPath|Appends one vector path.",
 "f|Gui.Pdf.Page.addText|Gui_Pdf_Page_addText|Appends one UTF-8 text run.",
+"f|Gui.Pdf.Page.addUriLink|Gui_Pdf_Page_addUriLink|Appends a link for the given URI reference inside bounds.",
 "f|Gui.Pdf.Page.clear|Gui_Pdf_Page_clear|Removes every page item while preserving the page dimensions.",
 "f|Gui.Pdf.Page.create|Gui_Pdf_Page_create|Creates an empty page with positive dimensions in PDF points.",
 "f|Gui.Pdf.Page.prepare|Gui_Pdf_Page_prepare|Prepares the page's vector geometry for a draw at scale device pixels per point.",
@@ -34057,11 +34322,15 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.Pdf.Reader.loadOutline|Gui_Pdf_Reader_loadOutline|Returns owned bookmarks and their local destinations without decoding page content.",
 "f|Gui.Pdf.Reader.loadPage|Gui_Pdf_Reader_loadPage|Decodes and returns the page at zero-based index.",
 "f|Gui.Pdf.Reader.loadPageLabels|Gui_Pdf_Reader_loadPageLabels|Returns the label assigned to each page by the document.",
+"f|Gui.Pdf.Reader.loadPageLinks|Gui_Pdf_Reader_loadPageLinks|Returns the page's owned link annotations without decoding its content.",
 "f|Gui.Pdf.Reader.loadPageText|Gui_Pdf_Reader_loadPageText|Returns the text of the page at zero-based index, in reading order.",
+"f|Gui.Pdf.Reader.loadXmpPacket|Gui_Pdf_Reader_loadXmpPacket|Returns the catalog's owned XMP packet without decoding page contents.",
 "f|Gui.Pdf.Reader.metadata|Gui_Pdf_Reader_metadata|Returns the document's descriptive fields.",
 "f|Gui.Pdf.Reader.open|Gui_Pdf_Reader_open|Copies a PDF file to temporary storage, maps the copy, and indexes its pages.",
 "f|Gui.Pdf.Reader.pageCount|Gui_Pdf_Reader_pageCount|Returns the number of pages found in the page tree.",
 "f|Gui.Pdf.Reader.pageSize|Gui_Pdf_Reader_pageSize|Returns the size of the page at zero-based index, in PDF points, without decoding it.",
+"f|Gui.Pdf.Reader.renderPage|Gui_Pdf_Reader_renderPage|Renders the page at zero-based index directly to an owned CPU image.",
+"f|Gui.Pdf.Reader.uriBase|Gui_Pdf_Reader_uriBase|Returns the owned base URI for relative link targets, or an empty string if none is set.",
 "f|Gui.Pdf.StandardFont.baseFontName|Gui_Pdf_StandardFont_baseFontName|Returns the BaseFont name a PDF font dictionary uses for this face.",
 "f|Gui.Pdf.StandardFont.fromBaseName|Gui_Pdf_StandardFont_fromBaseName|Returns the face a BaseFont name selects, and whether the name was recognized.",
 "f|Gui.Pdf.StandardFont.glyphWidth|Gui_Pdf_StandardFont_glyphWidth|Returns the advance width of one character, in fractions of the text size.",
@@ -34442,6 +34711,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.ImageView.setPaused|Gui_ImageView_setPaused|Pauses or resumes image-set playback.",
 "f|Gui.ImageView.setZoom|Gui_ImageView_setZoom|Sets an explicit image scale and leaves fitted mode.",
 "f|Gui.ImageView.takeImage|Gui_ImageView_takeImage|Takes an image's pixel storage and fits it to the viewport.",
+"f|Gui.ImageView.takeReplacementImage|Gui_ImageView_takeReplacementImage|Takes image as a new rendering of the current content, preserving the view as in",
 "f|Gui.ImageView.updateImage|Gui_ImageView_updateImage|Updates a still image while reusing its renderer texture and viewing position.",
 "f|Gui.ImageView.updateVideoFrame|Gui_ImageView_updateVideoFrame|Displays a planar picture, which the renderer converts while it draws.",
 "f|Gui.ImageView.zoomIn|Gui_ImageView_zoomIn|Increases the current image scale by one viewer step, up to Gui.ImageView.MaxZoom.",

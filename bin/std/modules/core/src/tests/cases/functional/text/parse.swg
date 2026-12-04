@@ -68,6 +68,37 @@ using Swag
     Swag.require(prefix.value == positive.value and prefix.eat == positive.eat)
 }
 
+// Bounded and delimited decimal tokens keep identical rounding and consumed byte counts.
+#test
+{
+    struct Sample
+    {
+        text: string
+        bits: u64
+    }
+
+    const Samples: [?] Sample = [
+        Sample{"1.2345678901234567e+12", 0x4271_F71F_B04C_B74F},
+        Sample{"-123456789012345678E-17", 0xBFF3_C0CA_428C_59FB},
+        Sample{"+9999999999999999999e-18", 0x4024_0000_0000_0000},
+        Sample{"12345678901234567", 0x4345_EE2A_2EB5_A5C4},
+        Sample{"-0.00e+07", 0x8000_0000_0000_0000},
+        // The extra twentieth digit crosses the rounding midpoint above 1.
+        Sample{"1000000000000000111e-18", 0x3FF0_0000_0000_0000},
+        Sample{"10000000000000001111e-19", 0x3FF0_0000_0000_0001}]
+
+    for sample in Samples
+    {
+        let complete  = expect StrConv.parseF64Invariant(sample.text)
+        let delimited = String.join(sample.text, ",7")
+        let prefix    = expect StrConv.parseF64Invariant(delimited)
+        let bits      = cast #bit (u64, complete.value)
+        Swag.require(bits == sample.bits and cast #bit (u64, prefix.value) == bits)
+        Swag.require(complete.eat == sample.text.count and prefix.eat == complete.eat)
+        Swag.require(not complete.ovf and not prefix.ovf)
+    }
+}
+
 // Integer zeros beyond the decimal digit buffer still contribute to the exponent scale.
 #test
 {
@@ -142,6 +173,26 @@ using Swag
     Swag.require(Unicode.isNumber('¾'))
 }
 
+// Overflow keeps the sign of the decimal magnitude and the exact token length.
+#test
+{
+    const Positive = "1.7976931348623159e308"
+    const Negative = "-1.7976931348623159e308"
+    let positive = expect StrConv.parseF64Invariant(Positive)
+    let negative = expect StrConv.parseF64Invariant(Negative)
+    Swag.require(positive.eat == Positive.count and positive.ovf)
+    Swag.require(negative.eat == Negative.count and negative.ovf)
+    Swag.require(cast #bit(u64, positive.value) == 0x7FF0000000000000_u64)
+    Swag.require(cast #bit(u64, negative.value) == 0xFFF0000000000000_u64)
+
+    let wide = expect StrConv.parseF64Invariant("+1e400,")
+    Swag.require(wide.eat == 6 and wide.ovf)
+    Swag.require(cast #bit(u64, wide.value) == 0x7FF0000000000000_u64)
+
+    let narrowed = expect StrConv.parseF32Invariant("1e400")
+    Swag.require(narrowed.value == Swag.F32.Max and narrowed.ovf)
+}
+
 // An f32 below the smallest normal value is a subnormal, not an overflow: it reads back exactly.
 #test
 {
@@ -155,6 +206,43 @@ using Swag
     Swag.require(zero.value == 0)
     let huge = expect StrConv.parseF32("1e39")
     Swag.require(huge.value == Swag.F32.Max and huge.ovf)
+}
+
+// Decimal inputs at or near binary32 midpoints round directly to f32.
+#test
+{
+    struct Sample
+    {
+        text: string
+        bits: u32
+    }
+
+    const Samples: [?] Sample = [
+        Sample{"1.000000059604644775390626", 0x3F80_0001},
+        Sample{"1.000000059604644775390625", 0x3F80_0000},
+        Sample{"1.000000178813934326171874", 0x3F80_0001},
+        // Decimal magnitudes just above and below the zero-to-subnormal midpoint, 2^-150.
+        Sample{"7.00649232162408536e-46", 0x0000_0001},
+        Sample{"-7.00649232162408535e-46", 0x8000_0000}]
+
+    let culture  = Globalization.currentCulture()
+    let previous = culture.numberFormat
+    defer culture.numberFormat = previous
+    culture.numberFormat = Globalization.NumberFormatInfo{decimalSeparator: ','_u8}
+
+    for sample in Samples
+    {
+        let invariant = expect StrConv.parseF32Invariant(sample.text)
+        Swag.require(cast #bit (u32, invariant.value) == sample.bits, sample.text)
+        Swag.require(invariant.eat == sample.text.count and not invariant.ovf, sample.text)
+
+        var localized = String.from(sample.text)
+        localized.replace('.', ",")
+        localized.append(";next")
+        let prefix = expect StrConv.parseF32(localized)
+        Swag.require(cast #bit (u32, prefix.value) == sample.bits, localized)
+        Swag.require(prefix.eat == sample.text.count and not prefix.ovf, localized)
+    }
 }
 
 // The invariant float parsers keep the dot decimal separator under a comma culture.
@@ -266,13 +354,19 @@ func(T) checkCompleteNumberConversion(overflowText: string)
     let prefixed = expect StrConv.parseBool("true,rest")
     Swag.require(prefixed.value and prefixed.eat == 4)
 
-    var invalidOutcome: Swag.Error
-    discard catch StrConv.parseBool("yes") as invalidOutcome
-    Swag.require(invalidOutcome.value() is Errors.SyntaxError)
+    let punctuation    = expect StrConv.parseBool("True_tail")
+    let nonLatin       = expect StrConv.parseBool("1\u0100")
+    let zeroTerminated = expect StrConv.parseBool("FALSE\0tail")
+    Swag.require(punctuation.value and punctuation.eat == 4)
+    Swag.require(nonLatin.value and nonLatin.eat == 1)
+    Swag.require(not zeroTerminated.value and zeroTerminated.eat == 5)
 
-    var nonAsciiSuffixOutcome: Swag.Error
-    discard catch StrConv.parseBool("true\u00E9") as nonAsciiSuffixOutcome
-    Swag.require(nonAsciiSuffixOutcome.value() is Errors.SyntaxError)
+    for word in ["yes", "true\u00E9", "true\u00B2", "truE", "FALSE0"]
+    {
+        var outcome: Swag.Error
+        discard catch StrConv.parseBool(word) as outcome
+        Swag.require(outcome.value() is Errors.SyntaxError)
+    }
 }
 
 #test

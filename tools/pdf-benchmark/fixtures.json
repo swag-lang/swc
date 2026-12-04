@@ -1,0 +1,1549 @@
+[
+  {
+    "file": "sample1.pdf",
+    "source": "FileSamples",
+    "workload": "illustrated document",
+    "pages": [
+      1
+    ],
+    "sha256": "6b22904a7de5b77bf40598c37e94e01771485e1b900651b58bf50af7009f8056"
+  },
+  {
+    "file": "sample2.pdf",
+    "source": "FileSamples",
+    "workload": "progressive JPEG and text",
+    "pages": [
+      1
+    ],
+    "sha256": "129bc2b734e361dab87b19aab1f19b7a2f924e05f156a4c2dada2267cd2f9a79"
+  },
+  {
+    "file": "sample3.pdf",
+    "source": "FileSamples",
+    "workload": "text, vector shapes, subpixel dashes",
+    "pages": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "sha256": "a16cff406a7b806ad3b30803d46c413b13b6036af4947847e0e30655c61b752a"
+  },
+  {
+    "file": "pdfbox-tiger.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/pdfbox/src/test/resources/input/rendering/tiger-as-form-xobject.pdf",
+    "source": "Apache PDFBox",
+    "workload": "dense vector forms",
+    "pages": [
+      1
+    ],
+    "sha256": "ab356726b3d0bc0e48d0312a4369aa45d21e68d8db2ac2f61f71d99d52eec68f"
+  },
+  {
+    "file": "pdfbox-jpeg.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/pdfbox/src/test/resources/input/merge/jpegrgb.pdf",
+    "source": "Apache PDFBox",
+    "workload": "RGB JPEG photograph",
+    "pages": [
+      1
+    ],
+    "sha256": "e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565"
+  },
+  {
+    "file": "pdfbox-ligatures.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/pdfbox-layout-awt/src/test/resources/pdf/GlyphLayoutLigaturesAndKerning.pdf",
+    "source": "Apache PDFBox",
+    "workload": "ligatures and embedded fonts",
+    "pages": [
+      1
+    ],
+    "sha256": "b00f9d515e0ba59180432fa51be96343085492bc66cbdb5fcdef8782f3a609be"
+  },
+  {
+    "file": "pdfbox-rotation.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/pdfbox/src/test/resources/input/rotation.pdf",
+    "source": "Apache PDFBox",
+    "workload": "rotated page and inherited resources",
+    "pages": [
+      1
+    ],
+    "sha256": "5087c2afe763d145537d652bb3bc6c321ace3a267b2679ae2c178add3ba7f1d9"
+  },
+  {
+    "file": "pdfbox-scan.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/pdfbox/src/test/resources/input/merge/multitiff.pdf",
+    "source": "Apache PDFBox",
+    "workload": "scanned pages",
+    "pages": [
+      1
+    ],
+    "sha256": "c1b465746f17204420348015845c8979c6bdbdaaf07616d122ab6ffec00eaf15"
+  },
+  {
+    "file": "tracemonkey.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/tracemonkey.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "real research paper, text, tables and plots",
+    "pages": [
+      1,
+      6,
+      9
+    ],
+    "sha256": "3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113"
+  },
+  {
+    "file": "perf_paths_operators.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_paths_operators.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "repeated graphics operators",
+    "pages": [
+      1
+    ],
+    "sha256": "13e0dd366ca953b342405dd882f62e47288a840e56d6a92bd10f58c59a0523a4"
+  },
+  {
+    "file": "perf_paths_polygons.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_paths_polygons.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "dense polygons",
+    "pages": [
+      1
+    ],
+    "sha256": "29fc8f0396d43a68243a1f80af9a623237288cd2b1eb9f12dadfc7bdd2475312"
+  },
+  {
+    "file": "perf_paths_curves.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_paths_curves.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "dense cubic curves",
+    "pages": [
+      1
+    ],
+    "sha256": "63646063d2f4dfb147c6732c4f4c11c72719bedc2019731ded56a935d5fb336c"
+  },
+  {
+    "file": "perf_paths_map.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_paths_map.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "map paths",
+    "pages": [
+      1
+    ],
+    "sha256": "1940d9c7aa586cf92e68b4b4f702615d5bfb8cb8d86296f65b2e1b3e86c1d213"
+  },
+  {
+    "file": "perf_paths_hairlines.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_paths_hairlines.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "thin vector strokes",
+    "pages": [
+      1
+    ],
+    "sha256": "b6b7d2f503264659b6959a728b8073699c7f4dc227261c9fed262d25f1d0877b"
+  },
+  {
+    "file": "perf_paths_clips.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_paths_clips.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "clipped vector shapes",
+    "pages": [
+      1
+    ],
+    "sha256": "848caa80670465a474cc4294907b41fbe0efc47d41897fbae69d5607afce21f3"
+  },
+  {
+    "file": "perf_text_cmap_mixed.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_text_cmap_mixed.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "mixed text encodings",
+    "pages": [
+      1
+    ],
+    "sha256": "1802c3dbd062817a17f57a2e2c192a083c01675c5b969f9529b46b4ff57697e3"
+  },
+  {
+    "file": "perf_text_transformed.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_text_transformed.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "transformed and scaled text",
+    "pages": [
+      1
+    ],
+    "sha256": "d0d151f230d2d2a04fde55ed49952d2878d5e1dc47848fbd852c0211b2bf454e"
+  },
+  {
+    "file": "perf_text_type3_vector.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_text_type3_vector.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "Type 3 vector glyphs",
+    "pages": [
+      1
+    ],
+    "sha256": "2ed808d7c9a39c51717be6734afb35f5ce20d7d23b9456ddd1a48ddcca7e739a"
+  },
+  {
+    "file": "perf_images_jpeg_large.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_jpeg_large.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "large JPEG downscale",
+    "pages": [
+      1
+    ],
+    "sha256": "d525f5852cff16a1003f644bc9558e07e0002e0e7cddddc6503ca5033316c60a"
+  },
+  {
+    "file": "perf_images_jpeg_thumbnails.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_jpeg_thumbnails.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JPEG thumbnails",
+    "pages": [
+      1
+    ],
+    "sha256": "f857f874c5bf5d49c8c6088ddac24d74317a1262fb7a92a045dec959131199ab"
+  },
+  {
+    "file": "perf_images_repeated.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_repeated.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "reused image XObject",
+    "pages": [
+      1
+    ],
+    "sha256": "5e23b4eb37ff836298b56e44f5edbe95a44e3f686a7f6fdbde55c68f2eda1a93"
+  },
+  {
+    "file": "perf_images_scan_gray.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_scan_gray.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "grayscale scan",
+    "pages": [
+      1
+    ],
+    "sha256": "a2404eebb2dd6f7451009dc8034e0236c03db43d36c5f49f916d0a67257e39e8"
+  },
+  {
+    "file": "perf_images_scan_bilevel.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_scan_bilevel.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "bilevel scan",
+    "pages": [
+      1
+    ],
+    "sha256": "3fabd640596805188db89117c50613e1897502329ac16ac4cab8a1049fb86ad8"
+  },
+  {
+    "file": "perf_images_flate_predictor.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_flate_predictor.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "Flate images with predictors",
+    "pages": [
+      1
+    ],
+    "sha256": "eeb2ff24205f17c0974769a720b6bcd49453ebca8f56d9acd0deba02ea2e76b1"
+  },
+  {
+    "file": "perf_images_smask.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_smask.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "image soft masks",
+    "pages": [
+      1
+    ],
+    "sha256": "91e10c78568c8dd3cfb3397612358650ba0418f9c3bb520672da29b9e089dadd"
+  },
+  {
+    "file": "perf_structure_forms.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_structure_forms.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "repeated Form XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "ca5755a52655abc11fbcc8c18bab9cbaea68f285fb9364145700565969b94bd2"
+  },
+  {
+    "file": "perf_transparency_blend_modes.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_transparency_blend_modes.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "transparency and blend modes",
+    "pages": [
+      1
+    ],
+    "sha256": "6acc9ef1309d383a5deb2dbccab560b0855d0b53234d1f38853796ba0d603ccc"
+  },
+  {
+    "file": "perf_transparency_soft_masks.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_transparency_soft_masks.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "transparency soft masks",
+    "pages": [
+      1
+    ],
+    "sha256": "3cc075990d51da1f0ee7dc2b6e9621c8ae71586ff7cdd3664c6731e8e641f9a8"
+  },
+  {
+    "file": "perf_patterns_tiling_images.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_patterns_tiling_images.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "tiling patterns",
+    "pages": [
+      1
+    ],
+    "sha256": "0bd885aef9f8a2a7ebb9f8afdac1bb69a031790caf48f1ed7f34a4786c599fc6"
+  },
+  {
+    "file": "large_jpeg_downscale.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/large_jpeg_downscale.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "high-resolution JPEG downscale",
+    "pages": [
+      1
+    ],
+    "sha256": "876d768b597e5176afb2bb35119916414f03851d544bc4589467a2491f8c86f5"
+  },
+  {
+    "file": "cmykjpeg.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/cmykjpeg.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "CMYK JPEG color conversion",
+    "pages": [
+      1
+    ],
+    "sha256": "659d6b19912f63db988b0b26b9bde0e6d8100667ef162051a4a84ea8e5b90272"
+  },
+  {
+    "file": "images_1bit_grayscale.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/images_1bit_grayscale.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "one-bit gray image scaling",
+    "pages": [
+      1
+    ],
+    "sha256": "afbed07b9fe25563b2604b81cd7186c91d4356e5428a05322b8b7eae88301e24"
+  },
+  {
+    "file": "perf_images_inline_raw.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_inline_raw.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "raw inline image tiles",
+    "pages": [
+      1
+    ],
+    "sha256": "eeeee0fe35b2c90ab2c5e5dd384ca7031b7ce88d42037a9fa9d596ada7be8eb1"
+  },
+  {
+    "file": "perf_images_indexed.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_indexed.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "indexed color images",
+    "pages": [
+      1
+    ],
+    "sha256": "52d6343a3e734e9787d18ff2f44477c5de544deeae5d34175087a33f176fc688"
+  },
+  {
+    "file": "perf_images_16bit.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_16bit.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "16-bit image samples",
+    "pages": [
+      1
+    ],
+    "sha256": "bd0d025a30762fbbeac70b0f610836aae12679062128776a9c60bcdcbc68a419"
+  },
+  {
+    "file": "perf_images_stencil_masks.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_stencil_masks.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "stencil image masks",
+    "pages": [
+      1
+    ],
+    "sha256": "d471acf5d4b0e4eb3b780b22ebc68cbd64d70ebab323a24239ccde9194677f0e"
+  },
+  {
+    "file": "perf_codecs_jpeg_gray_progressive.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_codecs_jpeg_gray_progressive.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "progressive grayscale JPEG",
+    "pages": [
+      1
+    ],
+    "sha256": "e40c5f2cd14e54a876e1120c6e51bbc69a1c315a151beb3978c94d09511055a8"
+  },
+  {
+    "file": "perf_codecs_jpeg_cmyk.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_codecs_jpeg_cmyk.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "CMYK JPEG stress",
+    "pages": [
+      1
+    ],
+    "sha256": "d6bac90d35bd5bce1d6f43071ba1fcd56f19189c5c697e37cf40e9dce1f5a0be"
+  },
+  {
+    "file": "perf_structure_colorspace_images.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_structure_colorspace_images.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "ICCBased and calibrated image color spaces",
+    "pages": [
+      1
+    ],
+    "sha256": "959f45c7270be867b1e28ef02fbc7a78202a7f466c59c0e4fc2c62d395ccd65f"
+  },
+  {
+    "file": "pdfbox-source.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/pdfbox/src/test/resources/input/rendering/source.pdf",
+    "source": "Apache PDFBox",
+    "workload": "real publication page, text and vector layout",
+    "pages": [
+      1
+    ],
+    "sha256": "2db2bc95562d7a98c20f3294cca6e87b8c47867c60c2debbcb2081e42e0d62e9"
+  },
+  {
+    "file": "pdfbox-survey.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/pdfbox/src/test/resources/input/rendering/survey.pdf",
+    "source": "Apache PDFBox",
+    "workload": "survey with indexed images and text",
+    "pages": [
+      1,
+      5
+    ],
+    "sha256": "2e8b87ea72de7dd54176354706a5d7ff9e64a12624e603ffac64aa55743bf581"
+  },
+  {
+    "file": "perf_images_cmyk.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_cmyk.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "Flate-decoded DeviceCMYK image samples",
+    "pages": [
+      1
+    ],
+    "sha256": "d5bb1a090bdc7dc81199f784c0f1cc091053b9811caa1f26b54c2cdb3116f11a"
+  },
+  {
+    "file": "perf_images_masks.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_images_masks.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "inline image masks and alpha planes",
+    "pages": [
+      1
+    ],
+    "sha256": "de033c2214617cea47e931fa4e6a7eb84e8a4e9ea61c961221df3f2bdcee74ef"
+  },
+  {
+    "file": "perf_structure_graphics_states.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_structure_graphics_states.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "repeated graphics state changes across vector paths",
+    "pages": [
+      1
+    ],
+    "sha256": "b94ec18f309c2f6e6246100f1e384b7027a1606c900560778a2f5bc26a947244"
+  },
+  {
+    "file": "perf_structure_shared_resources.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_structure_shared_resources.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "shared image and font resources across four pages",
+    "pages": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "sha256": "df1222c2d1fc3efe54ce87540a952a27d8e622bc69f3c5a86d5162027735bb63"
+  },
+  {
+    "file": "perf_text_cff_embedded_variants.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_text_cff_embedded_variants.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "embedded CFF font variants",
+    "pages": [
+      1
+    ],
+    "sha256": "00ae75fae27cb643f70140ed7c8c2a7eb045c6527844f3adb539b07ea8d951f8"
+  },
+  {
+    "file": "perf_transparency_groups.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_transparency_groups.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "transparency groups with overlapping vector marks",
+    "pages": [
+      1
+    ],
+    "sha256": "6c0b6eebbefb4efc687630767221f151048cd36355bd9a4f020f92be25441d37"
+  },
+  {
+    "file": "perf_codecs_ccitt.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_codecs_ccitt.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "large CCITT Group 4 scan",
+    "pages": [
+      1
+    ],
+    "sha256": "8b262e6df39f1d66151830911b1371ccdb98cedc53b50589a209143293c98221"
+  },
+  {
+    "file": "ccitt_EndOfBlock_false.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/ccitt_EndOfBlock_false.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "mixed fax modes and end-of-block flags",
+    "pages": [
+      1
+    ],
+    "sha256": "f2289b94e7e3f05f9e37754c399d3f525edf9444fb32c3279959cf64b575fe62"
+  },
+  {
+    "file": "scan-bad.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/scan-bad.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "high-resolution RGB scan with overlaid text",
+    "pages": [
+      1
+    ],
+    "sha256": "d40f31f182cf254ab134826d379875acacb1f7b48bf1a57bce2e30b38d16628e"
+  },
+  {
+    "file": "bug1065245.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bug1065245.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "inline JPEG images",
+    "pages": [
+      1
+    ],
+    "sha256": "00beff9834bc18913a93f0c7bc0572187845c665e29a1ff3aa0bc3b8121feee5"
+  },
+  {
+    "file": "issue3584.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/issue3584.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "clipped embedded CFF glyphs",
+    "pages": [
+      1
+    ],
+    "sha256": "b3fdd74779209c148220be77a21b4873d5c356e15f3f2895856177e05742e1b0"
+  },
+  {
+    "file": "bigboundingbox.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bigboundingbox.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "form with a large transformed bounding box",
+    "pages": [
+      1
+    ],
+    "sha256": "6cd3d57b85891021af2de75ac304a6efc2894793dab7594968b0b5efcd1d0013"
+  },
+  {
+    "file": "type3_d0_alpha.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/type3_d0_alpha.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "colored Type 3 glyphs with transparency",
+    "pages": [
+      1
+    ],
+    "sha256": "b8a2e8d2db695d263b678638b6171b37a33da5a8231a6ba8c4df75a2986b020a"
+  },
+  {
+    "file": "tiling_pattern_cell_state.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/tiling_pattern_cell_state.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "tiling patterns with stroke state",
+    "pages": [
+      1
+    ],
+    "sha256": "e004f97d05a0312209376bac5296edfe6c1c3676efc498f909d834082683a182"
+  },
+  {
+    "file": "pattern_text_rotated_fallback_glyphs.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/pattern_text_rotated_fallback_glyphs.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "pattern-filled, rotated fallback glyphs",
+    "pages": [
+      1
+    ],
+    "sha256": "e51c73c89e82e0f715a6404d783809d2c459bd75cc1885c5b1974955a78ad1bf"
+  },
+  {
+    "file": "llvm-polly-passes-only.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-passes-only.pdf",
+    "workload": "graph with small labels and strokes",
+    "pages": [
+      1
+    ],
+    "sha256": "0fafd448c03450680f75c5ca7f5974172296a6703b0a013afb9a9cf5b0408ac5"
+  },
+  {
+    "file": "llvm-openmp-reference.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-openmp-reference.pdf",
+    "workload": "structured technical text and tables across a 67-page document",
+    "pages": [
+      1,
+      17,
+      33,
+      67
+    ],
+    "sha256": "bf61427504a7cc96c532c220c9f5ecc58e7c05374617e4e3de21ce987ba2b8e6"
+  },
+  {
+    "file": "llvm-polly-impact-2011-paper.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-impact-2011-paper.pdf",
+    "workload": "subsets, Type1 fonts, and publication figures",
+    "pages": [
+      1,
+      4,
+      6
+    ],
+    "sha256": "1e9c4e9f55f18f088746078109eab63e2027829617e5f2d797532ee6958ad386"
+  },
+  {
+    "file": "llvm-polly-impact-2011-slides.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-impact-2011-slides.pdf",
+    "workload": "diagrams, fonts, images and transparency",
+    "pages": [
+      5,
+      14,
+      24
+    ],
+    "sha256": "9f4bb229ad973fb8a2c0b3124b86e6c604e486cef89e3d01f2d6f81c0c6af125"
+  },
+  {
+    "file": "llvm-polly-raghesh-masters-thesis.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-raghesh-masters-thesis.pdf",
+    "workload": "long academic text, embedded fonts and vector diagrams",
+    "pages": [
+      8,
+      33,
+      57
+    ],
+    "sha256": "f69b6b5a74f07518cfebe7492f176579f758b3e57a8fb6518c37cfa3f66c494c"
+  },
+  {
+    "file": "llvm-polly-grosser-diploma-thesis.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-grosser-diploma-thesis.pdf",
+    "workload": "math glyphs, technical diagrams and references",
+    "pages": [
+      18,
+      41,
+      89
+    ],
+    "sha256": "bacd25c4649d5091ec9adbae1dd3c9ac22fe294b029d10f5ac93df5c1d45675f"
+  },
+  {
+    "file": "llvm-polly-kernelgen-ncar-2012-slides.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-kernelgen-ncar-2012-slides.pdf",
+    "workload": "presentation graphs, image composition, and mixed text",
+    "pages": [
+      6,
+      16,
+      25
+    ],
+    "sha256": "d29ab7822a31a437e980c1e29a97abc2178938c32a6a7e5e364c2414f97aa0b1"
+  },
+  {
+    "file": "llvm-polly-kernelgen-pavt-2012-slides.pdf",
+    "source": "LLVM public documents (Swag test fixtures)",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-kernelgen-pavt-2012-slides.pdf",
+    "workload": "presentations with rotated and flattened illustrations",
+    "pages": [
+      8,
+      22,
+      43
+    ],
+    "sha256": "307eb68c37983289d849b1ff59744732443974fec1a3a2e4149afbac9a39622f"
+  },
+  {
+    "file": "agg-adaptive-bezier.pdf",
+    "pages": [
+      1,
+      4,
+      12,
+      21
+    ],
+    "source": "Anti-Grain Geometry documentation",
+    "url": "https://raw.githubusercontent.com/ghaerr/agg-2.6/c4f36b4432142f22c0bf82c6fbdb41567a236be2/agg-doc/pdf/Anti-Grain%20Geometry%20-%20Adaptive%20Subdivision%20of%20Bezier%20Curves.pdf",
+    "sha256": "915aec6074a026396bed8e26cb96f2b9a1949f0aaf3cef544d77fd99ed183b31"
+  },
+  {
+    "file": "agg-line-alignment.pdf",
+    "pages": [
+      1,
+      3,
+      5,
+      7
+    ],
+    "source": "Anti-Grain Geometry documentation",
+    "url": "https://raw.githubusercontent.com/ghaerr/agg-2.6/c4f36b4432142f22c0bf82c6fbdb41567a236be2/agg-doc/pdf/Anti-Grain%20Geometry%20-%20The%20Problem%20of%20Line%20Alignment.pdf",
+    "sha256": "0f3c46e09cb3e7228fd608fcf70cf64113343ea8d470cfb59e6541918de82b5a"
+  },
+  {
+    "file": "agg-scanlines.pdf",
+    "pages": [
+      1,
+      3,
+      4
+    ],
+    "source": "Anti-Grain Geometry documentation",
+    "url": "https://raw.githubusercontent.com/ghaerr/agg-2.6/c4f36b4432142f22c0bf82c6fbdb41567a236be2/agg-doc/pdf/Anti-Grain%20Geometry%20-%20Scanlines%20and%20Scanline%20Renderers.pdf",
+    "sha256": "0daa2f534e017ca6532f23b2794f95f27d13edd58e57e638324db4a7bc793437"
+  },
+  {
+    "file": "agg-gradients.pdf",
+    "pages": [
+      1,
+      4,
+      7,
+      9
+    ],
+    "source": "Anti-Grain Geometry documentation",
+    "url": "https://raw.githubusercontent.com/ghaerr/agg-2.6/c4f36b4432142f22c0bf82c6fbdb41567a236be2/agg-doc/pdf/Anti-Grain%20Geometry%20-%20Working%20with%20Gradients.pdf",
+    "sha256": "cdb08ca442ef8525ffcb4674b8b60903a6e3455c7b724c6079eebebf8d95ace4"
+  },
+  {
+    "file": "agg-parallelograms.pdf",
+    "pages": [
+      1,
+      3,
+      6
+    ],
+    "source": "Anti-Grain Geometry documentation",
+    "url": "https://raw.githubusercontent.com/ghaerr/agg-2.6/c4f36b4432142f22c0bf82c6fbdb41567a236be2/agg-doc/pdf/Anti-Grain%20Geometry%20-%20Image%20Parallelogram%20Transformations.pdf",
+    "sha256": "57e1aeb22e764e1a2c1f7c4de8597c3e8d71d2a320b47446bb1a344c676500c2"
+  },
+  {
+    "file": "agg-text-rasterization.pdf",
+    "pages": [
+      1,
+      7,
+      14,
+      21
+    ],
+    "source": "Anti-Grain Geometry documentation",
+    "url": "https://raw.githubusercontent.com/ghaerr/agg-2.6/c4f36b4432142f22c0bf82c6fbdb41567a236be2/agg-doc/pdf/Anti-Grain%20Geometry%20-%20Texts%20Rasterization%20Exposures.pdf",
+    "sha256": "b31a2f9190af68e9e71d0cb826b8ceebcae5300db29f070ca3037abf33154cd9"
+  },
+  {
+    "file": "agg-svg-viewer.pdf",
+    "pages": [
+      1,
+      3,
+      5,
+      7
+    ],
+    "source": "Anti-Grain Geometry documentation",
+    "url": "https://raw.githubusercontent.com/ghaerr/agg-2.6/c4f36b4432142f22c0bf82c6fbdb41567a236be2/agg-doc/pdf/Anti-Grain%20Geometry%20-%20A%20Simple%20SVG%20Viewer.pdf",
+    "sha256": "a130e4e7afb4a02c1dabe3e61b487076db03824912fd4d5a911bc37279ff43e0"
+  },
+  {
+    "file": "pymupdf-image-no-go.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/docs/samples/image-no-go.pdf",
+    "source": "PyMuPDF",
+    "workload": "documentation image layout",
+    "pages": [
+      1,
+      2
+    ],
+    "sha256": "8f4993417562efe6de2bc3809fe5f7b382269568d5aee74c8022253fa744d864"
+  },
+  {
+    "file": "pymupdf-title.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/docs/samples/mupdf-title.pdf",
+    "source": "PyMuPDF",
+    "workload": "documentation title and typography",
+    "pages": [
+      1
+    ],
+    "sha256": "b6491a8e7b50f4487119913932977547f0d323a800942e132903fe30602f8c4f"
+  },
+  {
+    "file": "pymupdf-styled-table.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/test-styled-table.pdf",
+    "source": "PyMuPDF",
+    "workload": "styled tables and text",
+    "pages": [
+      1
+    ],
+    "sha256": "571e66e891a1d096031c70d0ced98fd612178d1db2f66185417a6d995e2fb8d3"
+  },
+  {
+    "file": "pymupdf-chinese-tables.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/chinese-tables.pdf",
+    "source": "PyMuPDF",
+    "workload": "Chinese tables and embedded text",
+    "pages": [
+      1
+    ],
+    "sha256": "a4fc0ee8f0493ac8deb936e40777663c6e4cfa368244f640822971bccd84cf90"
+  },
+  {
+    "file": "pymupdf-gridlines.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/dotted-gridlines.pdf",
+    "source": "PyMuPDF",
+    "workload": "dotted table rules",
+    "pages": [
+      1
+    ],
+    "sha256": "69346c830df8d5d23fa89c72be83ec6a8d1425d9a74ad70c506c6b5ff434a0f6"
+  },
+  {
+    "file": "pymupdf-cython.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/cython.pdf",
+    "source": "PyMuPDF",
+    "workload": "programming documentation",
+    "pages": [
+      1,
+      2,
+      5,
+      11
+    ],
+    "sha256": "489c4f18d1cd9302af98ce76ad806c424b878ac4991f02eebd749c571f07c653"
+  },
+  {
+    "file": "pymupdf-ligatures.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/text-find-ligatures.pdf",
+    "source": "PyMuPDF",
+    "workload": "ligature text",
+    "pages": [
+      1
+    ],
+    "sha256": "e3d5f3d8b768d92e8bfb06ffbbb5fa46d3a331c6fe410ef7a51ecf7657d568bf"
+  },
+  {
+    "file": "pymupdf-img-transparent.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/img-transparent.pdf",
+    "source": "PyMuPDF",
+    "workload": "transparent image",
+    "pages": [
+      1
+    ],
+    "sha256": "77ea091f2e6ec05ff7c818acd6750d853bbb56f2548e27290784deb625233956"
+  },
+  {
+    "file": "pymupdf-img-rewrite.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/test-rewrite-images.pdf",
+    "source": "PyMuPDF",
+    "workload": "image rewrite regression",
+    "pages": [
+      1
+    ],
+    "sha256": "81fd755c5189f37a2104b1c94cae11b0232d676ab7dc17e40d5e9da351bd6736"
+  },
+  {
+    "file": "pymupdf-explored.pdf",
+    "url": "https://raw.githubusercontent.com/pymupdf/PyMuPDF/8000aabad344a3e7d76a2b0acc0358c739cda0bb/tests/resources/mupdf_explored.pdf",
+    "source": "PyMuPDF",
+    "workload": "long technical manual",
+    "pages": [
+      1,
+      142,
+      285
+    ],
+    "sha256": "fe245cdc12cd42160697cd5573ef38e351480ef315417867ea0a1f51b6c6d112"
+  },
+  {
+    "file": "pgf-mindmap-1.pdf",
+    "url": "https://raw.githubusercontent.com/pgf-tikz/pgf/f7bdae8df96bf809cc5f402f7c34b82aa174d83e/doc/generic/pgf/images/pgfmanual-mindmap-1.pdf",
+    "source": "PGF/TikZ",
+    "workload": "vector mind map",
+    "pages": [
+      1
+    ],
+    "sha256": "7ee48d36f5a69d485a457853c2b925a1ae5f5ccb16876b710f9bd7a793549858"
+  },
+  {
+    "file": "pgf-mindmap-2.pdf",
+    "url": "https://raw.githubusercontent.com/pgf-tikz/pgf/f7bdae8df96bf809cc5f402f7c34b82aa174d83e/doc/generic/pgf/images/pgfmanual-mindmap-2.pdf",
+    "source": "PGF/TikZ",
+    "workload": "vector mind map",
+    "pages": [
+      1
+    ],
+    "sha256": "024a9bf16bf64d8f4b85a0aa598a9e08177cbdc8e206b8e85a59c3295e83bc63"
+  },
+  {
+    "file": "pdfbox-JPXTestCMYK.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/tools/src/test/resources/input/ImageIOUtil/JPXTestCMYK.pdf",
+    "source": "Apache PDFBox",
+    "workload": "JPEG 2000 image XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "b37f0229370f5ac04ebfd98b3c678d33f4fa3c87ee914a5a5f1c54bf7ca7994d"
+  },
+  {
+    "file": "pdfbox-JPXTestGrey.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/tools/src/test/resources/input/ImageIOUtil/JPXTestGrey.pdf",
+    "source": "Apache PDFBox",
+    "workload": "JPEG 2000 image XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "b1a1791f6292b792344700ee30dd7987084bf9338c28afccede3454df0fd9080"
+  },
+  {
+    "file": "pdfbox-JPXTestRGB.pdf",
+    "url": "https://raw.githubusercontent.com/apache/pdfbox/d74ddf04c6a9d8e1fd58a42d90ab7ce2b62a9b8d/tools/src/test/resources/input/ImageIOUtil/JPXTestRGB.pdf",
+    "source": "Apache PDFBox",
+    "workload": "JPEG 2000 image XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "bb605c1ce58f85ac1cce9cd2b2293bebb066d6c8e0de1488b63b13116a4fd4db"
+  },
+  {
+    "file": "pdfjs-jp2k-resetprob.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/jp2k-resetprob.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JPEG 2000 image XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "582da92f1cad4fa47639e5df5c29ebba6e4ae432ba5e9283297ee6e5e88d7efa"
+  },
+  {
+    "file": "pdfjs-jpx_numcomps.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/jpx_numcomps.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JPEG 2000 image XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "fa0e65f443c750bc899fe1601b72e817b8160ceff5ad1db95247ddacd4cb15d4"
+  },
+  {
+    "file": "pdfjs-jpx_smaskindata.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/jpx_smaskindata.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JPEG 2000 image XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "a82813559c74f074b0caf92c80875fc018acb737269a2af5508c7e083b2a5fd3"
+  },
+  {
+    "file": "pdfjs-jpx_subsampling.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/jpx_subsampling.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JPEG 2000 image XObjects",
+    "pages": [
+      1
+    ],
+    "sha256": "01f92ae453f8f6d2e8c61574054c1ca3160e3481a3f9c8cc365aa1ff7cd3e1f3"
+  },
+  {
+    "file": "large-unfiltered-rgb.pdf",
+    "source": "Generated raster control",
+    "workload": "3200 × 2200 unfiltered RGB image",
+    "pages": [
+      1
+    ],
+    "sha256": "9ba9fdeb0286402780ec0dfe3a194aef89111487f65e4e00e142e3447b82f698"
+  },
+  {
+    "file": "bitmap-composite-and-xnor.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-composite-and-xnor.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "4432b73b7efcae8eb960b409de37af218f366bd548709d74773dae4ac7c257ef"
+  },
+  {
+    "file": "bitmap-composite-or-xor-replace.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-composite-or-xor-replace.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "ba8dfa7f3879d2c851287769c0503cf84441e871a93e312e46253e9238dca737"
+  },
+  {
+    "file": "bitmap-mmr.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-mmr.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "32b70aeb63ca60f60c25c2d797b8f5af16043d66dce1bcb0b0f08a78acee95ed"
+  },
+  {
+    "file": "bitmap-tpgdon.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-tpgdon.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "7d9c22dcee6a357e6290de04b57a19ffc42a6fd5d802d62a4cbd75a59b078924"
+  },
+  {
+    "file": "perf_codecs_jbig2.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/perf_codecs_jbig2.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "c7cdfb036282939f6a5461d67c34c895910856266c598f118cc41c9b7ca1d82e"
+  },
+  {
+    "file": "bitmap-template1.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-template1.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "25ab482ef6ba07335fd4927ac3ab22b231044345b48e024b5ed2399b048bc677"
+  },
+  {
+    "file": "bitmap-template2.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-template2.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "f37d525a05dfbfc5936b56c0fb7b7af382d0fa2da56a1a305c99850d5982912b"
+  },
+  {
+    "file": "bitmap-template3.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-template3.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "98b5e78016e3415990e9f3c99b5ed2940ed869826d9ddf04385f8abdf543cf13"
+  },
+  {
+    "file": "bitmap-stripe-initially-unknown-height.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-stripe-initially-unknown-height.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded striped bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "fc2a20fc1cb5b4fd780e68be7b7ed95e63aa9b58ef290d7501b97212c206ff0f"
+  },
+  {
+    "file": "bitmap-stripe-single.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-stripe-single.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded striped bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "b6d9b0b9348e9f4c33ba192a32c913ecc446d212dc3df0108ed732cc399b5482"
+  },
+  {
+    "file": "bitmap-stripe.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-stripe.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 embedded striped bilevel bitmap",
+    "pages": [
+      1
+    ],
+    "sha256": "b1e3c558a34537aeace4334cbcea6c42f82f4b815c8232df462ee8956e6faf82"
+  },
+  {
+    "file": "bitmap-symbol.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-symbol.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 direct arithmetic symbols and text region",
+    "pages": [
+      1
+    ],
+    "sha256": "39bf73b128947979f9a6080791ad03e206ea5756f4b4d37b6609e154d4f875b2"
+  },
+  {
+    "file": "iso32000-jbig2globals.pdf",
+    "source": "ISO 32000-1 Example 7.4.7",
+    "workload": "normative JBIG2 text and ASCIIHex global dictionary",
+    "pages": [
+      1
+    ],
+    "sha256": "9149f94e97f67efd0631cb618d18d9058cfe854277280f351c8ccf85eb8ff22e"
+  },
+  {
+    "file": "bitmap-symbol-globals.pdf",
+    "source": "Derived from Mozilla PDF.js bitmap-symbol",
+    "workload": "two images sharing a direct JBIG2 dictionary",
+    "pages": [
+      1
+    ],
+    "sha256": "910ffd22b279668af9981180d02e68a0ae980cfbeba731976b0e48f810843d20"
+  },
+  {
+    "file": "bitmap-symbol-globals-flate.pdf",
+    "source": "Derived from Mozilla PDF.js bitmap-symbol",
+    "workload": "two images sharing a Flate-wrapped JBIG2 dictionary",
+    "pages": [
+      1
+    ],
+    "sha256": "4fc61bd8a2674f4149b06f9ddd251d40cb809acbe8c3bf8782b2558dcfe0c20a"
+  },
+  {
+    "file": "arial_unicode_ab_cidfont.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/arial_unicode_ab_cidfont.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "embedded Arabic CID TrueType fonts",
+    "pages": [
+      1
+    ],
+    "sha256": "049a4330710d8470896061acf7ee486735e94cef2769f6cc13fec3cb13bb65aa"
+  },
+  {
+    "file": "simpletype3font.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/simpletype3font.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "simple Type3 glyphs",
+    "pages": [
+      1
+    ],
+    "sha256": "a5697cbc51c19816944658b91e3a41f86e98ae63fbd1007798994b073385aef1"
+  },
+  {
+    "file": "text_clip_cff_cid.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/text_clip_cff_cid.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "clipped CID-keyed CFF text",
+    "pages": [
+      1
+    ],
+    "sha256": "81aaf48f55c659d29d7a533cd913bd9d028ffad183b46580a2122eebe5187506"
+  },
+  {
+    "file": "pattern_text_embedded_font.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/pattern_text_embedded_font.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "tiling pattern with embedded text",
+    "pages": [
+      1
+    ],
+    "sha256": "0d87537cfba850b7501db8010801bebe62b9cc19776ae387f9dafc61e00b1699"
+  },
+  {
+    "file": "tiling_patterns_variations.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/tiling_patterns_variations.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "tiling pattern variants",
+    "pages": [
+      1
+    ],
+    "sha256": "2b7b9cccccef7407c18690cf4f007a04fc8a013b868738d025a71113a4700350"
+  },
+  {
+    "file": "blendmode.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/blendmode.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "PDF blend operators",
+    "pages": [
+      1
+    ],
+    "sha256": "39ce34c2d32738c7c94970fd76559ecb9efd671f5ab99e515a853674e7a824ce"
+  },
+  {
+    "file": "transparency_group.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/transparency_group.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "transparency groups",
+    "pages": [
+      1
+    ],
+    "sha256": "029dd50635adee0711836095b76aab62226ca8731f6642a9454b25e2668226dd"
+  },
+  {
+    "file": "knockout_blend_multiply.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/knockout_blend_multiply.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "knockout blend groups",
+    "pages": [
+      1
+    ],
+    "sha256": "ff31a84877c957101040906f087d4a73d0f29f3a3060448cb6f6929dbcee5280"
+  },
+  {
+    "file": "colorkeymask.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/colorkeymask.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "image color-key masks",
+    "pages": [
+      1
+    ],
+    "sha256": "655a470881a3bc4fac682abe88522c86c11ff41d08ecf94fae2f53ecd0c2d27c"
+  },
+  {
+    "file": "clippath.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/clippath.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "path clipping",
+    "pages": [
+      1
+    ],
+    "sha256": "cbcbf53e8109ed56f9a3fbc696081455c8a5d32cc5cff4e741e85250788dcbff"
+  },
+  {
+    "file": "issue_cmap12.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/issue_cmap12.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "TrueType cmap format 12",
+    "pages": [
+      1
+    ],
+    "sha256": "c9938b41e3b93b0bc36073f50714319fa3c1d805be5f53e55b3d23f2e86e143a"
+  },
+  {
+    "file": "axial_shading_many_inputs.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/axial_shading_many_inputs.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "axial shading with many function inputs",
+    "pages": [
+      1
+    ],
+    "sha256": "4d86a414969c1c849e6866193c2c41653463d694a02ffc91b0ba663a7d107ee8"
+  },
+  {
+    "file": "jbig2_symbol_offset.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/jbig2_symbol_offset.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 symbol offsets",
+    "pages": [
+      1
+    ],
+    "sha256": "305b71c67829ef0bb8bddab9fa3ee763dcecd173f5fd996740d17212888fa97d"
+  },
+  {
+    "file": "function_based_shading_cmyk.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/function_based_shading_cmyk.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "CMYK function-based shading",
+    "pages": [
+      1,
+      2
+    ],
+    "sha256": "c624d33b595af80746dd96f6440d335a30b1bee3e484d9b0b2cfb0cd54c62be3"
+  },
+  {
+    "file": "pdfium-bookmarks.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/bookmarks.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "local outline destinations and multiple pages",
+    "pages": [
+      1,
+      2
+    ],
+    "sha256": "209e12a35d2282091216f76993543b22f851343188d6570c1488b34f1ba4aa5e"
+  },
+  {
+    "file": "pdfium-clip-path.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/clip_path.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "vector clipping path",
+    "pages": [
+      1
+    ],
+    "sha256": "6674dbd092ef8ae55b6ab1cda6a8b966019fbf22f7556291253853303072288b"
+  },
+  {
+    "file": "pdfium-dashed-lines.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/dashed_lines.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "authored stroke dash pattern",
+    "pages": [
+      1
+    ],
+    "sha256": "f3871dd2d47db91ea389043dd3ee1fd7334f2bd0862746d3caf8de3db8ba278a"
+  },
+  {
+    "file": "pdfium-embedded-images.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/embedded_images.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "embedded raster images",
+    "pages": [
+      1
+    ],
+    "sha256": "13e3286f1fa7af8e762eaf013ef3f7ab4822776062fcec9a12c3f34aeb8982c2"
+  },
+  {
+    "file": "pdfium-font-matrix.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/font_matrix.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "nonidentity PDF font matrix",
+    "pages": [
+      1
+    ],
+    "sha256": "b714ae5cd5d81d18b0d850d3ae7ffc6f0a98dac4ad6fb3f4b6df183184d75fd9"
+  },
+  {
+    "file": "pdfium-form-object-with-path.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/form_object_with_path.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "vector Form XObject",
+    "pages": [
+      1
+    ],
+    "sha256": "e2b3544594e5c88a8f1f8aea16640afdbd5b7ae639e6fc8a350b3500bab197a2"
+  },
+  {
+    "file": "pdfium-jpx-lzw.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/jpx_lzw.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "JPEG 2000 and LZW filter chain",
+    "pages": [
+      1
+    ],
+    "sha256": "ba14897a4139944e56674fefe176a56f29326e69ff2baf3e07ba096b520def78"
+  },
+  {
+    "file": "pdfium-many-rectangles.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/many_rectangles.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "dense rectangle fills",
+    "pages": [
+      1
+    ],
+    "sha256": "67cb2e4891a2ac042dfe941e5808e86f59b05af5fe5e499289d963be2cd6ce70"
+  },
+  {
+    "file": "pdfium-matte.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/matte.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "soft-mask matte and alpha composition",
+    "pages": [
+      1
+    ],
+    "sha256": "1cb3e73363cf17f0ed49919fe38653b1cddf9f11245205e8de3658218430033c"
+  },
+  {
+    "file": "pdfium-page-labels.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/page_labels.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "multiple pages and page-label numbering",
+    "pages": [
+      1,
+      2,
+      4,
+      7
+    ],
+    "sha256": "162a1d7f1a545d0d2f29edaf2a7f011c4495ac5e478bab64e9b9b84719045bdb"
+  },
+  {
+    "file": "pdfium-rotated-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/rotated_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "rotated and skewed text placements",
+    "pages": [
+      1
+    ],
+    "sha256": "9b1356570d111afaed4c300da3479ac094d320a38f652729514c1064f0c17e5a"
+  },
+  {
+    "file": "pdfium-split-streams.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/split_streams.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "content operators split across page streams",
+    "pages": [
+      1
+    ],
+    "sha256": "bad2acff25428195ba95a8a91c7c89c7df384d2c5d886179d493bb62cbabd557"
+  },
+  {
+    "file": "pdfium-text-font.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_font.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "embedded font glyph rendering",
+    "pages": [
+      1
+    ],
+    "sha256": "c1172a65b37236853eaeb638e4b5f97cfea34f23af62778399c99eab146d79d4"
+  },
+  {
+    "file": "pdfium-text-render-mode.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_render_mode.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "text fill, stroke and clipping modes",
+    "pages": [
+      1
+    ],
+    "sha256": "b20365f879a7db4d41556924040f948fbdbb25df2bb10b8d3f52c8ee5fd43210"
+  },
+  {
+    "file": "pdfium-vertical-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/vertical_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "vertical text layout and extraction",
+    "pages": [
+      1
+    ],
+    "sha256": "c3c1ce9243f3ebb8914fc7b5e8b78a4f4011f2d0d65382e3ba4cc312bea5f3e2"
+  },
+  {
+    "file": "pdfium-cropped-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/cropped_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "text outside a page crop box",
+    "pages": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "sha256": "1e2a6b5f13c77d8c0611ac7fcde88cd28352c7c0eb8a36bc593e2d91ef3c4ccc"
+  },
+  {
+    "file": "pdfium-find-text-consecutive.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/find_text_consecutive.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "consecutive text objects and extraction",
+    "pages": [
+      1
+    ],
+    "sha256": "6416e9a7678fb029bad73c9c2182ac450e233aa9dc44a7dd0b782a8dd8e641dc"
+  },
+  {
+    "file": "pdfium-font-weight.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/font_weight.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "font descriptor weights and isolated runs",
+    "pages": [
+      1
+    ],
+    "sha256": "cf269b2912fd5902b2510314f9215571d607339a4777d87bc0ae20a44d914a0e"
+  },
+  {
+    "file": "pdfium-form-object-with-image.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/form_object_with_image.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "raster image in a Form XObject",
+    "pages": [
+      1
+    ],
+    "sha256": "41cf50e2b40a6d6a82dd32d908f8a0562ea0c77e34f494f2921c0e6394ce7eaa"
+  },
+  {
+    "file": "pdfium-form-object-with-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/form_object_with_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "embedded text in a Form XObject",
+    "pages": [
+      1
+    ],
+    "sha256": "687df57d18777673864f4179706979e6975c26ff7fa79076f0227314e4e363e0"
+  },
+  {
+    "file": "pdfium-rotated-image.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/rotated_image.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "rotated image transform and sampling",
+    "pages": [
+      1
+    ],
+    "sha256": "f6075428fdfb0335e267299c755ff4c00cc5133cb062a90432fa4215dca11b0b"
+  },
+  {
+    "file": "pdfium-rotated-text-90.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/rotated_text_90.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "quarter-turn text placement",
+    "pages": [
+      1
+    ],
+    "sha256": "861824e46c3a2b6b1aa3a1d57900b25c7181c3f2f95e5cb98a387138d74f29ea"
+  },
+  {
+    "file": "pdfium-tagged-actual-text.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/tagged_actual_text.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "tagged runs with ActualText",
+    "pages": [
+      1
+    ],
+    "sha256": "e06469a9d4705d493f0850dd356717aaa8f1b631b881279fc0dbde996ed159f9"
+  },
+  {
+    "file": "pdfium-text-color.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_color.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "text with successive fill colors",
+    "pages": [
+      1
+    ],
+    "sha256": "da2387404dd3c0a28d7c8c04bf2a595f5c1382802c8a86a8fb0551d61349747a"
+  },
+  {
+    "file": "pdfium-text-form-multiple.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_form_multiple.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "multiple form fields and widget appearances",
+    "pages": [
+      1
+    ],
+    "sha256": "6eb7f060584fff64452f2921cb459a7510414eb2ee4fb0b065cd19db08202f03"
+  },
+  {
+    "file": "pdfium-text-form-negative-fontsize.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_form_negative_fontsize.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "a form with negative text size",
+    "pages": [
+      1
+    ],
+    "sha256": "039217935074883ecd6c656d86530a2e830992520ee709f58f3101449481263f"
+  },
+  {
+    "file": "pdfium-text-in-page-marked-indirect.pdf",
+    "url": "https://raw.githubusercontent.com/chromium/pdfium/a84323421e94f484faca52dd9d027934eba42ab8/testing/resources/text_in_page_marked_indirect.pdf",
+    "source": "Chromium PDFium test resources",
+    "workload": "marked content with indirect properties",
+    "pages": [
+      1
+    ],
+    "sha256": "3c722878d88ecfd9e6e1462baefbd9ad9e9358408358437eca6f749d0433566f"
+  },
+  {
+    "file": "zoo1.pdf",
+    "source": "Derived from public OpenJPEG conformance data",
+    "workload": "large opaque JPEG 2000 image",
+    "pages": [
+      1
+    ],
+    "sha256": "3d889ba5d00eaed54d566ef7be24e3db6026f972d0062478137e0781e81a6b71"
+  },
+  {
+    "file": "zoo1-repeat.pdf",
+    "source": "Derived from public OpenJPEG conformance data",
+    "workload": "four placements of one JPEG 2000 image",
+    "pages": [
+      1
+    ],
+    "sha256": "4cbd927cd5c06e83d1aa3975198640b7e03d78c4dcf802198dcc4a0f567dd0c4"
+  }
+]

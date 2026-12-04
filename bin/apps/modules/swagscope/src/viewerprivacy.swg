@@ -439,17 +439,10 @@ impl ViewerPrivacy
 
     private mtd queueSource(path: string)
     {
-        if .knows(path)
+        if not .knows(path)
         {
-            return
+            .scan.addPath(path)
         }
-
-        for &source in .scan.sources where Path.equals(source.path, path)
-        {
-            return
-        }
-
-        .scan.sources.add({path: path})
     }
 
     // Loading or saving history never opens its paths, including aliases and disconnected drives.

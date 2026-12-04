@@ -51,6 +51,31 @@ func checkFileCloseError()
     Swag.require(sink.position() == Bytes.count)
     let stored = expect File.readAllBytes(path)
     Swag.require(Slice.equals(stored.toSlice(), Bytes[until Limit]))
+
+    // The limit allows the pending prefix and the first body byte to reach the file.
+    const Prefix    = 0x9B_u8
+    const FirstBody = 0xE2_u8
+    var body: [ByteSink.WindowSize] u8
+    body[0] = FirstBody
+    var prefixed = expect ByteSink.createFile(path)
+    expect prefixed.writeByte(Prefix)
+    Swag.require(prefixed.position() == 1 and expect prefixed.stream.size() == 0)
+
+    var directFailure: Swag.Error
+    catch prefixed.write(body) as directFailure
+    Swag.require(directFailure.value() is Swag.SystemError)
+    let directError = assume cast(const *Swag.SystemError, directFailure.value())
+    Swag.require(directError.errorID == FileTooLarge)
+    Swag.require(prefixed.position() == 1 and not prefixed.stream.isOpen())
+
+    var directRejected: Swag.Error
+    catch prefixed.writeByte(0x33) as directRejected
+    Swag.require(directRejected.value() is Errors.BadParameterError)
+    expect prefixed.close()
+    expect prefixed.close()
+    Swag.require(prefixed.position() == 1)
+    let partial = expect File.readAllBytes(path)
+    Swag.require(Slice.equals(partial.toSlice(), [Prefix, FirstBody]))
 }
 
 #premain
@@ -71,4 +96,27 @@ func checkFileCloseError()
     let process    = expect Env.runProcess(Env.StartInfo{fileName: Env.executablePath(), arguments: arguments,
                                                          standardOutput: .Pipe, standardError: .Pipe})
     Swag.require(process.exitCode() == 0, String.from(process.standardError()).toString())
+}
+
+// A native close error is reported once, and the sink then behaves as closed.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    const Name = "invalid close descriptor"
+    var sink: ByteSink
+    sink.stream.open(Name, File.nativeFileHandle(Swag.S32.Max), false, true, false)
+    sink.fileName = Name
+    sink.isFile   = true
+
+    var failure: Swag.Error
+    catch sink.close() as failure
+    Swag.require(failure.value() is Swag.SystemError)
+    let systemError = assume cast(const *Swag.SystemError, failure.value())
+    Swag.require(systemError.errorID == cast(u64, Linux.EBADF))
+
+    expect sink.close()
+    var rejected: Swag.Error
+    catch sink.writeByte(0x33) as rejected
+    Swag.require(rejected.value() is Errors.BadParameterError)
+    Swag.require(sink.position() == 0)
 }

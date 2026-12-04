@@ -941,15 +941,10 @@ bool MicroRegisterAllocationPass::isProvenFreeRegister(const MicroReg physReg) c
 
 bool MicroRegisterAllocationPass::hullConcreteClaimsBlock(const MicroReg physReg, const uint32_t lo, const uint32_t hi) const
 {
-    // Range-scoped variant of the proven-free rule, for the float class only.
-    // A claim inside the hull blocks the register, with one exception: a call
-    // that merely clobbers it. The value is parked in its slot around every
-    // call inside its hull (saveRestorePinnedAcrossCall), so the clobber hits
-    // a register whose value is safe in memory. A call that actually reads the
-    // register — an argument, an indirect target — still blocks it, as does
-    // any concrete contact outside a call. Claims outside the hull are the
-    // local allocator's business: the reservation is range-scoped and the
-    // value is dead there.
+    // A caller-saved pin is parked around a call that only clobbers it.
+    // Persistent pins have no such save. A foreign convention can clobber a
+    // register that our convention preserves, so that clobber blocks the pin.
+    // Concrete uses and non-call contacts inside the hull always block it.
     const uint32_t denseIndex = denseConcreteRegs_.find(physReg);
     if (denseIndex == MicroDenseRegIndex::K_INVALID_INDEX || denseIndex >= concreteClaimPositionsByDenseIndex_.size())
         return false;
@@ -962,9 +957,9 @@ bool MicroRegisterAllocationPass::hullConcreteClaimsBlock(const MicroReg physReg
             return true;
 
         const MicroInstrUseDef& useDef = instructionUseDefs_[position];
-        if (!useDef.isCall)
+        if (!useDef.isCall || microRegSpanContains(useDef.uses, physReg))
             return true;
-        if (microRegSpanContains(useDef.uses, physReg))
+        if (isPersistentPhysReg(physReg) && microRegSpanContains(useDef.defs, physReg))
             return true;
     }
 
@@ -1193,7 +1188,7 @@ void MicroRegisterAllocationPass::beginLoopResidency(const LoopRegion& region, c
 
         const bool keep = usedInLoop &&
                           !hasConcreteTouchInRange(physReg, region.header, region.tail) &&
-                          !(loopHasCall && !isPersistentPhysReg(physReg));
+                          !(loopHasCall && (states_[denseIndex].floatBits == MicroOpBits::B256 || !isPersistentPhysReg(physReg)));
         if (!keep)
         {
             dropMappedVirtualNoStore(denseIndex);
@@ -1361,7 +1356,7 @@ void MicroRegisterAllocationPass::beginLoopResidency(const LoopRegion& region, c
             for (size_t regIndex = pool->size(); regIndex > 0 && !taken.isValid(); --regIndex)
             {
                 const MicroReg reg = (*pool)[regIndex - 1];
-                if (loopHasCall && !isPersistentPhysReg(reg))
+                if (loopHasCall && (states_[candidate.denseIndex].floatBits == MicroOpBits::B256 || !isPersistentPhysReg(reg)))
                     continue;
                 if (hasConcreteTouchInRange(reg, region.header, region.tail))
                     continue;
@@ -1733,7 +1728,8 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
         // caller-saved pick crossing any call parks the value in its slot for
         // the call's duration (saveRestorePinnedAcrossCall).
         const bool crossesCall     = intervalHasCall(lo, hi);
-        const bool needsPersistent = isFloat ? intervalHasHotCall(lo, hi) : crossesCall;
+        const bool partialPreserve = states_[cand.denseIndex].floatBits == MicroOpBits::B256;
+        const bool needsPersistent = isFloat ? !partialPreserve && intervalHasHotCall(lo, hi) : crossesCall;
 
         // Headroom is accounted per pool, not per class. The caller-saved
         // budget protects the local allocator's scratch supply — every
@@ -1975,7 +1971,7 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
         // A caller-saved register does not survive the calls inside the hull on
         // its own: give the value a slot now, and rewriteInstructions parks it
         // there for exactly the duration of each such call.
-        if (crossesCall && !pickedPersistent)
+        if (crossesCall && (partialPreserve || !pickedPersistent))
         {
             ensureSpillSlot(regState, isFloat);
             pinnedCallSavedDense_.push_back(cand.denseIndex);
@@ -2282,23 +2278,27 @@ void MicroRegisterAllocationPass::analyzeLiveness()
             }
         }
 
-        if (usesV.empty() && defsV.empty())
-            continue;
         const MicroInstr* inst = instructions_->ptr(instructionRefs[idx]);
         if (!inst)
             continue;
-        const MicroInstrDef& info            = MicroInstr::info(inst->op);
-        const bool           hasWideOperands = info.flags.has(MicroInstrFlagsE::Fixed128BitOperands) || (info.opBitsMask && inst->has128BitOperands(inst->ops(*operands_)));
-        if (hasWideOperands)
+        const auto*       ops        = inst->ops(*operands_);
+        const MicroOpBits packedBits = inst->packedOperandBits(ops);
+        context_->usesWideVectorValues |= packedBits == MicroOpBits::B256;
+        if (packedBits != MicroOpBits::Zero && (!usesV.empty() || !defsV.empty()))
         {
-            // Packed inputs and wide definitions extend a virtual register's spill slot.
-            if (inst->packedFloatInputBits(inst->ops(*operands_)) == MicroOpBits::B128)
+            // Carry the complete live value across a spill even when it occupies YMM.
+            const auto  inputBits = inst->packedFloatInputBits(ops);
+            const auto& regs      = denseVirtualRegs_.regs();
+            for (const uint32_t denseIndex : usesV)
             {
-                for (const uint32_t denseIndex : usesV)
-                    states_[denseIndex].wideFloat = true;
+                if (regs[denseIndex].isVirtualFloat())
+                    states_[denseIndex].floatBits = std::max(states_[denseIndex].floatBits, inputBits);
             }
             for (const uint32_t denseIndex : defsV)
-                states_[denseIndex].wideFloat = true;
+            {
+                if (regs[denseIndex].isVirtualFloat())
+                    states_[denseIndex].floatBits = std::max(states_[denseIndex].floatBits, packedBits);
+            }
         }
     }
 
@@ -2750,12 +2750,8 @@ void MicroRegisterAllocationPass::ensureSpillSlot(VRegState& regState, bool isFl
     if (regState.hasSpill)
         return;
 
-    // Only a value some instruction actually names 128 bits wide needs a
-    // 128-bit home; every scalar float and double round-trips through eight
-    // bytes instead, which halves both the spill frame and the bytes moved on
-    // each spill and reload.
-    const MicroOpBits bits     = isFloat && regState.wideFloat ? MicroOpBits::B128 : MicroOpBits::B64;
-    const uint64_t    slotSize = bits == MicroOpBits::B128 ? 16u : 8u;
+    const MicroOpBits bits     = isFloat ? regState.floatBits : MicroOpBits::B64;
+    const uint64_t    slotSize = getNumBytes(bits);
     spillFrameUsed_            = Math::alignUpU64(spillFrameUsed_, slotSize);
 
     regState.spillOffset = spillFrameUsed_;
@@ -2956,7 +2952,10 @@ void MicroRegisterAllocationPass::updateRematerializationForDef(VRegState& regSt
             if (instOps[0].reg == virtKey)
             {
                 MicroInstrOperand zeroImm;
-                zeroImm.setImmediateValue(ApInt(0, getNumBits(instOps[1].opBits)));
+                // Only the clear opcode needs the SIMD register width. The zero operand
+                // itself fits in the default scalar representation.
+                if (instOps[1].opBits != MicroOpBits::B256)
+                    zeroImm.setImmediateValue(ApInt(0, getNumBits(instOps[1].opBits)));
                 setRematerializedImmediate(regState, zeroImm, instOps[1].opBits);
                 regState.rematDefInstRef = instRef;
             }
@@ -4389,7 +4388,7 @@ void MicroRegisterAllocationPass::rewriteInstructions()
             if (request.virtKey.isVirtualInt())
                 request.needsPersistent = liveAcrossCall && !conv_->intPersistentRegs.empty();
             else
-                request.needsPersistent = requestDenseIndex < vregsLiveAcrossHotCall_.size() && vregsLiveAcrossHotCall_[requestDenseIndex] >= MicroOptimizationLimits::RegisterAllocation::K_PERSISTENT_FLOAT_CALL_WEIGHT && !conv_->floatPersistentRegs.empty();
+                request.needsPersistent = states_[requestDenseIndex].floatBits != MicroOpBits::B256 && requestDenseIndex < vregsLiveAcrossHotCall_.size() && vregsLiveAcrossHotCall_[requestDenseIndex] >= MicroOptimizationLimits::RegisterAllocation::K_PERSISTENT_FLOAT_CALL_WEIGHT && !conv_->floatPersistentRegs.empty();
 
             const auto      physReg = assignVirtReg(request, protectedKeys, forbiddenPhysRegs, remapForbiddenPhysRegs, stamp, stackDepth, pending_);
             AssignedPhysReg assignedPhysReg;
@@ -4398,7 +4397,9 @@ void MicroRegisterAllocationPass::rewriteInstructions()
             assignedPhysRegs.push_back(assignedPhysReg);
 
             if (requestDenseIndex < callSpillFlags_.size())
-                callSpillFlags_[requestDenseIndex] = liveAcrossCall && !isPersistentPhysReg(physReg);
+                // Native calls can clobber the upper half even of a callee-saved XMM register.
+                callSpillFlags_[requestDenseIndex] = liveAcrossCall &&
+                                                     (states_[requestDenseIndex].floatBits == MicroOpBits::B256 || !isPersistentPhysReg(physReg));
 
             if (request.isDef)
             {
@@ -4849,7 +4850,7 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
 
     // The gated interval path replaces everything below when it
     // succeeds; any bail falls back to the existing allocator untouched.
-    if (runIntervalAllocation())
+    if ((!context.usesWideVectorValues || callPositions_.empty()) && runIntervalAllocation())
     {
         flushQueuedErasures();
         insertSpillFrame();

@@ -100,3 +100,28 @@ func aesXtsHexBytes(text: string)->Array!{u8}
     discard catch Crypto.aesXtsCrypt(shortKey, tweak, block, block, false) as error
     Swag.require(error.value() is Errors.BadParameterError)
 }
+
+#test
+{
+    // OpenSSL AES-128-XTS vector spanning eight-block groups, a single block and ciphertext stealing.
+    let key = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+    let expected: Hash.Sha256.Digest = [0x409AAD0B, 0x63EEA71A, 0xCCBE094F, 0x78267DCA, 0xDAD2AE8F, 0xFF68499A, 0x27D1BE0C, 0x859130CC]
+    var storage:  [4131] u8
+    storage[0]    = 0xA5
+    storage[4130] = 0x5A
+    let data = storage[1 until 4130]
+    for index in data.count
+    {
+        data[index] = cast(u8, (index * 13 + 7) & 0xFF)
+    }
+
+    expect Crypto.aesXtsCrypt(key.toSlice(), "0123456789abcdef", data, data, false)
+    Swag.require(Slice.equals(Hash.Sha256.compute(data), expected))
+    expect Crypto.aesXtsCrypt(key.toSlice(), "0123456789abcdef", data, data, true)
+    for index in data.count
+    {
+        Swag.require(data[index] == cast(u8, (index * 13 + 7) & 0xFF))
+    }
+
+    Swag.require(storage[0] == 0xA5 and storage[4130] == 0x5A)
+}

@@ -9,42 +9,157 @@ The filename extension selects the decoder or encoder. Built-in decoding covers 
 DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW
 previews. PSD and camera RAW have no built-in encoders.
 Image codecs are implemented in Swag. External codecs serve as test and benchmark references.
+The lossless WebP encoder accepts Gray8 and GrayAlpha8 directly, including exact alpha.
+[[Pixel.Webp.EncodeOptions]] also selects lossy VP8 for RGB8, BGR8, RGBA8,
+BGRA8, Gray8, and GrayAlpha8, with 4:2:0 chroma and quality from 0 to 100.
+VP8 output stores the alpha samples exactly. The default writes lossless VP8L.
+In lossless mode, `compactLossless` can select an adaptive packet for RGB8 or
+BGR8 images of at least 262,144 pixels. It selects the packet only when it
+reduces the file size. Encoding takes longer, and decoding time depends on
+how well the adaptive codes match the image.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
+[[Pixel.Jpg.EncodeOptions]] writes 8-bit grayscale and RGB JPEG. Set
+`progressive` to write the DC scan first and one AC scan per component.
+RGB encoding supports 4:4:4, 4:2:2, and 4:2:0 sampling.
 Wireless Bitmap files (`.wbmp` and `.wbm`) decode type 0 monochrome pixels into Gray8.
 X Bitmap (`.xbm`) accepts LSB-first byte arrays and older 16-bit word arrays.
 Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samples,
 alpha in PAM and linear floating-point samples in PFM.
-PCX decoding handles monochrome, indexed, grayscale and three-plane RGB images.
+[[Pixel.Pfm.EncodeOptions]] writes GrayF32 and RGBF32 in either byte order.
+PFM output preserves the stored floating-point bits.
+PBM, PGM and PPM export binary bitmap, grayscale and RGB. PAM also writes
+alpha, and `.pnm` selects grayscale or RGB according to the source image.
+PCX reads monochrome, indexed, grayscale and three-plane RGB images. The writer uses RLE
+for RGB8, BGR8, and Gray8. [[Pixel.Pcx.EncodeOptions.monochrome]] stores black and white
+Gray8 samples as one bit each, with a set bit representing white as in FFmpeg.
+ImageMagick 7.1.1 uses the opposite polarity for one-bit PCX.
 Sun Rasterfile (`.ras`, `.sun`, `.sunras`) supports monochrome, indexed, grayscale
 and true-color images with raw or byte-run storage.
-Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32.
-SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) supports raw and RLE 8-bit and 16-bit grayscale,
-RGB and RGBA. X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
-FITS (`.fits`, `.fts`, `.fit`) opens grayscale primary images and IMAGE extensions
-and applies the stored scale and zero offset. Three-plane primary images use the
-planar RGB convention. IMAGE extensions declare that convention with `CTYPE3='RGB'`.
-An image reader browses compatible image HDUs as pages in file order and displays
-their extension names and versions. MNG (`.mng`) opens full-canvas PNG frames and
-simple MNG-LC animation with framing delays, alpha and loops. X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11
-colors and transparent pixels.
+Radiance (`.hdr`, `.rgbe`) decodes RGBE into linear RGBF32. DPX (`.dpx`) opens
+uncompressed single-element grayscale, RGB, RGBA and ABGR in either byte order.
+The decoder supports bilevel grayscale, 8/10/12/16-bit integer samples, IEEE 32-bit
+float samples, and the stored orientation. [[Pixel.Dpx.EncodeOptions]] selects
+8-, 10-, 12-, or 16-bit integer output, byte order, and the 10/12-bit packing.
+Cineon 4.5 (`.cin`) decodes unsigned interleaved grayscale and RGB films in both
+byte orders at 8, 10, 12, and 16 bits, with their stored orientation. Its output
+preserves the printing-density codes for subsequent color conversion.
+[[Pixel.Cineon.EncodeOptions]] writes 8-, 10-, 12-, or 16-bit grayscale or RGB.
+The encoder can select byte order and dense packing for 10- or 12-bit samples.
+SGI (`.sgi`, `.rgb`, `.rgba`, `.bw`) reads and writes 8- and 16-bit grayscale, RGB,
+and RGBA. [[Pixel.Sgi.EncodeOptions]] selects verbatim channel planes or RLE scanlines.
+X Window Dump (`.xwd`) opens indexed and packed true-color ZPixmap data.
+Wavefront RLA (`.rla`) imports the active window from Wavefront rendered images, with grayscale or
+RGB color and an optional matte. It preserves up to 16 bits of unsigned
+integer precision and accepts little-endian 32-bit floating samples written
+by IMGLIB and OpenImageIO. The decoder reads the first image and skips
+auxiliary channels. Field-rendered images are unsupported.
+FITS (`.fits`, `.fts`, `.fit`, `.fz`) opens grayscale primary images, IMAGE extensions,
+and tile-compressed image tables. It applies the stored scale and zero offset.
+Three-plane primary images use the planar RGB convention. IMAGE extensions declare
+that convention with `CTYPE3='RGB'`. The reader supports Rice integer, PLIO_1 mask,
+HCOMPRESS_1 with optional smoothing, and lossless GZIP_1 or GZIP_2 tiles.
+Quantized floating-point tiles support
+native FITS scales and offsets, both subtractive dithering modes, and lossless
+GZIP fallback tiles. An image reader browses compatible image HDUs
+as pages in file order and displays their extension names and versions.
+The `.fits`, `.fit`, and `.fts` writers store a primary grayscale or RGB image
+as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples.
+The `.fz` writer uses Rice for integers and lossless GZIP_1 for floating-point samples.
+Pass [[Pixel.Fits.EncodeOptions]] to select a compression method and the number of
+rows per tile. The writer supports RICE_1, PLIO_1 and HCOMPRESS_1 for integers,
+and lossless GZIP_1 or GZIP_2 for integers and floating-point samples. PLIO_1 stores
+unsigned grayscale or RGB masks in lossless runs. HCOMPRESS_1 uses integer
+tiles of at least four columns and four rows.
+MNG (`.mng`) opens full-canvas PNG and JNG frames
+and simple MNG-LC animation with framing delays, alpha and loops. JNG (`.jng`) opens
+sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision
+JNG uses its 8-bit JPEG stream.
+X PixMap (`.xpm`, `.picon`) decodes XPM3 C arrays and XPM2 text with X11 colors
+and transparent pixels.
 Brother PES and PEC (`.pes`, `.pec`) rasterize the stitch paths as a transparent RGBA8
 preview using the built-in or stored thread colors.
 Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
+GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
+versions 0 through 23. Version 12 or later can also render RGB and grayscale
+with unsigned 16-bit or 32-bit samples and 16-bit or 32-bit floating-point
+samples. Floating-point output is linear RGBA and preserves extended RGB
+values. The decoder applies nested groups, masks, normal pass-through, offsets,
+opacity, supported blend modes, and Source Clip or Intersection compositing.
+Pass-through groups support opacity, masks, and clipping, and isolated groups
+support the same separable RGB blend modes as layers.
+Layer and group projection also includes HSV, HSL, luminance, CIE LCH,
+Color Erase, Erase, Merge, and Split.
+Older projects also support the legacy HSV and HSL component modes.
+Dissolve uses a deterministic pattern at the layer's canvas position.
+Floating selections render on their associated raster layer or mask before
+compositing. Both layer and group masks can receive a floating selection.
+Non-destructive filters must be inactive.
+Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientation.
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
 or browse Photo CD Overview album pages.
-JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes equally sampled gray and RGB
-images up to 16 bits per component, with explicitly defined straight alpha.
-It supports reversible 5/3 and irreversible 9/7 transforms, LRCP, RLCP and RPCL
-packets, multiple quality layers and a single tile part per tile.
+JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes gray and RGB images up to 16 bits
+per component, with explicitly defined straight alpha. JP2 also decodes enumerated
+sYCC with per-component precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes
+can expand indexed components to gray or RGB and combine them with straight alpha.
+It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
+orders and changes of packet progression, multiple quality layers, multiple
+tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
-initial preview.
+initial preview. [[Pixel.Jp2.decodeSubsampledComponents]] expands independent
+8-bit samples from a raw codestream when the caller determines their color space.
+[[Pixel.Jp2.EncodeOptions]] writes 8- or 16-bit grayscale and RGB as `.jp2`,
+`.j2k`, `.j2c`, or `.jpc`. The default lossless compression uses the reversible
+5/3 transform and can include straight alpha in `.jp2`. Lossy grayscale and RGB
+use the 9/7 transform with a quality setting from 1 to 100. A lossy `.jp2`
+can keep its straight alpha component exact with the 5/3 transform. Both modes
+expose square tile size and maximum decomposition levels.
+JPEG XL (`.jxl`) opens modular grayscale and RGB still pictures with unsigned
+samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
+files with complete or numbered partial codestreams. The supported color
+signaling covers D65 grayscale, sRGB primaries, explicit gamma and embedded ICC
+profiles. Container EXIF, gamma and ICC profile bytes are available in image
+metadata and can be written back. The reader applies the codestream orientation to the raster
+and reports upright dimensions when probing. The writer carries a recognized
+EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
+or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
+with a shared reversible palette. The reader handles reversible color transforms
+combined with one explicit palette. Single-group integer modular streams can
+use a final squeeze transform after reversible color transforms. The reader
+handles local prediction trees and implicit and predicted palettes in one group.
+VarDCT, floating-point samples, multi-group squeeze, global predicted palettes
+and animation require additional codec support.
+JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
+4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
+interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
+CMYK and CMYKA render to RGB or RGBA. Images with additional independent
+components display their available grayscale or first three color components.
+Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16.
+Fixed-point and RGBE pictures convert to floating-point output.
+Windows Imaging Component layouts include premultiplied RGBA8 and RGB
+with a padding sample in the integer and floating layouts.
+The JPEG XR writer accepts unsigned 8- and 16-bit Gray, RGB, or RGBA,
+including BGR8 and BGRA8, and Gray, RGB, or RGBA in half- or full-float
+storage. Full floats use the JPEG XR representation with 13 fraction
+bits. Half-float negative zero is stored as zero. Large images use
+independent tiles, and RGBA stores a separate alpha plane.
+The writer also accepts GrayAlpha integer and floating samples, with alpha
+stored in the same codestream or as a separate plane.
+[[Pixel.Jxr.EncodeOptions]] controls color quantization, overlap, bilevel
+Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its `frequency` flag
+groups packets by band. `trimFlexbits` from 1 to 15 reduces the precision of
+high-frequency color coefficients. Band selection can write DC, low frequency,
+and high frequency independently of the optional refinement bits. Alpha stays exact. The `packing` option
+writes RGB555, RGB565, or RGB101010 from unsigned RGB samples, or RGBE from
+RGBF32. The `fixedPoint` option writes signed 16- or 32-bit fixed-point samples
+from floating-point input. The default writes lossless spatial tiles. The reader
+and writer preserve ICC and XMP image metadata.
 
 For `.crw`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.raf`, `.pef`, `.erf`, `.orf`, `.rw2`, `.rwl`,
 `.srw`, `.mrw`, `.x3f`, `.3fr`, `.fff`, `.iiq`, `.dcr`, `.kdc`, and `.dng`, [[Pixel.Image.load]] loads
@@ -52,15 +167,38 @@ supported embedded previews in their stored orientation, preferring the largest 
 Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2.
 Epson ERF opens its MakerNote JPEG and uncompressed RGB thumbnail. Nikon NEF and NRW
 can select reduced uncompressed RGB thumbnails for smaller preview requests.
+COOLPIX P7100 NRW also opens its JPEGs with camera-specific trailing data.
+Fujifilm XF10 RAF can develop a calibrated half-resolution Bayer preview when its
+embedded JPEG is unavailable. A reduced preview can read only the required samples.
 Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
 only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported
-packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed NRW,
+packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed P1000 and P7100 NRW,
 with their CFA pattern and orientation.
-Nikon Z6III High Efficiency SDR and COOLPIX P1000 can develop a Bayer preview
-when their embedded previews are absent and the camera calibration is available.
+Nikon Z6III High Efficiency SDR, D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF,
+and COOLPIX P1000 NRW can develop a Bayer preview when their embedded previews are
+absent and the camera calibration is available. Nikon D4S sRGB small NEF can
+develop the packed YCbCr image at its stored dimensions.
 [[Pixel.Raw.loadEpsonSensor]] reads the original Bayer samples of supported Epson
-R-D1 ERF files.
+R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview
+when its embedded previews are unavailable.
+[[Pixel.Raw.loadSonySensor]] reads the original camera-linearized Bayer samples of
+14-bit Sony ARW2 files with their CFA pattern and orientation. It supports a
+single packed strip with complete 32-sample groups.
+It also reconstructs four-component lossless JPEG Bayer tiles in Sony ARW files.
+The same API reads uncompressed 14-bit Sony Bayer strips directly.
+Sony DSLR-A330 ARW supplies the original 12-bit samples from its column-predicted sensor strip.
+Sony DSC-R1 SR2 supplies 14-bit uncompressed sensor words and its GRBG CFA.
+Sony DSC-F828 SRF supplies 14-bit sensor words and the camera’s four-color RGBE CFA.
+Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded
+previews are unavailable. A reduced preview can read only the required sensor rows.
+Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles.
+Sony α7R III develops a half-resolution preview directly from its uncompressed 14-bit Bayer strip
+using its recorded crop and calibration.
+Sony DSLR-A330 develops a calibrated half-resolution preview from its column-predicted sensor
+with its recorded white balance and a crop from its camera profile.
+Sony α7S ARW2 and DSC-R1 SR2 develop calibrated previews using their recorded
+white balance and sensor levels. Their active sensor margins come from their camera profiles.
 DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF
 and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors.
 Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr
@@ -73,6 +211,13 @@ The loader uses the container's directory offsets to access the preview directly
 It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, and Sigma
 maker notes and in Ricoh DNG private data.
 Nikon Scan NEFs can reference the stored JPEG from outside the declared maker note.
+[[Pixel.Raw.loadPentaxSensor]] reads the original Huffman-coded 12-bit K10D and 14-bit K-5 Bayer mosaics.
+The K10D and K-5 develop calibrated half-resolution previews when their stored previews are unavailable.
+[[Pixel.Raw.loadCanonSensor]] reads the original 12- or 14-bit Bayer mosaic and CFA from
+supported Canon CR2 lossless JPEG strips, including multi-slice sensor layouts.
+EOS 350D, 5D Mark II, 5D Mark IV and 5DS can develop calibrated half-resolution previews
+when their stored previews are unavailable.
+Canon EOS 40D sRAW can develop a calibrated color preview at its stored dimensions.
 
 A DNG without a stored preview can supply a half-resolution sRGB image from calibrated
 2×2 Bayer data. The sensor path accepts uncompressed 8- to 16-bit samples or independent
@@ -150,6 +295,19 @@ to an APNG file. Supply one canvas image and a rational duration per frame. The
 writer encodes the changed rectangle of each subsequent frame and keeps the
 first frame readable by a static PNG decoder.
 
+Use [[Pixel.Mng.AnimationWriter]] to stream a lossless MNG-LC animation with full-canvas
+PNG frames. Supply one canvas image and a positive duration in milliseconds per frame.
+[[Pixel.Mng.AnimationOptions]] sets the loop count and PNG encoding options. Call
+[[Pixel.Mng.AnimationWriter.end]] after the final frame. To write a still MNG image,
+save with the `.mng` extension and optional [[Pixel.Png.EncodeOptions]].
+
+Use [[Pixel.Webp.AnimationWriter]] to stream full-canvas VP8L or VP8 frames
+to an animated WebP file. Supply one canvas image and a duration in milliseconds
+per frame. [[Pixel.Webp.AnimationOptions]] selects the loop count and compression.
+Both modes preserve alpha. Enable [[Pixel.Webp.AnimationOptions.cropChangedFrames]]
+for animations with localized changes. Call [[Pixel.Webp.AnimationWriter.end]] to
+finalize the file.
+
 [[Pixel.Image.load]] and [[Pixel.Image.decode]] retain a still-image contract:
 the first composited GIF/WebP frame, the PNG default image (which can be a separate
 APNG poster), the first TIFF page or EXR part, the PSD composite, the largest icon
@@ -220,11 +378,29 @@ are rejected instead of being misinterpreted; layer effects and masks are not re
 
 ## Encoding options
 
+Save with the `.jng` extension to write eight-bit JPEG color or grayscale with
+lossless Deflate alpha when present. [[Pixel.Jng.EncodeOptions]] controls color
+quality and sampling independently from alpha compression.
+
 Pass the encoder-specific options value as the second argument of
 [[Pixel.Image.save]]. A null option value selects the encoder defaults. Decode
 limits and requested output behavior belong in [[Pixel.DecodeOptions]] when loading
 untrusted or unusually large files.
 
 ```swag
-try image.save("photo.jpg", Jpg.EncodeOptions{quality: 80})
+try image.save("photo.jpg", Jpg.EncodeOptions{quality: 80, chroma: .Yuv420})
+```
+
+[[Pixel.Jpg.EncodeOptions]] defaults to 4:4:4, with one sample of each component per pixel.
+4:2:2 averages chroma over horizontal pairs and 4:2:0 averages over 2×2 groups.
+A group at the edge repeats the last column or row when the image side is odd.
+JPEG accepts Gray8 as a single-component image. RGB8, BGR8, RGBA8 and BGRA8
+write three color components. JPEG encoding discards alpha.
+
+Set `progressive: true` to send the DC coefficients in the first scan and then
+write one scan of AC coefficients per component. This preserves the quality and
+chroma settings. The default writes a sequential JPEG.
+
+```swag
+try image.save("photo.jpg", Jpg.EncodeOptions{quality: 85, chroma: .Yuv420, progressive: true})
 ```

@@ -62,6 +62,46 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(not (expect layout.hasTopLevelClusterAt(bytes, layout.cues[0].clusterOffset)))
 }
 
+// A file key preview verifies cue boundaries through the requested cluster.
+#test
+{
+    const Times        = [449.4, 179.8]
+    const PictureTimes = [449_280_000_000_s64, 179_680_000_000]
+    var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-two-aac-10min.mkv").toString())
+    var decoder:  Matroska.Decoder
+    let pictures: IPictureOnlyDecoder = &decoder
+    let video:    IDecoder            = &decoder
+    let key:      IKeyPictureDecoder  = &decoder
+    let planes:   IPlanarDecoder      = &decoder
+    pictures.skipOtherTracks()
+    discard expect video.open(&source)
+
+    var result: PlanarFrame
+    let layout      = unwrap decoder.fileIndex!.progressive
+    var verifiedEnd = 0_u64
+    for index in Times.count
+    {
+        Swag.require(expect key.seekKeyPicture(&source, Times[index]))
+        Swag.require(decoder.keyWindow and not decoder.info.frameCount)
+        let samples = &layout.tracks[layout.selectedVideo].videoSamples
+        Swag.require(samples.back().presentationTime == PictureTimes[index])
+        expect planes.decodeFramePlanes(&source, &result)
+        Swag.require(result.width == 64 and result.height == 48)
+        Swag.require(Hash.Crc32.compute(result.luma.toSlice()) == 0xE0C7B625)
+        Swag.require(Hash.Crc32.compute(result.chromaB.toSlice()) == 0x758F5E39)
+        Swag.require(Hash.Crc32.compute(result.chromaR.toSlice()) == 0xA2CD73DF)
+        if index == 0
+        {
+            verifiedEnd = layout.clusterScanPosition
+            Swag.require(verifiedEnd > layout.segment.data and verifiedEnd < layout.segment.end)
+        }
+        else
+        {
+            Swag.require(layout.clusterScanPosition == verifiedEnd)
+        }
+    }
+}
+
 // Opus timestamps advance at its 48 kHz decoded rate even when the track declares another rate.
 #test
 {
@@ -108,23 +148,78 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 
 // Video blocks with Xiph, fixed, and EBML lacing expose one timestamped picture per lace. The
 // block's random-access flag applies to its first picture; subsequent laces keep dependencies.
+// FFmpeg 7.1.5 plane references cover every sample. The fixed-lacing fixture repeats its first
+// packet in the second lace, so both expected pictures match; it does not test distinct frame order.
+// The fixtures use intra pictures, so this test checks per-lace content and timing, not dependencies.
 #test
 {
-    const Fixtures = ["matroska-video-laced-xiph.mkv",
-                      "matroska-video-laced-fixed.mkv",
-                      "matroska-video-laced-ebml.mkv"]
-    for fixture in Fixtures
+    func comparePlane(fixture, planeName: string, actual, reference: const [..] u8,
+                      referenceBase, width, height, stride: u64)
     {
-        var reader = expect Reader.open(videoFixturePath(fixture))
+        var total = 0.0_f64
+        var count = 0_u64
+        var worst = 0_s32
+        for y in height
+        {
+            for x in width
+            {
+                let got        = cast(s32, actual[y * stride + x])
+                let expected   = cast(s32, reference[referenceBase + y * width + x])
+                let difference = Math.abs(got - expected)
+                total += cast(f64, difference)
+                worst = Math.max(worst, difference)
+                count += 1
+            }
+        }
+
+        let mean = total / cast(f64, count)
+        if mean > 0.2 or worst > 4
+        {
+            Swag.print("Matroska lacing ", fixture, " ", planeName, " mean ", mean,
+                       " worst ", worst, " over ", count, " samples\n")
+        }
+
+        Swag.require(mean <= 0.2)
+        Swag.require(worst <= 4)
+    }
+
+    const Variants   = ["xiph", "fixed", "ebml"]
+    const Width      = 96_u64
+    const Height     = 64_u64
+    const ChromaW    = Width / 2
+    const ChromaH    = Height / 2
+    const LumaSize   = Width * Height
+    const ChromaSize = ChromaW * ChromaH
+    const FrameSize  = LumaSize + ChromaSize * 2
+
+    for variant in Variants
+    {
+        var reader = expect Reader.open(videoFixturePath(Format.toString("matroska-video-laced-%.mkv", variant)))
         Swag.require(reader.width() == 96 and reader.height() == 64)
         Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
         Swag.require(Math.isEqualEpsilon(reader.durationInSeconds(), 0.08, 0.0001))
 
-        let first  = expect reader.decodeFrame(0)
-        let second = expect reader.decodeFrame(1)
+        let reference = expect File.readAllBytes(
+            videoFixturePath(Format.toString("matroska-video-laced-%.yuv", variant)).toString())
+        Swag.require(reference.count == FrameSize * 2)
+        var frame: PlanarFrame
+        for rank in 2_u64
+        {
+            expect reader.decodeFramePlanesInto(&frame, rank)
+            Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
+            Swag.require(frame.strideLuma == 96 and frame.strideChroma == 48)
+            Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
+
+            let frameBase = rank * FrameSize
+            comparePlane(variant, "Y", frame.luma.toSlice(), reference.toSlice(), frameBase,
+                         Width, Height, cast(u64, frame.strideLuma))
+            comparePlane(variant, "Cb", frame.chromaB.toSlice(), reference.toSlice(), frameBase + LumaSize,
+                         ChromaW, ChromaH, cast(u64, frame.strideChroma))
+            comparePlane(variant, "Cr", frame.chromaR.toSlice(), reference.toSlice(), frameBase + LumaSize + ChromaSize,
+                         ChromaW, ChromaH, cast(u64, frame.strideChroma))
+        }
+
         Swag.require(reader.frameCount() == 2)
-        Swag.require(first.isValid() and second.isValid())
-        Swag.require(first.width == second.width and first.height == second.height)
     }
 
     var untimed = expect Reader.open(videoFixturePath("matroska-video-laced-no-duration.mkv"))

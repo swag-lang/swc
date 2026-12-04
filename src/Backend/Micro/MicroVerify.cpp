@@ -86,6 +86,7 @@ namespace
             case MicroOpBits::B32:
             case MicroOpBits::B64:
             case MicroOpBits::B128:
+            case MicroOpBits::B256:
                 return true;
         }
 
@@ -250,7 +251,10 @@ namespace
             case MicroInstrOpcode::OpUnaryReg:
             case MicroInstrOpcode::VecGatherS32:
             case MicroInstrOpcode::VecCarrylessProductSum16:
+            case MicroInstrOpcode::VecWeightedByteSums:
                 return 3;
+            case MicroInstrOpcode::VecClmulXorQuadRun:
+                return 4;
 
             case MicroInstrOpcode::CallAlignedIndirect:
             case MicroInstrOpcode::TailCall:

@@ -74,6 +74,65 @@ private func(CounterBits: u32) aesCounterBlock(initial: U64x2, low: u64, index: 
     }
 }
 
+private alias AesCtrWords    = #simd [8] u32
+private alias AesCtrCounters = #simd [4] u64
+private alias AesCtrBytes    = #simd [32] u8
+
+#[Swag.Inline]
+private func aesCtrSwapCounterPair(counters: AesCtrCounters)->AesCtrWords
+{
+    const Reverse: AesCtrBytes = [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8,
+                                  7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8]
+    return cast #bit (AesCtrWords, Swag.vecPermute(cast #bit (AesCtrBytes, counters), Reverse))
+}
+
+#[Swag.NoInline]
+private func aesXorCounterPairsHardware(aes: *Aes, prefixFirst, prefixSecond, firstCounter: u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+{
+    const Two:   AesCtrCounters = [0, 2, 0, 2]
+    const Four:  AesCtrCounters = [0, 4, 0, 4]
+    const Six:   AesCtrCounters = [0, 6, 0, 6]
+    const Eight: AesCtrCounters = [0, 8, 0, 8]
+    let schedule    = aes[].hardwareRoundKeyWords()
+    let rounds      = cast(u32, schedule.count / 4) - 1
+    let nonce       = cast #bit (AesCtrWords, cast(AesCtrCounters, [prefixFirst, prefixSecond, prefixFirst, prefixSecond]))
+    let initial     = aesRoundKeyPair!{false}(schedule.buffer, 0) ^ nonce
+    let final       = aesRoundKeyPair!{true}(schedule.buffer, rounds)
+    let source      = cast(const [*] AesCtrWords, input)
+    let destination = cast([*] AesCtrWords, output)
+    var first       = cast(AesCtrCounters, [0_u64, firstCounter, 0_u64, firstCounter + 1])
+    var second      = first + Two
+    var third       = first + Four
+    var fourth      = first + Six
+    var pair        = 0_u64
+    while pair < blockCount / 2
+    {
+        var firstState  = aesCtrSwapCounterPair(first) ^ initial
+        var secondState = aesCtrSwapCounterPair(second) ^ initial
+        var thirdState  = aesCtrSwapCounterPair(third) ^ initial
+        var fourthState = aesCtrSwapCounterPair(fourth) ^ initial
+        first  += Eight
+        second += Eight
+        third  += Eight
+        fourth += Eight
+
+        for index in 1 until rounds
+        {
+            let key = aesRoundKeyPair!{false}(schedule.buffer, index)
+            firstState  = Swag.vecAesEncryptRound(firstState, key)
+            secondState = Swag.vecAesEncryptRound(secondState, key)
+            thirdState  = Swag.vecAesEncryptRound(thirdState, key)
+            fourthState = Swag.vecAesEncryptRound(fourthState, key)
+        }
+
+        destination[pair]     = Swag.vecAesEncryptLastRound(firstState, final) ^ source[pair]
+        destination[pair + 1] = Swag.vecAesEncryptLastRound(secondState, final) ^ source[pair + 1]
+        destination[pair + 2] = Swag.vecAesEncryptLastRound(thirdState, final) ^ source[pair + 2]
+        destination[pair + 3] = Swag.vecAesEncryptLastRound(fourthState, final) ^ source[pair + 3]
+        pair += 4
+    }
+}
+
 // The mode validates its full counter range before selecting the counter width.
 internal func(CounterBits: u32) aesXorCounterBlocksHardware(aes: *Aes, prefix: U64x2, source: const [..] u8, destination: [..] u8, firstBlock, blockCount: u64)
 {
@@ -83,6 +142,19 @@ internal func(CounterBits: u32) aesXorCounterBlocksHardware(aes: *Aes, prefix: U
     let endBlock         = firstBlock + blockCount
     let fullBlockEnd     = Math.min(endBlock, source.count / AesBlockSize)
     var block            = firstBlock
+    #static if (CounterBits == 32 or CounterBits == 64) and not #safety(Swag.SafetyWhat.ValueBorrow)
+    {
+        if block + 32 <= fullBlockEnd and Swag.hasCpuFeature(.WideAes)
+        {
+            let count        = (fullBlockEnd - block) & ~7_u64
+            let offset       = block * AesBlockSize
+            let prefixSecond = CounterBits == 32 ? prefix[1] & 0xFFFF_FFFF_u64 : 0_u64
+            let firstCounter = CounterBits == 32 ? block + 2 : low + block
+            aesXorCounterPairsHardware(aes, prefix[0], prefixSecond, firstCounter, sourceBytes + offset, destinationBytes + offset, count)
+            block += count
+        }
+    }
+
     #static if CounterBits == 32 or CounterBits == 64
     {
         while block + 8 <= fullBlockEnd
@@ -244,6 +316,36 @@ private func aesCtrCryptBlocksParallel(aes: *Aes, initialCounter: [AesCtrCounter
     }
 }
 
+// The caller supplies one validated counter and 1 to 16 accessible bytes.
+#[Swag.NoInline]
+internal func aesXorOneBlockHardware(aes: *Aes, counter: U8x16, source: const [*] u8, destination: [*] u8, count: u64)
+{
+    let stream = aes[].encryptBlockHardware(counter)
+    if count == AesBlockSize
+    {
+        store(destination, stream ^ load(source))
+        return
+    }
+
+    var tail: [2] u64
+    store(&tail[0], cast #bit(U64x2, stream))
+    var first = 0_u64
+    if count >= 8
+    {
+        cast([*] u64, destination)[0] = cast(const [*] u64, source)[0] ^ tail[0]
+        first = 8
+    }
+
+    let bytes = cast(const [*] u8, &tail[0])
+    for index in first until count
+    {
+        destination[index] = source[index] ^ bytes[index]
+    }
+
+    Swag.atomicStore(&tail[0], 0_u64)
+    Swag.atomicStore(&tail[1], 0_u64)
+}
+
 // Encrypts or decrypts bytes with AES-CTR using a 16, 24, or 32-byte key.
 //
 // `initialCounter` and input/output lengths must be exactly 16 bytes and equal, respectively.
@@ -262,15 +364,31 @@ func aesCtrCrypt(key, initialCounter, input: const [..] u8, output: [..] u8) fai
     let blockCount = input.count / BlockSize + cast(u64, (input.count % BlockSize) != 0)
     var counter: [AesCtrCounterSize] u8
     Swag.memcpy(&counter[0], initialCounter.buffer, AesCtrCounterSize)
-    if blockCount and not aesCtrAddCounter(&counter, blockCount - 1)
+    if blockCount > 1
     {
-        fail Errors.BadParameterError{"AES-CTR counter range overflows 128 bits"}
+        let words = cast #bit (U64x2, load(&counter[0]))
+        let low   = aesCtrNetworkWord(words[1])
+        if blockCount - 1 > Swag.U64.Max - low and words[0] == Swag.U64.Max
+        {
+            fail Errors.BadParameterError{"AES-CTR counter range overflows 128 bits"}
+        }
     }
 
-    Swag.memcpy(&counter[0], initialCounter.buffer, AesCtrCounterSize)
-
     var aes = try Aes.create(key)
-    defer aes.clear()
+
+    // Keep instrumented calls out of the one-block keystream leaf.
+    #static if not #safety(Swag.SafetyWhat.ValueBorrow) and
+               not #safety(Swag.SafetyWhat.BoundCheck) and
+               not #safety(Swag.SafetyWhat.Null)
+    {
+        if blockCount == 1 and aes.usesHardwareRounds()
+        {
+            aesXorOneBlockHardware(&aes, load(&counter[0]), input.buffer, output.buffer, input.count)
+            Crypto.secureClear(counter)
+            return
+        }
+    }
+
     if input.count < 64 * 1024 or Swag.workerCount() <= 1
     {
         try aesCtrCryptBlocks(&aes, counter, input, output, 0, blockCount)

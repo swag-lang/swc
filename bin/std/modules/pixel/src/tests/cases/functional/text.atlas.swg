@@ -65,6 +65,22 @@ private func testAtlasUpload(mode: FontRenderMode)
 #test { testAtlasUpload(.Bitmap) }
 #test { testAtlasUpload(.Msdf) }
 
+// The same reference advance is available before a glyph allocates atlas storage.
+#test
+{
+    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    for mode in [FontRenderMode.Bitmap, .Msdf]
+    {
+        var cache: FontCache
+        let font    = cache.createFont(face, 24, mode)
+        let glyph   = font.glyphIndex('A')
+        let advance = expect font.referenceGlyphAdvance(glyph)
+        Swag.require(advance > 0 and font.cache.atlases.isEmpty())
+        Swag.require(advance == font.getGlyphDescByIndex(glyph).advanceX)
+        Swag.require(advance == expect font.referenceGlyphAdvance(glyph))
+    }
+}
+
 // Returns where `desc` stands in its atlas of `font`, in texels, and the bytes of its first texel.
 private func glyphCell(font: *Font, desc: const *GlyphDesc)->{x: u64, y: u64, atlas: *GlyphAtlas}
 {

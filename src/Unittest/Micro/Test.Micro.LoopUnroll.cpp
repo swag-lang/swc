@@ -1191,18 +1191,20 @@ SWC_TEST_END()
 
 // A loop tested at the top whose counter starts at a constant below its bound
 // runs at least once, so it is rotated into the counted form and flattened. A
-// counter from a register, a zero-trip start, an uneven distance, or a body
-// that reads the stepped copy keeps the loop.
+// counter from a register, an uneven distance, or a body that reads the stepped
+// copy keeps the loop. A start at the bound never enters the body: the top test
+// becomes an unconditional exit, and the body is left unreachable. A negative
+// start under a signed test is below the bound, so it keeps its test.
 SWC_TEST_BEGIN(LoopUnroll_ConstantCountUp_FlattensTopTestedLoop)
 {
-    for (uint32_t variant = 0; variant < 6; ++variant)
+    for (uint32_t variant = 0; variant < 7; ++variant)
     {
         constexpr MicroReg  counter   = MicroReg::virtualIntReg(1);
         constexpr MicroReg  temporary = MicroReg::virtualIntReg(2);
         constexpr MicroReg  sum       = MicroReg::virtualIntReg(3);
         constexpr MicroReg  other     = MicroReg::virtualIntReg(4);
         const bool          stepCopy  = variant == 1 || variant == 2;
-        const uint64_t      start     = variant == 4 ? 5 : 1;
+        const uint64_t      start     = variant == 4 ? 5 : variant == 6 ? ~0ull : 1;
         const uint64_t      step      = variant == 5 ? 3 : 1;
         MicroBuilder        builder(ctx);
         const MicroLabelRef header = builder.createLabel();
@@ -1215,7 +1217,7 @@ SWC_TEST_BEGIN(LoopUnroll_ConstantCountUp_FlattensTopTestedLoop)
             builder.emitLoadRegImm(counter, ApInt(start, 64), MicroOpBits::B64);
         builder.placeLabel(header);
         builder.emitCmpRegImm(counter, ApInt(5, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, exit);
+        builder.emitJumpToLabel(variant == 6 ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual, MicroOpBits::B32, exit);
         builder.emitOpBinaryRegReg(sum, variant == 2 ? temporary : other, MicroOp::Add, MicroOpBits::B64);
         if (stepCopy)
         {
@@ -1236,6 +1238,12 @@ SWC_TEST_BEGIN(LoopUnroll_ConstantCountUp_FlattensTopTestedLoop)
         const uint32_t bodies    = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg);
         if (jumps != (flattened ? 0u : 2u) || bodies != (flattened ? 4u : 1u))
             return Result::Error;
+        if (!flattened)
+        {
+            const MicroInstr* test = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::JumpCond);
+            if ((test->ops(builder.operands())[0].cpuCond == MicroCond::Unconditional) != (variant == 4))
+                return Result::Error;
+        }
         if (variant != 1)
             continue;
 

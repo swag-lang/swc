@@ -2310,6 +2310,18 @@ namespace
         if (!initOps || initOps[2].hasWideImmediateValue() || (initOps[1].opBits != bits && initOps[1].opBits != MicroOpBits::B64))
             return false;
         const uint64_t start = initOps[2].valueU64;
+
+        // A counter that starts at or past its bound leaves at the first test, so the
+        // back edge is never taken: the test always exits, and the body is unreachable.
+        // This is the inner loop of the last copy of a flattened nest, `j = N` against N.
+        MicroInstrOperand* exitOps  = storage.ptr(order[h + 2])->ops(operands);
+        const uint64_t     value    = start & getBitsMask(bits);
+        const bool         negative = exitOps[0].cpuCond == MicroCond::GreaterOrEqual && (value >> (getNumBits(bits) - 1)) != 0;
+        if (!negative && value >= loop.bound)
+        {
+            exitOps[0].cpuCond = MicroCond::Unconditional;
+            return true;
+        }
         if (start >= loop.bound || (loop.bound - start) % loop.step != 0)
             return false;
         const uint64_t trips     = (loop.bound - start) / loop.step;

@@ -520,8 +520,10 @@ bool MicroPassHelpers::instructionOverwritesCpuFlags(const MicroInstr& inst, con
             count = &ops[6];
             break;
         case MicroInstrOpcode::OpUnaryAmcMem:
-            // The unary Add/Subtract forms encode INC/DEC. They preserve CF,
-            // so they never overwrite the complete abstract flags value.
+            // The unary Add/Subtract forms are a step of one. The encoder
+            // writes ADD/SUB [amc], 1, which defines every flag, but the
+            // model keeps the INC/DEC view (CF preserved): it never claims
+            // a complete overwrite, which is conservative for either form.
             op   = ops[7].microOp;
             bits = ops[4].opBits;
             if (op == MicroOp::Add || op == MicroOp::Subtract)

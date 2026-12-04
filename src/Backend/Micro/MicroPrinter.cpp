@@ -542,6 +542,16 @@ namespace
         SWC_UNREACHABLE();
     }
 
+    // Add and Subtract on an indexed memory operand are a step of one.
+    std::string_view unaryAmcMemOpName(MicroOp op)
+    {
+        if (op == MicroOp::Add)
+            return "inc";
+        if (op == MicroOp::Subtract)
+            return "dec";
+        return microOpName(op);
+    }
+
     std::string_view condName(MicroCond cond)
     {
         switch (cond)
@@ -993,7 +1003,7 @@ namespace
             case MicroInstrOpcode::OpUnaryMem:
                 return std::format("{} {}", tagInstructionToken(microOpName(ops[2].microOp)), memBaseOffsetString(ops[0].reg, ops[3].valueU64, regPrintMode, encoder));
             case MicroInstrOpcode::OpUnaryAmcMem:
-                return std::format("{} {}", tagInstructionToken(ops[7].microOp == MicroOp::Add ? "inc" : "dec"), memAmcString(ops[0].reg, ops[1].reg, ops[5].valueU64, ops[6].valueU64, regPrintMode, encoder));
+                return std::format("{} {}", tagInstructionToken(unaryAmcMemOpName(ops[7].microOp)), memAmcString(ops[0].reg, ops[1].reg, ops[5].valueU64, ops[6].valueU64, regPrintMode, encoder));
 
             case MicroInstrOpcode::OpBinaryRegImm:
             {
@@ -2216,7 +2226,7 @@ Utf8 MicroPrinter::format(const TaskContext& ctx, const MicroStorage& instructio
                 break;
 
             case MicroInstrOpcode::OpUnaryAmcMem:
-                out += ops[7].microOp == MicroOp::Add ? "inc" : "dec";
+                out += unaryAmcMemOpName(ops[7].microOp);
                 appendSep(out);
                 appendMemAmc(out, ops[0].reg, ops[1].reg, ops[5].valueU64, ops[6].valueU64, regPrintMode, encoder);
                 appendSep(out);

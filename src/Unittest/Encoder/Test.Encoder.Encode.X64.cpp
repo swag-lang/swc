@@ -328,6 +328,21 @@ namespace
         return Result::Continue;
     }
 
+    // The builder has no OpUnaryAmcMem emitter: insert one before a NOP.
+    void emitUnaryAmcMemBeforeNop(MicroBuilder& b, MicroReg base, MicroReg index, uint64_t mul, uint64_t add, MicroOp op, MicroOpBits opBits)
+    {
+        b.emitNop();
+        std::array<MicroInstrOperand, 8> ops{};
+        ops[0].reg      = base;
+        ops[1].reg      = index;
+        ops[3].opBits   = MicroOpBits::B64;
+        ops[4].opBits   = opBits;
+        ops[5].valueU64 = mul;
+        ops[6].valueU64 = add;
+        ops[7].microOp  = op;
+        b.instructions().insertDerivedBefore(b.operands(), b.instructions().lastInstructionRef(), MicroInstrOpcode::OpUnaryAmcMem, ops);
+    }
+
     Result buildUnaryOps(const RunCaseFn& runCase)
     {
         ENCODE_CASE("op_unary_reg_not_r8", "49 F7 D0", b.emitOpUnaryReg(R8, MicroOp::BitwiseNot, MicroOpBits::B64););
@@ -338,6 +353,10 @@ namespace
         ENCODE_CASE("movbe_indexed_b32", "47 0F 38 F0 54 8B F8", b.emitOpBinaryRegAmcMem(R10, R11, R9, 4, static_cast<uint64_t>(-8), MicroOp::ByteSwap, MicroOpBits::B32););
         ENCODE_CASE("op_unary_mem_not_r12_b32", "41 F7 54 24 20", b.emitOpUnaryMem(R12, 0x20, MicroOp::BitwiseNot, MicroOpBits::B32););
         ENCODE_CASE("op_unary_mem_neg_r13", "49 F7 5D 40", b.emitOpUnaryMem(R13, 0x40, MicroOp::Negate, MicroOpBits::B64););
+        ENCODE_CASE("op_unary_mem_add_r12_b64", "49 83 44 24 20 01", b.emitOpUnaryMem(R12, 0x20, MicroOp::Add, MicroOpBits::B64););
+        ENCODE_CASE("op_unary_mem_sub_r13_b8", "41 80 6D 40 01", b.emitOpUnaryMem(R13, 0x40, MicroOp::Subtract, MicroOpBits::B8););
+        ENCODE_CASE("op_unary_amc_mem_add_b64", "4B 83 44 C5 20 01 90", emitUnaryAmcMemBeforeNop(b, R13, R8, 8, 0x20, MicroOp::Add, MicroOpBits::B64););
+        ENCODE_CASE("op_unary_amc_mem_sub_b8", "80 2C 08 01 90", emitUnaryAmcMemBeforeNop(b, RAX, RCX, 1, 0, MicroOp::Subtract, MicroOpBits::B8););
         return Result::Continue;
     }
 

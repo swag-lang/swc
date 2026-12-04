@@ -3553,10 +3553,14 @@ void X64Encoder::encodeOpUnaryMem(MicroReg memReg, uint64_t memOffset, MicroOp o
     ///////////////////////////////////////////
     if (op == MicroOp::Add || op == MicroOp::Subtract)
     {
-        // The memory-fold pass emits these as INC/DEC only when CF is dead.
+        // A memory step of one is ADD/SUB [mem], 1 rather than INC/DEC: one
+        // fused uop less on Intel cores before Ice Lake. No reader relies on
+        // the CF that INC/DEC would preserve: the flags model treats this
+        // form as overwriting the flags, and the folds prove CF dead.
         emitRex(store_, opBits, MicroReg{}, memReg);
-        emitSpecCpuOp(store_, opBits == MicroOpBits::B8 ? 0xFE : 0xFF, opBits);
-        emitMemoryOperand(store_, memOffset, op == MicroOp::Add ? MODRM_REG_0 : MODRM_REG_1, memReg);
+        emitSpecCpuOp(store_, opBits == MicroOpBits::B8 ? 0x80 : 0x83, opBits);
+        emitMemoryOperand(store_, memOffset, op == MicroOp::Add ? MODRM_REG_0 : MODRM_REG_5, memReg);
+        store_.pushU8(1);
     }
 
     ///////////////////////////////////////////
@@ -3610,16 +3614,18 @@ void X64Encoder::encodeOpUnaryAmcMem(MicroReg regBase, MicroReg regMul, uint64_t
         store_.pushU8(getRex(opBits == MicroOpBits::B64, false, indexExtended, baseExtended));
 
     const bool increment = op == MicroOp::Add || op == MicroOp::Subtract;
-    // In this unary instruction family Add/Subtract mean INC/DEC. The fold
-    // creating them proves that CF and the other result flags are dead.
+    // In this unary instruction family Add/Subtract are a step of one,
+    // encoded as ADD/SUB [amc], 1 (one fused uop less than INC/DEC on Intel
+    // cores before Ice Lake). The fold creating them proves the flags dead,
+    // and reuseIndexedResultFlags reads only SF and ZF, which match.
     if (increment)
-        emitSpecCpuOp(store_, opBits == MicroOpBits::B8 ? 0xFE : 0xFF, opBits);
+        emitSpecCpuOp(store_, opBits == MicroOpBits::B8 ? 0x80 : 0x83, opBits);
     else
         emitSpecCpuOp(store_, MicroOp::BitwiseNot, opBits);
 
     const bool    forcedDisplacement = baseX64 == X64Reg::R13 || baseX64 == X64Reg::Rbp;
     const auto    mod                = forcedDisplacement || addValue != 0 ? (canEncodeSigned8(addValue) ? ModRmMode::Displacement8 : ModRmMode::Displacement32) : ModRmMode::Memory;
-    const uint8_t group              = op == MicroOp::Add ? MODRM_REG_0 : op == MicroOp::Subtract ? MODRM_REG_1
+    const uint8_t group              = op == MicroOp::Add ? MODRM_REG_0 : op == MicroOp::Subtract ? MODRM_REG_5
                                                                       : op == MicroOp::BitwiseNot ? MODRM_REG_2
                                                                                                   : MODRM_REG_3;
     emitModRm(store_, mod, group, MODRM_RM_SIB);
@@ -3628,6 +3634,8 @@ void X64Encoder::encodeOpUnaryAmcMem(MicroReg regBase, MicroReg regMul, uint64_t
     emitSib(store_, static_cast<uint8_t>(log2(mulValue)), encodeReg(mulX64) & 0b111, encodeReg(baseX64) & 0b111);
     if (forcedDisplacement || addValue != 0)
         emitValue(store_, addValue, canEncodeSigned8(addValue) ? MicroOpBits::B8 : MicroOpBits::B32);
+    if (increment)
+        store_.pushU8(1);
 }
 
 void X64Encoder::encodeOpUnaryReg(MicroReg reg, MicroOp op, MicroOpBits opBits)

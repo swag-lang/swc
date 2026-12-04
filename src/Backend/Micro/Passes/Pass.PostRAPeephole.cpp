@@ -120,8 +120,8 @@ namespace
         return false;
     }
 
-    // INC/DEC/NEG already describe the stored value in SF and ZF. A compare
-    // with zero only clears OF/CF. Signed positive/nonpositive branches can
+    // A unary step of one (ADD/SUB [amc], 1) or NEG already describes the
+    // stored value in SF and ZF. A compare with zero only clears OF/CF. Signed positive/nonpositive branches can
     // consume SF/ZF separately, avoiding a store-dependent memory reload even
     // when the arithmetic overflowed. No successor may observe the old flags.
     bool reuseIndexedResultFlags(MicroPassContext& context)

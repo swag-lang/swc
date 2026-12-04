@@ -801,26 +801,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   select, with bench, bench2 and bench3 controls flat.
 - Related: compiler.optimization.138.
 
-### compiler.optimization.143 — Optimize the rest of a function that dispatches through a table
-
-- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table. The
-  control-flow graph, loop load forwarding, loop unrolling, if-conversion (`prepareDiamondScan`)
-  and the short-circuit result coalescing already treat the table as data behind its jump: they
-  count every label the table names, and the table's own label, as a reference. The other
-  rewrites built on `ensureBranchScan` (absolute range tests, equality chains to bit tests,
-  `or` chains to branchless code, three-way sign diamonds, switches to packed tables, float
-  selects to min/max, cheap else-arm speculation) still get no scan once the function holds a
-  `jump_reg` or a label address, so those shapes stay branched in a lexer or a decoder.
-- Next: count the table's labels in `ensureBranchScan` and `buildProgramLayout` instead of
-  setting `indirectJump`, then audit each of those rewrites for a region that could take in
-  the dispatch or its table; give each a C++ test with a table that names a label inside its
-  shape (kept) and one that does not (rewritten).
-- Smaller tables do not pay yet: lowering the table threshold to five cases turned bench2
-  `interp` (random opcodes 0 to 8) from 2.51 into 2.80 s, as slow as gcc's and clang's tables,
-  and left murmur flat (7.4 to 7.6 ms either way), so the compare chain stays below 32 cases.
-- Done when: every `BranchSimplify` rewrite applies to the other branches of a function with
-  a table dispatch as it would without the table, with C++ tests on such a function.
-
 ### compiler.optimization.144 — Find what bounds the fully unrolled n-body step
 
 - Evidence: bench `nbody` runs at about 169 ms against gcc -O2 -mfma 193 ms, gcc -O2 224 ms,

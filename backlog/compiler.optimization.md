@@ -797,11 +797,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   of about 76 cycles, which is set by the scalar multiplies on ports 0 and 1. Removing about
   30 instructions per step moved the time by less than 2 %, and separating the packed
   multiplies from their additions did not change it either.
+- Evidence: removing the dead inner loop that split the step (the `j = N` residue of the last
+  copy of the flattened nest) and contracting the position updates that then appeared took
+  `nbody` to 162 ms against 173 ms for 2ee2dc8532, although cachegrind counts more
+  instructions (2.28 G against 2.10 G): the whole step is one block, so the velocities stay
+  in registers, but every back edge now rotates about twenty loop-carried values through
+  register moves, stores seven of them, and reloads the positions from other spill slots
+  than the ones the step stored them to. Store-and-reload round trips were a real bound.
 - Next: measure the step with hardware counters on an idle host (uops per port, divider
   occupancy, store-forwarding stalls) before choosing a transform. If ports 0 and 1 bound it,
   pack the pair consumers (`v[j] += d * m[i] * mag` is independent and adjacent across a root
   pair). If store forwarding bounds it, keep the step's positions and velocities in registers
-  where pressure allows, which removes two store-and-reload trips per step.
+  where pressure allows, which removes two store-and-reload trips per step. First, let the
+  allocator give each loop-carried value the same register or slot on both sides of the back
+  edge, which removes the rotation of moves, stores and slot changes the single-block step
+  now pays on each iteration.
 - Done when: `nbody` improves measurably with bench, bench2 and bench3 controls flat, or the
   counters show the step at a bound no rewrite under the release math flags can lower.
 - Related: compiler.optimization.138.

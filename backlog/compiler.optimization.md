@@ -358,7 +358,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   stores summary covers only global destinations and cannot prove noncapture.
   Hoisting `next.buffer` by hand out of the Life step measured no gain (87.4 vs 87.7 ms): the
   reload hits L1 beside a store, so the case for noncapture rests on what it unlocks (LICM of
-  loads that feed addresses, vectorization), not on the reload itself.
+  loads that feed addresses, vectorization), not on the reload itself. The byte sieve of the
+  `swag` bench agrees: hoisting `flags.buffer` by hand cuts its executed instructions by 18%
+  (1.479G to 1.220G under cachegrind) and its time not at all, since the strided stores miss
+  D1 as often as gcc's and clang's do (55.8M write misses each); the sieve runs at gcc's speed.
+  A sound fact needs bottom-up callee summaries: `resize` reaches `grow`, `reserve`, `realloc`
+  and an allocator interface call, while callers only wait for leaf callees before lowering,
+  and the sema borrow masks are lifetime facts, not capture proofs.
   Noncapture would also end a relocated local's lifetime at its relocation: `insertionSort`
   resets and drops the string it holds aside after each insertion, because passing it to
   `compare` or to a user `<=>` counts as an escape. Ignoring the operator escape measured within

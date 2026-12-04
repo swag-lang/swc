@@ -112,6 +112,74 @@ private func readOlympusHuffman(reader: *OlympusBitReader, table: const [4096] u
     return entry & 255
 }
 
+private struct OlympusCarryState
+{
+    residual: u32
+    correction: s32
+    count: u32
+}
+
+#[Swag.Inline]
+private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [4096] u16, state: *OlympusCarryState, rowLine, northLine: [*] u16, row, col: u32) fail
+{
+    let i = state[].count < 3 ? 2_u32 : 0_u32
+    var nbits = 2 + i
+    while cast(u16, state[].residual) >> (nbits + i)
+    {
+        nbits += 1
+    }
+
+    let signBits = try readOlympusBits(reader, 3)
+    let low = signBits & 3
+    let sign = cast(s32, signBits << 29) >> 31
+    var high = try readOlympusHuffman(reader, table)
+    if high == 12
+    {
+        high = try readOlympusBits(reader, 16 - nbits) >> 1
+    }
+
+    state[].residual = (high << nbits) | try readOlympusBits(reader, nbits)
+    let diff = (state[].residual ^ cast(u32, sign)) + cast(u32, state[].correction)
+    state[].correction = cast(s32, (cast(s32, diff) * 3 + state[].correction) >> 5)
+    state[].count = state[].residual > 16 ? 0 : state[].count + 1
+
+    var predictor: s32
+    if row < 2 and col < 2
+    {
+        predictor = 0
+    }
+    else if row < 2
+    {
+        predictor = rowLine[col - 2]
+    }
+    else if col < 2
+    {
+        predictor = northLine[col]
+    }
+    else
+    {
+        let west = cast(s32, rowLine[col - 2])
+        let north = cast(s32, northLine[col])
+        let northwest = cast(s32, northLine[col - 2])
+        if (west < northwest and northwest < north) or (north < northwest and northwest < west)
+        {
+            predictor = Math.abs(west - northwest) > 32 or Math.abs(north - northwest) > 32 ? west + north - northwest : (west + north) >> 1
+        }
+        else
+        {
+            predictor = Math.abs(west - northwest) > Math.abs(north - northwest) ? west : north
+        }
+    }
+
+    let sample = predictor + cast(s32, (diff << 2) | low)
+    if sample < 0 or sample > 4095
+    {
+        fail InvalidFormatError{"Olympus sensor predictor exceeds twelve-bit range"}
+    }
+
+    rowLine[col] = cast(u16, sample)
+}
+
 private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->OlympusSensor fail
 {
     try checkInputSize(bytes.count, options)
@@ -203,68 +271,19 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     {
         let rowLine = target + cast(u64, row) * width
         let northLine = row >= 2 ? rowLine - cast(u64, 2) * width : target
-        var carry0: [2] u32
-        var carry1: [2] s32
-        var carry2: [2] u32
-        for col in width
+        var carryEven = OlympusCarryState{}
+        var carryOdd = OlympusCarryState{}
+        for pair in width >> 1
         {
-            let parity = col & 1
-            let i = carry2[parity] < 3 ? 2_u32 : 0_u32
-            var nbits = 2 + i
-            while cast(u16, carry0[parity]) >> (nbits + i)
-            {
-                nbits += 1
-            }
-
-            let signBits = try readOlympusBits(&bits, 3)
-            let low = signBits & 3
-            let sign = cast(s32, signBits << 29) >> 31
-            var high = try readOlympusHuffman(&bits, table)
-            if high == 12
-            {
-                high = try readOlympusBits(&bits, 16 - nbits) >> 1
-            }
-
-            carry0[parity] = (high << nbits) | try readOlympusBits(&bits, nbits)
-            let diff = (carry0[parity] ^ cast(u32, sign)) + cast(u32, carry1[parity])
-            carry1[parity] = cast(s32, (cast(s32, diff) * 3 + carry1[parity]) >> 5)
-            carry2[parity] = carry0[parity] > 16 ? 0 : carry2[parity] + 1
-
-            var predictor: s32
-            if row < 2 and col < 2
-            {
-                predictor = 0
-            }
-            else if row < 2
-            {
-                predictor = rowLine[col - 2]
-            }
-            else if col < 2
-            {
-                predictor = northLine[col]
-            }
-            else
-            {
-                let west = cast(s32, rowLine[col - 2])
-                let north = cast(s32, northLine[col])
-                let northwest = cast(s32, northLine[col - 2])
-                if (west < northwest and northwest < north) or (north < northwest and northwest < west)
-                {
-                    predictor = Math.abs(west - northwest) > 32 or Math.abs(north - northwest) > 32 ? west + north - northwest : (west + north) >> 1
-                }
-                else
-                {
-                    predictor = Math.abs(west - northwest) > Math.abs(north - northwest) ? west : north
-                }
-            }
-
-            let sample = predictor + cast(s32, (diff << 2) | low)
-            if sample < 0 or sample > 4095
-            {
-                fail InvalidFormatError{"Olympus sensor predictor exceeds twelve-bit range"}
-            }
-
-            rowLine[col] = cast(u16, sample)
+            let evenCol = pair * 2
+            try decodeOlympusParitySample(&bits, table, &carryEven, rowLine, northLine, row, evenCol)
+            let oddCol = evenCol + 1
+            try decodeOlympusParitySample(&bits, table, &carryOdd, rowLine, northLine, row, oddCol)
+        }
+        if width & 1
+        {
+            let tailCol = width - 1
+            try decodeOlympusParitySample(&bits, table, &carryEven, rowLine, northLine, row, tailCol)
         }
     }
 

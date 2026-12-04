@@ -4691,6 +4691,82 @@ SWC_TEST_BEGIN(InstCombine_WideScaleIndexedLoad_NotFoldedIntoOp)
 }
 SWC_TEST_END()
 
+// A comparison through a single-use indexed address compares the indexed cell,
+// as `if flags[i]` over a byte array does. An address another instruction still
+// reads keeps its computation, and a compared cell is never addressed with a
+// scale a memory operand cannot encode.
+SWC_TEST_BEGIN(InstCombine_IndexedAddressFoldsIntoCompare)
+{
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg address = MicroReg::virtualIntReg(3);
+    constexpr MicroReg rhs     = MicroReg::virtualIntReg(4);
+    constexpr MicroReg flag    = MicroReg::virtualIntReg(5);
+    for (const bool withReg : {false, true})
+    {
+        for (const MicroOpBits bits : {MicroOpBits::B8, MicroOpBits::B32, MicroOpBits::B64})
+        {
+            for (const uint32_t scenario : {0u, 1u, 2u})
+            {
+                const uint64_t scale = scenario == 2 ? 16 : (bits == MicroOpBits::B8 ? 1 : 8);
+                MicroBuilder   builder(ctx);
+                builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+                builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+                builder.emitLoadRegReg(rhs, MicroReg::intReg(8), MicroOpBits::B64);
+                builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, scale, 4, MicroOpBits::B64);
+                if (withReg)
+                    builder.emitCmpMemReg(address, 2, rhs, bits);
+                else
+                    builder.emitCmpMemImm(address, 2, ApInt(0, getNumBits(bits)), bits);
+                builder.emitSetCondReg(flag, MicroCond::Equal);
+                builder.emitLoadRegReg(MicroReg::intReg(0), flag, MicroOpBits::B8);
+                if (scenario == 1)
+                    builder.emitLoadRegReg(MicroReg::intReg(1), address, MicroOpBits::B64);
+                builder.emitRet();
+
+                SWC_RESULT(runInstCombinePass(builder));
+
+                const bool             fold    = scenario == 0;
+                const MicroInstrOpcode indexed = withReg ? MicroInstrOpcode::CmpAmcReg : MicroInstrOpcode::CmpAmcImm;
+                const MicroInstrOpcode plain   = withReg ? MicroInstrOpcode::CmpMemReg : MicroInstrOpcode::CmpMemImm;
+                if (scenario == 2)
+                {
+                    // The wide scale may first split into a shifted index; only an encodable scale folds.
+                    for (const MicroInstr& inst : builder.instructions().view())
+                    {
+                        if (inst.op != indexed)
+                            continue;
+                        const MicroInstrOperand* ops = inst.ops(builder.operands());
+                        const uint64_t           mul = withReg ? ops[5].valueU64 : ops[4].valueU64;
+                        if (mul != 1 && mul != 2 && mul != 4 && mul != 8)
+                            return Result::Error;
+                    }
+                    continue;
+                }
+                if (Backend::Unittest::countOpcode(builder, indexed) != (fold ? 1u : 0u) ||
+                    Backend::Unittest::countOpcode(builder, plain) != (fold ? 0u : 1u) ||
+                    Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrAmcRegMem) != (fold ? 0u : 1u))
+                    return Result::Error;
+                for (const MicroInstr& inst : builder.instructions().view())
+                {
+                    if (inst.op != indexed)
+                        continue;
+                    const MicroInstrOperand* ops = inst.ops(builder.operands());
+                    if (ops[0].reg != base || ops[1].reg != index)
+                        return Result::Error;
+                    const MicroOpBits cmpBits = withReg ? ops[4].opBits : ops[2].opBits;
+                    const uint64_t    mul     = withReg ? ops[5].valueU64 : ops[4].valueU64;
+                    const uint64_t    add     = withReg ? ops[6].valueU64 : ops[5].valueU64;
+                    if (cmpBits != bits || mul != scale || add != 6 || (withReg && ops[2].reg != rhs))
+                        return Result::Error;
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 namespace
 {
     // (X - lowA <= 25) | (X - lowB <= 25) on bytes, the shape `or` chains of

@@ -954,4 +954,30 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `benchVec3` loads each lane of `pts[i + 1]` once per trip and nothing of
   `pts[i]`, with C++ tests for a 24-byte stride, a producer before its consumer, and a
   cross-class pair, and bench, bench2 and bench3 flat elsewhere.
+
+### compiler.optimization.151 — Share a repeated load whose first register a two-address compute overwrote
+
+- Evidence: `bench3` `benchVec3` (converged pre-RA IR, `post-value-numbering`) reads `pts[i].y`
+  three times per iteration in one straight line with no store between:
+  `%f55 = [%47]; %f55 *= %f56`, later `%f136 = [%47]; %f136 *= %f89`, later
+  `%f318 = [%47]; %f317 *= %f318`; the final code still has three `[rdi]` reads. The keys match
+  (same address value, same epoch), but each earlier destination is overwritten in place by the
+  two-address `fmul`, so value numbering only records an alias. The minimal case
+  `s += p[i].x * p[i + 1].x + p[i].x` (8-byte element) shows the same shape before
+  `loop-load-forward`: `%f32 = [%17 + %13 * 0x8]; ...; %f32 *= %f33; ...;
+  %f42 = [%17 + %13 * 0x8]`. `.x` and `.z` of `benchVec3` are shared only because
+  `web-rename`'s `preserveRepeatedLoads` turned them into integer loads plus cross-class copies.
+- Cause: `Pass.ValueNumbering.cpp:1037` gives up on a matching candidate whose register no
+  longer holds the value unless the compute is a high multiply into an integer register
+  (`isPreservableCompute`); loads are never preserved. `preserveRepeatedLoads`
+  (`Pass.WebRename.cpp:77`) is the only other route and misses both cases: it accepts only
+  `LoadRegMem` (not the `LoadAmcRegMem` of `p[i].x`), and it closes its window at any integer
+  definition (`Pass.WebRename.cpp:143`), so the `lea` of `.z` and its own integer loads between
+  the `.y` reads end the window.
+- Next: in value numbering, also preserve a same-result load whose earlier register was
+  overwritten: insert `kept = earlier` after the first load (the existing `preservations` path),
+  in an integer register for a scalar float load as entry 149 settles, then retire
+  `preserveRepeatedLoads` if nothing else depends on it.
+- Done when: `benchVec3` reads `pts[i].y` once per iteration and the `s += p[i].x * p[i + 1].x +
+  p[i].x` loop reads `p[i].x` once, with bench, bench2 and bench3 not slower.
 - Related: compiler.optimization.149.

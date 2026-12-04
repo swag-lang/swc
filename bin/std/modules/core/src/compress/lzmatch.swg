@@ -126,6 +126,23 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
         return
     }
 
+    if distance >= 16 and length >= 16 and (not BulkLongMatches or length < 512)
+    {
+        var copied = 0_u64
+        while length - copied >= 16
+        {
+            Math.Simd.store(output + copied, Math.Simd.load(from + copied))
+            copied += 16
+        }
+
+        if copied < length
+        {
+            Math.Simd.store(output + length - 16, Math.Simd.load(from + length - 16))
+        }
+
+        return
+    }
+
     // Long matches amortize the bulk copies that double the decoded prefix.
     if distance >= 8 and length >= 8 and (not BulkLongMatches or length < 512)
     {

@@ -482,7 +482,8 @@ internal func decodeCcittFax(data: const [..] u8, params: CcittParameters)->Arra
 }
 
 // A JBIG2 region gives the exact number of MMR rows. Each set bit is a black sample.
-internal func decodeMmrRows(data: const [..] u8, width, height: u32)->Array!{u8} fail
+// Halftone planes share one stream, so their two EOL codes also delimit the next plane.
+internal func decodeMmrRows(data: const [..] u8, width, height: u32, planeBytes: *u64? = null)->Array!{u8} fail
 {
     if not width or width > cast(u32, CcittMaxColumns) or not height
     {
@@ -507,6 +508,27 @@ internal func decodeMmrRows(data: const [..] u8, width, height: u32)->Array!{u8}
 
         writeCcittRow!{true}(&result, current.toSlice(), columns)
         swap(&reference, &current)
+    }
+
+    if planeBytes
+    {
+        if data.count * 8 - bits.pos < 2 * CcittEndOfLineBits
+        {
+            fail InvalidFormatError{"JBIG2 MMR plane end marker is truncated"}
+        }
+
+        for 2
+        {
+            if bits.peek(CcittEndOfLineBits) != 1
+            {
+                fail InvalidFormatError{"JBIG2 MMR plane is missing its end marker"}
+            }
+
+            bits.skip(CcittEndOfLineBits)
+        }
+
+        bits.alignToByte()
+        planeBytes[] = bits.pos / 8
     }
 
     return #move result

@@ -33,7 +33,8 @@ func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
 // Direct RGB output keeps the existing JPEG colours and reuses matching pixel storage.
 #test
 {
-    for name in ["gray.jpg", "h1v1.jpg", "h2v1.jpg", "h2v2.jpg", "sampling-thirds.jpg", "progh1v1.jpg", "cmyk.jpg", "ycck-odd-grid.jpg"]
+    for name in ["gray.jpg", "h1v1.jpg", "h2v1.jpg", "h2v2.jpg", "restart-sequential.jpg", "restart-progressive.jpg",
+                 "sampling-thirds.jpg", "progh1v1.jpg", "cmyk.jpg", "ycck-odd-grid.jpg"]
     {
         let input    = expect File.readAllBytes(getTestDataPath(name))
         let expected = (expect Image.decode(name, input.toSlice())).convertedTo(.RGB8)

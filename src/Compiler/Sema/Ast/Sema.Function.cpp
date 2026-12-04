@@ -38,6 +38,26 @@ namespace
         return node.hasFlag(AstFunctionFlagsE::Short) && node.nodeReturnTypeRef.isInvalid();
     }
 
+    bool lazyDebugFilter(std::string_view path)
+    {
+        const char* filter = std::getenv("SWC_LAZY_FILTER");
+        if (!filter)
+            return true;
+
+        std::string_view rest = filter;
+        while (!rest.empty())
+        {
+            const size_t     sep  = rest.find('|');
+            std::string_view part = rest.substr(0, sep);
+            if (!part.empty() && path.find(part) != std::string_view::npos)
+                return true;
+            if (sep == std::string_view::npos)
+                break;
+            rest = rest.substr(sep + 1);
+        }
+        return false;
+    }
+
     SymbolFunction& registerFunctionSymbol(Sema& sema, const AstFunctionDecl& node)
     {
         IdentifierRef forcedIdentRef = IdentifierRef::invalid();
@@ -207,7 +227,12 @@ namespace
         // Imported methods need the receiver binding created while walking their declaration
         // scope. Replaying only the function body cannot currently reconstruct that binding.
         const bool delayImported = file->isImportedApi() && !sym.isMethod();
-        if (!delayImported && !file->isRuntime())
+        // Source provenance is not attached to SourceFile in the workspace dependency pipeline.
+        // Keep this prototype opt-in and limit it to non-runtime files.
+        const bool delayDependency = !file->isRuntime() && std::getenv("SWC_LAZY_DEPS") &&
+                                     (!declImpl || std::getenv("SWC_LAZY_METHODS")) &&
+                                     lazyDebugFilter(file->genericPathString().view());
+        if (!delayImported && !file->isRuntime() && !delayDependency)
             return false;
         if (declImpl && declImpl->isForInterface())
             return false;

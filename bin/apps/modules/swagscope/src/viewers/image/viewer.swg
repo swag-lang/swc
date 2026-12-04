@@ -166,10 +166,11 @@ func loadViewerImage(fileName: string)->Image fail
     }
 
     let drawing = try loadViewerDrawing(fileName, {preferScanFills: true})
-    let largest = Math.max(drawing.width, drawing.height)
+    let size    = drawing.naturalSize()
+    let largest = Math.max(size.x, size.y)
     let scale   = largest > SvgRasterLimit ? SvgRasterLimit / largest : 1
-    let width   = cast(s32, Math.max(Math.round(drawing.width * scale), 1))
-    let height  = cast(s32, Math.max(Math.round(drawing.height * scale), 1))
+    let width   = cast(s32, Math.max(Math.round(size.x * scale), 1))
+    let height  = cast(s32, Math.max(Math.round(size.y * scale), 1))
     return drawing.rasterize(width, height, 1)
 }
 
@@ -235,10 +236,11 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     }
 
     let drawing = try loadViewerDrawing(fileName, {preferScanFills: true})
-    let largest = Math.max(drawing.width, drawing.height, 1)
+    let size    = drawing.naturalSize()
+    let largest = Math.max(size.x, size.y, 1)
     let scale   = Math.min(cast(f32, maxSide) / largest, 1)
-    let width   = cast(s32, Math.max(Math.round(drawing.width * scale), 1))
-    let height  = cast(s32, Math.max(Math.round(drawing.height * scale), 1))
+    let width   = cast(s32, Math.max(Math.round(size.x * scale), 1))
+    let height  = cast(s32, Math.max(Math.round(size.y * scale), 1))
     return drawing.rasterize(width, height, 2)
 }
 
@@ -563,6 +565,7 @@ struct Panel
     lastCompletedLoops:         u32      // Playback cycles observed by the latest frame refresh.
     handedOff:                  bool     // The host was told the animation has run its cycle, and answered that it moves on.
     load:                       Viewer.BackgroundLoad!{ViewerContent}
+    waitingForPicture:          bool     // A new picture has not replaced the one retained while loading.
     failureReason:              String
     shownItem:                  String                // What the summary last said of the item in view.
     selectorStart:              s32                   // First movie index represented by the bounded item selector.
@@ -1316,7 +1319,8 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason = .load.finish(&content)
+        .failureReason     = .load.finish(&content)
+        .waitingForPicture = false
         if not .failureReason.isEmpty()
         {
             .services.failed(me, .failureReason)
@@ -1453,6 +1457,7 @@ private impl Panel
 {
     mtd startContentLoad(fileName: string)
     {
+        .waitingForPicture = true
         let raw = Raw.matchesFileName(fileName)
         let jp2 = Jp2.matchesFileName(fileName)
         if not raw and not jp2 and not Video.Heif.matchesFileName(fileName)
@@ -1470,6 +1475,7 @@ private impl Panel
                 if view.load.isPending() and not view.load.retiring
                 {
                     view.imageView.takeImage(&ready.image)
+                    view.waitingForPicture = false
                     view.services.loadingChanged(view)
                 }
 
@@ -1845,6 +1851,6 @@ func createViewer(host: Viewer.Host)
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
 
     var lifecycle = Viewer.loadLifecycle(view)
-    lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and view.imageView.picture() == null
+    lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and view.waitingForPicture
     host.setLifecycle(lifecycle)
 }

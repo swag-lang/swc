@@ -104,7 +104,7 @@ func mapPalette(palette: const *Palette, samples: const [*] u8, indexes: [*] u8)
     Math.Simd.store(indexes + 48, choices3)
 }
 
-func mapGray10Palette(palette: const *SamplePalette!{u16}, samples: const [*] u16, indexes: [*] u8)
+func(Depth: u32) mapGrayHighPalette(palette: const *SamplePalette!{u16}, samples: const [*] u16, indexes: [*] u8)
 {
     using Math.Simd
     var source, choices: [8] U16x8
@@ -298,7 +298,7 @@ impl SymbolWriter
         }
     }
 
-    mtd(Chroma: bool = false, Compact: bool = false, Sample = u8) writePalette(palette, above, left: const *SamplePalette!{Sample})
+    mtd(Chroma: bool = false, Compact: bool = false, Sample = u8, Depth: u32 = 8) writePalette(palette, above, left: const *SamplePalette!{Sample})
     {
         let cache = paletteCache(above, left)
         var cached:   [8] bool
@@ -328,7 +328,6 @@ impl SymbolWriter
             return
         }
 
-        const Depth       = #sizeof(Sample) == 1 ? 8_u32 : 10_u32
         const MinimumBits = Depth - 3
         const Range       = 1_u32 << Depth
         let bias = Chroma ? 0_u32 : 1_u32

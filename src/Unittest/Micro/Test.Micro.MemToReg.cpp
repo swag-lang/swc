@@ -1182,6 +1182,166 @@ SWC_TEST_BEGIN(MemToReg_ChainedAddressExposesDestinationObject)
 }
 SWC_TEST_END()
 
+// A `{vector, bool}` record is cleared, given its flag, and copied in 16-byte chunks, and the
+// copy is read back one byte at a time. Only the flag byte of the tail chunk is ever read, so
+// each tail write narrows to that byte: the clear to a byte immediate, the copy to a byte load
+// and store. The tail then promotes, and no 16-byte access to it is left to wait on the byte
+// store it overlaps. A second 16-byte read of the copy keeps every byte alive.
+SWC_TEST_BEGIN(MemToReg_VectorWriteNarrowsToTheBytesRead)
+{
+    for (const bool wholeRead : {false, true})
+    {
+        const MicroReg     sp    = CallConv::get(CallConvKind::Swag).stackPointer;
+        constexpr MicroReg frame = MicroReg::virtualIntReg(1);
+        constexpr MicroReg flag  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg zero  = MicroReg::virtualFloatReg(1);
+        constexpr MicroReg chunk = MicroReg::virtualFloatReg(2);
+        constexpr MicroReg whole = MicroReg::virtualFloatReg(3);
+        MicroBuilder       builder(ctx);
+        builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+        builder.emitClearReg(zero, MicroOpBits::B128);
+        builder.emitLoadMemReg(frame, 0x30, zero, MicroOpBits::B128);
+        builder.emitLoadMemImm(frame, 0x30, ApInt(1, 8), MicroOpBits::B8);
+        builder.emitLoadRegMem(chunk, frame, 0x30, MicroOpBits::B128);
+        builder.emitLoadMemReg(frame, 0x50, chunk, MicroOpBits::B128);
+        builder.emitLoadZeroExtendRegMem(flag, frame, 0x50, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitCmpRegImm(flag, ApInt(0, 32), MicroOpBits::B32);
+        if (wholeRead)
+            builder.emitLoadVecRegMem(whole, frame, 0x50, MicroOpBits::B128);
+        builder.emitRet();
+
+        for (uint32_t sweep = 0; sweep < 4; ++sweep)
+            SWC_RESULT(runMemToRegPass(builder));
+
+        uint32_t wideAccesses = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if ((inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::LoadVecRegMem) &&
+                ops[2].opBits == MicroOpBits::B128)
+                ++wideAccesses;
+        }
+
+        // Read whole, the chunk keeps its width where the copy put it.
+        if (wholeRead)
+        {
+            bool wholeWrite = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                wholeWrite |= inst.op == MicroInstrOpcode::LoadMemReg && ops[2].opBits == MicroOpBits::B128 && ops[3].valueU64 == 0x50;
+            }
+            if (!wholeWrite)
+                return Result::Error;
+            continue;
+        }
+
+        if (wideAccesses != 0 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegMem) != 0 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemImm) != 0 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != 0)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A 16-byte store of a computed vector whose slot is read only as a 32-bit word stores the low
+// word through an integer register; the vector register stays the one the computation wrote.
+SWC_TEST_BEGIN(MemToReg_VectorWriteNarrowsComputedValue)
+{
+    const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg vector = MicroReg::virtualFloatReg(1);
+    MicroBuilder       builder(ctx);
+    builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+    builder.emitLoadRegMem(vector, MicroReg::intReg(2), 0, MicroOpBits::B128);
+    builder.emitOpBinaryRegRegReg(vector, vector, vector, MicroOp::VecAdd8, MicroOpBits::B128);
+    builder.emitLoadMemReg(frame, 0x20, vector, MicroOpBits::B128);
+    const MicroInstrRef store = builder.instructions().lastInstructionRef();
+    builder.emitLoadRegMem(value, frame, 0x22, MicroOpBits::B16);
+    builder.emitRet();
+
+    SWC_RESULT(runMemToRegPass(builder));
+
+    const MicroInstr* narrowed = builder.instructions().ptr(store);
+    if (!narrowed || narrowed->op != MicroInstrOpcode::LoadMemReg)
+        return Result::Error;
+    const auto* ops = narrowed->ops(builder.operands());
+    if (ops[2].opBits != MicroOpBits::B32 || !ops[1].reg.isVirtualInt())
+        return Result::Error;
+    const MicroInstr* move = builder.instructions().ptr(builder.instructions().findPreviousInstructionRef(store));
+    if (!move || move->op != MicroInstrOpcode::LoadRegReg || move->ops(builder.operands())[1].reg != vector)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A record assembled in the frame - a clear, then its fields - and copied whole to the
+// caller's memory is stored there directly: the 16-byte load never waits on the narrow
+// stores. Another read of the record keeps the copy.
+SWC_TEST_BEGIN(MemToReg_RecordCopyStoresWhereTheCopyGoes)
+{
+    for (const bool readAgain : {false, true})
+    {
+        const MicroReg     sp          = CallConv::get(CallConvKind::Swag).stackPointer;
+        constexpr MicroReg frame       = MicroReg::virtualIntReg(1);
+        constexpr MicroReg destination = MicroReg::virtualIntReg(2);
+        constexpr MicroReg field       = MicroReg::virtualIntReg(3);
+        constexpr MicroReg flag        = MicroReg::virtualIntReg(4);
+        constexpr MicroReg zero        = MicroReg::virtualFloatReg(1);
+        constexpr MicroReg chunk       = MicroReg::virtualFloatReg(2);
+        MicroBuilder       builder(ctx);
+        builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(destination, MicroReg::intReg(1), MicroOpBits::B64);
+        builder.emitLoadRegMem(field, MicroReg::intReg(2), 0, MicroOpBits::B64);
+        builder.emitClearReg(zero, MicroOpBits::B128);
+        builder.emitLoadMemReg(frame, 0x40, zero, MicroOpBits::B128);
+        builder.emitLoadMemReg(frame, 0x40, field, MicroOpBits::B64);
+        builder.emitLoadMemImm(frame, 0x48, ApInt(1, 8), MicroOpBits::B8);
+        if (readAgain)
+            builder.emitLoadZeroExtendRegMem(flag, frame, 0x48, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitLoadRegMem(chunk, frame, 0x40, MicroOpBits::B128);
+        builder.emitLoadMemReg(destination, 0x10, chunk, MicroOpBits::B128);
+        if (readAgain)
+            builder.emitCmpRegImm(flag, ApInt(0, 32), MicroOpBits::B32);
+        builder.emitRet();
+
+        SWC_RESULT(runMemToRegPass(builder));
+
+        uint32_t              frameAccesses = 0;
+        uint32_t              wideLoads     = 0;
+        SmallVector<uint64_t> destinationOffsets;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadRegMem && ops[2].opBits == MicroOpBits::B128)
+                ++wideLoads;
+            if ((inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::LoadMemImm) && ops[0].reg == frame)
+                ++frameAccesses;
+            if (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == destination)
+                destinationOffsets.push_back(ops[3].valueU64);
+            if (inst.op == MicroInstrOpcode::LoadMemImm && ops[0].reg == destination)
+                destinationOffsets.push_back(ops[2].valueU64);
+        }
+
+        if (readAgain)
+        {
+            if (wideLoads != 1 || destinationOffsets.size() != 1)
+                return Result::Error;
+            continue;
+        }
+
+        // The clear, the field and the flag, in that order, at the copy's offset.
+        if (wideLoads != 0 || frameAccesses != 0 || destinationOffsets.size() != 3 || destinationOffsets[0] != 0x10 ||
+            destinationOffsets[1] != 0x10 || destinationOffsets[2] != 0x18)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

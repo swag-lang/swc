@@ -560,6 +560,39 @@ var ToolDockDynamicId:   String
     Swag.require(panel.invalidatePadding.w == 0 and not panel.wndFlags.has(.BeforeChildrenPaint))
 }
 
+// A floating panel fading in is the panel at rest seen through the ground: half way, every pixel
+// of its rim and its shadow lies half way between the ground and the rest, never darker than
+// both, as a panel composited twice by its own coverage would draw it.
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(&host, 320, 200, false)
+    let panel = FloatingPanel.create(&host.root, {60, 60, 200, 48})
+    panel.applyLayout()
+    panel.hide()
+    let ground = host.render(&host.root)
+    panel.show()
+    let rest = host.render(&host.root)
+    panel.setPresentationOpacity(0.5)
+    let half = host.render(&host.root)
+
+    var worst = 0
+    for y in 40 until 130
+    {
+        for x in 40 until 280
+        {
+            let g = ground.pixelColor(x, y)
+            let r = rest.pixelColor(x, y)
+            let h = half.pixelColor(x, y)
+            worst = Math.max(worst, Math.abs(cast(s32, h.r) * 2 - g.r - r.r))
+            worst = Math.max(worst, Math.abs(cast(s32, h.g) * 2 - g.g - r.g))
+            worst = Math.max(worst, Math.abs(cast(s32, h.b) * 2 - g.b - r.b))
+        }
+    }
+
+    Swag.require(worst <= 6, Format.toString("worst %", worst))
+}
+
 // A hint without a key is words alone: what the tool in hand does takes no keycap.
 #test
 {

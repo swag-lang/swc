@@ -2,8 +2,8 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
-#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroPassContext.h"
+#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
 
@@ -914,7 +914,7 @@ namespace PostRaPeephole
             const uint32_t    numLoad  = load->op == MicroInstrOpcode::LoadRegMem ? 4 : 7;
             for (uint32_t k = 0; k < numLoad; ++k)
                 moved[k] = loadOps[k];
-            moved[0].reg              = product;
+            moved[0].reg               = product;
             MicroInstrOperand fused[5] = {};
             fused[0].reg               = product;
             fused[1].reg               = multiply.left;

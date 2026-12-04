@@ -3,7 +3,7 @@
 
 using Swag, Math
 
-private const EncodeGather  = cast(Simd.U8x16, [2_u8, 1, 0, 0x80, 5, 4, 3, 0x80, 8, 7, 6, 0x80, 11, 10, 9, 0x80])
+private const EncodeGather      = cast(Simd.U8x16, [1_u8, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10])
 private const DecodeScatter     = cast(Simd.U8x16, [2_u8, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 0x80, 0x80, 0x80, 0x80])
 private const DecodePairWeights = cast(Simd.S8x16, [64_s8, 1, 64, 1, 64, 1, 64, 1, 64, 1, 64, 1, 64, 1, 64, 1])
 private const DecodeWordWeights = cast(Simd.S16x8, [4096_s16, 1, 4096, 1, 4096, 1, 4096, 1])
@@ -58,25 +58,30 @@ private const DecodeDigits = #run
     return result
 }
 
+// Byte offsets map uppercase letters, lowercase letters, digits, plus and slash.
+private const EncodeOffsets = cast(Simd.U8x16, [
+    'A'_u8, 'a' - 26,
+    252, 252, 252, 252, 252, 252, 252, 252, 252, 252,
+    256 + '+' - 62, 256 + '/' - 63, 0, 0])
+
 // Encodes bytes as standard base64 text, with `=` padding and no line breaks.
 func encode(bytes: const [..] u8)->String
 {
     #[Swag.Inline]
     func encodeBlock(input: const [*] u8)->Simd.U8x16
     {
-        let gathered = cast #bit(Simd.U32x4, Simd.shuffle(Simd.load(input), EncodeGather))
-        let sextets  = (gathered >> 18) |
-                       (((gathered >> 12) & 63) << 8) |
-                       (((gathered >> 6) & 63) << 16) |
-                       ((gathered & 63) << 24)
-        let values = cast #bit(Simd.U8x16, sextets)
+        // Duplicate the middle byte of each triple to expose two overlapping 16-bit words.
+        // The high and low halves of the products shift the four sextets into byte lanes.
+        let words = cast #bit(Simd.U16x8, Simd.shuffle(Simd.load(input), EncodeGather))
+        let evenMask = cast #bit(Simd.U16x8, Simd.splat(0x0FC0_FC00_u32))
+        let oddMask  = cast #bit(Simd.U16x8, Simd.splat(0x003F_03F0_u32))
+        let even     = Simd.mulHigh(words & evenMask, cast #bit(Simd.U16x8, Simd.splat(0x0400_0040_u32)))
+        let odd      = (words & oddMask) * cast #bit(Simd.U16x8, Simd.splat(0x0100_0010_u32))
+        let values   = cast #bit(Simd.U8x16, even | odd)
 
-        // Translate the digit ranges, then replace the two punctuation characters.
-        var encoded = values + 'A'
-        encoded += Simd.select(values > Simd.splat(25_u8), Simd.splat(6_u8), Simd.splat(0_u8))
-        encoded += Simd.select(values > Simd.splat(51_u8), Simd.splat(181_u8), Simd.splat(0_u8))
-        encoded = Simd.select(values == Simd.splat(62_u8), Simd.splat('+'_u8), encoded)
-        return Simd.select(values == Simd.splat(63_u8), Simd.splat('/'_u8), encoded)
+        // The indices are 0 and 1 for the letter ranges and 2 through 13 for single symbols.
+        let indices = Simd.subSaturating(values, Simd.splat(51_u8)) - (values > Simd.splat(25_u8))
+        return values + Simd.shuffle(EncodeOffsets, indices)
     }
 
     var result: #returntype
@@ -147,6 +152,8 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
     let reserveLimit = maxOutputBytes > Swag.U64.Max - 4 ? Swag.U64.Max : maxOutputBytes + 4
     result.reserve(maxOutputBytes ? Math.min(reserveMax, reserveLimit) : reserveMax)
 
+    // Inlined: the vector loop checks every block, and an unlimited decode then tests one register.
+    #[Swag.Inline]
     func checkOutputLimit(outputCount, additional, maxOutputBytes: u64) fail
     {
         if maxOutputBytes and (outputCount > maxOutputBytes or additional > maxOutputBytes - outputCount)

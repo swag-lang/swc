@@ -44,3 +44,16 @@ using Swag, Core
     expect sound.decodePcm16(0, decoded)
     Swag.require(Slice.equals(decoded, Expected))
 }
+
+// Odd Float64 sample counts exercise the final scalar lane after vector pairs.
+#test
+{
+    var source: [9] f64 = [-2.0_f64, -1.0, -0.5, -0.000030517578125, -0.1, 0.0, 0.1, 0.5, 2.0]
+    let decoded = expect audioDecodePcmToPcm16(.Float64,
+                                               cast([..] u8, source),
+                                               source.count * #sizeof(s16))
+    Swag.require(decoded.progress.bytesWritten == source.count * #sizeof(s16))
+    Swag.require(decoded.progress.bytesRead == source.count * #sizeof(f64))
+    audioAssertSamples(decoded.destination.toSlice(), [
+        -32768_s16, -32768, -16384, -1, -3276, 0, 3276, 16384, 32767])
+}

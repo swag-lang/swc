@@ -265,6 +265,55 @@ func lanesOf(v: #simd [4] s32)->[4] s32 => cast([4] s32, v)
     m = cast([4] u32, (ua > ub))
     Swag.require(m[0] == 0xFFFF_FFFF and m[1] == 0 and m[2] == 0xFFFF_FFFF and m[3] == 0)
 
+    // The or-equal forms of 8-, 16- and 32-bit lanes compare with the lane bound, and must hold
+    // across the sign boundary for unsigned lanes and at both extremes for signed ones.
+    m = cast([4] u32, (ua >= ub))
+    Swag.require(m[0] == 0xFFFF_FFFF and m[1] == 0 and m[2] == 0xFFFF_FFFF and m[3] == 0xFFFF_FFFF)
+    m = cast([4] u32, (ua <= ub))
+    Swag.require(m[0] == 0 and m[1] == 0xFFFF_FFFF and m[2] == 0 and m[3] == 0xFFFF_FFFF)
+    m = cast([4] u32, (a <= b))
+    Swag.require(m[0] == 0xFFFF_FFFF and m[1] == 0xFFFF_FFFF and m[2] == 0 and m[3] == 0xFFFF_FFFF)
+
+    var ubytes: [16] u8
+    var sbytes: [16] s8
+    var uwords: [8] u16
+    var swords: [8] s16
+    for i in 16
+    {
+        ubytes[i] = cast(u8, i * 17)
+        sbytes[i] = cast(s8, cast(u8, i * 17))
+    }
+
+    for i in 8
+    {
+        uwords[i] = cast(u16, i * 0x2493)
+        swords[i] = cast(s16, cast(u16, i * 0x2493))
+    }
+
+    let ubyteBound = Swag.vecSplat(0x88_u8)
+    let sbyteBound = Swag.vecSplat(-0x78_s8)
+    let uwordBound = Swag.vecSplat(0x924C_u16)
+    let swordBound = Swag.vecSplat(-0x4921_s16)
+    let ubyteAbove = cast([16] u8, cast(#simd [16] u8, ubytes) >= ubyteBound)
+    let ubyteBelow = cast([16] u8, cast(#simd [16] u8, ubytes) <= ubyteBound)
+    let sbyteAbove = cast([16] u8, cast(#simd [16] s8, sbytes) >= sbyteBound)
+    let sbyteBelow = cast([16] u8, cast(#simd [16] s8, sbytes) <= sbyteBound)
+    for i in 16
+    {
+        Swag.require((ubyteAbove[i] == 0xFF) == (ubytes[i] >= 0x88))
+        Swag.require((ubyteBelow[i] == 0xFF) == (ubytes[i] <= 0x88))
+        Swag.require((sbyteAbove[i] == 0xFF) == (sbytes[i] >= -0x78))
+        Swag.require((sbyteBelow[i] == 0xFF) == (sbytes[i] <= -0x78))
+    }
+
+    let uwordAbove = cast([8] u16, cast(#simd [8] u16, uwords) >= uwordBound)
+    let swordBelow = cast([8] u16, cast(#simd [8] s16, swords) <= swordBound)
+    for i in 8
+    {
+        Swag.require((uwordAbove[i] == 0xFFFF) == (uwords[i] >= 0x924C))
+        Swag.require((swordBelow[i] == 0xFFFF) == (swords[i] <= -0x4921))
+    }
+
     // Float compares use the hardware predicates.
     let fa = cast(#simd [4] f32, [1.0, 2.0, 3.0, 4.0])
     let fb = Swag.vecSplat(2.5_f32)

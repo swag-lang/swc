@@ -19506,7 +19506,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Core_Utf8_ComparisonType" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Utf8.ComparisonType</span> <a class="api-item-permalink" href="#Core_Utf8_ComparisonType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1738">src</a></div>
+<div class="api-item api-item-enum"><span id="Core_Utf8_ComparisonType" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Utf8.ComparisonType</span> <a class="api-item-permalink" href="#Core_Utf8_ComparisonType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1734">src</a></div>
 <p>Selects how two UTF-8 texts are compared.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">ComparisonType</span></span></div>
 </section>
@@ -22438,24 +22438,24 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
     <span class="SLgc">where</span> <span class="SCst">Reflection</span>.<span class="SFct">isEnum</span>(<span class="SCst">T</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Hash_Crc32_compute" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.compute</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_compute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L653">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Hash_Crc32_compute" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.compute</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_compute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L755">src</a></div>
 <p>Computes the CRC-32 checksum of <span class="code-inline">buffer</span> in one operation.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">compute</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Hash_Crc32_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.reset</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L637">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Hash_Crc32_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.reset</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L739">src</a></div>
 <p>Resets the checksum to <span class="code-inline">seed</span>.</p>
 <p><span class="code-inline">seed</span> is 0 to start a new sequence, or a previous checksum to continue it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reset</span>(seed: <span class="STpe">u32</span> = <span class="SNum">0</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Hash_Crc32_update" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.update</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_update" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L643">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Hash_Crc32_update" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.update</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_update" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L745">src</a></div>
 <p>Includes <span class="code-inline">data</span> in the running checksum.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">update</span>(data: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>?)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Hash_Crc32_value" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.value</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_value" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L649">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Hash_Crc32_value" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Crc32.value</span> <a class="api-item-permalink" href="#Core_Hash_Crc32_value" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/crypto/crc32.swg#L751">src</a></div>
 <p>Returns the checksum accumulated since construction or the latest <a href="#Core_Reflection_reset">reset</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">value</span>()</span></div>
 </section>
@@ -29711,7 +29711,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <span class="SKwd">func</span>(<span class="SCst">T</span>) <span class="SFct">forEachMutable</span>(values: [..] <span class="SCst">T</span>, action: <span class="SKwd">func</span>||(*<span class="SCst">T</span>))</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_isSorted" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.isSorted</span> <a class="api-item-permalink" href="#Core_Slice_isSorted" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/slice/sort.swg#L161">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_isSorted" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.isSorted</span> <a class="api-item-permalink" href="#Core_Slice_isSorted" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/slice/sort.swg#L204">src</a></div>
 <p>Returns whether the slice is in ascending order.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span>(<span class="SCst">T</span>) <span class="SFct">isSorted</span>(values: <span class="SKwd">const</span> [..] <span class="SCst">T</span>)-&gt;<span class="STpe">bool</span>
     <span class="SLgc">where</span> <span class="SCst">Reflection</span>.<span class="SFct">canCompare</span>(<span class="SCst">T</span>)</span></div>
@@ -29760,7 +29760,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span>(<span class="SCst">T</span>) <span class="SFct">reverse</span>(values: [..] <span class="SCst">T</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Slice_sort" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.sort</span> <a class="api-item-permalink" href="#Core_Slice_sort" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/slice/sort.swg#L130">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Slice_sort" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Slice.sort</span> <a class="api-item-permalink" href="#Core_Slice_sort" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/slice/sort.swg#L179">src</a></div>
 <p>Sorts the slice in place, in ascending order or in descending order when <span class="code-inline">descending</span> is true.</p>
 <p>Short slices use an insertion sort and longer ones a quick sort. The sort is not stable: equal elements can change their relative order.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span>(<span class="SCst">T</span>) <span class="SFct">sort</span>(values: [..] <span class="SCst">T</span>, descending = <span class="SKwd">false</span>)
@@ -30458,9 +30458,12 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <span class="SKwd">mtd</span> <span class="SFct">grow</span>(wantedCapacity: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_String_indexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.indexOf</span> <a class="api-item-permalink" href="#Core_String_indexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L903">src</a></div>
+<div class="api-item api-item-func"><span id="Core_String_indexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">String.indexOf</span> <a class="api-item-permalink" href="#Core_String_indexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/string.swg#L906">src</a></div>
 <p>Returns the byte index of the first <span class="code-inline">what</span> at or after <span class="code-inline">startByteIndex</span>, or <span class="code-inline">Swag.U64.Max</span> when it is absent.</p>
+<p><span class="code-inline">startByteIndex</span> must be in <span class="code-inline">0..=count</span>. The bound-check safety category checks this precondition; starting at <span class="code-inline">count</span> returns not found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">indexOf</span>(what: <span class="STpe">string</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>, comparisonType = <span class="SCst"><a href="#namespace_Core_Utf8">Utf8</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">u64</span></span></div>
+<p>Returns the byte index of the first <span class="code-inline">what</span> at or after <span class="code-inline">startByteIndex</span>, or <span class="code-inline">Swag.U64.Max</span> when it is absent.</p>
+<p><span class="code-inline">startByteIndex</span> must be in <span class="code-inline">0..=count</span>. The bound-check safety category checks this precondition; starting at <span class="code-inline">count</span> returns not found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">indexOf</span>(what: <span class="STpe">rune</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
@@ -31623,7 +31626,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toZeroTerminated</span>(src: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u16</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_beautifyName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.beautifyName</span> <a class="api-item-permalink" href="#Core_Utf8_beautifyName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L2050">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_beautifyName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.beautifyName</span> <a class="api-item-permalink" href="#Core_Utf8_beautifyName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L2046">src</a></div>
 <p>Returns a camel-case identifier as capitalized, space-separated words for display.</p>
 <p>The first rune is upper-cased, and a space goes before each upper-case rune that follows a rune of another kind: <span class="code-inline">myFieldName</span> becomes <span class="code-inline">My Field Name</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">beautifyName</span>(name: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
@@ -31635,13 +31638,13 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">byteIndex</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, charIndex: <span class="STpe">u64</span>)-&gt;{ index: <span class="STpe">u64</span>, success: <span class="STpe">bool</span> }</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_compare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.compare</span> <a class="api-item-permalink" href="#Core_Utf8_compare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1750">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_compare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.compare</span> <a class="api-item-permalink" href="#Core_Utf8_compare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1746">src</a></div>
 <p>Compares UTF-8 buffers with the selected case policy, returning -1, 0 or 1.</p>
 <p><span class="code-inline">.Latin1NoCase</span> folds only ASCII and Latin-1 case pairs, preserving all other encoded characters. Use <span class="code-inline">.UnicodeNoCase</span> for Unicode simple case mapping. No mode normalizes text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compare</span>(src, dst: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, comparisonType = <span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.contains</span> <a class="api-item-permalink" href="#Core_Utf8_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1399">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_contains" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.contains</span> <a class="api-item-permalink" href="#Core_Utf8_contains" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1395">src</a></div>
 <p>Returns whether <span class="code-inline">src</span> contains the text <span class="code-inline">what</span>.</p>
 <p>An empty <span class="code-inline">what</span> is never found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">contains</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -31684,13 +31687,13 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeRune</span>(dest: [..] <span class="STpe">u8</span>, src: <span class="STpe">rune</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_endsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.endsWith</span> <a class="api-item-permalink" href="#Core_Utf8_endsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1663">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_endsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.endsWith</span> <a class="api-item-permalink" href="#Core_Utf8_endsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1659">src</a></div>
 <p>Returns whether <span class="code-inline">src</span> ends with <span class="code-inline">str</span> under the case policy <span class="code-inline">comparisonType</span>.</p>
 <p>An empty <span class="code-inline">src</span> returns false, even for an empty <span class="code-inline">str</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">endsWith</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, str: <span class="STpe">string</span>, comparisonType = <span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_firstRune" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.firstRune</span> <a class="api-item-permalink" href="#Core_Utf8_firstRune" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1700">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_firstRune" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.firstRune</span> <a class="api-item-permalink" href="#Core_Utf8_firstRune" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1696">src</a></div>
 <p>Returns the first rune of <span class="code-inline">src</span>, or 0 when <span class="code-inline">src</span> is empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">firstRune</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">rune</span></span></div>
 </section>
@@ -31711,22 +31714,25 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromUtf16</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u16</span>)-&gt;<span class="SCst"><a href="#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_indexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.indexOf</span> <a class="api-item-permalink" href="#Core_Utf8_indexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1067">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_indexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.indexOf</span> <a class="api-item-permalink" href="#Core_Utf8_indexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1070">src</a></div>
 <p>Returns the byte index of the first <span class="code-inline">what</span> at or after <span class="code-inline">startByteIndex</span>, or <span class="code-inline">Swag.U64.Max</span> when it is absent.</p>
+<p><span class="code-inline">startByteIndex</span> must be in <span class="code-inline">0..=src.count</span>. The bound-check safety category checks this precondition; starting at <span class="code-inline">src.count</span> returns not found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">indexOf</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="STpe">rune</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 <p>Returns the byte index of the first <span class="code-inline">what</span> at or after <span class="code-inline">startByteIndex</span>, or <span class="code-inline">Swag.U64.Max</span> when it is absent.</p>
-<p><span class="code-inline">comparisonType</span> selects the case policy. An empty <span class="code-inline">what</span> is never found.</p>
+<p><span class="code-inline">startByteIndex</span> must be in <span class="code-inline">0..=src.count</span>. The bound-check safety category checks this precondition; starting at <span class="code-inline">src.count</span> returns not found. <span class="code-inline">comparisonType</span> selects the case policy. An empty <span class="code-inline">what</span> is never found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">indexOf</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="STpe">string</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>, comparisonType = <span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_indexOfAny" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.indexOfAny</span> <a class="api-item-permalink" href="#Core_Utf8_indexOfAny" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1290">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_indexOfAny" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.indexOfAny</span> <a class="api-item-permalink" href="#Core_Utf8_indexOfAny" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1293">src</a></div>
 <p>Returns the index of the first byte at or after <span class="code-inline">startByteIndex</span> that is one of <span class="code-inline">what</span>, or <span class="code-inline">Swag.U64.Max</span> when there is none.</p>
+<p><span class="code-inline">startByteIndex</span> must be in <span class="code-inline">0..=src.count</span>. The bound-check safety category checks this precondition; starting at <span class="code-inline">src.count</span> returns not found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">indexOfAny</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 <p>Returns the byte index of the first rune at or after <span class="code-inline">startByteIndex</span> that is one of <span class="code-inline">what</span>, or <span class="code-inline">Swag.U64.Max</span> when there is none.</p>
+<p><span class="code-inline">startByteIndex</span> must be in <span class="code-inline">0..=src.count</span>. The bound-check safety category checks this precondition; starting at <span class="code-inline">src.count</span> returns not found.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">indexOfAny</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="SKwd">const</span> [..] <span class="STpe">rune</span>, startByteIndex = <span class="SNum">0_</span><span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.isValid</span> <a class="api-item-permalink" href="#Core_Utf8_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L2044">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.isValid</span> <a class="api-item-permalink" href="#Core_Utf8_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L2040">src</a></div>
 <p>Returns whether <span class="code-inline">buffer</span> is well-formed UTF-8.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isValid</span>(buffer: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -31736,7 +31742,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isValidRune</span>(c: <span class="STpe">rune</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_lastIndexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.lastIndexOf</span> <a class="api-item-permalink" href="#Core_Utf8_lastIndexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1413">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_lastIndexOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.lastIndexOf</span> <a class="api-item-permalink" href="#Core_Utf8_lastIndexOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1409">src</a></div>
 <p>Returns the byte index of the last <span class="code-inline">what</span>, or <span class="code-inline">Swag.U64.Max</span> when it is absent.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">lastIndexOf</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="STpe">rune</span>)-&gt;<span class="STpe">u64</span></span></div>
 <p>Returns the byte index of the last <span class="code-inline">what</span>, or <span class="code-inline">Swag.U64.Max</span> when it is absent.</p>
@@ -31744,25 +31750,25 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">lastIndexOf</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="STpe">string</span>, comparisonType = <span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_lastIndexOfAny" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.lastIndexOfAny</span> <a class="api-item-permalink" href="#Core_Utf8_lastIndexOfAny" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1416">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_lastIndexOfAny" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.lastIndexOfAny</span> <a class="api-item-permalink" href="#Core_Utf8_lastIndexOfAny" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1412">src</a></div>
 <p>Returns the byte index of the last rune that is one of <span class="code-inline">what</span>, or <span class="code-inline">Swag.U64.Max</span> when there is none.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">lastIndexOfAny</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="SKwd">const</span> [..] <span class="STpe">rune</span>)-&gt;<span class="STpe">u64</span></span></div>
 <p>Returns the index of the last byte that is one of <span class="code-inline">what</span>, or <span class="code-inline">Swag.U64.Max</span> when there is none.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">lastIndexOfAny</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, what: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_lastRune" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.lastRune</span> <a class="api-item-permalink" href="#Core_Utf8_lastRune" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1719">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_lastRune" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.lastRune</span> <a class="api-item-permalink" href="#Core_Utf8_lastRune" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1715">src</a></div>
 <p>Returns the last rune of <span class="code-inline">src</span>, or 0 when <span class="code-inline">src</span> is empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">lastRune</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">rune</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_startsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.startsWith</span> <a class="api-item-permalink" href="#Core_Utf8_startsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1638">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_startsWith" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.startsWith</span> <a class="api-item-permalink" href="#Core_Utf8_startsWith" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1634">src</a></div>
 <p>Returns whether <span class="code-inline">src</span> starts with <span class="code-inline">str</span> under the case policy <span class="code-inline">comparisonType</span>.</p>
 <p>An empty <span class="code-inline">src</span> returns false, even for an empty <span class="code-inline">str</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">startsWith</span>(src: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>?, str: <span class="STpe">string</span>, comparisonType = <span class="SCst"><a href="#Core_Utf8_ComparisonType">ComparisonType</a></span>.<span class="SCst"><a href="#Core_Utf8_ComparisonType_Latin1">Latin1</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_Utf8_visitRunes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.visitRunes</span> <a class="api-item-permalink" href="#Core_Utf8_visitRunes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1816">src</a></div>
+<div class="api-item api-item-func"><span id="Core_Utf8_visitRunes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Utf8.visitRunes</span> <a class="api-item-permalink" href="#Core_Utf8_visitRunes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/utf8.swg#L1812">src</a></div>
 <p>Runs <span class="code-inline">stmt</span> for each rune of <span class="code-inline">buffer</span>, in order.</p>
 <p>The block receives:</p>
 <ul>
@@ -33058,7 +33064,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1183</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1184</div>
 </footer>
 </section>
 </main>

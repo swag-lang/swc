@@ -23,9 +23,9 @@ func mpeg4AssertStream(name: string, container: string, width, height: s32, fram
     let frameSize = lumaSize + chromaW * chromaH * 2
     Swag.require(bytes.count >= frameSize * frameCount)
 
-    var total = 0.0_f64
-    var count = 0_u64
-    var worst = 0_s32
+    var total        = 0.0_f64
+    var count        = 0_u64
+    var worst        = 0_s32
     var totalChromaB = 0.0_f64
     var totalChromaR = 0.0_f64
     var chromaCount  = 0_u64
@@ -59,15 +59,15 @@ func mpeg4AssertStream(name: string, container: string, width, height: s32, fram
             for x in chromaW
             {
                 let chromaIndex = y * cast(u64, frame.strideChroma) + x
-                let expectedB    = cast(s32, bytes[chromaBaseB + y * chromaW + x])
-                let expectedR    = cast(s32, bytes[chromaBaseR + y * chromaW + x])
-                let differenceB  = Math.abs(cast(s32, frame.chromaB[chromaIndex]) - expectedB)
-                let differenceR  = Math.abs(cast(s32, frame.chromaR[chromaIndex]) - expectedR)
+                let expectedB   = cast(s32, bytes[chromaBaseB + y * chromaW + x])
+                let expectedR   = cast(s32, bytes[chromaBaseR + y * chromaW + x])
+                let differenceB = Math.abs(cast(s32, frame.chromaB[chromaIndex]) - expectedB)
+                let differenceR = Math.abs(cast(s32, frame.chromaR[chromaIndex]) - expectedR)
                 totalChromaB += cast(f64, differenceB)
                 totalChromaR += cast(f64, differenceR)
                 worstChromaB = Math.max(worstChromaB, differenceB)
                 worstChromaR = Math.max(worstChromaR, differenceR)
-                chromaCount += 1
+                chromaCount  += 1
             }
         }
     }
@@ -75,14 +75,14 @@ func mpeg4AssertStream(name: string, container: string, width, height: s32, fram
     let mean        = total / cast(f64, count)
     let meanChromaB = totalChromaB / cast(f64, chromaCount)
     let meanChromaR = totalChromaR / cast(f64, chromaCount)
-    if mean > meanLimit or worst > worstLimit or
-       meanChromaB > meanLimit or worstChromaB > worstLimit or
-       meanChromaR > meanLimit or worstChromaR > worstLimit
+    if mean > meanLimit or
+       worst > worstLimit or
+       meanChromaB > meanLimit or
+       worstChromaB > worstLimit or
+       meanChromaR > meanLimit or
+       worstChromaR > worstLimit
     {
-        Swag.print("mpeg4 ", name, ": Y mean ", mean, " worst ", worst,
-                   "; Cb mean ", meanChromaB, " worst ", worstChromaB,
-                   "; Cr mean ", meanChromaR, " worst ", worstChromaR,
-                   " over ", count, " luma and ", chromaCount, " chroma samples per plane\n")
+        Swag.print("mpeg4 ", name, ": Y mean ", mean, " worst ", worst, "; Cb mean ", meanChromaB, " worst ", worstChromaB, "; Cr mean ", meanChromaR, " worst ", worstChromaR, " over ", count, " luma and ", chromaCount, " chroma samples per plane\n")
     }
 
     Swag.require(mean <= meanLimit)

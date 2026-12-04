@@ -1085,7 +1085,7 @@ impl IWnd for ViewerHome
         {
         case .Enter, .Move:
             let picture = .pictureAt(pos)
-            let place = .placeAt(pos)
+            let place   = .placeAt(pos)
             if picture != .hovered or place != .hoveredPlace or not .pointerIn
             {
                 .hovered      = picture

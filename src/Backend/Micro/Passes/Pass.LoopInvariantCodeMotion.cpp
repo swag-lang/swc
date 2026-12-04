@@ -650,8 +650,8 @@ namespace
                 const MicroInstrOpcode            rewrittenOp = inst->op;
                 SmallVector<MicroInstrOperand, 8> rewritten;
                 rewritten.append(instOps, inst->numOperands);
-                rewritten[outerLayout.baseIdx].reg     = rooted;
-                rewritten[outerLayout.indexIdx].reg    = induction;
+                rewritten[outerLayout.baseIdx].reg  = rooted;
+                rewritten[outerLayout.indexIdx].reg = induction;
                 // The constant stays in the reader's displacement. Neighbouring
                 // reads, `grid[p - w - 1]`, `grid[p - w]` and `grid[p - w + 1]`,
                 // then root the same address, which value numbering merges

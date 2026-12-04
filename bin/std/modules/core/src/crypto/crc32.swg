@@ -325,6 +325,7 @@ private
                 powers[2 * lane + 1] = reflectedFoldPower(bits - 1, polynomial)
             }
         }
+
         return cast(Crc32Lanes, powers)
     }
 
@@ -338,22 +339,22 @@ private
         const Powers = #run buildWideLanePowersFor(64, 64, Polynomial)
         const Early  = #run buildWideLanePowersFor(48, 32, Polynomial)
         const Late   = #run buildWideLanePowersFor(16, 0, Polynomial)
-        let input = cast(const [*] Crc32Lanes, bytes)
-        let seed  = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
+        let input  = cast(const [*] Crc32Lanes, bytes)
+        let seed   = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
         var first  = input[0] ^ seed
         var second = input[1]
         var offset = 64_u64
         while length - offset >= 64
         {
             let next = cast(const [*] Crc32Lanes, bytes + offset)
-            first   = scaleWideBlock(first, Powers) ^ next[0]
-            second  = scaleWideBlock(second, Powers) ^ next[1]
+            first  = scaleWideBlock(first, Powers) ^ next[0]
+            second = scaleWideBlock(second, Powers) ^ next[1]
             offset += 64
         }
 
         // Include the last lane directly, without spilling either folding state.
         alias Dwords = #simd [8] u32
-        const Zero: Dwords  = [0, 0, 0, 0, 0, 0, 0, 0]
+        const Zero:  Dwords = [0, 0, 0, 0, 0, 0, 0, 0]
         const Index: Dwords = [4, 5, 6, 7, 8, 9, 10, 11]
         let tail   = Swag.vecShuffle2(cast #bit(Dwords, second), Zero, Index)
         let merged = scaleWideBlock(first, Early) ^ scaleWideBlock(second, Late) ^ cast #bit(Crc32Lanes, tail)
@@ -542,6 +543,7 @@ private
                 powers[2 * lane + 1] = reflectedFoldPower(bits - 1)
             }
         }
+
         return cast(Crc32Lanes, powers)
     }
 
@@ -550,16 +552,16 @@ private
         const Powers = #run buildWideLanePowers(64, 64)
         const Early  = #run buildWideLanePowers(48, 32)
         const Late   = #run buildWideLanePowers(16, 0)
-        let input = cast(const [*] Crc32Lanes, bytes)
-        let seed  = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
+        let input  = cast(const [*] Crc32Lanes, bytes)
+        let seed   = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
         var first  = input[0] ^ seed
         var second = input[1]
         var offset = 64_u64
         while length - offset >= 64
         {
             let next = cast(const [*] Crc32Lanes, bytes + offset)
-            first   = scaleWideBlock(first, Powers) ^ next[0]
-            second  = scaleWideBlock(second, Powers) ^ next[1]
+            first  = scaleWideBlock(first, Powers) ^ next[0]
+            second = scaleWideBlock(second, Powers) ^ next[1]
             offset += 64
         }
 
@@ -576,6 +578,7 @@ private
         {
             return foldDoubleClmul(crcReg, buffer, length)
         }
+
         return foldClassicClmul(crcReg, buffer, length)
     }
 

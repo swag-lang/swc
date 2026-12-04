@@ -228,7 +228,7 @@ namespace InstructionCombine
 
     // Rewrites each reader to its mirrored condition.
     void emitSwappedFlagConsumers(Context& ctx, std::span<const FlagConsumer> consumers);
-    bool        valueHasSingleUse(const MicroSsaState& ssa, MicroReg reg, MicroInstrRef defInstRef);
+    bool valueHasSingleUse(const MicroSsaState& ssa, MicroReg reg, MicroInstrRef defInstRef);
 
     // The one instruction that reads the value, looking through phis nothing
     // reads: a value defined in a loop body flows into a phi at the header

@@ -94,13 +94,13 @@ namespace
     // A register the loop steps once: `add reg, imm` or `add reg, invariant`.
     struct Induction
     {
-        MicroReg      reg     = MicroReg::invalid();
-        MicroInstrRef stepRef = MicroInstrRef::invalid();
-        MicroOpBits   bits    = MicroOpBits::Zero;
-        MicroOp       stepOp  = MicroOp::Add;
-        MicroReg      stepReg = MicroReg::invalid(); // invalid when the step is an immediate
-        uint64_t      stepImm = 0;                   // the magnitude, positive
-        bool          copyStep = false;              // stepped by `i = j` where `j = &[i + c]`
+        MicroReg      reg      = MicroReg::invalid();
+        MicroInstrRef stepRef  = MicroInstrRef::invalid();
+        MicroOpBits   bits     = MicroOpBits::Zero;
+        MicroOp       stepOp   = MicroOp::Add;
+        MicroReg      stepReg  = MicroReg::invalid(); // invalid when the step is an immediate
+        uint64_t      stepImm  = 0;                   // the magnitude, positive
+        bool          copyStep = false;               // stepped by `i = j` where `j = &[i + c]`
     };
 
     enum class Shape : uint8_t
@@ -751,8 +751,8 @@ namespace
                     const Induction& induction = inductions[candidate.inductionIx];
                     if (induction.copyStep)
                         continue;
-                    const RegOccurrences* useIt = uses.find(induction.reg.packed);
-                    const uint32_t        useCount  = useIt ? useIt->count : 0;
+                    const RegOccurrences* useIt    = uses.find(induction.reg.packed);
+                    const uint32_t        useCount = useIt ? useIt->count : 0;
                     // The step reads the induction once itself.
                     if (useCount == *sumsPerInduction.find(candidate.inductionIx) + 1)
                         chosenSums.push_back(candidate);

@@ -5010,18 +5010,18 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">alignedClass</span>(index: <span class="STpe">u32</span>, alignment: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_allocate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.allocate</span> <a class="api-item-permalink" href="#Swag_Allocator_allocate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2210">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_allocate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.allocate</span> <a class="api-item-permalink" href="#Swag_Allocator_allocate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2221">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">allocate</span>(request: *<span class="SCst"><a href="#Swag_AllocatorRequest">AllocatorRequest</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_allocateFast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.allocateFast</span> <a class="api-item-permalink" href="#Swag_Allocator_allocateFast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2068">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_allocateFast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.allocateFast</span> <a class="api-item-permalink" href="#Swag_Allocator_allocateFast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2079">src</a></div>
 <p>Allocates a block already available on the calling thread's current page, with a size and alignment the page path can serve.</p>
 <p>The common allocation: a default alignment, a size a page class carries, and a block ready on the calling thread's current page for that class. Returns zero whenever anything else has to happen; the general path then repeats every check and handles it. Diagnostic and memory-filling modes also return zero so the general path can record or initialize the block. A zero size wraps to the largest value, so one comparison rejects it with the sizes no class carries. Every class but the 8-byte one is 16-byte aligned, so an alignment up to 16 only moves the smallest requests one class up.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Safety">Safety</a>(.<a href="#Swag_SafetyWhat_Overflow">Overflow</a>, false)]</span>
 <span class="SKwd">mtd</span> <span class="SFct">allocateFast</span>(size: <span class="STpe">u64</span>, alignment: <span class="STpe">u32</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_allocateHeaderBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.allocateHeaderBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_allocateHeaderBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1788">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_allocateHeaderBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.allocateHeaderBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_allocateHeaderBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1799">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">allocateHeaderBlock</span>(request: *<span class="SCst"><a href="#Swag_AllocatorRequest">AllocatorRequest</a></span>, classIndex: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -5029,23 +5029,23 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">allocateThreadHeap</span>()-&gt;*<span class="SCst"><a href="#Swag_AllocatorThreadHeap">AllocatorThreadHeap</a></span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_assertIsAllocated" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.assertIsAllocated</span> <a class="api-item-permalink" href="#Swag_Allocator_assertIsAllocated" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2479">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_assertIsAllocated" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.assertIsAllocated</span> <a class="api-item-permalink" href="#Swag_Allocator_assertIsAllocated" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2490">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">assertIsAllocated</span>(addr: *<span class="STpe">void</span>?, callerLoc = <span class="SCmp">#callerlocation</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_blockCacheBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.blockCacheBudget</span> <a class="api-item-permalink" href="#Swag_Allocator_blockCacheBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1641">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_blockCacheBudget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.blockCacheBudget</span> <a class="api-item-permalink" href="#Swag_Allocator_blockCacheBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1648">src</a></div>
 <p>Sets the committed-byte budget to the live header-path bytes, within fixed bounds.</p>
 <p>Programs working with large buffers can recycle them while returning memory when they are done. The floor absorbs cycles involving a few large buffers.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">blockCacheBudget</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_cacheFreedBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.cacheFreedBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_cacheFreedBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1651">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_cacheFreedBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.cacheFreedBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_cacheFreedBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1658">src</a></div>
 <p>Keeps a freed operating-system block committed for reuse.</p>
 <p>Beyond the budget the oldest cached blocks go back to the operating system first, so the resident cost of the cache stays bounded whatever the churn. The budget counts committed bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cacheFreedBlock</span>(address: [*] <span class="STpe">void</span>?, size: <span class="STpe">u64</span>, committed: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_checkAllMemory" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.checkAllMemory</span> <a class="api-item-permalink" href="#Swag_Allocator_checkAllMemory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2813">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_checkAllMemory" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.checkAllMemory</span> <a class="api-item-permalink" href="#Swag_Allocator_checkAllMemory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2824">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">checkAllMemory</span>()</span></div>
 </section>
 <section class="api-symbol">
@@ -5059,7 +5059,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">checkFree</span>(header: *<span class="SCst"><a href="#Swag_AllocatorHeader">AllocatorHeader</a></span>, callerLoc = <span class="SCmp">#callerlocation</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_checkPageAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.checkPageAddress</span> <a class="api-item-permalink" href="#Swag_Allocator_checkPageAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2402">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_checkPageAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.checkPageAddress</span> <a class="api-item-permalink" href="#Swag_Allocator_checkPageAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2413">src</a></div>
 <p>Rejects an address that does not start a live block of the page.</p>
 <p>Rejects an address that no live block of the page starts, which covers a stale pointer, an interior pointer, and a pointer into a page that has already gone back to its segment.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
@@ -5092,7 +5092,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">mtd</span> <span class="SFct">diagnosticMode</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_drainBlockCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.drainBlockCache</span> <a class="api-item-permalink" href="#Swag_Allocator_drainBlockCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1777">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_drainBlockCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.drainBlockCache</span> <a class="api-item-permalink" href="#Swag_Allocator_drainBlockCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1787">src</a></div>
 <p>Gives every cached block back to the operating system. The caller holds the mutex.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">drainBlockCache</span>()</span></div>
 </section>
@@ -5111,22 +5111,22 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">footerMagic</span>(header: *<span class="SCst"><a href="#Swag_AllocatorHeader">AllocatorHeader</a></span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_freeBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.freeBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_freeBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2418">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_freeBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.freeBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_freeBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2429">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">freeBlock</span>(request: *<span class="SCst"><a href="#Swag_AllocatorRequest">AllocatorRequest</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_freeFast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.freeFast</span> <a class="api-item-permalink" href="#Swag_Allocator_freeFast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2125">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_freeFast" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.freeFast</span> <a class="api-item-permalink" href="#Swag_Allocator_freeFast" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2136">src</a></div>
 <p>Returns a page block to its owner's free list or, when called from another thread, to its remote list.</p>
 <p>The common free: a page block, which goes back on the page's own list when the calling thread owns the page and on its remote list otherwise. Returns false, having changed nothing, for a header-path block, a null address, or a page without an owner. Under memory safety, a bogus block address or an apparent double free also returns false. The general path then handles or diagnoses the rejected request.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">freeFast</span>(address: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_freeHeaderBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.freeHeaderBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_freeHeaderBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1994">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_freeHeaderBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.freeHeaderBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_freeHeaderBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2005">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">freeHeaderBlock</span>(address: <span class="STpe">u64</span>, callerLoc: <span class="SCst"><a href="#Swag_SourceCodeLocation">SourceCodeLocation</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_growHeaderBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.growHeaderBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_growHeaderBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1959">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_growHeaderBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.growHeaderBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_growHeaderBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1970">src</a></div>
 <p>Commits enough of the block's reservation for <span class="code-inline">size</span> bytes of payload, when it has room.</p>
 <p>On failure the block is left as it was and the caller moves the data.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">growHeaderBlock</span>(header: *<span class="SCst"><a href="#Swag_AllocatorHeader">AllocatorHeader</a></span>, size: <span class="STpe">u64</span>)</span></div>
@@ -5165,7 +5165,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">linkPageFront</span>(heap: *<span class="SCst"><a href="#Swag_AllocatorThreadHeap">AllocatorThreadHeap</a></span>, page: *<span class="SCst"><a href="#Swag_AllocatorPage">AllocatorPage</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_liveHeaderCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.liveHeaderCount</span> <a class="api-item-permalink" href="#Swag_Allocator_liveHeaderCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2514">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_liveHeaderCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.liveHeaderCount</span> <a class="api-item-permalink" href="#Swag_Allocator_liveHeaderCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2525">src</a></div>
 <p>Counts the live header-path blocks, tracked and ordinary, under their list locks.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">liveHeaderCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -5180,7 +5180,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">memAlign</span>(value: <span class="STpe">u64</span>, alignment: <span class="STpe">u32</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.opDrop</span> <a class="api-item-permalink" href="#Swag_Allocator_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2923">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.opDrop</span> <a class="api-item-permalink" href="#Swag_Allocator_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2934">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
@@ -5217,7 +5217,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">mtd</span> <span class="SFct">popCachedBlock</span>(size: <span class="STpe">u64</span>, blockSize: *<span class="STpe">u64</span>, commitSize: *<span class="STpe">u64</span>)-&gt;[*] <span class="STpe">u8</span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_popFrontBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.popFrontBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_popFrontBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1723">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_popFrontBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.popFrontBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_popFrontBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1733">src</a></div>
 <p>Serves the block of the thread's front that fits <span class="code-inline">size</span> best, by the cache's fit rule, or null.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Safety">Safety</a>(.<a href="#Swag_SafetyWhat_Overflow">Overflow</a>, false)]</span>
 <span class="SKwd">mtd</span> <span class="SFct">popFrontBlock</span>(heap: *<span class="SCst"><a href="#Swag_AllocatorThreadHeap">AllocatorThreadHeap</a></span>, size: <span class="STpe">u64</span>, blockSize: *<span class="STpe">u64</span>, commitSize: *<span class="STpe">u64</span>)-&gt;[*] <span class="STpe">u8</span>?</span></div>
@@ -5227,11 +5227,11 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">printDisplaySize</span>(value: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_printLeaks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.printLeaks</span> <a class="api-item-permalink" href="#Swag_Allocator_printLeaks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2833">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_printLeaks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.printLeaks</span> <a class="api-item-permalink" href="#Swag_Allocator_printLeaks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2844">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">printLeaks</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_purgeFront" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.purgeFront</span> <a class="api-item-permalink" href="#Swag_Allocator_purgeFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1758">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_purgeFront" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.purgeFront</span> <a class="api-item-permalink" href="#Swag_Allocator_purgeFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1768">src</a></div>
 <p>Returns old front-cache blocks to the operating system.</p>
 <p>Blocks freed before <span class="code-inline">before</span> are returned; the largest tick selects every block.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">purgeFront</span>(heap: *<span class="SCst"><a href="#Swag_AllocatorThreadHeap">AllocatorThreadHeap</a></span>, before: <span class="STpe">u64</span>)</span></div>
@@ -5243,24 +5243,24 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">quarantine</span>(header: *<span class="SCst"><a href="#Swag_AllocatorHeader">AllocatorHeader</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_reallocate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.reallocate</span> <a class="api-item-permalink" href="#Swag_Allocator_reallocate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2271">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_reallocate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.reallocate</span> <a class="api-item-permalink" href="#Swag_Allocator_reallocate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2282">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reallocate</span>(request: *<span class="SCst"><a href="#Swag_AllocatorRequest">AllocatorRequest</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.release</span> <a class="api-item-permalink" href="#Swag_Allocator_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2904">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.release</span> <a class="api-item-permalink" href="#Swag_Allocator_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2915">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_releaseAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.releaseAll</span> <a class="api-item-permalink" href="#Swag_Allocator_releaseAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2720">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_releaseAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.releaseAll</span> <a class="api-item-permalink" href="#Swag_Allocator_releaseAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2731">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">releaseAll</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_releaseEmptySegments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.releaseEmptySegments</span> <a class="api-item-permalink" href="#Swag_Allocator_releaseEmptySegments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2691">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_releaseEmptySegments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.releaseEmptySegments</span> <a class="api-item-permalink" href="#Swag_Allocator_releaseEmptySegments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2702">src</a></div>
 <p>Returns every segment without a live page. The caller holds the segment mutex.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">releaseEmptySegments</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_removeCachedBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.removeCachedBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_removeCachedBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1630">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_removeCachedBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.removeCachedBlock</span> <a class="api-item-permalink" href="#Swag_Allocator_removeCachedBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L1636">src</a></div>
 <p>Removes entry <span class="code-inline">index</span> by moving the last entry into its place. The caller holds the mutex.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">removeCachedBlock</span>(index: <span class="STpe">u64</span>)</span></div>
 </section>
@@ -5316,7 +5316,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sizeClass</span>(size: <span class="STpe">u64</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.stats</span> <a class="api-item-permalink" href="#Swag_Allocator_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2550">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.stats</span> <a class="api-item-permalink" href="#Swag_Allocator_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2561">src</a></div>
 <p>Returns the allocator's current memory usage.</p>
 <p>Counts are exact when no other thread modifies the allocator. Concurrent activity can make different counters reflect different instants.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stats</span>()-&gt;<span class="SCst"><a href="#Swag_AllocatorStats">AllocatorStats</a></span></span></div>
@@ -5327,7 +5327,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">mtd</span> <span class="SFct">threadHeap</span>()-&gt;*<span class="SCst"><a href="#Swag_AllocatorThreadHeap">AllocatorThreadHeap</a></span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_trim" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.trim</span> <a class="api-item-permalink" href="#Swag_Allocator_trim" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2602">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_trim" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.trim</span> <a class="api-item-permalink" href="#Swag_Allocator_trim" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2613">src</a></div>
 <p>Decommits idle pages and releases empty segments, keeping the calling heap's current page in each size class.</p>
 <p>Gives idle memory back: empty pages of the calling heap, except its current page in each size class, and empty abandoned pages are decommitted. Segments with no page are released.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">trim</span>()</span></div>
@@ -5357,7 +5357,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">userAddress</span>(header: *<span class="SCst"><a href="#Swag_AllocatorHeader">AllocatorHeader</a></span>)-&gt;[*] <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_Allocator_usesHeaderPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.usesHeaderPath</span> <a class="api-item-permalink" href="#Swag_Allocator_usesHeaderPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2195">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_Allocator_usesHeaderPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Allocator.usesHeaderPath</span> <a class="api-item-permalink" href="#Swag_Allocator_usesHeaderPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L2206">src</a></div>
 <p>Reports whether a request needs the header path.</p>
 <p>A page-path block needs no header, so a request only leaves that path when it asks for more than a page can carve, for an alignment beyond a cache line, or while a diagnostic mode is recording.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
@@ -6395,7 +6395,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">func</span> <span class="SFct">currentAllocatorThreadHeap</span>()-&gt;*<span class="SCst"><a href="#Swag_AllocatorThreadHeap">AllocatorThreadHeap</a></span>?</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_defaultAllocator" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.defaultAllocator</span> <a class="api-item-permalink" href="#Swag_defaultAllocator" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L3036">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_defaultAllocator" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.defaultAllocator</span> <a class="api-item-permalink" href="#Swag_defaultAllocator" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L3047">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">defaultAllocator</span>()-&gt;*<span class="SCst"><a href="#Swag_Allocator">Allocator</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -6524,7 +6524,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">attr</span> <span class="SFct">Inline</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_installAllocator" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.installAllocator</span> <a class="api-item-permalink" href="#Swag_installAllocator" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L3069">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_installAllocator" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.installAllocator</span> <a class="api-item-permalink" href="#Swag_installAllocator" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L3080">src</a></div>
 <p>Configures the runtime allocator and, by default, installs it in the current context.</p>
 <p>Diagnostic options need compiler tag <span class="code-inline">Swag.AllocatorDiagnostics</span>, fixed before module setup. Requesting a diagnostic mode without that tag panics. Leak detection defaults to whether the tag is present; a default release allocator has no diagnostic mode.</p>
 <p><span class="code-inline">electricMode</span> gives every block its own region ending at a guard page and makes a freed payload inaccessible, so an access past the alignment slack and any access to a freed block fault at the access; a write into the slack is reported at the free, and freed addresses are never reused. <span class="code-inline">detectLeaks</span> reports the blocks still live at release; <span class="code-inline">captureStack</span> records where each was allocated for that report, and <span class="code-inline">trackAllocations</span> its source location and hint. <span class="code-inline">fillMemory</span> fills new blocks with one pattern and freed ones with another, and reports a write into a freed header-path payload when the block leaves the diagnostic quarantine. Every mode but <span class="code-inline">detectLeaks</span> and <span class="code-inline">fillMemory</span> sends all allocations through the header path and its quarantine. An electric allocation and free pair costs a reservation, a commit, a decommit and two host queries, about eight microseconds against four before freed payloads were made inaccessible.</p>
@@ -6852,7 +6852,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">attr</span> <span class="SFct">ReadOnly</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_releaseAllocatorThreadCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.releaseAllocatorThreadCache</span> <a class="api-item-permalink" href="#Swag_releaseAllocatorThreadCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L3039">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_releaseAllocatorThreadCache" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.releaseAllocatorThreadCache</span> <a class="api-item-permalink" href="#Swag_releaseAllocatorThreadCache" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.swg#L3050">src</a></div>
 <p>Gives the calling thread's pages back without waiting for the thread to exit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">releaseAllocatorThreadCache</span>()</span></div>
 </section>
@@ -7705,7 +7705,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1183</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1184</div>
 </footer>
 </section>
 </main>

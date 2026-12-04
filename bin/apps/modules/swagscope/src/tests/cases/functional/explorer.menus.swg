@@ -396,7 +396,10 @@ func requireSortLabel(explorer: *Explorer, column, direction: string)
         let navigation = window.refreshCaptionButton.surfaceRect()
         Swag.require(address.x - navigation.right() >= window.themeMetrics().wnd_CaptionPathGap - 0.5)
         Swag.require(address.width <= window.themeMetrics().wnd_CaptionPathWidth)
-        Swag.require(address.right() + window.themeMetrics().wnd_CaptionPathGap < frame.captionRoomRect().right())
+
+        // With Commands after the mark the narrowest strip shortens the path; it keeps at
+        // least the same air before the trailing actions as after the leading ones.
+        Swag.require(address.right() + window.themeMetrics().wnd_CaptionPathGap <= frame.captionRoomRect().right() + 0.5)
         Swag.require(window.searchGroup.surfaceRect().right() < tools.x)
         Swag.require(header.height <= Explorer.ToolHeight + Explorer.HeaderGap + 0.5)
         Swag.require(explorer.scroll.surfaceRect().y >= header.bottom())

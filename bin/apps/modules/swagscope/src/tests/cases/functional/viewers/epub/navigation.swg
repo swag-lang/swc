@@ -99,7 +99,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(view.contents.count == 3 and view.outline.headings.count == 3)
     view.selectContents(2)
     completeQueuedViewerFile(&host, window)
-    Swag.require(view.chapter == 1 and view.chapterLabel.text() == "2 / 2")
+    Swag.require(view.chapter == 1 and view.chapterLabel.text() == Viewer.pageReading(.Chapter, 1, 2))
     Swag.require(view.view != null)
     view.selectContents(1)
     completeQueuedViewerFile(&host, window)

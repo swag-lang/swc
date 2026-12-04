@@ -338,6 +338,7 @@ struct Panel
     using navigation: DocumentPageNavigation
 
     using steps: Viewer.PageSteps
+    edges:       Viewer.PageEdges
 
     late
     {
@@ -605,13 +606,14 @@ private impl Panel
 
     mtd refreshNavigation()
     {
-        if .steps.updateSteps(.pdfView.pageIndex, .pdfView.pageCount())
+        let stepsChanged   = .steps.updateSteps(.pdfView.pageIndex, .pdfView.pageCount())
+        let readingChanged = .steps.setCounterText(.pageReadout())
+        if stepsChanged or readingChanged
         {
             .services.chromeChanged(me)
         }
 
         .exportPageButton.enable(.pdfView.pageCount() > 0 and not .pageExporting)
-        .pageLabel.setText(.pageReadout())
         .navigation.pageCount   = .pdfView.pageCount()
         .navigation.currentPage = .pdfView.pageIndex
         if .gallery != null and .thumbnailScroll.isVisible()
@@ -648,8 +650,8 @@ private impl Panel
         return label == Format.toString("%", index + 1).toString() ? "" : label
     }
 
-    // Returns the page readout: the position among the pages, after the page's own label when the
-    // document gives one and it fits the readout, as `iv (4/120)`.
+    // Returns the page reading: the position among the pages, after the page's own label when the
+    // document gives one and it fits the reading, as `p. iv (4/120)`.
     internal mtd pageReadout()->String
     {
         const LabelledLimit = 13_u64
@@ -657,10 +659,18 @@ private impl Panel
         let label    = .pageLabelOf(.pdfView.pageIndex)
         if label.count and label.count + position.length + 3 <= LabelledLimit
         {
-            return Format.toString("% (%)", label, position)
+            return Format.toString(appStrings().ui_LabelledPageReading, label, position)
         }
 
-        return Viewer.pageText(.pdfView.pageIndex, .pdfView.pageCount())
+        return Viewer.pageReading(.Page, .pdfView.pageIndex, .pdfView.pageCount())
+    }
+
+    // Returns the page in view, in surface coordinates: the margins beside it turn the pages.
+    internal mtd pageBounds()->Math.Rectangle
+    {
+        let column = .pdfView.pageColumn()
+        let view   = .pdfView.surfaceRect()
+        return {view.x + column.x, view.y, column.width, view.height}
     }
 
     // Lists the bookmarks in the outline, each addressed by its index, so the outline can filter
@@ -1082,8 +1092,14 @@ private impl Panel
         result.createPageControls()
         result.createZoomControl()
         result.createPageView()
+        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|view = result|(_, evt)->bool
         {
+            if view.edges.claim(evt)
+            {
+                return true
+            }
+
             if evt is KeyEvent as key
             {
                 if view.handleHistoryKey(key)
@@ -1113,7 +1129,8 @@ private impl Panel
         return result
     }
 
-    // Creates the previous-page, page-number, and next-page controls at the start of the information group.
+    // Creates the previous-page and next-page arrows in the transport, and the page reading at the
+    // start of the information group.
     mtd createPageControls()
     {
         let turn = func|view = me|(dir: s32)
@@ -1128,7 +1145,7 @@ private impl Panel
             }
         }
 
-        .pageLabel = .steps.create(.commands, "scope.pdf.page", .Page, turn, func|view = me|(index)
+        .pageLabel = .steps.createReading(.commands, .info, "scope.pdf.page", .Page, turn, func|view = me|(index)
         {
             view.history.visit(view.pdfView.readingPosition())
             view.pdfView.showPage(index)
@@ -1258,8 +1275,8 @@ func createViewer(host: Viewer.Host)
 {
     let services = host.services()
     let metrics  = host.contentParent().themeMetrics()
-    let info     = host.createInfoGroup(Viewer.ZoomSlotWidth + themeActionButtonSize(metrics))
-    let commands = host.createCommandGroup(Viewer.pageControlWidth(metrics))
+    let info     = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth + themeActionButtonSize(metrics))
+    let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics))
     let view     = Panel.create(host.contentParent(), info, commands, host.fileName(), services)
     host.attachView(view)
     view.outline = DocumentOutline.create(host)

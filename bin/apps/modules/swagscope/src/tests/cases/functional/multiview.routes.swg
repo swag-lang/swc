@@ -180,7 +180,7 @@ using Core, Gui, Audio
     openViews(&host, workspace)
     Swag.require(workspace.scenes.count == 3 and workspace.activeDocument().currentFile == replacement)
     Swag.require(not workspace.activeDocument().cellCaption.isVisible())
-    Swag.require(not workspace.activeDocument().readingLine.close.isVisible())
+    Swag.require(not workspace.activeDocument().cellCaption.close.isVisible())
     let tabs   = workspace.tabs
     let button = tabs.closeRect(tabs.items[workspace.active])
     var close  = tabs.localToSurface(button.center())
@@ -192,6 +192,56 @@ using Core, Gui, Audio
     Swag.require(workspace.scenes.count == 3)
     host.click(close)
     Swag.require(workspace.scenes.count == 2)
+}
+
+// The active cell is marked on itself: an Arc rule along its own top edge, flush with the
+// document, and its name in Arc in the reading line. The other cells keep no rule and their faint
+// name, and nothing is drawn any more in the middle of the gutter under the strip.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, light: true)
+    defer host.shutdown()
+    let first  = expect Path.absolute(scopeTestDataPath("comprehensive.txt"))
+    let second = expect Path.absolute(scopeTestDataPath("sample.cpp"))
+    workspace.openScene([first, second], .SideBySide)
+    openViews(&host, workspace)
+    let scene = unwrap workspace.scene()
+    let arc   = workspace.themeColors().arc
+    let size  = workspace.themeMetrics().tabItem_RailSize
+    for active in 2
+    {
+        workspace.selectView(active)
+        let image = host.renderSettled(&host.surfaceWnd)
+        for view, index in scene.views
+        {
+            let document = unwrap view.document
+            let cell     = document.surfaceRect()
+            let rule     = workspace.activeCellRule(cell)
+            let marked   = index == active
+            let x        = cast(s32, rule.horzCenter())
+            Swag.require(rule.bottom() == cell.y and
+                         rule.x == cell.x and
+                         rule.width == cell.width and
+                         rule.height == size)
+            Swag.require((image.pixelColor(x, cast(s32, rule.y)) == arc) == marked)
+            Swag.require(image.pixelColor(x, cast(s32, cell.y - workspace.paneFocusGutter() * 0.5)) != arc)
+            Swag.require(document.cellCaption.isVisible() and document.cellCaption.active == marked)
+            Swag.require((document.cellCaption.title.themeColors().label_TextLight == arc) == marked)
+        }
+    }
+
+    // Leaving the cells for the grid itself takes the mark from every cell.
+    workspace.releaseCellFocus()
+    let image = host.renderSettled(&host.surfaceWnd)
+    for view in scene.views
+    {
+        let document = unwrap view.document
+        let rule     = workspace.activeCellRule(document.surfaceRect())
+        Swag.require(image.pixelColor(cast(s32, rule.horzCenter()), cast(s32, rule.y)) != arc)
+        Swag.require(not document.cellCaption.active)
+        Swag.require(document.cellCaption.title.themeColors().label_TextLight != arc)
+    }
 }
 
 // A distant hole keeps its physical position. Cancelling an open leaves it empty, and closing
@@ -214,13 +264,15 @@ using Core, Gui, Audio
     Swag.require(workspace.vacantCell == 8 and scene.views.count == 2)
     let image = host.renderSettled(&host.surfaceWnd)
     let cell  = workspace.vacancy.surfaceRect()
-    let mark  = workspace.paneFocusRect(cell)
-    let arc   = workspace.themeColors().arc
-    Swag.require(mark.bottom() <= cell.y and mark.width > cell.width * 0.75)
-    Swag.require(image.pixelColor(cast(s32, mark.horzCenter()), cast(s32, mark.y + 1)) == arc)
+
+    // The chosen hole carries the Arc rule along its own top edge, flush with it and never over it.
+    let mark = workspace.activeCellRule(cell)
+    let arc  = workspace.themeColors().arc
+    Swag.require(mark.bottom() == cell.y and mark.width == cell.width)
+    Swag.require(image.pixelColor(cast(s32, mark.horzCenter()), cast(s32, mark.y)) == arc)
     Swag.require(image.pixelColor(cast(s32, cell.horzCenter()), cast(s32, cell.y)) != arc)
     let previous = original.surfaceRect()
-    let inactive = workspace.paneFocusRect(previous).center()
+    let inactive = workspace.activeCellRule(previous).center()
     Swag.require(image.pixelColor(cast(s32, inactive.x), cast(s32, inactive.y)) != arc)
     let seam = Math.Point{previous.right(), previous.bottom()}
     let line = workspace.themeColors().line
@@ -315,7 +367,8 @@ using Core, Gui, Audio
     Swag.require(scene.views[0].path == replacement and scene.views[1].path == right)
 }
 
-// The close control stays at the right of each cell's reading line, including the last file.
+// The close cross follows the name it closes: right after each cell's name at the start of its
+// reading line, then, once one file is left, right after the name centred in the strip.
 #test
 {
     var host: Testing.HeadlessHost
@@ -327,21 +380,28 @@ using Core, Gui, Audio
     let scene     = unwrap workspace.scene()
     let original  = workspace.activeDocument()
     let last      = unwrap scene.views[2].document
-    let closeFile = original.readingLine.close
+    let closeFile = original.cellCaption.close
     let middle    = unwrap scene.views[1].document
     Swag.require(middle.cellCaption.isVisible() and middle.cellCaption.parent == middle.readingLine)
     var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(&pointer)
     host.moveMouse(pointer)
     Swag.require(middle.cellCaption.isLocallyVisible())
-    let closeMiddle = middle.readingLine.close
+    let closeMiddle = middle.cellCaption.close
     let closePoint  = closeMiddle.surfaceRect().center()
     let target      = host.surfaceWnd.windowAt(closePoint.x, closePoint.y)
     Swag.require(target == closeMiddle, Format.toString("hit '%' at % in %", target?.id orelse "", closePoint, middle.readingLine.position))
-    Swag.require(closeMiddle.position.right() == middle.readingLine.clientRect().right())
+    Swag.require(closeMiddle.id == "scope.view.close")
+
+    // In a grid the cross stands immediately after the cell's name, never at the far right.
+    let cellName  = middle.cellCaption.title.surfaceRect()
+    let cellCross = closeMiddle.surfaceRect()
+    Swag.require(cellCross.x >= cellName.right() and cellCross.x - cellName.right() <= ViewerFileCaption.CloseGap)
+    Swag.require(Math.abs(cellCross.vertCenter() - cellName.vertCenter()) <= 1)
+    Swag.require(cellCross.right() < middle.readingLine.surfaceRect().right())
     for contribution in middle.readingLine.contributions()
     {
-        Swag.require(contribution.position.right() <= closeMiddle.position.x)
+        Swag.require(contribution.surfaceRect().x >= cellCross.right())
     }
 
     host.clickWnd(closeMiddle)
@@ -350,16 +410,29 @@ using Core, Gui, Audio
     pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(&pointer)
     host.moveMouse(pointer)
-    host.clickWnd(last.readingLine.close)
+    host.clickWnd(last.cellCaption.close)
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == original)
     Swag.require(scene.layout == .Single and not scene.linked and not scene.compared)
     Swag.require(original.position == workspace.clientRect())
-    Swag.require(closeFile.isVisible() and original.cellCaption.parent == original)
-    let filename = original.cellCaption.title.surfaceRect()
+
+    // A single view centres its name in the strip with the cross right after it, both on one
+    // chip, and nothing closes from the foot any more.
+    let caption = original.cellCaption
+    Swag.require(closeFile.isVisible() and caption.parent == original and caption.framed)
+    let frame    = &host.surfaceWnd
+    let room     = frame.localToSurface(frame.captionRoomRect())
+    let strip    = room.center()
+    let middleX  = frame.localToSurface(frame.clientRect().center()).x
+    let filename = caption.title.surfaceRect()
     let close    = closeFile.surfaceRect()
-    Swag.require(filename.width > 0 and filename.bottom() <= close.y)
-    Swag.require(close.right() == original.readingLine.surfaceRect().right())
-    Swag.require(host.surfaceWnd.windowAt(close.horzCenter(), close.vertCenter()) == closeFile)
+    let chip     = caption.surfaceRect()
+    Swag.require(filename.width > 0 and close.x >= filename.right())
+    Swag.require(close.x - filename.right() <= ViewerFileCaption.CloseGap)
+    Swag.require(Math.abs(close.vertCenter() - strip.y) <= 1 and Math.abs(chip.vertCenter() - strip.y) <= 1)
+    Swag.require(Math.abs(chip.horzCenter() - middleX) <= 1)
+    Swag.require(chip.contains(filename.center()) and chip.right() >= close.right())
+    Swag.require(close.bottom() <= room.bottom())
+    Swag.require(frame.windowAt(close.horzCenter(), close.vertCenter()) == closeFile)
     host.clickWnd(closeFile)
     Swag.require(workspace.scenes.isEmpty() and workspace.primary.home.isLocallyVisible())
     Swag.require(not closeFile.isVisible())
@@ -628,7 +701,7 @@ using Core, Gui, Audio
     Swag.require(workspace.vacancy and workspace.vacantCell == 3)
     host.click(title)
     Swag.require(workspace.focusOnGrid and not workspace.vacancy)
-    host.clickWnd(code.readingLine.close)
+    host.clickWnd(code.cellCaption.close)
     Swag.require(workspace.documentCount() == 1 and not workspace.focusOnGrid)
     Swag.require(listing.hintLine.isVisible() and listing.informationCaptionButton.isEnabled())
     host.click(title)

@@ -19,18 +19,9 @@ using Swag, Gui, Viewers
         Swag.require(child.focusPolicy == .None)
     }
 
-    var launchers: u32
-    for child in host.surfaceWnd.children
-    {
-        if child is Lens.Launcher as launcher
-        {
-            launchers += 1
-            Swag.require(launcher.focusPolicy == .None)
-            Swag.require(not launcher.hasFocus())
-        }
-    }
-
-    Swag.require(launchers == 1)
+    // The Commands glyph after the mark opens the lens without taking focus from the document.
+    Swag.require(window.commandsCaptionButton.focusPolicy == .None)
+    Swag.require(not window.commandsCaptionButton.hasFocus())
 }
 
 // A fresh workspace and a page that cleared focus both receive the first global shortcut.

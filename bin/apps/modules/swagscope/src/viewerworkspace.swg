@@ -1230,6 +1230,7 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
+                view.document.cellCaption.markActive(.marksActiveCell(view.document))
             }
         }
         else
@@ -1374,7 +1375,7 @@ impl ViewerWorkspace
         for view, index in scene.views where view.document and (view.document == child or view.document.isOwnerOf(child))
         {
             let document = view.document
-            if child == document.readingLine.close
+            if child == document.cellCaption.close
             {
                 return false
             }

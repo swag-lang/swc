@@ -410,7 +410,7 @@ func orientedExifFixture(orientation: u32)->Image
 
     // The transport floats over the picture: the document keeps its whole area, the pointer
     // brings the controls back, and they leave once it rests, in every playback mode.
-    Swag.require(window.playMode == .Once and window.overlaysViewerBar())
+    Swag.require(window.playMode == .Once and window.concealsViewerBar())
     Swag.require(window.documentPanel.margin.w == 0)
     window.notePointer(window.pointerPosition + Math.Point{1, 0})
     Swag.require(window.viewerBar.isLocallyVisible() and window.viewerBar.position.height == ViewerWindow.BarHeight)
@@ -593,4 +593,52 @@ var g_ImageDescriptions: u32
     let sheet  = InfoSheet.create(&host.root)
     view.describeInformation(sheet)
     Swag.require(Utf8.contains(sheet.text(), "Transparency\n"), sheet.text())
+}
+
+// The zoom reading at the foot of a picture is one target with its chevron: the pointer over the
+// words lights one ground under "18 %" and the chevron alike, and a press on the words, not only
+// on the chevron, opens the zoom menu.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("title.png"), false)
+    let view   = assume cast(*Picture.Panel, window.currentView)
+    let zoom   = view.zoomLabel
+    Swag.require(zoom.isVisible() and zoom.arrowPosition == .RightUpward)
+
+    // The group of words and chevron is centered in the button; its two ends are the words and
+    // the chevron.
+    let rect    = zoom.surfaceRect()
+    let group   = zoom.itf.measureContent({}).x - zoom.padding.x - zoom.padding.z
+    let start   = rect.horzCenter() - group * 0.5
+    let onWords = Math.Point{start + 3, rect.vertCenter()}
+    let onArrow = Math.Point{start + group - 3, rect.vertCenter()}
+    Swag.require(host.wndAt(onWords) == zoom and host.wndAt(onArrow) == zoom)
+
+    let y    = cast(s32, rect.vertCenter())
+    let rest = host.renderSettled(&host.surfaceWnd).pixelColor(cast(s32, rect.x + 2), y)
+    host.moveMouse(onWords)
+    let hovered = host.renderSettled(&host.surfaceWnd)
+    let left    = hovered.pixelColor(cast(s32, rect.x + 2), y)
+    let right   = hovered.pixelColor(cast(s32, rect.right() - 3), y)
+    Swag.require(left != rest and left == right, "one hover ground spans the zoom value and its chevron")
+
+    var opened: bool
+    host.app.sigFrame += func|host = &host, opened = &opened|(_)
+    {
+        let menu = host.capturedPopupMenu()
+        if opened[] or not menu
+        {
+            return
+        }
+
+        opened[] = menu.itemAt(0).name.text == "25 %"
+        Swag.require(host.dismissPopupMenu())
+    }
+
+    var point = onWords
+    host.surface.surfaceToScreen(&point)
+    host.click(point)
+    host.app.sigFrame.clear()
+    Swag.require(opened, "a press on the zoom value opens the zoom menu")
 }

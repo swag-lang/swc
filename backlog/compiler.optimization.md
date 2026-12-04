@@ -840,3 +840,26 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   granted, an opted-in `dot` vectorizes its reduction with C++ tests on the split and the
   epilogue.
 - Related: compiler.optimization.138.
+
+### compiler.optimization.146 — Test a forwarded error inline instead of through the context getter
+
+- Evidence: a fallible wrapper such as `func parse(s) fail => try .parse(s, format)` tests the
+  error after the call through an out-of-line runtime function. It reads the context key, then
+  calls a getter that spills `xmm6` to `xmm15` around `pthread_getspecific`: 64 instructions per
+  call on Linux, almost a tenth of the `Atod.parse` benchmark before std.core.058 moved the
+  short reader ahead of its `try`.
+- Next: keep the context pointer or the error flag where a `try` can test it with one load, or
+  call the getter through the System V convention so that it saves no vector registers.
+- Done when: a `try` that forwards a successful call executes no call in its error test.
+- Related: compiler.optimization.134.
+
+### compiler.optimization.147 — Keep loop alignment padding off the fall-through path
+
+- Evidence: the loops of `Atod.shortNumber` are aligned with two or three multi-byte `nop`s
+  placed where the code before the loop falls into it, so each entry executes them: 11 of the
+  277 instructions per token on exponent-form tokens.
+- Next: when the block before an aligned loop header falls through, either skip the alignment
+  for a loop that runs few iterations or jump over the padding.
+- Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops,
+  without a slowdown on the bench loops that alignment helps.
+- Related: compiler.optimization.140.

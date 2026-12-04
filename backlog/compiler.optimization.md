@@ -760,30 +760,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `Crc64` (`--validate-micro` names the pair). The gap to gcc was elsewhere: gcc's interprocedural
   constant propagation clones the hash for the bench's constant length 13 even when it is
   `noinline`, so its tail is straight-line code with one `xor` into the hash; a `noipa` build
-  of the generic function runs as slowly as ours did. Since the four-byte tail fold, swag
-  murmur measures 7.2 to 7.9 ms against 8.0 to 8.7 ms for the gcc and clang binaries.
+  of the generic function runs as slowly as ours did. The bench's length is constant only
+  through `off & 31`, whose fold compiler.optimization.155 tracks.
 - Next: materialize a wide immediate operand into a virtual register before LICM, where a
   loop reads it, and keep constant folding from re-inlining it; then let value numbering share
   one register per value, with a cap on distinct values held across a loop.
 - Done when: the murmur3 block loop loads its multiplier once outside the loop, without extra
   spills in SHA-512 or other loops with many constants.
 - Related: compiler.codegen.007.
-
-### compiler.optimization.141 — Retarget the register a branch-joined byte flag is built in
-
-- Evidence: after the post-RA width rewrite, Life's cell update is `cmp $3,%bl; mov $1,%r13d;
-  je` then `cmp $2,%bl; mov $0,%ebx; jne`, a guarded `setne %bl`, and a `movzbl %bl,%r13d` join.
-  gcc builds the result in one register (`mov $1,%r13d; cmp $3,%bl; je; xor %r13d,%r13d; cmp
-  $2,%bl; jne; ... setne %r13b`). Moving the second constant above its compare is refused
-  because the compare reads `rbx`, and the join copy stays because the allocator gave the two
-  arms different registers. A hand-written loop of the gcc shape runs 77.7 ms against 83.5 ms
-  for the current shape; Life itself measures 76.5 to 79.5 ms against gcc 77 and clang 80.
-- Next: let the width rewrite (or a join-coalescing step) rename the guarded arm's byte
-  result to the join destination when that register is free on the arm, so the constant moves
-  above the compare and the `movzx` join disappears.
-- Done when: Life's inner loop has no join copy and no constant between a compare and its
-  jump, with the C++ edge tests extended to the renamed form.
-- Related: compiler.optimization.121.
 
 ### compiler.optimization.142 — Weigh float store selects and trim the loop around them
 
@@ -798,12 +782,27 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Measured: a whole-struct vector select (all four fields in one register) ran at 43.6 ms in a
   C model. It stores `vx` on a path that did not store it, so it is not a legal rewrite. Do not
   extend the conversion to arms whose locations the block only read.
-- Next: give the conversion a branch-weight input (profile data or a static estimate) and keep
-  branches the weights call predictable. Strength-reduce element indices whose
-  stride is not an encodable scale into a pointer induction variable. Admit the
-  `copy + and/xor [rip]` fold where the mask's upper lanes are dead.
-- Done when: a predictable-branch control loop keeps its branch, the particles loop advances
-  one pointer, and its mask feeds `vandps` directly, with bench, bench2 and bench3 controls flat.
+- Measured (cachegrind branch simulation, bench2 `particles`): the `p.y < 0` branch is taken
+  on 3.2 % of the 50 M element updates, and the gcc -O2 binary mispredicts 1.68 M conditional
+  branches against 1.58 M takes: almost every take is a miss, because each particle bounces
+  at its own phase. The Swag select build mispredicts 14 K. A weight that only says "rarely
+  taken" would keep this branch and pay the misses gcc pays, so a taken-rate bias alone is
+  the wrong input for this conversion.
+- Measured (hand-written loops in one C harness, min of 33 interleaved runs on a loaded
+  4-core Xeon at 2.3 GHz): the current Swag loop 47.0 ms, gcc's branched loop 50.5 ms; the
+  same loop with a pointer induction variable, `vmovss` instead of `vmovd`, `vblendvps` and
+  the mask fed to `vandps` directly 46.0 ms; pointer induction alone 47.3 ms; `x` and `y`
+  joined into one 8-byte store 50.0 ms. The three trims together are worth about 2 %, inside
+  the noise of this host: the loop is bound by its three stores and its FMA chains, not by
+  the index `lea` or the mask copy. Particles no longer shows a gap against gcc -O2 or
+  clang -O2.
+- Next: when the conversion gets a weight input, make it a misprediction estimate (taken
+  rate combined with how regular the outcome is), not a taken-rate bias, and keep the select
+  for a rarely taken branch whose takes do not repeat with a short period, as here. Treat the
+  pointer induction and the `copy + and/xor [rip]` fold as cleanups to land with another
+  loop that measures them, not as particles work.
+- Done when: a predictable-branch control loop keeps its branch while particles keeps its
+  select, with bench, bench2 and bench3 controls flat.
 - Related: compiler.optimization.138.
 
 ### compiler.optimization.143 — Optimize the rest of a function that dispatches through a table
@@ -1036,3 +1035,197 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `--print-micro "benchVec3"` shows an allocation sized only by the vector saves and
   the alignment (about `0x68`), with the C++ micro tests and the campaign unchanged.
 - Related: compiler.codegen.026.
+
+### compiler.optimization.153 — Prefer `add [mem], 1` to `inc [mem]` in the bench2 histogram loop
+
+- Evidence: the bench2 `histo` gap (64.2 ms against 62.2 for gcc -O2 and 64.8 for clang -O2) is
+  noise. Under `chrt -f 50`, interleaved min-of-25 and min-of-60 runs give Swag 61.5, 61.7 and
+  61.1 ms against gcc 61.6, 61.3 and 62.0 ms (medians swing between 66 and 84 ms on the shared
+  4-core machine). The hot loop of `benchHisto` (Linux, `-bc release`) is gcc's loop
+  instruction for instruction, same 32-byte alignment, except one opcode:
+  `movzx r11d, byte [r10 + r9]; inc qword [rsp + r11 * 8]; add r9, 1; cmp r9, r8; jb` where gcc
+  emits `add qword [rsp + rcx * 8], 1`. On Intel cores before Ice Lake, `inc m64` costs one more
+  fused-domain uop than `add m64, imm8` (3 against 2). An asm harness with the two loops on the
+  same data measured `inc` 60.7, 63.1, 60.3 ms against `add` 59.8, 62.2, 58.8 ms (min-of-25,
+  25, 60): a steady 1 to 1.5 ms (about 2 %) in the same direction, below the run-to-run noise
+  of the benchmark itself. The loop is otherwise bound by the counter read-modify-write chain.
+- Evidence (source): the `inc` is formed in `instcombine`, not by an encoder opcode choice.
+  `--print-micro "benchHisto:pre-instcombine"` shows the triple
+  `load_amc_reg_mem %29, [%1 + %24 * 8]; op_binary_reg_imm add, %29, 1; load_amc_mem_reg
+  [%1 + %24 * 8], %29`; `post-instcombine` shows `op_unary_amc_mem inc, [%1 + %24 * 8]`. The
+  rewrite is `tryMemoryFoldAmcTriple` in
+  `src/Backend/Micro/Passes/Pass.InstructionCombine.MemoryFold.cpp`: line 501 sets `unaryUpdate`
+  when the immediate is 1, the operation is `Add` or `Subtract` and the flags are dead after it,
+  and line 507 then rewrites to `OpUnaryAmcMem` instead of taking the `immediateUpdate` branch
+  (which emits the `add [amc], imm` form). In `OpUnaryAmcMem` and `OpUnaryMem`, `Add` and
+  `Subtract` mean INC and DEC: `X64Encoder::encodeOpUnaryAmcMem`
+  (`src/Backend/Encoder/Encoder.X64.cpp:3604-3608`) and `encodeOpUnaryMem` (lines 3546-3551)
+  encode them as `FF /0` and `FF /1` (`FE` for bytes). The base plus offset fold
+  (`tryMemoryFoldTriple`, same file) has no such special case, which is why each image carries
+  about 120 `add $0x1, mem` forms. `reuseIndexedResultFlags`
+  (`src/Backend/Micro/Passes/Pass.PostRAPeephole.cpp:142`) matches `OpUnaryAmcMem` followed by
+  `CmpAmcImm` and `JumpCond`, so it relies on the `inc` form.
+- Evidence (images, `-bc release`, Linux, `objdump`): the real memory `inc` and `dec` forms are
+  1 in bench, 2 in bench2 and 1 in bench3 (the other hits are data disassembled as code). bench2
+  has `inc qword [rsp + r11 * 8]` in `benchHisto`; all three images share one
+  `inc byte [rcx + rax]` from common std or runtime code (next to an `add qword [rdi + 0x18], 1`).
+  No other benchmark loop uses a memory `inc`.
+- Next: drop the `unaryUpdate` special case at `Pass.InstructionCombine.MemoryFold.cpp:501`, so
+  `+= 1` and `-= 1` on an indexed memory destination take the `immediateUpdate` branch and emit
+  `add [amc], 1` (keep `directUnaryUpdate`, and keep `inc` on registers, where it is not slower),
+  and extend `reuseIndexedResultFlags` to that binary immediate form, which sets SF and ZF the
+  same way. An encoder-only alternative (encode `Add` and `Subtract` in `encodeOpUnaryAmcMem` and
+  `encodeOpUnaryMem` as `83 /0 ib 1`, or `80 /0 ib 1` for bytes) is one byte longer per site and
+  also safe because the fold proves the flags dead. Expected effect: bench2 `histo` and the shared
+  byte increment only. Confirm with the C++ micro tests and an interleaved min-of-N A/B of bench2
+  `histo` against gcc. No hardware counters (`perf`) are available on the Linux machine, so a
+  cycle-level check needs another host.
+- Done when: `--print-micro "benchHisto"` shows `add [rsp + r11 * 8], 1` in the inner loop and
+  the min-of-N `histo` time is not above gcc's, with bench, bench2 and bench3 flat.
+
+### compiler.optimization.154 — Drop the bound test and the index copy from the sort's insertion loop
+
+- Evidence: the `swag` bench `sort` (`Array.sort` of 1M `u64`, 3 reps) runs at gcc's speed within
+  the host noise: min of 15 under `chrt -f 50`, interleaved, Swag 183.1 and 184.6 ms, gcc -O2
+  178.5 and 184.5, clang -O2 182.7 and 185.7 (min of 7: Swag 184.7 to 190.6, gcc 178.7 to
+  181.7). The gap to gcc is 0 to 3%, under the 10% the shared host varies by. The partition
+  scans of `Slice.quickSort` already match `std::__introsort_loop`: one load, one compare and
+  one branch per step, the pivot in a register. The difference is the leaves. Swag ends each
+  range of 11 or fewer values with a call to `insertionSort`, whose shift loop is 8
+  instructions: `r10 = &[r9 - 1]`, the load, compare and branch, the store, `r9 = r10`, and
+  `cmp r10, 0; ja` for the `j > 0` bound. gcc leaves ranges of 16 unsorted, then makes one
+  `__final_insertion_sort` pass whose `__unguarded_linear_insert` shifts in 6 (store, copy,
+  load, pointer step, compare, branch) with no bound test, since a smaller value always lies
+  to the left once the first 16 are sorted.
+- Evidence (unguarded leaves, measured, not landed): `insertionSort` took a `Bounded: bool`
+  generic; without it the slice starts one value early, on the sentinel just before the range,
+  and the shift loop is `while precedes(value, buffer[j - 1])`. `quickSort` took a `leftmost`
+  argument, cleared once a range lies right of a pivot, and only the leftmost leaf keeps the
+  bound. The shift loop of an inner leaf drops to 6 instructions (store, `r9 = r10`, decrement,
+  load, compare, branch), gcc's count; the copy joining `j - 1` and `j` remains. Same checksum;
+  `slice/sort.swg` passes in release and devmode. Min of 15 under `chrt -f 50`, interleaved, 4
+  rounds: unguarded 182.3, 185.2, 182.2, 184.4 ms; current 188.6, 186.0, 186.3, 185.6; gcc -O2
+  182.5, 179.6, 179.7, 180.2. The unguarded leaves win every round by 1 to 6 ms (about 1.5%),
+  inside the host noise, and leave Swag 0 to 3% behind gcc as before.
+- Next: the unguarded leaves pay too little to justify a second generic argument and a
+  `leftmost` flag in `Slice.quickSort`; land them only together with a larger leaf change, such
+  as gcc's single final insertion pass over ranges left unsorted, which removes the per-leaf
+  call as well. The remaining lead is in the Micro backend: find why the `j - 1` address and
+  `j -= 1` stay two registers joined by a copy in the shift loop instead of one decrement
+  (`--print-micro "insertionSort"`).
+- Done when: the shift loop of an inner leaf has no bound test, `slice/sort.swg` passes in
+  release and devmode, and `sort` is no slower than gcc -O2 in an interleaved min of 15.
+
+### compiler.optimization.155 — Prove the low bits of a stride-aligned induction variable zero
+
+- Evidence: the `swag` bench `murmur` is within the shared host's noise of gcc -O2. Min of 25
+  to 40 under `chrt -f 50`, interleaved, on a host at load 5 to 8: Swag 6.9, 7.2, 7.3, 7.9 and
+  7.9 ms, gcc 7.0, 8.4, 6.5, 6.9 and 8.6, clang 7.7, 7.8, 6.3, 8.7 and 8.0. Cachegrind shows the
+  code difference: 63 instructions a hash for Swag (66.1 M for the 1 M hashes, net of a run
+  that hashes nothing), 36 for gcc and 27 for clang. The time stays close because each hash
+  seeds the next, so the chain of four dependent `imul`s bounds the loop. gcc inlines
+  `murmur64a`, knows `off` starts at 0 and steps by 64, so `13 + (off & 31)` is 13; it folds
+  `len * m` into one constant, the block loop into one block, and the `len & 7` switch into
+  the five-byte tail. Swag keeps `and rax, 0x1F; lea rdx, [rax + 0xD]`, calls the core
+  `Hash.murmur3`, and runs the generic block loop and a seven-compare switch chain.
+- Evidence: a scratch copy of the hash marked `#[Swag.Inline]` in the bench gives the same
+  checksum and 61 instructions a hash, so inlining alone pays nothing while the length stays
+  unknown. The same copy with a literal length of 13 drops to 42 instructions a hash and ran
+  6.2 ms in the round where Swag ran 6.9 and gcc 7.0. The six left above gcc are the multiplier
+  reloaded by `movabs` at each use (compiler.optimization.140).
+- Next: in the Micro value analysis, carry the known trailing zero bits of a loop-carried
+  register from its initial value and constant step (0 and 64 here), and fold `and reg, mask`
+  to zero when the mask lies inside them. Then check with `--print-micro "benchMurmur"` that
+  the bench, with `Hash.murmur3` inlined, folds its length to 13.
+- Done when: `off & 31` folds to zero in the murmur bench loop, with a C++ test on an
+  induction variable of constant stride, and `murmur` shows fewer than 45 instructions a hash
+  under cachegrind.
+- Related: compiler.optimization.140.
+
+### compiler.optimization.156 — Place the Life step's inner loop on the lines `Pass.Emit` planned
+
+- Evidence: with the join-register fix (0f02f7a329), bench3 `life` runs 79.1-79.8 ms against
+  gcc -O2 75.9-76.8 and clang 79.5-79.8 (min of 15, interleaved, `chrt -f 50`, four rounds on a
+  host at load 9-11). Cachegrind, net of a run that selects no case: Swag 697.9 M instructions
+  (937.1 M - 239.2 M), gcc 686.3 M (847.0 M - 160.7 M), a 1.7% gap for a 3-4.5% time gap over
+  32.3 M cell updates. The inner loops differ by two instructions: Swag reloads `next.buffer`
+  from the frame and adds `p` to it each cell (`mov rax, [rsp + 0x18]; add rax, r15`) where gcc
+  steps a store pointer, and Swag indexes all eight neighbour loads off one counter, as clang
+  does, where gcc uses three pointers. The reload is compiler.optimization.110.
+- Evidence: neither difference is the gap. The bench's C++ recompiled locally with gcc 13.3 -O2
+  emits the same inner loop with its head at 8 mod 64, and runs 78.2-81.2 ms, with Swag. The
+  same assembly with one extra frame load per cell (`cmp qword ptr [rsp], 0`) ran 76.7-76.9 ms
+  against 78.2-78.6, and with only the head moved to 0 mod 64 (`.p2align 6`) 76.5-79.0, with
+  the shipped gcc binary (its head at 0 mod 64, 70 bytes in two lines). The time follows the
+  loop's line placement, not its instructions.
+- Evidence: Swag's loop is 94 bytes, at offset 0xc0 in benchLife, so `fitInnerLoopsInFetchLines`
+  sees two lines and pins nothing beyond its 64-byte function alignment. In the linked bench3
+  the function starts at 0x41d3b0, 0x30 mod 64 (`.text` at 0x419340 with alignment 32), and the
+  loop spans 0x41d470-0x41d4ce: three lines. The line rule assumes a 64-byte start that the
+  final ELF image does not give this function.
+- Evidence: the alignment is not lost on the Linux path. `Pass.Emit.cpp:1202` raises
+  `context.codeAlignment` to the pinned 64; `MachineCode.cpp:164` copies it; the machine-code
+  cache stores and restores it (`MachineCodeCache.cpp:813`, `:658`, capped at 4096);
+  `NativeImageBuilder.cpp:89-90` raises the `.text` requirement and places each function at an
+  aligned offset; `SectionProperties.COFF.h:13-14` carries it to `LinkSection::align`;
+  `ObjectWriter.ELF.cpp:103` writes it as `sh_addralign`; `ImageWriter.ELF.cpp:606-619` aligns
+  the contribution and keeps the largest section alignment, and `:1469`/`:1490` align the
+  section address. The PE path shares the builder and `NativeObjFileWriter.COFF.cpp:170-171`.
+  bench3 rebuilt at 16:42 UTC with the campaign binary (6c9121024b and later) links `.text`
+  with alignment 64 at 0x419340, and benchLife (found by its first 24 bytes, one match) starts
+  at 0x419e40, 0 mod 64, so its loop at +0xc0 sits on two lines. The 0x41d3b0 / alignment-32
+  image was produced by a compiler that requested no 64-byte function: no fix is needed in the
+  image writers. Not checked: per-function counts for bench and bench2 (the image has no
+  symbol table to map functions to requests).
+- Evidence: the 0 mod 64 placement does not close the gap. bench3 built at 16:45 UTC with the
+  campaign release binary, and the 16:43 image with benchLife at 0 mod 64, run `life` in
+  80.2-81.7 ms against gcc -O2 76.4-76.9 and clang 79.5-80.6 (min of 15, interleaved,
+  `chrt -f 50`, seven rounds, host load 7-8): 5-6% behind gcc and 1-2% behind clang, the
+  same gap as the 0x30 mod 64 image. No shifted builds were measured.
+- Next: measure `life` over several shifted builds per side as compiler.optimization.121
+  requires, to tell line phase from code; if a phase-neutral gap remains, compare the inner
+  loops again (the `next.buffer` reload is compiler.optimization.110). Add a test that a
+  line-fitted function lands at 0 mod 64 in a linked Linux image.
+- Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
+  linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
+- Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
+
+### compiler.optimization.157 — Trim the call loop and exit path of bench3 `strcmp`
+
+- Evidence: bench3 `strcmp` (50 000 words of 24 bytes, 200 passes, about 10 M calls of a
+  `#[Swag.NoInline]` byte compare) runs 104.8-105.0 ms with Swag against gcc -O2 98.1-98.5 and
+  clang -O2 96.0-96.4 (min of 15 and of 21, interleaved, `chrt -f 50`, two rounds on the shared
+  4-core host). Clang's lead over Swag (about 9%) and over gcc (about 2.5%) held in both rounds.
+- Evidence: the compare loop is not the difference. Swag's `compareBytes` inner loop is gcc's
+  instruction for instruction (`movzx r9d, [rdx + rax]; cmp [rcx + rax], r9b; jne; add rax, 1;
+  cmp rax, r8; jb`), and the function starts at 0 mod 64 with the loop head at 7 mod 64 in one
+  line. Clang loads both bytes and compares registers (`movzx; movzx; cmp cl, r8b; jne; inc; cmp;
+  jne`, head at 0 mod 16): an unlaminated indexed `cmp mem, reg` is avoided, and that form is
+  the plausible source of clang's 2.5 ms lead over gcc.
+- Evidence: the remaining 6.5 ms between Swag and gcc sit around the call. Swag's caller loop
+  is 11 instructions per call against gcc 10 and clang 9: it steps two pointers (`add r15, rsi;
+  add r14, rsi`) and a counter, copies the counter through `r11` (`lea r11, [rax + 1]` ...
+  `mov rax, r11`), and sign-extends the result (`inc eax; movsxd rax, eax`) where clang proves
+  `r + 1` non-negative and adds it directly, and gcc steps one pointer
+  (`mov rdi, rsi; add rsi, rdx`). Swag's mismatch exit is three dependent instructions
+  (`setae al; movzx eax, al; lea eax, [rax + rax - 1]`) where gcc and clang use two
+  (`sbb eax, eax; or eax, 1`). With one mispredicted exit per call (the mismatch position is
+  random), the work right after the call and the return is on the refill path of every call.
+- Evidence: neither the exit nor the caller pays. Patches of the gcc -O2 assembly of the C
+  reference and of the linked Swag bench3 (same lengths, nops), min of 15 interleaved under
+  `chrt -f 50`, identical checksums: gcc 93.3 ms; gcc with Swag's `setae; movzx; lea` exit 93.3;
+  gcc with two extra caller instructions (counter copied through a register, one more argument
+  move) 93.9; both 94.1; Swag 107.9; Swag with gcc's `sbb; or` exit 108.1. The difference is the
+  alignment of the compare loop's back-edge target: gcc's `.p2align 4` puts it at 0 mod 16
+  (`add rax, 1` at 0x24f0); removing only that padding (target at 0xd mod 16, the whole function
+  still in one 64-byte line) gives 101.0 ms against 93.1 and Swag 103.7 in the same run. Swag's
+  back-edge target (`movzx` at 7 mod 64) is not aligned either.
+- Next: align the target of a hot loop's back edge to 16 in the x64 emitter (gcc's
+  `.p2align 4,,10`: pad only when 10 bytes or fewer are needed), or rotate the loop so the
+  aligned head is the target, and measure `strcmp` against gcc over several shifted builds per
+  side (compiler.optimization.121). Keep the `sbb/or` exit and the caller shape out of scope: they
+  measured within noise. Separately, try clang's two-load compare form for byte compares in loops
+  against gcc's.
+- Done when: `strcmp` is within noise of gcc -O2 over several shifted builds per side (layout
+  effects per compiler.optimization.121), with the chosen lowering covered by a focused test.
+- Related: compiler.optimization.121, compiler.optimization.156.

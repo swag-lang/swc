@@ -871,6 +871,23 @@ namespace
         ENCODE_CASE("indexed_float64_load_without_base", "C4 21 7A 7E 0C D5 20 00 00 00", b.emitLoadAmcRegMem(XMM9, MicroOpBits::B64, MicroReg::noBase(), R10, 8, 32, MicroOpBits::B64););
         ENCODE_CASE("rip_float_store", "C5 7B 11 0D 00 00 00 00", b.emitLoadMemReg(MicroReg::instructionPointer(), 0, XMM9, MicroOpBits::B64); emitRipConstantRelocation(b););
         ENCODE_CASE("float_conversion_extended", "C4 41 33 5A CA", b.emitOpBinaryRegReg(XMM9, XMM10, MicroOp::ConvertFloatToFloat, MicroOpBits::B64););
+
+        // A function writing 256 bits clears the upper state before it returns and before any
+        // call that may leave Swag code; 128-bit-only code and direct Swag calls stay as they are.
+        ENCODE_CASE("wide_cleans_before_ret", "C4 E2 F5 B8 C2 C5 F8 77 C3",
+                    b.emitOpTernaryRegRegReg(XMM0, XMM1, XMM2, MicroOp::VecAddProductF64, MicroOpBits::B256);
+                    b.emitRet(););
+        ENCODE_CASE("wide_cleans_before_indirect_call", "C4 E2 F5 B8 C2 C5 F8 77 FF D0 C5 F8 77 C3",
+                    b.emitOpTernaryRegRegReg(XMM0, XMM1, XMM2, MicroOp::VecAddProductF64, MicroOpBits::B256);
+                    b.emitCallReg(RAX, CallConvKind::C);
+                    b.emitRet(););
+        ENCODE_CASE("narrow_keeps_ret", "C4 E2 F1 B8 C2 C3",
+                    b.emitOpTernaryRegRegReg(XMM0, XMM1, XMM2, MicroOp::VecAddProductF64, MicroOpBits::B128);
+                    b.emitRet(););
+        ENCODE_CASE("narrow_keeps_indirect_call", "C4 E2 F1 B8 C2 FF D0 C3",
+                    b.emitOpTernaryRegRegReg(XMM0, XMM1, XMM2, MicroOp::VecAddProductF64, MicroOpBits::B128);
+                    b.emitCallReg(RAX, CallConvKind::C);
+                    b.emitRet(););
         return Result::Continue;
     }
 

@@ -344,6 +344,8 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
             encoder.encodePrefetch(ops[0].reg);
             break;
         case MicroInstrOpcode::Ret:
+            if (cleanUpperState_)
+                encoder.encodeVZeroUpper();
             encoder.encodeRet();
             break;
         case MicroInstrOpcode::CallLocal:
@@ -363,6 +365,9 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
                 SWC_ASSERT(relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress);
             else
                 SWC_ASSERT(relocation.kind == MicroRelocation::Kind::LocalFunctionAddress || relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress);
+
+            if (cleanUpperState_ && inst.op != MicroInstrOpcode::CallLocal)
+                encoder.encodeVZeroUpper();
 
             const bool              tail           = inst.op == MicroInstrOpcode::TailCall;
             const CompilerInstance& compiler       = context.builder->ctx().compiler();
@@ -396,9 +401,13 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
         }
         case MicroInstrOpcode::CallIndirect:
             // Call target is already materialized in ops[0] by earlier lowering stages.
+            if (cleanUpperState_)
+                encoder.encodeVZeroUpper();
             encoder.encodeCallReg(ops[0].reg, ops[1].callConv);
             break;
         case MicroInstrOpcode::CallAlignedIndirect:
+            if (cleanUpperState_)
+                encoder.encodeVZeroUpper();
             encoder.encodeAlignedCallReg(ops[0].reg, ops[1].callConv, {static_cast<uint32_t>(ops[2].valueU64 >> 32), static_cast<uint32_t>(ops[3].valueU64 >> 32)});
             break;
         case MicroInstrOpcode::LoadLabelAddress:
@@ -1063,6 +1072,25 @@ bool MicroEmitPass::fitInnerLoopsInFetchLines()
     return moved;
 }
 
+// A 256-bit write leaves the upper vector state dirty. Swag code is all VEX and pays nothing for
+// it, but the first legacy-SSE instruction of a caller or foreign callee compiled for baseline
+// x86-64 then pays a state transition (about 300 cycles measured on Granite Rapids). Such a
+// function therefore cleans the state before it returns and before every call that may leave
+// Swag code: foreign, indirect, and tail calls. Swag-to-Swag direct calls stay untouched, and
+// 128-bit-only code never emits `vzeroupper`. Wide values never live across a call in a
+// register, and returns use at most the low 128 bits, so the clear loses nothing.
+bool MicroEmitPass::usesUpperVectorState(const MicroPassContext& context)
+{
+    if (context.usesWideVectorValues)
+        return true;
+    for (const MicroInstr& inst : context.instructions->view())
+    {
+        if (inst.packedOperandBits(inst.ops(*context.operands)) == MicroOpBits::B256)
+            return true;
+    }
+    return false;
+}
+
 Result MicroEmitPass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.encoder);
@@ -1093,6 +1121,7 @@ Result MicroEmitPass::run(MicroPassContext& context)
     }
 
     collectLoopHeaders(context);
+    cleanUpperState_ = usesUpperVectorState(context);
     encoder.prepareUnwind(*context.builder, context.callConvKind);
 
     for (;;)

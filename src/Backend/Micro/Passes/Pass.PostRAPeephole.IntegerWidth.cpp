@@ -464,6 +464,32 @@ namespace PostRaPeephole
             return true;
         }
 
+        // Write the constant `load` at `index`, above the compare that feeds the
+        // branch after it, so the compare and the jump stay adjacent and fuse.
+        // The compare must not touch the constant's register.
+        bool tryPlaceConstantAboveCompare(Context& ctx, const IntegerWidthAnalysis& analysis, const uint32_t index, const std::span<const MicroInstrOperand> load)
+        {
+            if (index == 0 || analysis.blockFor[index - 1] != analysis.blockFor[index])
+                return false;
+            const MicroInstrRef ref    = analysis.refs[index];
+            const MicroInstrRef cmpRef = analysis.refs[index - 1];
+            const MicroInstr*   cmp    = ctx.storage->ptr(cmpRef);
+            const auto*         cmpOps = cmp->ops(*ctx.operands);
+            if (ctx.isClaimed(cmpRef) || !cmpOps || !MicroInstr::isCompareOrTest(cmp->op))
+                return false;
+            // RIP-relative comparisons cannot fuse. Keep their displacement relocation
+            // attached to the original instruction.
+            if (MicroInstr::isRelocatableMemoryAccess(cmp->op) &&
+                cmpOps[MicroInstr::info(cmp->op).memBaseOperandIndex].reg.isInstructionPointer())
+                return false;
+            const auto touch = MicroPassHelpers::regTouch(*cmp, *ctx.operands, load[0].reg, ctx.encoder);
+            if (touch.use || touch.def || !ctx.claimAll({cmpRef, ref}))
+                return false;
+            ctx.emitRewrite(cmpRef, MicroInstrOpcode::LoadRegImm, load, true);
+            ctx.emitRewrite(ref, cmp->op, std::span{cmpOps, cmp->numOperands}, true);
+            return true;
+        }
+
         // `setcc r` right before `jcc` on the same flags: each edge knows the
         // byte. When one edge never reads `r` and the other reads only that
         // byte, a constant move writes the whole register and leaves the
@@ -522,33 +548,136 @@ namespace PostRaPeephole
             load[1].opBits            = MicroOpBits::B32;
             load[2].setImmediateValue(ApInt(value, 64));
 
-            // Move the constant above the compare that feeds the branch, so the
-            // compare and the jump stay adjacent and fuse. The compare must not
-            // touch the register.
-            if (setIndex > 0 && analysis.blockFor[setIndex - 1] == analysis.blockFor[setIndex])
-            {
-                const MicroInstrRef cmpRef = analysis.refs[setIndex - 1];
-                const MicroInstr*   cmp    = ctx.storage->ptr(cmpRef);
-                const auto*         cmpOps = cmp->ops(*ctx.operands);
-                // RIP-relative comparisons cannot fuse. Keep their displacement relocation
-                // attached to the original instruction when materializing the condition.
-                const bool usesRelocation = cmpOps && MicroInstr::isRelocatableMemoryAccess(cmp->op) &&
-                                            cmpOps[MicroInstr::info(cmp->op).memBaseOperandIndex].reg.isInstructionPointer();
-                if (!ctx.isClaimed(cmpRef) && cmpOps && !usesRelocation && MicroInstr::isCompareOrTest(cmp->op))
-                {
-                    const auto touch = MicroPassHelpers::regTouch(*cmp, *ctx.operands, reg, ctx.encoder);
-                    if (!touch.use && !touch.def && ctx.claimAll({cmpRef, setRef}))
-                    {
-                        ctx.emitRewrite(cmpRef, MicroInstrOpcode::LoadRegImm, load, true);
-                        ctx.emitRewrite(setRef, cmp->op, std::span{cmpOps, cmp->numOperands}, true);
-                        return true;
-                    }
-                }
-            }
-
+            if (tryPlaceConstantAboveCompare(ctx, analysis, setIndex, load))
+                return true;
             if (!ctx.claimAll({setRef}))
                 return false;
             ctx.emitRewrite(setRef, MicroInstrOpcode::LoadRegImm, load, true);
+            return true;
+        }
+
+        // A constant move between a compare and the jump it feeds splits a pair
+        // that would fuse. The move leaves the flags alone, so it can go above
+        // the compare when the compare does not touch its register.
+        bool tryMoveConstantAboveCompare(Context& ctx, const IntegerWidthAnalysis& analysis, const uint32_t loadIndex)
+        {
+            const uint32_t jumpIndex = loadIndex + 1;
+            if (jumpIndex >= analysis.refs.size() || analysis.blockFor[jumpIndex] != analysis.blockFor[loadIndex])
+                return false;
+            const MicroInstrRef loadRef = analysis.refs[loadIndex];
+            const MicroInstr*   load    = ctx.storage->ptr(loadRef);
+            const MicroInstr*   jump    = ctx.storage->ptr(analysis.refs[jumpIndex]);
+            if (ctx.isClaimed(loadRef) || load->op != MicroInstrOpcode::LoadRegImm || jump->op != MicroInstrOpcode::JumpCond)
+                return false;
+            const auto* loadOps = load->ops(*ctx.operands);
+            if (!loadOps || !loadOps[0].reg.isInt() || load->numOperands != 3)
+                return false;
+            MicroInstrOperand copy[3];
+            std::copy_n(loadOps, 3, copy);
+            return tryPlaceConstantAboveCompare(ctx, analysis, loadIndex, copy);
+        }
+
+        // A join that copies a byte with `movzx d, s8`, where `s` dies: when
+        // every incoming edge builds that byte as the last write of `s` on its
+        // block, with `setcc s`, a clear or a byte-sized constant, and nothing
+        // after it on the block touches `s` or `d`, each edge builds the byte
+        // in `d` instead and the copy goes. The other successors of those
+        // blocks must observe neither register. `setcc d` keeps the old upper
+        // bits of `d`, so only the low byte may be read after the join.
+        bool isRenamableJoinedByte(const MicroInstr& inst, const MicroInstrOperand* ops, const MicroReg reg)
+        {
+            if (!ops || ops[0].reg != reg)
+                return false;
+            switch (inst.op)
+            {
+                case MicroInstrOpcode::SetCondReg:
+                    return true;
+                case MicroInstrOpcode::ClearReg:
+                    return isFullWidth(ops[1].opBits);
+                case MicroInstrOpcode::LoadRegImm:
+                    return isFullWidth(ops[1].opBits) && ops[2].valueU64 <= 0xFF;
+                default:
+                    return false;
+            }
+        }
+
+        bool tryRenameJoinedByte(Context& ctx, const IntegerWidthAnalysis& analysis, const uint32_t copyIndex, const IntegerWidthDemand& after)
+        {
+            const auto& cfg     = *analysis.cfg;
+            const auto& block   = analysis.blocks[analysis.blockFor[copyIndex]];
+            const auto  copyRef = analysis.refs[copyIndex];
+            const auto* copy    = ctx.storage->ptr(copyRef);
+            const auto* ops     = copy->ops(*ctx.operands);
+            if (copyIndex == 0 || block.begin != copyIndex - 1 || ctx.isClaimed(copyRef) ||
+                copy->op != MicroInstrOpcode::LoadZeroExtRegReg || !ops || ops[3].opBits != MicroOpBits::B8 || !isFullWidth(ops[2].opBits) ||
+                ctx.storage->ptr(analysis.refs[block.begin])->op != MicroInstrOpcode::Label)
+                return false;
+            const MicroReg dst = ops[0].reg;
+            const MicroReg src = ops[1].reg;
+            if (!IntegerWidthDemand::tracked(dst) || !IntegerWidthDemand::tracked(src) || dst == src ||
+                ctx.isPrivateFrameBase(dst) || ctx.isPrivateFrameBase(src) ||
+                dst == ctx.stackPointer || dst == ctx.framePointer || src == ctx.stackPointer || src == ctx.framePointer)
+                return false;
+            if (after.of(src) != 0 || after.of(dst) > 8)
+                return false;
+
+            const auto& predecessors = cfg.predecessors(block.begin);
+            if (predecessors.empty())
+                return false;
+            SmallVector<MicroInstrRef> claims;
+            SmallVector<uint32_t>      defs;
+            claims.push_back(copyRef);
+            for (const uint32_t predecessor : predecessors)
+            {
+                const auto& from = analysis.blocks[analysis.blockFor[predecessor]];
+                if (from.end != predecessor + 1)
+                    return false;
+                bool found = false;
+                for (uint32_t i = from.end; i > from.begin && !found;)
+                {
+                    const MicroInstrRef ref  = analysis.refs[--i];
+                    const MicroInstr*   inst = ctx.storage->ptr(ref);
+                    if (ctx.isClaimed(ref))
+                        return false;
+                    const auto touchSrc = MicroPassHelpers::regTouch(*inst, *ctx.operands, src, ctx.encoder);
+                    const auto touchDst = MicroPassHelpers::regTouch(*inst, *ctx.operands, dst, ctx.encoder);
+                    if (!touchSrc.any() && !touchDst.any())
+                        continue;
+                    if (touchDst.any() || !isRenamableJoinedByte(*inst, inst->ops(*ctx.operands), src))
+                        return false;
+                    for (const uint32_t successor : cfg.successors(from.end - 1))
+                    {
+                        if (successor == block.begin)
+                            continue;
+                        uint8_t srcDemand;
+                        uint8_t dstDemand;
+                        if (!demandOnEntry(srcDemand, analysis, successor, src) || !demandOnEntry(dstDemand, analysis, successor, dst) ||
+                            srcDemand || dstDemand)
+                            return false;
+                    }
+                    if (std::ranges::find(defs, i) == defs.end())
+                    {
+                        defs.push_back(i);
+                        claims.push_back(ref);
+                    }
+                    found = true;
+                }
+                if (!found)
+                    return false;
+            }
+
+            if (!ctx.claimAll(std::span<const MicroInstrRef>{claims.data(), claims.size()}))
+                return false;
+            for (const uint32_t index : defs)
+            {
+                const MicroInstrRef ref  = analysis.refs[index];
+                const MicroInstr*   inst = ctx.storage->ptr(ref);
+                MicroInstrOperand   renamed[Action::K_MAX_OPS];
+                std::copy_n(inst->ops(*ctx.operands), inst->numOperands, renamed);
+                renamed[0].reg = dst;
+                ctx.emitRewrite(ref, inst->op, std::span{renamed, inst->numOperands}, true);
+            }
+            ctx.emitErase(copyRef);
             return true;
         }
 
@@ -570,13 +699,23 @@ namespace PostRaPeephole
 
         const auto refs      = cfg.instructionRefs();
         bool       candidate = false;
-        for (const auto ref : refs)
+        for (uint32_t i = 0; i < refs.size() && !candidate; ++i)
         {
-            const auto* inst = ctx.storage->ptr(ref);
-            if (!ctx.isClaimed(ref) && (inst->op == MicroInstrOpcode::SetCondReg || isNarrowIntegerCopy(*inst, inst->ops(*ctx.operands))))
+            const auto* inst = ctx.storage->ptr(refs[i]);
+            if (ctx.isClaimed(refs[i]))
+                continue;
+            switch (inst->op)
             {
-                candidate = true;
-                break;
+                case MicroInstrOpcode::SetCondReg:
+                case MicroInstrOpcode::LoadZeroExtRegReg:
+                    candidate = true;
+                    break;
+                case MicroInstrOpcode::LoadRegImm:
+                    candidate = i + 1 < refs.size() && ctx.storage->ptr(refs[i + 1])->op == MicroInstrOpcode::JumpCond;
+                    break;
+                default:
+                    candidate = isNarrowIntegerCopy(*inst, inst->ops(*ctx.operands));
+                    break;
             }
         }
         if (!candidate)
@@ -585,6 +724,21 @@ namespace PostRaPeephole
         thread_local IntegerWidthAnalysis analysis;
         if (!analysis.build(ctx))
             return;
+
+        // Renaming a joined byte removes a copy that kills its destination,
+        // which the demand of this sweep does not see, so one rename runs
+        // alone in its sweep.
+        for (const auto& block : analysis.blocks)
+        {
+            auto demand = analysis.outputDemand(block);
+            for (uint32_t i = block.end; i > block.begin;)
+            {
+                const auto ref = refs[--i];
+                if (ctx.storage->ptr(ref)->op == MicroInstrOpcode::LoadZeroExtRegReg && tryRenameJoinedByte(ctx, analysis, i, demand))
+                    return;
+                transferIntegerWidthDemand(demand, ctx, analysis.pendingActions, ref);
+            }
+        }
 
         for (const auto& block : analysis.blocks)
         {
@@ -596,6 +750,8 @@ namespace PostRaPeephole
                 const auto* ops  = inst->ops(*ctx.operands);
                 if (inst->op == MicroInstrOpcode::SetCondReg)
                     tryMaterializeBranchedCondition(ctx, analysis, i);
+                else if (inst->op == MicroInstrOpcode::LoadRegImm)
+                    tryMoveConstantAboveCompare(ctx, analysis, i);
                 if (!ctx.isClaimed(ref) && isNarrowIntegerCopy(*inst, ops) &&
                     demand.of(ops[0].reg) <= getNumBits(ops[2].opBits) &&
                     !ctx.isPrivateFrameBase(ops[0].reg))

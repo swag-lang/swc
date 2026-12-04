@@ -147,6 +147,33 @@ struct TagBin2ManyFieldsRoot
     rows: Array!{TagBin2ManyFieldsRow}
 }
 
+#[Serialization.TagBinTypeId("52010203-0405-0607-0809-0a0b0c0d0e0f")]
+#[Serialization.Version(1)]
+struct TagBin2CursorOrder
+{
+    // Deliberately declare fields out of stable-ID order: the wire ranges and cached
+    // reader plan are sorted by ID, while source layout is not.
+    #[Serialization.TagBinFieldId(30)]
+    high: s32
+
+    #[Serialization.TagBinFieldId(10)]
+    low: s32
+
+    #[Serialization.TagBinFieldId(20)]
+    middle: s32
+}
+
+#test
+{
+    let source = TagBin2CursorOrder{high: 300, low: -10, middle: 20}
+    let bytes = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2CursorOrder))
+    var decoded: TagBin2CursorOrder
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2CursorOrder))
+    Swag.require(decoded.high == source.high and decoded.low == source.low and
+                 decoded.middle == source.middle,
+                 "direct field cursor must follow sorted IDs despite declaration order")
+}
+
 #test
 {
     // Python reference vector for a record nested two levels deep, with a packed s32
@@ -448,6 +475,7 @@ struct TagBin2ManyFieldsRoot
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 
     let typeId = expect Guid128.parse("31010203-0405-0607-0809-0a0b0c0d0e0f")
+    let parentTypeId = expect Guid128.parse("32010203-0405-0607-0809-0a0b0c0d0e0f")
     var wire = expect Serialization.Value.record(typeId, 1)
     expect wire.addField(1, Serialization.Value.fromS64(42))
     let bytes = expect Serialization.TagBin2.encode(&wire)
@@ -460,7 +488,28 @@ struct TagBin2ManyFieldsRoot
     discard catch Serialization.TagBin2.encodeTyped(&parent, #typeof(TagBin2CustomSerializeParent)) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 
-    let parentTypeId = expect Guid128.parse("32010203-0405-0607-0809-0a0b0c0d0e0f")
+    // The direct writer's plan must classify custom serializers correctly. A serializer
+    // returning false still hands the value back to reflected field writing.
+    let customItf = Swag.makeInterface(&source, #typeof(source), Serialization.ISerialize)
+    Swag.require(customItf != null)
+    let customPlan = expect Serialization.tagBin2PlanFor(#typeof(source))
+    Swag.require(customPlan.hasISerialize)
+
+    var childWire = expect Serialization.Value.record(typeId, 1)
+    expect childWire.addField(1, Serialization.Value.fromS64(42))
+    var expectedParent = expect Serialization.Value.record(parentTypeId, 1)
+    expect expectedParent.addField(1, childWire)
+    let expectedBytes = expect Serialization.TagBin2.encode(&expectedParent)
+
+    var directBuffer: ConcatBuffer
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    expect directEncoder.writeAll(&directBuffer, parent)
+    var cachedBuffer: ConcatBuffer
+    var cachedEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    expect cachedEncoder.writeAll(&cachedBuffer, parent)
+    Swag.require(Slice.equals(directBuffer.toSlice(), expectedBytes.toSlice()))
+    Swag.require(Slice.equals(cachedBuffer.toSlice(), expectedBytes.toSlice()))
+
     var parentWire = expect Serialization.Value.record(parentTypeId, 1)
     expect parentWire.addField(1, wire)
     let parentBytes = expect Serialization.TagBin2.encode(&parentWire)

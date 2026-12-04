@@ -40,6 +40,7 @@ public struct TagBin2RecordFrame
     end:        u64
     rangeStart: u64
     rangeCount: u64
+    fieldCursor: u64
     plan:       const *Serialization.TagBin2Plan?
     sidecar:    *Array!{Serialization.UnknownField}?
 }
@@ -186,8 +187,33 @@ impl TagBin2
         fail SerializationError{"TagBin v2 packed s32 varint is too long"}
     }
 
-    private mtd findField(record: const *TagBin2RecordFrame, id: u32)->const *TagBin2FieldRange?
+    private mtd findField(record: *TagBin2RecordFrame, id: u32)->const *TagBin2FieldRange?
     {
+        // The direct typed decoder walks cached plan fields in ascending stable-ID
+        // order, matching the canonical ordering of ranges in the document. Reuse a
+        // per-record cursor for that common path; retain binary search for callers
+        // that request fields out of order or repeat an ID.
+        if record.fieldCursor == 0 or
+           .fieldRanges[record.rangeStart + record.fieldCursor - 1].id < id
+        {
+            var index = record.fieldCursor
+            while index < record.rangeCount and
+                  .fieldRanges[record.rangeStart + index].id < id
+            {
+                index += 1
+            }
+
+            record.fieldCursor = index
+            if index < record.rangeCount and
+               .fieldRanges[record.rangeStart + index].id == id
+            {
+                record.fieldCursor = index + 1
+                return .fieldRanges.storage() + record.rangeStart + index
+            }
+
+            return null
+        }
+
         var low  = 0_u64
         var high = record.rangeCount
         while low < high
@@ -230,6 +256,7 @@ impl TagBin2
         record.end     = end
         record.rangeStart = .fieldRanges.count
         record.rangeCount = count
+        record.fieldCursor = 0
         if .fieldRanges.count > Serialization.TagBin2.MaxNodes or
            count > Serialization.TagBin2.MaxNodes - .fieldRanges.count
         {
@@ -424,17 +451,10 @@ impl TagBin2
         record.plan = plan
 
         let source = unwrap .input
-        var sidecarField: const *Swag.TypeValue?
-        for field in type.fields where Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
-        {
-            sidecarField = field
-            break
-        }
-
         var sidecar: *Array!{Serialization.UnknownField}?
-        if sidecarField
+        if plan.hasUnknownFields
         {
-            sidecar        = cast(*Array!{Serialization.UnknownField}, unwrap data + sidecarField.offset)
+            sidecar        = cast(*Array!{Serialization.UnknownField}, unwrap data + plan.unknownFieldsOffset)
             record.sidecar = sidecar
             var oldIndex = 0_u64
             while oldIndex < sidecar.count

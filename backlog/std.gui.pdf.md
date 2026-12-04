@@ -173,6 +173,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `pdfium-text-render-mode.pdf` fixture covers the nonvertical standard Helvetica fill and stroke
   cases; glyph outlines use the PDF stroke color, width, cap, join and dash settings. A focused
   native test verifies that stroke-only text produces CPU pixels, and checks all mode flags.
+  For substitute glyph outlines, the dash phase is converted from PDF text space to the
+  1000-unit contour space; dash pattern entries remain ratios of the stroke width. A focused
+  test checks visible, dashed contours at small and large font sizes with a nonzero phase.
   Other font programs and vertical runs keep the old filled fallback when their stroke cannot use
   that outline path. Modes 4–6 retain the old filled fallback, and mode 7 stays invisible; all four
   record that the text clip remains unapplied. Type3 clipping is not implemented. Authored text

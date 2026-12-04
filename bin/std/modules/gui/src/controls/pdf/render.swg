@@ -684,7 +684,7 @@ private func pathPen(item: const *Item, scale: f32, widthScale = 1.0_f32)->Pen
     }
 
     result.joinMiterLimit = item.strokeStyle.miterLimit
-    result.dashOffset     = item.strokeStyle.dashPhase
+    result.dashOffset     = item.strokeStyle.dashPhase / widthScale
     if item.strokeStyle.dashPattern.count
     {
         result.dashStyle        = .Pattern
@@ -692,6 +692,8 @@ private func pathPen(item: const *Item, scale: f32, widthScale = 1.0_f32)->Pen
         result.pattern.reserve(item.strokeStyle.dashPattern.count)
         for length in item.strokeStyle.dashPattern
         {
+            // The painter multiplies these stroke-width ratios by pen.size. That keeps
+            // PDF dash lengths proportional to the transformed pen width in font space.
             result.pattern.add(length / strokeWidth)
         }
     }

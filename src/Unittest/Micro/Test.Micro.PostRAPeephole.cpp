@@ -10029,6 +10029,10 @@ SWC_TEST_BEGIN(PostRAPeephole_BranchedConditionBecomesConstantOnlyWhenOneEdgeIsD
                     const bool rewritten = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SetCondReg) == 0;
                     if (rewritten != (kind == 0 || kind == 3))
                         return Result::Error;
+                    // The constant moves above the compare, which stays next to its jump.
+                    if (rewritten && Backend::Unittest::firstOpcodePosition(builder, MicroInstrOpcode::CmpRegImm) + 1 !=
+                                         Backend::Unittest::firstOpcodePosition(builder, MicroInstrOpcode::JumpCond))
+                        return Result::Error;
                 }
             }
         }

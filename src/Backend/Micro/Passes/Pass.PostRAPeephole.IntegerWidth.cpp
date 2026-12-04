@@ -521,6 +521,27 @@ namespace PostRaPeephole
             load[0].reg               = reg;
             load[1].opBits            = MicroOpBits::B32;
             load[2].setImmediateValue(ApInt(value, 64));
+
+            // Move the constant above the compare that feeds the branch, so the
+            // compare and the jump stay adjacent and fuse. The compare must not
+            // touch the register.
+            if (setIndex > 0 && analysis.blockFor[setIndex - 1] == analysis.blockFor[setIndex])
+            {
+                const MicroInstrRef cmpRef = analysis.refs[setIndex - 1];
+                const MicroInstr*   cmp    = ctx.storage->ptr(cmpRef);
+                const auto*         cmpOps = cmp->ops(*ctx.operands);
+                if (!ctx.isClaimed(cmpRef) && cmpOps && MicroInstr::isCompareOrTest(cmp->op))
+                {
+                    const auto touch = MicroPassHelpers::regTouch(*cmp, *ctx.operands, reg, ctx.encoder);
+                    if (!touch.use && !touch.def && ctx.claimAll({cmpRef, setRef}))
+                    {
+                        ctx.emitRewrite(cmpRef, MicroInstrOpcode::LoadRegImm, load, true);
+                        ctx.emitRewrite(setRef, cmp->op, std::span{cmpOps, cmp->numOperands}, true);
+                        return true;
+                    }
+                }
+            }
+
             if (!ctx.claimAll({setRef}))
                 return false;
             ctx.emitRewrite(setRef, MicroInstrOpcode::LoadRegImm, load, true);

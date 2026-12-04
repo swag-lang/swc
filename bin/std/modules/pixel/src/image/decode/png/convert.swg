@@ -19,9 +19,6 @@ const ExpandRgbTransparency   = cast(Math.Simd.U8x16, [0_u8, 1, 2, 0x80, 3, 4, 5
 // Building the packed table breaks even at 512 pixels on the supported x64 baseline.
 const PackedPaletteThreshold = 512_u64
 
-// A transparency lookup table pays for itself from 512 grayscale pixels.
-const PackedGrayscaleTransparencyThreshold = 512_u64
-
 // Direct grayscale-plus-alpha packing wins from 256 pixels.
 const PackedGrayscaleAlphaThreshold = 256_u64
 
@@ -403,38 +400,31 @@ impl Decoder
 
     mtd convertGrayscaleTransparencyRgba(result: *Image, key: u8)
     {
-        let pixelCount = cast(u64, result.width) * cast(u64, result.height)
-        if pixelCount < PackedGrayscaleTransparencyThreshold
-        {
-            var src = .safeDstPixels()
-            var dst = cast([*] u8, result.pixels.storage())
-            for pixelCount
-            {
-                let gray = src[0]
-                dst[0] = gray
-                dst[1] = gray == key ? 0 : 255
-                src    += 1
-                dst    += 2
-            }
+        using Math.Simd
 
-            return
+        var source    = .safeDstPixels()
+        var target    = result.pixels.storage()
+        var remaining = cast(u64, result.width) * cast(u64, result.height)
+        let keys      = splat(key)
+        while remaining >= 16
+        {
+            let gray  = load(source)
+            let alpha = ~(gray == keys)
+            store(target, interleaveLow(gray, alpha))
+            store(target + 16, interleaveHigh(gray, alpha))
+            source    += 16
+            target    += 32
+            remaining -= 16
         }
 
-        var packed: [256] u16
-        for i in 256
+        while remaining
         {
-            let gray  = cast(u32, i)
-            let alpha = i == key ? 0_u32 : 255_u32
-            packed[i] = cast(u16, (gray | (alpha << 8)))
-        }
-
-        var src = .safeDstPixels()
-        var dst = cast([*] u16, result.pixels.storage())
-        for pixelCount
-        {
-            dst[0] = packed[src[0]]
-            src    += 1
-            dst    += 1
+            let gray = source[0]
+            target[0] = gray
+            target[1] = gray == key ? 0 : 255
+            source    += 1
+            target    += 2
+            remaining -= 1
         }
     }
 

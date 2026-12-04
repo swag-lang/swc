@@ -815,13 +815,16 @@ func buildGrayscalePng(width: u32)->Array!{u8}
     return result.toArray()
 }
 
-func buildGrayscaleTransparencyPng(width: u32, key: u8)->Array!{u8}
+func buildGrayscaleTransparencyPng(width, height: u32, key: u8)->Array!{u8}
 {
     var raw: ConcatBuffer
-    raw.addNative(0_u8)
-    for i in width
+    for y in cast(u64, height)
     {
-        raw.addNative(cast(u8, (i & 0xFF)))
+        raw.addNative(0_u8)
+        for x in cast(u64, width)
+        {
+            raw.addNative(cast(u8, (x + 37 * y) & 0xFF))
+        }
     }
 
     raw.makeLinear()
@@ -829,7 +832,7 @@ func buildGrayscaleTransparencyPng(width: u32, key: u8)->Array!{u8}
     let transparency: [2] u8 = [0, key]
     var result:       ConcatBuffer
     addPngSignature(&result)
-    addPngHeader(&result, width, 1, 8, 0)
+    addPngHeader(&result, width, height, 8, 0)
     addPngChunk(&result, "tRNS", transparency)
     addPngImageData(&result, nnBytes(raw.toSlice()))
     addPngChunk(&result, "IEND", "")
@@ -1407,19 +1410,33 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     assertPngPixelAt(packedImage, 4095, 0, 255_u8, 255_u8, 255_u8, 255_u8)
 }
 
-// Grayscale transparency uses the unscaled 8-bit key and matches around its packed-table threshold.
+// Grayscale transparency preserves both channels across vector and row boundaries.
 #test
 {
-    let scalarBytes = buildGrayscaleTransparencyPng(511, 119)
-    let scalarImage = expect Image.decode("gray-trns-scalar.png", nnBytes(scalarBytes.toSlice()), {})
-    assertPngPixelAt(scalarImage, 119, 0, 119_u8, 119_u8, 119_u8, 0_u8)
-    assertPngPixelAt(scalarImage, 120, 0, 120_u8, 120_u8, 120_u8, 255_u8)
-
-    let packedBytes = buildGrayscaleTransparencyPng(512, 119)
-    let packedImage = expect Image.decode("gray-trns-packed.png", nnBytes(packedBytes.toSlice()), {})
-    assertPngPixelAt(packedImage, 119, 0, 119_u8, 119_u8, 119_u8, 0_u8)
-    assertPngPixelAt(packedImage, 120, 0, 120_u8, 120_u8, 120_u8, 255_u8)
-    assertPngPixelAt(packedImage, 511, 0, 255_u8, 255_u8, 255_u8, 255_u8)
+    const Height = 3_u32
+    for width in [1, 5, 6, 11, 15, 16, 17, 33, 183]
+    {
+        for value in [0, 7, 8, 15, 16, 74, 255]
+        {
+            let key   = cast(u8, value)
+            let bytes = buildGrayscaleTransparencyPng(cast(u32, width), Height, key)
+            let image = expect Image.decode("gray-transparency.png", nnBytes(bytes.toSlice()), {})
+            Swag.require(image.pixelFormat == .GrayAlpha8)
+            let rowBytes = cast(u64, width) * 2
+            let rowCount = cast(u64, Height)
+            for y in rowCount
+            {
+                let row = (rowCount - y - 1) * rowBytes
+                for x in cast(u64, width)
+                {
+                    let gray  = cast(u8, (x + 37 * y) & 0xFF)
+                    let alpha = gray == key ? 0_u8 : 255_u8
+                    Swag.require(image.pixels[row + x * 2] == gray)
+                    Swag.require(image.pixels[row + x * 2 + 1] == alpha)
+                }
+            }
+        }
+    }
 }
 
 // Grayscale-plus-alpha packing preserves both channels around its direct-store threshold.
@@ -1453,55 +1470,64 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     assertPngPixelAt(simdImage, 4095, 0, 37_u8, 91_u8, 173_u8, 0_u8)
 }
 
-// Consecutive Paeth rows preserve all RGB8 bytes across the four-row and two-row paths,
-// a row copied from above, and the final row that uses the single-row path.
+// Consecutive Paeth rows preserve all bytes across four- and two-row batches,
+// a row copied from above, and the final row restored on its own.
 #test
 {
-    const Width    = 9
-    const Height   = 10
-    const RowBytes = Width * 3
-    var original: [Height * RowBytes] u8
-    for i in original.count
+    func checkRows(colorType: u8, bytesPerPixel: u64, format: PixelFormat)
     {
-        original[i] = cast #bit(u8, (i * 91 + i / 7 * 39))
-    }
-
-    for x in RowBytes
-    {
-        original[2 * RowBytes + x] = original[RowBytes + x]
-    }
-
-    var raw: Array!{u8}
-    for y in Height
-    {
-        raw.add(4)
-        for x in RowBytes
+        const Width  = 25_u32
+        const Height = 10_u32
+        let rowBytes = cast(u64, Width) * bytesPerPixel
+        let rowCount = cast(u64, Height)
+        var original: Array!{u8}
+        original.resize(rowCount * rowBytes)
+        for i in original.count
         {
-            let i      = y * RowBytes + x
-            let left   = x >= 3 ? original[i - 3] : 0_u8
-            let up     = y ? original[i - RowBytes] : 0_u8
-            let upLeft = y and x >= 3 ? original[i - RowBytes - 3] : 0_u8
-            raw.add(original[i] - #wrap Png.filterPaeth(left, up, upLeft))
+            original[i] = cast #bit(u8, (i * 91 + i / 7 * 39))
+        }
+
+        for x in rowBytes
+        {
+            original[2 * rowBytes + x] = original[rowBytes + x]
+        }
+
+        var raw: Array!{u8}
+        for y in rowCount
+        {
+            raw.add(4)
+            for x in rowBytes
+            {
+                let i       = y * rowBytes + x
+                let hasLeft = x >= bytesPerPixel
+                let left    = hasLeft ? original[i - bytesPerPixel] : 0_u8
+                let up      = y ? original[i - rowBytes] : 0_u8
+                let upLeft  = y and hasLeft ? original[i - rowBytes - bytesPerPixel] : 0_u8
+                raw.add(original[i] - #wrap Png.filterPaeth(left, up, upLeft))
+            }
+        }
+
+        var encoded: ConcatBuffer
+        addPngSignature(&encoded)
+        addPngHeader(&encoded, Width, Height, 8, colorType)
+        addPngImageData(&encoded, nnBytes(raw.toSlice()))
+        addPngChunk(&encoded, "IEND", "")
+        let image = expect Image.decode("paeth-batches.png", nnBytes(encoded.toSlice()), {})
+        Swag.require(image.pixelFormat == format)
+        Swag.require(image.width == 25 and image.height == 10)
+        for y in rowCount
+        {
+            let row = (rowCount - y - 1) * rowBytes
+            for x in rowBytes
+            {
+                Swag.require(image.pixels[row + x] == original[y * rowBytes + x])
+            }
         }
     }
 
-    var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, Width, Height, 8, 2)
-    addPngImageData(&encoded, nnBytes(raw.toSlice()))
-    addPngChunk(&encoded, "IEND", "")
-
-    let image = expect Image.decode("paeth-pairs.png", nnBytes(encoded.toSlice()), {})
-    Swag.require(image.pixelFormat == .RGB8)
-    Swag.require(image.width == Width and image.height == Height)
-    for y in Height
-    {
-        let row = (Height - y - 1) * RowBytes
-        for x in RowBytes
-        {
-            Swag.require(image.pixels[row + x] == original[y * RowBytes + x])
-        }
-    }
+    checkRows(0, 1, .Gray8)
+    checkRows(4, 2, .GrayAlpha8)
+    checkRows(2, 3, .RGB8)
 }
 
 // Decode Adam7-interlaced grayscale, true-color, and alpha PNGs.

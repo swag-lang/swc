@@ -171,6 +171,7 @@ public impl Image
 #init
 {
     Image.registerEncoder!{Bmp.Encoder}()
+    Image.registerEncoder!{Wbmp.Encoder}()
     Image.registerEncoder!{Tga.Encoder}()
     Image.registerEncoder!{Jpg.Encoder}()
     Image.registerEncoder!{Png.Encoder}()
@@ -196,6 +197,7 @@ public impl Image
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Gray}}()
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Color}}()
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Arbitrary}}()
+    Image.registerEncoder!{Xpm.Encoder}()
     Image.registerEncoder!{Jp2.Encoder}()
     Image.registerEncoder!{Jp2.CodestreamEncoder}()
     Image.registerEncoder!{Jxr.Encoder}()

@@ -8,6 +8,74 @@ using Swag, Core, Core.Errors
     Swag.require(Image.canLoad("icon.XPM") and Image.canLoad("portrait.picon"))
 }
 
+// XPM3 output indexes colors in first-seen order and uses quote-safe one-byte symbols.
+#test
+{
+    Swag.require(Image.canSave("picture.XPM") and Image.canSave("picture.picon"))
+    var image = Image.create(3, 2, .RGB8)
+    const Pixels: [18] u8 = [0, 0, 255, 255, 0, 0, 0, 0, 255,
+                             0, 255, 0, 0, 255, 0, 255, 0, 0]
+    Memory.copy(image.pixels.storage(), Pixels.buffer, Pixels.count)
+
+    const Expected = "/* XPM */\nstatic const char *image[] = {\n\"3 2 3 1\",\n\"! c #00FF00\",\n\"# c #FF0000\",\n\"$ c #0000FF\",\n\"!!#\",\n\"$#$\"\n};\n"
+    let encoded = expect image.encodeToBytes("picture.xpm")
+    Swag.require(Slice.equals(encoded.toSlice(), cast(const [..] u8, Expected)))
+    let decoded = expect Image.decode("picture.xpm", encoded.toSlice())
+    Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == .RGBA8)
+    let rgba = image.convertedTo(.RGBA8)
+    Swag.require(Memory.compare(decoded.pixels.storage(), rgba.pixels.storage(), rgba.byteCount) == 0)
+}
+
+// Gray samples expand to RGB; binary alpha uses XPM's transparent color entry.
+#test
+{
+    var gray = Image.create(2, 1, .Gray8)
+    gray.pixels[0] = 0
+    gray.pixels[1] = 255
+    let grayBytes = expect gray.encodeToBytes("gray.xpm")
+    const GrayExpected = "/* XPM */\nstatic const char *image[] = {\n\"2 1 2 1\",\n\"! c #000000\",\n\"# c #FFFFFF\",\n\"!#\"\n};\n"
+    Swag.require(Slice.equals(grayBytes.toSlice(), cast(const [..] u8, GrayExpected)))
+
+    var rgba = Image.create(2, 1, .RGBA8)
+    const Pixels: [8] u8 = [0, 0, 0, 0, 0, 0, 0, 255]
+    Memory.copy(rgba.pixels.storage(), Pixels.buffer, Pixels.count)
+    let alphaBytes = expect rgba.encodeToBytes("alpha.xpm")
+    const AlphaExpected = "/* XPM */\nstatic const char *image[] = {\n\"2 1 2 1\",\n\"! c None\",\n\"# c #000000\",\n\"!#\"\n};\n"
+    Swag.require(Slice.equals(alphaBytes.toSlice(), cast(const [..] u8, AlphaExpected)))
+    let decoded = expect Image.decode("alpha.xpm", alphaBytes.toSlice())
+    Swag.require(decoded.pixels[3] == 0 and decoded.pixels[7] == 255)
+}
+
+// More than 92 colors switches to two printable symbols per palette entry.
+#test
+{
+    var gray = Image.create(93, 1, .Gray8)
+    for index in 93
+    {
+        gray.pixels[index] = cast(u8, index)
+    }
+
+    let encoded = expect gray.encodeToBytes("wide-palette.xpm")
+    const Prefix = "/* XPM */\nstatic const char *image[] = {\n\"93 1 93 2\",\n\"!! c #000000\",\n\"!# c #010101\",\n\"!$ c #020202\",\n"
+    Swag.require(Slice.equals(encoded.toSlice()[until Prefix.count], cast(const [..] u8, Prefix)))
+    let decoded = expect Image.decode("wide-palette.xpm", encoded.toSlice())
+    Swag.require(decoded.width == 93 and decoded.height == 1)
+}
+
+// Partial alpha and non-eight-bit samples fail clearly instead of losing information.
+#test
+{
+    var partial = Image.create(1, 1, .RGBA8)
+    partial.pixels[3] = 127
+    var error: Swag.Error
+    discard catch partial.encodeToBytes("partial.xpm") as error
+    Swag.require(error.value() is UnsupportedFormatError)
+
+    var wide = Image.create(1, 1, .Gray16)
+    discard catch wide.encodeToBytes("wide.xpm") as error
+    Swag.require(error.value() is UnsupportedFormatError)
+}
+
 // C comments, escaped pixel keys, color selection and optional extensions.
 #test
 {

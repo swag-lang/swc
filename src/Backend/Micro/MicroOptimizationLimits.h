@@ -135,6 +135,9 @@ namespace MicroOptimizationLimits
 
         // [target-layout] Keep a short nested loop within one x64 instruction-cache line.
         inline constexpr uint32_t K_LOOP_FETCH_BOUNDARY = 64;
+
+        // [target-layout] Largest innermost loop placed to touch the fewest instruction-cache lines.
+        inline constexpr uint32_t K_LOOP_FIT_MAX_SIZE = 2 * K_LOOP_FETCH_BOUNDARY;
     }
 
     namespace InductionVariable

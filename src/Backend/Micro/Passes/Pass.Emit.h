@@ -38,6 +38,7 @@ private:
     static bool       isMacroFused(FusionKind first, MicroCond cond);
     void              collectLoopHeaders(const MicroPassContext& context);
     bool              pinLoopBranchGroups();
+    bool              fitInnerLoopsInFetchLines();
     void              encodeInstruction(const MicroPassContext& context, MicroInstrRef instructionRef, const MicroInstr& inst);
     void              bindAbs64RelocationOffset(const MicroPassContext& context, uint32_t relocationIndex, uint32_t codeStartOffset, uint32_t codeEndOffset) const;
     void              bindRel32RelocationOffset(const MicroPassContext& context, MicroInstrRef instructionRef, uint32_t codeStartOffset, uint32_t codeEndOffset, uint32_t trailingBytes = 0) const;
@@ -66,6 +67,13 @@ private:
         uint32_t shortJumpStamp  = 0; // short-jump epoch
     };
 
+    struct LoopSpan
+    {
+        MicroLabelRef labelRef = MicroLabelRef::invalid();
+        uint32_t      start    = 0;
+        uint32_t      end      = 0; // after the last closing branch group
+    };
+
     struct PinCandidate
     {
         MicroLabelRef labelRef   = MicroLabelRef::invalid();
@@ -88,6 +96,7 @@ private:
     mutable std::vector<uint32_t> boundRelocationStamps_; // layout
     std::vector<PendingLabelJump> pendingLabelJumps_;
     std::vector<PinCandidate>     pinCandidates_;
+    std::vector<LoopSpan>         loopSpans_;
     uint32_t                      functionStamp_    = 0;
     uint32_t                      layoutStamp_      = 0;
     uint32_t                      shortJumpEpoch_   = 0;
@@ -97,6 +106,7 @@ private:
     uint32_t                      prevInstrEnd_     = 0;
     FusionKind                    prevFusion_       = FusionKind::None;
     bool                          alignLoopHeaders_ = false;
+    uint32_t                      lineFitStamp_     = 0;
 };
 
 SWC_END_NAMESPACE();

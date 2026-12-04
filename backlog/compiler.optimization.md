@@ -190,18 +190,23 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: local cold-block placement and loop alignment exist; the integrated linker owns
   final symbols/relocations and can retain function/block boundaries and profile edges
-  instead of reconstructing them from an executable. Moving unchanged loop instructions
-  across fetch boundaries changed their runtime. Blanket modulo-32 alignment enlarged text
-  and gave mixed execution results, which favors investigating selective placement.
-  CRC-64/ECMA-182 throughput differed by 15% with identical loop bytes across eight linked builds.
-  Encoding two byte register copies as `movzx` (bench3) shifted later code by 16 bytes: atoi went
-  from 117 to 136 ms with its own bytes unchanged, while Life gained 87 to 85 ms from the
-  broken partial-register merge. Codegen changes on this host need unchanged-function controls.
-- Next: investigate selective alignment and repeat independent quiet blocks across native
-  execution, compiler time/memory, and binary size with unchanged-binary controls. Then retain
-  layout metadata through object/cache boundaries and reorder functions by weighted
-  call locality with deterministic static fallback. Measure instruction-cache behavior and binary
-  size before expanding to block splitting or data placement.
+  instead of reconstructing them from an executable. Blanket modulo-32 alignment enlarged text
+  and gave mixed execution results. Innermost loops of at most two 64-byte lines now touch
+  the fewest lines their size allows, in functions starting on a 64-byte line (`Pass.Emit`
+  `fitInnerLoopsInFetchLines`), which removed the line-crossing class of swings (particles,
+  a 105-byte loop: 46.6 ms in two lines, 50.8 ms in three) for about 2% more text.
+- Evidence (Granite Rapids host): moving every function by multiples of 64 bytes still moved
+  bench3 atoi between 115 and 163 ms. With all functions at one offset modulo 1024 the time has
+  period 256: a start at 0 modulo 256 is slow, 64/128/192 fast, so bits 6-7 of the branch
+  addresses decide, as with branch-predictor path-history hashing; gcc's atoi stays flat under
+  the same shifts. A 173-byte loop (utf8) lost 3.5% at line phase 0 against 16 or 48 with the
+  same line count, so the line rule stops at two lines. Memory-bound cases (hash, sieve,
+  bsearch) vary 15-60% between runs on a loaded host, independently of layout.
+- Next: decide whether the predictor-alias class deserves anything beyond controls (256-byte
+  placement only fixes one arbitrary class per function). Benchmark comparisons need several
+  shifted builds per side. Then retain layout metadata through object/cache boundaries and reorder
+  functions by weighted call locality with deterministic static fallback. Measure
+  instruction-cache behavior and binary size before expanding to block splitting or data placement.
 - Expansion: global hot/cold separation, constants near consumers, final-size/profile-aware
   alignment, and eligible branch relaxation/re-encoding once distances are known. Respect
   displacement limits and identity constraints; allow bounded feedback when final sizes change

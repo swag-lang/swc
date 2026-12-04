@@ -1,6 +1,6 @@
 #global if #command == Swag.CompilerCommand.Test
 
-using Swag, Core
+using Swag, Core, Core.Errors
 
 private func storeXwdWord(data: [..] u8, offset: u64, value: u32)
 {
@@ -135,4 +135,89 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
     data[11] = 2
     data[3]  = 99
     requireXwdFailure(data.toSlice())
+}
+
+// XWD output uses a fixed big-endian header and little-endian 32-bit BGR pixels.
+#test
+{
+    var image = Image.create(1, 2, .RGB8)
+    let pixels = image.pixels.storage()
+    // Image storage is bottom-up; serialized XWD rows are top-down.
+    pixels[0] = 10
+    pixels[1] = 20
+    pixels[2] = 30
+    pixels[3] = 40
+    pixels[4] = 50
+    pixels[5] = 60
+
+    const ExpectedWords: [25] u32 = [
+        101, 7, 2, 24, 1, 2, 0, 0,
+        32, 0, 32, 32, 4, 4, 0x00FF0000, 0x0000FF00, 0x000000FF,
+        8, 256, 0, 1, 2, 0, 0, 0]
+    var expected: Array!{u8}
+    expected.resize(109)
+    for index in ExpectedWords.count
+    {
+        storeXwdWord(expected.toSlice(), cast(u64, index) * 4, ExpectedWords[index])
+    }
+    expected[100] = 0
+    const Raster: [8] u8 = [60, 50, 40, 0, 30, 20, 10, 0]
+    for index in Raster.count
+    {
+        expected[101 + index] = Raster[index]
+    }
+
+    Swag.require(Image.canSave("out.XWD"))
+    let encoded = expect image.encodeToBytes("out.xwd")
+    Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
+    let decoded = expect Image.decode("out.xwd", encoded.toSlice())
+    Swag.require(decoded.width == 1 and decoded.height == 2 and decoded.pixelFormat == .RGB8)
+    Swag.require(Memory.compare(decoded.pixels.storage(), pixels, 6) == 0)
+}
+
+// Gray and BGR inputs are normalized into the same masked TrueColor layout.
+#test
+{
+    let gray = Image.create(2, 1, .Gray8)
+    gray.pixels[0] = 17
+    gray.pixels[1] = 201
+    let grayBytes = expect gray.encodeToBytes("gray.xwd")
+    let decodedGray = expect Image.decode("gray.xwd", grayBytes.toSlice())
+    Swag.require(decodedGray.pixelFormat == .RGB8)
+    Swag.require(decodedGray.pixels[0] == 17 and decodedGray.pixels[1] == 17 and decodedGray.pixels[2] == 17)
+    Swag.require(decodedGray.pixels[3] == 201 and decodedGray.pixels[4] == 201 and decodedGray.pixels[5] == 201)
+
+    let bgr = Image.create(2, 1, .BGR8)
+    bgr.pixels[0] = 30
+    bgr.pixels[1] = 20
+    bgr.pixels[2] = 10
+    bgr.pixels[3] = 60
+    bgr.pixels[4] = 50
+    bgr.pixels[5] = 40
+    let bgrBytes = expect bgr.encodeToBytes("bgr.xwd")
+    let decodedBgr = expect Image.decode("bgr.xwd", bgrBytes.toSlice())
+    const BgrExpected: [6] u8 = [10, 20, 30, 40, 50, 60]
+    Swag.require(Memory.compare(decodedBgr.pixels.storage(), BgrExpected.buffer, BgrExpected.count) == 0)
+
+    let alpha = Image.create(1, 1, .RGBA8)
+    var issue: Swag.Error
+    discard catch alpha.encodeToBytes("alpha.xwd") as issue
+    Swag.require(issue.value() is UnsupportedFormatError)
+
+    discard catch gray.encodeToBytes("options.xwd", Jpg.EncodeOptions{}) as issue
+    Swag.require(issue.value() is BadParameterError)
+}
+
+// A real Filesamples XWD opens and survives a lossless decode-encode-decode cycle.
+#test
+{
+    let bytes = expect File.readAllBytes(getTestDataPath("filesamples-sample.xwd"))
+    Swag.require(Image.canLoad("fixture.xwd"))
+    let original = expect Image.decode("fixture.xwd", bytes.toSlice())
+    Swag.require(original.width == 640 and original.height == 426 and original.pixelFormat == .RGB8)
+    let encoded = expect original.encodeToBytes("roundtrip.xwd")
+    let decoded = expect Image.decode("roundtrip.xwd", encoded.toSlice())
+    Swag.require(decoded.width == original.width and decoded.height == original.height)
+    Swag.require(decoded.pixelFormat == .RGB8)
+    Swag.require(Memory.compare(decoded.pixels.storage(), original.pixels.storage(), original.byteCount) == 0)
 }

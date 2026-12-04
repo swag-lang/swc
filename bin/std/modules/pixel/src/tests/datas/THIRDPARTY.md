@@ -122,3 +122,39 @@ progressive scans from the repository's synthetic `sampling-thirds.jpg`. The 43�
 image uses Y 1×1, Cb 3×1, and Cr 1×3 sampling, exercising asymmetric component
 layouts and padded MCU blocks. It uses this repository's license. SHA-256
 `5dfabebdb6edd837291c67e5d4c2fa3296ba51234ff18147b25f20491625c460`.
+
+### XWD Filesamples fixture
+
+`filesamples-sample.xwd` is `files/sample.xwd` from the
+[image-extension-dataset](https://github.com/Shin-Aska/image-extension-dataset)
+at revision `501d37367cceafbeaa0aff739ec29cc1d8c1dd2f`. The dataset is licensed
+under the MIT License, copyright © 2025 Richard Orilla. The image is a 640 × 426
+X11 XWD TrueColor ZPixmap with a 24-bit RGB raster. SHA-256:
+`65acebfb931c524f06573bb2a49ee3cee8e43335970910fd466a7da279b5feda`.
+
+The upstream MIT license is available at
+https://github.com/Shin-Aska/image-extension-dataset/blob/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/LICENSE.
+
+```text
+MIT License
+
+Copyright (c) 2025 Richard Orilla
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -1313,29 +1313,27 @@ private func scanTextReference(text: string, pos: *u64)->rune
     return cast(rune, value)
 }
 
-private func normalizedText(value: string)->String
+private func appendNormalizedText(value: string, result: *String, pendingSpace: *bool, decodeReferences: bool)
 {
-    var result: #returntype
-    var pendingSpace = false
     var pos = 0_u64
     while pos < value.count
     {
         let byte = value[pos]
         pos += 1
-        let reference = byte == '&' ? scanTextReference(value, &pos) : cast(rune, 0)
+        let reference = byte == '&' and decodeReferences ? scanTextReference(value, &pos) : cast(rune, 0)
         let c         = reference ? reference : cast(rune, byte)
         if c == ' ' or c == '\t' or c == '\r' or c == '\n'
         {
-            pendingSpace = not result.isEmpty()
+            pendingSpace[] = not result.isEmpty()
             continue
         }
 
-        if pendingSpace
+        if pendingSpace[]
         {
-            result += ' '
+            result[] += ' '
         }
 
-        pendingSpace = false
+        pendingSpace[] = false
         if reference > 0x7F
         {
             result.append(reference)
@@ -1345,8 +1343,6 @@ private func normalizedText(value: string)->String
             result.append(cast(u8, c))
         }
     }
-
-    return result
 }
 
 // Colors ///////////////////////////////////////////////////////////////////////
@@ -4396,15 +4392,9 @@ private impl Parser
         return face
     }
 
-    mtd addTextRun(text: string, state: *GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
+    mtd addTextRun(text: #move String, state: *GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
     {
-        if not state.isDisplayed or not state.isVisible or not state.hasFill
-        {
-            return
-        }
-
-        let normalized = normalizedText(text)
-        if normalized.isEmpty()
+        if text.isEmpty()
         {
             return
         }
@@ -4416,7 +4406,7 @@ private impl Parser
         let dx  = .geoNumber(geo, .Dx)
         let dy  = .geoNumber(geo, .Dy)
         let run = block.runs.emplaceInitAddress()
-        run.text     = #move normalized
+        run.text     = #move text
         run.typeFace = typeFace
         run.hasX     = first or x != null
         run.hasY     = first or y != null
@@ -4438,36 +4428,62 @@ private impl Parser
         run.forceItalic   = state.forceItalic
     }
 
-    // Collects one text run across ignored XML markup, borrowing the source when it is contiguous.
-    mtd readTextContent(storage: *String)->string
+    // Normalizes a text run across XML nodes, interpreting references only in ordinary text.
+    mtd readTextContent(state: const *GroupState)->{text: String, hasContent: bool} fail
     {
-        storage.clear()
-        let len = (.text).count
-        var start = .pos
+        const CDataStart = "![CDATA["
+        const CDataEnd   = "]]>"
+        var result: #returntype
+        let drawable = state.isDisplayed and state.isVisible and state.hasFill
+        let len      = (.text).count
+        var pendingSpace = false
         while true
         {
+            let start = .pos
             .skipUntil('<')
             let end = .pos
-            if end + 1 < len and (.text[end + 1] == '!' or .text[end + 1] == '?')
+            if end > start
             {
-                .pos += 1
-                if .skipCommentOrInstruction()
+                result.hasContent = true
+                if drawable
                 {
-                    storage.append(.text[start until end])
-                    start = .pos
-                    continue
+                    appendNormalizedText(.text[start until end], &result.text, &pendingSpace, decodeReferences: true)
                 }
-
-                .pos = end
             }
 
-            if storage.isEmpty()
+            if end + 1 >= len or (.text[end + 1] != '!' and .text[end + 1] != '?')
             {
-                return .text[start until end]
+                return result
             }
 
-            storage.append(.text[start until end])
-            return storage.toString()
+            .pos += 1
+            if .skipCommentOrInstruction()
+            {
+                continue
+            }
+
+            if not Utf8.startsWith(.text[.pos to], CDataStart)
+            {
+                .pos = end
+                return result
+            }
+
+            let literalStart = .pos + CDataStart.count
+            let literalEnd   = Utf8.indexOf(.text, CDataEnd, literalStart)
+            if literalEnd == Swag.U64.Max
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            .pos = literalEnd + CDataEnd.count
+            if literalEnd > literalStart
+            {
+                result.hasContent = true
+                if drawable
+                {
+                    appendNormalizedText(.text[literalStart until literalEnd], &result.text, &pendingSpace, decodeReferences: false)
+                }
+            }
         }
     }
 
@@ -4480,15 +4496,14 @@ private impl Parser
 
         let len   = (.text).count
         var first = true
-        var block:       SvgText
-        var childGeo:    AttributeMap
-        var textStorage: String
+        var block:    SvgText
+        var childGeo: AttributeMap
         while .pos < len
         {
-            let content = .readTextContent(&textStorage)
-            if content.count
+            var content = try .readTextContent(&state)
+            if content.hasContent
             {
-                try .addTextRun(content, &state, geo, &block, first)
+                try .addTextRun(#move content.text, &state, geo, &block, first)
                 first = false
             }
 
@@ -4534,8 +4549,8 @@ private impl Parser
                 continue
             }
 
-            let childText = .readTextContent(&textStorage)
-            try .addTextRun(childText, &childState, &childGeo, &block, first)
+            var childText = try .readTextContent(&childState)
+            try .addTextRun(#move childText.text, &childState, &childGeo, &block, first)
             first = false
             if not childClosed
             {

@@ -78,6 +78,14 @@ impl Serialization.ISerialize for TagBin2CustomSerialize
     mtd impl postRead(_: *void?, _: Serialization.IDecoder) fail {}
 }
 
+#[Serialization.TagBinTypeId("32010203-0405-0607-0809-0a0b0c0d0e0f")]
+#[Serialization.Version(1)]
+struct TagBin2CustomSerializeParent
+{
+    #[Serialization.TagBinFieldId(1)]
+    child: TagBin2CustomSerialize
+}
+
 #[Serialization.TagBinTypeId("42010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
 struct TagBin2NestedInner
@@ -446,5 +454,18 @@ struct TagBin2ManyFieldsRoot
     var destination = TagBin2CustomSerialize{value: 0}
     discard catch Serialization.TagBin2.decodeTyped(bytes.toSlice(), &destination,
                                                       #typeof(TagBin2CustomSerialize)) as error
+    Swag.require(error.value() is Errors.UnsupportedFormatError)
+
+    let parent = TagBin2CustomSerializeParent{child: source}
+    discard catch Serialization.TagBin2.encodeTyped(&parent, #typeof(TagBin2CustomSerializeParent)) as error
+    Swag.require(error.value() is Errors.UnsupportedFormatError)
+
+    let parentTypeId = expect Guid128.parse("32010203-0405-0607-0809-0a0b0c0d0e0f")
+    var parentWire = expect Serialization.Value.record(parentTypeId, 1)
+    expect parentWire.addField(1, wire)
+    let parentBytes = expect Serialization.TagBin2.encode(&parentWire)
+    var parentDestination = TagBin2CustomSerializeParent{child: TagBin2CustomSerialize{value: 0}}
+    discard catch Serialization.TagBin2.decodeTyped(parentBytes.toSlice(), &parentDestination,
+                                                      #typeof(TagBin2CustomSerializeParent)) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

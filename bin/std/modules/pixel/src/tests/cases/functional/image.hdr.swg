@@ -204,7 +204,29 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     }
 }
 
-// RGBE has no representation for signed or non-finite components, so reject them explicitly.
+// The exponent keeps its exact RGBE byte at subnormal and power-of-two boundaries.
+#test
+{
+    const Samples: [7] u32 = [0x0020_0000, 0x007F_FFFF, 0x0080_0000,
+                               0x3F7F_FFFF, 0x3F80_0000, 0x3F80_0001, 0x7EFF_FFFF]
+    const Expected: [28] u8 = [128, 0, 0, 1, 255, 0, 0, 2, 128, 0, 0, 3,
+                               255, 0, 0, 128, 128, 0, 0, 129, 128, 0, 0, 129, 255, 0, 0, 255]
+    const Header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 7\n"
+    let source = Image.create(Samples.count, 1, .RGBF32)
+    let pixels = cast([*] f32, source.pixels.storage())
+    for bits, i in Samples
+    {
+        pixels[3 * i]     = cast #bit(f32, bits)
+        pixels[3 * i + 1] = 0
+        pixels[3 * i + 2] = 0
+    }
+
+    let encoded = expect source.encodeToBytes("boundaries.hdr")
+    Swag.require(Slice.equals(encoded[0 until Header.count], cast(const [..] u8, Header)))
+    Swag.require(Slice.equals(encoded[Header.count until encoded.count], Expected))
+}
+
+// RGBE has no representation for negative, non-finite or out-of-range components, so reject them explicitly.
 #test
 {
     func rejected(value: f32)
@@ -222,6 +244,8 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     rejected(-1)
     rejected(cast #bit (f32, 0x7FC00000_u32))
     rejected(cast #bit (f32, 0x7F800000_u32))
+    rejected(cast #bit(f32, 0x001F_FFFF_u32))
+    rejected(cast #bit(f32, 0x7F00_0000_u32))
 
     let alpha = Image.create(1, 1, .RGBAF32)
     var issue: Swag.Error

@@ -120,7 +120,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
 {
     let from = output - distance
 
-    if length >= 32 and distance >= length
+    if length >= 64 and distance >= length
     {
         Memory.copy(output, from, length)
         return

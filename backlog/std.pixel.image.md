@@ -206,6 +206,11 @@ ships; history lives in Git, not here.
   1.48× and 1.10×. Warm Scope opens in 197.8 and 161.0 ms; repaints take 66.7
   and 27.0 ms. Four captured RGBA images match exactly, with mean luminance error
   0.8033/255 against resvg. Scope timing includes classification, load and first paint.
+- Evidence: a standalone 32×24 fixture combines translated `viewBox`, anisotropic scaling, both
+  winding rules, off-canvas contours and a tangent on a tile boundary. Tiled Swag matches its
+  preprojected equivalent byte for byte (CRC64 `4167578383279702343`); 31 SVG/scan tests pass
+  in Release and DevMode. resvg also renders both authored and preprojected inputs identically;
+  mean alpha difference vs Swag is 0.268/255 across the fixture.
 - Evidence: on `b52ecfca40`, Scope opens the same 1280×813 view in 380.531 ms cold at one
   worker and 281.659 ms at four, against 306.57 and 275.20 ms for resvg 0.50.0. Seven paired
   runs give cold ratios of 1.252 and 0.984; at four workers the two renderers are effectively

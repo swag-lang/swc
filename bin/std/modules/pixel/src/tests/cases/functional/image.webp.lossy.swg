@@ -88,6 +88,58 @@ using Swag, Core, Core.Errors
     Swag.require(Slice.equals(reference.toSlice(), production.toSlice()))
 }
 
+// Flat blocks beside a textured block keep VP8 shortcut contexts byte-exact.
+#test
+{
+    const Width  = 33
+    const Height = 35
+    var image = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let offset = (y * Width + x) * 3
+            if x < 16 and y < 16
+            {
+                image.pixels[offset]     = cast(u8, (19 + ((13 * x + 3 * y) & 63)))
+                image.pixels[offset + 1] = cast(u8, (73 + ((5 * x + 11 * y) & 63)))
+                image.pixels[offset + 2] = cast(u8, (147 + ((7 * x + 17 * y) & 63)))
+            }
+            else if x < 16
+            {
+                image.pixels[offset]     = 40
+                image.pixels[offset + 1] = 120
+                image.pixels[offset + 2] = 200
+            }
+            else if y < 16
+            {
+                image.pixels[offset]     = 190
+                image.pixels[offset + 1] = 35
+                image.pixels[offset + 2] = 80
+            }
+            else
+            {
+                image.pixels[offset]     = 67
+                image.pixels[offset + 1] = 181
+                image.pixels[offset + 2] = 92
+            }
+        }
+    }
+
+    var reference, candidate, production: ConcatBuffer
+    discard expect Webp.encodeLossyVp8Core!{false, false}(&reference, &image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(&candidate, &image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false}(&production, &image, 100)
+
+    Swag.require(shortcutCount > 0)
+    Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))
+    Swag.require(Slice.equals(reference.toSlice(), production.toSlice()))
+
+    let encoded = expect image.encodeToBytes("mixed-predictor.webp", Webp.EncodeOptions{compression: .Lossy, quality: 100})
+    let decoded = expect Image.decode("mixed-predictor.webp", encoded.toSlice())
+    Swag.require(decoded.width == Width and decoded.height == Height)
+}
+
 // The compressed alpha layer preserves every source value across odd-sized rows.
 #test
 {

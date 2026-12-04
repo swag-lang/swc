@@ -42,6 +42,17 @@ private impl StrokeIntervalRow
     }
 }
 
+#[Swag.Inline]
+private func compareSwapIntervals(intervals: [*] ScanInterval, first, second: u64)
+{
+    if intervals[first].left > intervals[second].left
+    {
+        let value         = intervals[first]
+        intervals[first]  = intervals[second]
+        intervals[second] = value
+    }
+}
+
 internal impl ScanScratch
 {
     mtd startIntervalRows(height: s32)->[..] StrokeIntervalRow
@@ -80,7 +91,23 @@ internal impl ScanScratch
 
             if not ordered
             {
-                Slice.sort(Swag.makeSlice(intervals, sample.count), func||(lhs, rhs) => lhs.left <=> rhs.left)
+                switch sample.count
+                {
+                case 1: break
+                case 2: compareSwapIntervals(intervals, 0, 1)
+                case 3:
+                    compareSwapIntervals(intervals, 0, 1)
+                    compareSwapIntervals(intervals, 1, 2)
+                    compareSwapIntervals(intervals, 0, 1)
+                case 4:
+                    compareSwapIntervals(intervals, 0, 1)
+                    compareSwapIntervals(intervals, 2, 3)
+                    compareSwapIntervals(intervals, 0, 2)
+                    compareSwapIntervals(intervals, 1, 3)
+                    compareSwapIntervals(intervals, 1, 2)
+                default:
+                    Slice.sort(Swag.makeSlice(intervals, sample.count), func||(lhs, rhs) => lhs.left <=> rhs.left)
+                }
             }
 
             low = Math.min(low, intervals[0].left)
@@ -127,7 +154,7 @@ private struct IntervalEdge
 {
     point:        u64
     end:          s32
-    x, y, dx, dy: f64
+    x, y, dx, dy, invDy: f64
 }
 
 // Projects a quad's four vertices onto the same sample grid as the scalar collector.
@@ -267,6 +294,7 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
                     edge.y  = cast(f64, a.y)
                     edge.dx = cast(f64, b.x) - edge.x
                     edge.dy = cast(f64, b.y) - edge.y
+                    edge.invDy = 1.0 / edge.dy
                 }
             }
         }
@@ -277,8 +305,8 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
         for row in cursor until stop
         {
             let y = (cast(f64, row) + 0.5) / VerticalSamples
-            let a = Math.clamp(cast(f32, left.x + left.dx * ((y - left.y) / left.dy)), minX, maxX)
-            let b = Math.clamp(cast(f32, right.x + right.dx * ((y - right.y) / right.dy)), minX, maxX)
+            let a = Math.clamp(cast(f32, left.x + left.dx * ((y - left.y) * left.invDy)), minX, maxX)
+            let b = Math.clamp(cast(f32, right.x + right.dx * ((y - right.y) * right.invDy)), minX, maxX)
             if b < a
             {
                 return false

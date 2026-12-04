@@ -567,7 +567,7 @@ impl Decoder
             }
 
             let fastColorMap = not .mapCmyk or .adobeTransform != 2
-            .scanType    = maxSamplingH == 1 and maxSamplingV == 1 and fastColorMap ? CmykH1V1 : CmykGeneric
+            .scanType    = maxSamplingH == 1 and maxSamplingV == 1 and fastColorMap and not .hasCmykColorKey ? CmykH1V1 : CmykGeneric
             .maxMcuSizeX = maxSamplingH * 8
             .maxMcuSizeY = maxSamplingV * 8
         }
@@ -587,6 +587,10 @@ impl Decoder
         if .scanType == GrayScale
         {
             .destBytesPerPixel = 1
+        }
+        else if .hasCmykColorKey
+        {
+            .destBytesPerPixel = 4
         }
         else
         {

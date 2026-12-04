@@ -70,6 +70,19 @@ the fixtures and is not a build or runtime dependency.
 - `eac3-5.1-48000.eac3` SHA-256: `828691e88bdacef3ce7ea18147463a7dfb4b5b6f52b6a7234d4ca5aa6e7fe21d`
 - License: same as this repository.
 
+`ac3-5.0-48000.ac3` and `eac3-5.0-48000.eac3` contain the first three frames of
+synthetic 48 kHz 5.0 tracks. For source frame `n` and WAVE-order channel `c`, the PCM16 input is
+`round(12,000 * sin(2*pi*frequency[c]*n/48,000 + 0.37*c))`, with frequencies
+`[167, 199, 241, 313, 337]` Hz. FFmpeg 7.1.5 encodes each two-second track at 384 kbit/s.
+The accompanying `.pcm` references are the corresponding 4,608 interleaved frames decoded from
+the complete streams by FFmpeg 9.1. They contain no third-party recording.
+
+- `ac3-5.0-48000.ac3` SHA-256: `dec6c0aaaaea20a93c368c089fab4a6bb0dacd0db8da6c839db5e301da79a267`
+- `ac3-5.0-48000.pcm` SHA-256: `42319d5ca4b7a148fa61f39971c0249613661320b177a5a7b1ed26cfd6aaa3d7`
+- `eac3-5.0-48000.eac3` SHA-256: `c866e875206a3e9e925c1d345cc31dd86c95ca34fdd1cf5b96596aa3bebd92e0`
+- `eac3-5.0-48000.pcm` SHA-256: `d5a3c5afdc00f115eb1ad01d1dd22f3bb634ddc60012e32ddd7ec2716046a6b6`
+- License: same as this repository.
+
 The reduced-rate `ac3-mono-12000`, `ac3-mono-24000`, and `ac3-stereo-22050` fixtures
 hold four synthetic sinusoidal frames each. FFmpeg 9.1's AC-3 encoder was adapted
 for fixture generation to write legacy bitstream IDs 9 and 10 and use their
@@ -291,7 +304,28 @@ format. FFmpeg and libopus generated only the fixtures and are not build or runt
 - `opus-mono-silk.opus` SHA-256: `1da049c423881c70df30ef93c5388429f951663d74640ec690f7b05fdbebd723`
 - `opus-stereo-hybrid.opus` SHA-256: `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1`
 - `opus-transient-48000.opus` SHA-256: `330464417a632d26350ab67648ebf86a7672c8b1ed6a3a5c0e470936d7806e9e`
+
+`opus-mono-silk-plus6db.opus` is the synthetic mono SILK fixture `opus-mono-silk.opus` with its
+OpusHead output gain changed to +6 dB (Q8 value 1536); the Ogg page checksum was recomputed and
+all audio packets are unchanged. The accompanying interleaved PCM16 reference was decoded by
+libopus 1.5.2 directly: create a 48 kHz mono decoder, set `OPUS_SET_GAIN` (request 4034) to Q8
+1536, decode the Ogg audio packets, discard the 312 preskip frames, and retain the following
+48,000 frames. This matches the base fixture's direct libopus S16 decode path.
+
+- `opus-mono-silk-plus6db.opus` SHA-256: `ec54c81493c43f0f34d877548a991077dbd1b3284999ce94934697e6183711b9`
+- `opus-mono-silk-plus6db.pcm` SHA-256: `df12cc34f53dd80cd58da108b30ef15ba195326ff98cc6c6fa4871107354d4ab`
 - License: same as this repository.
+
+`opus-voip-16k-mono-plus6db.opus` is derived from the synthetic 12-second
+`opus-voip-16k-mono.opus` fixture. Its OpusHead Q8 output gain is +6 dB (1536); the Ogg page
+checksum is recomputed and audio packets are unchanged. The PCM16 reference was decoded by
+libopus 1.5.2 using a 48 kHz mono decoder and `OPUS_SET_GAIN` (request 4034) set to 1536. After
+discarding the 312 preskip frames, all 576,000 output frames match byte-for-byte; FFmpeg 7.1.5
+with `-c:a libopus` produces the same output.
+
+- `opus-voip-16k-mono-plus6db.opus` SHA-256: `631b2c4cc6a9341000bc63782394060b9d93de85dbc175adf3e612fa5719b8cb` (19,274 bytes)
+- `opus-voip-16k-mono-plus6db.pcm` SHA-256: `bc8456ca7d917926fd0982de0eeb52a41294656bca63cddadb18769f06421365` (1,152,000 bytes)
+- License: same as this repository; synthetic source, no third-party recording.
 
 ## IEEE Float64 WAVE
 

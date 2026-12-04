@@ -608,6 +608,27 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
     Swag.require(Math.sqrt(energy / cast(f64, samples.count)) < tolerance * 32_768.0)
 }
 
+// AC-3 and E-AC-3 5.0 exercise layout-dependent paired synthesis and the odd final channel.
+#test
+{
+    let ac3  = decodeDolbyFixture("ac3-5.0-48000.ac3", .Ac3, 48_000, 5)
+    let eac3 = decodeDolbyFixture("eac3-5.0-48000.eac3", .Eac3, 48_000, 5)
+    requireDolbyPcmRms(ac3.toSlice(), "ac3-5.0-48000.pcm", 0.03)
+    requireDolbyPcmRms(eac3.toSlice(), "eac3-5.0-48000.pcm", 0.03)
+
+    const Frequencies: [5] f64 = [167, 199, 241, 313, 337]
+    for channel in 5
+    {
+        let wanted = dolbyTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
+        let other  = dolbyTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
+        Swag.require(wanted > 8.0 * other)
+
+        let eac3Wanted = dolbyTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
+        let eac3Other  = dolbyTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
+        Swag.require(eac3Wanted > 8.0 * eac3Other)
+    }
+}
+
 // AC-3 bitstream identifiers 9 and 10 use half and quarter rates. Both the
 // packet duration and bit allocation have to follow the declared rate.
 #test

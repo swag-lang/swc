@@ -1,6 +1,6 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
-//! Supported: Motion JPEG, MPEG-4 Part 2, uncompressed RGB555 16-bit or RGB 24-/32-bit video, integer PCM, and MPEG Layer III audio with complete frames in each AVI chunk. Reads classic idx1 and OpenDML frame indexes across RIFF AVIX continuations.
-//! Not supported: OpenDML field-level indexes and video codecs other than Motion JPEG, MPEG-4 Part 2, or uncompressed RGB.
+//! Supported: Motion JPEG, MPEG-4 Part 2, 16-bit RGB555 under BI_RGB, 16-bit RGB565 under BI_BITFIELDS, and 24-/32-bit RGB video. Reads integer PCM and MPEG Layer III audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML frame indexes across RIFF AVIX continuations.
+//! Not supported: RGB BI_BITFIELDS masks other than RGB565 or video codecs other than Motion JPEG, MPEG-4 Part 2, or uncompressed RGB.
 //! Role: This file owns RIFF chunks, stream indexes, frame/audio packet lookup, and top-level decode.
 //
 #global namespace Avi
@@ -55,10 +55,11 @@ const MotionJpegIds: [4] u32 = [
 
 // Codec identifiers whose frames are uncompressed bitmap rows.
 //
-// `BI_RGB` is the value the bitmap header itself defines, and is what ffmpeg writes; the three
-// tags are what other writers put there instead when they want the field to read as a name.
-private const UncompressedIds: [4] u32 = [
+// `BI_RGB` and `BI_BITFIELDS` are the bitmap header values; the three tags are spellings other
+// writers use when they want the field to read as a name.
+private const UncompressedIds: [5] u32 = [
     cast(u32, Bmp.BI_RGB),
+    cast(u32, Bmp.BI_BITFIELDS),
     fourCc('D'_u32, 'I'_u32, 'B'_u32, ' '_u32),
     fourCc('R'_u32, 'A'_u32, 'W'_u32, ' '_u32),
     fourCc('R'_u32, 'G'_u32, 'B'_u32, ' '_u32)]
@@ -234,6 +235,7 @@ private struct Layout
     main:              MainHeader             // Contents of the `avih` chunk.
     stream:            StreamHeader           // Stream header of the first video stream.
     format:            Bmp.Header             // Bitmap header describing the frames of that stream.
+    isRgb565:          bool                   // Whether its explicit masks describe RGB565 pixels.
     movieLists:        Array!{MovieList}      // Every `movi` list in file order.
     openDmlIndex:      Chunk                  // The video stream's `indx` chunk, if any.
     openDmlFrameCount: u32                    // Total video frames in the OpenDML header.
@@ -448,7 +450,28 @@ private impl Layout
                     fail UnsupportedFormatError{"AVI video stream is not described by a bitmap header"}
                 }
 
-                .format      = try source.readNative!{Bmp.Header}()
+                let format = try source.readNative!{Bmp.Header}()
+                if format.biCompression == Bmp.BI_BITFIELDS
+                {
+                    if format.biBitCount != 16 or
+                       format.biSize != cast(u32, #sizeof(Bmp.Header)) or
+                       chunk.size < #sizeof(Bmp.Header) + 12
+                    {
+                        fail UnsupportedFormatError{"AVI decoder only supports BI_BITFIELDS with a 40-byte 16-bit header and three trailing masks"}
+                    }
+
+                    let redMask   = try source.readLittleEndian!{u32}()
+                    let greenMask = try source.readLittleEndian!{u32}()
+                    let blueMask  = try source.readLittleEndian!{u32}()
+                    if redMask != 0xF800 or greenMask != 0x07E0 or blueMask != 0x001F
+                    {
+                        fail UnsupportedFormatError{"AVI decoder only supports BI_BITFIELDS masks 0xF800, 0x07E0, and 0x001F"}
+                    }
+
+                    .isRgb565 = true
+                }
+
+                .format      = format
                 .stream      = header
                 .streamIndex = index
                 .hasStream   = true
@@ -570,6 +593,7 @@ struct Decoder
         isJpeg:        bool                   // Whether frames are complete JPEG images.
         isCoded:       bool                   // Whether frames are planes of a coded picture stream.
         pictureOnly:   bool                   // Whether the reader opens without sound tracks.
+        isRgb565:      bool                   // Whether uncompressed rows use explicit RGB565 masks.
     }
 }
 
@@ -937,6 +961,7 @@ private impl Decoder
         .info.width     = width
         .info.height    = height
         .info.frameRate = try layout.frameRate()
+        .isRgb565       = layout.isRgb565
 
         let compression = layout.format.biCompression
         if Slice.contains(MotionJpegIds, compression)
@@ -961,7 +986,7 @@ private impl Decoder
         let bitCount = layout.format.biBitCount
         let isRgb555 = bitCount == 16 and compression == Bmp.BI_RGB
         .info.codecName = "Uncompressed RGB"
-        if bitCount != 24 and bitCount != 32 and not isRgb555
+        if bitCount != 24 and bitCount != 32 and not isRgb555 and not .isRgb565
         {
             fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support uncompressed AVI frames of % bits per pixel", bitCount))}
         }
@@ -1501,9 +1526,9 @@ private impl Decoder
     {
         switch .bytesPerPixel
         {
-        case 2: copyBitmapRows!{2}(pixels, target, .rowBytes, .isTopDown, firstRow, count)
-        case 3: copyBitmapRows!{3}(pixels, target, .rowBytes, .isTopDown, firstRow, count)
-        case 4: copyBitmapRows!{4}(pixels, target, .rowBytes, .isTopDown, firstRow, count)
+        case 2: copyBitmapRows!{2}(pixels, target, .rowBytes, .isTopDown, .isRgb565, firstRow, count)
+        case 3: copyBitmapRows!{3}(pixels, target, .rowBytes, .isTopDown, false, firstRow, count)
+        case 4: copyBitmapRows!{4}(pixels, target, .rowBytes, .isTopDown, false, firstRow, count)
         }
     }
 
@@ -1540,7 +1565,28 @@ private func storeRgb5558(target: [*] u8, pixels: Math.Simd.U16x8)
     storeLow8(target + 16, shuffle(rg, HighRg) | shuffle(b, HighB))
 }
 
-private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8, target: *Image, sourceStride: u64, topDown: bool, firstRow, rows: u64)
+#[Swag.Inline]
+private func storeRgb5658(target: [*] u8, pixels: Math.Simd.U16x8)
+{
+    using Math.Simd
+    const LowRg  = cast(U8x16, [0_u8, 8, 128, 1, 9, 128, 2, 10, 128, 3, 11, 128, 4, 12, 128, 5])
+    const LowB   = cast(U8x16, [128_u8, 128, 0, 128, 128, 1, 128, 128, 2, 128, 128, 3, 128, 128, 4, 128])
+    const HighRg = cast(U8x16, [13_u8, 128, 6, 14, 128, 7, 15, 128, 128, 128, 128, 128, 128, 128, 128, 128])
+    const HighB  = cast(U8x16, [128_u8, 5, 128, 128, 6, 128, 128, 7, 128, 128, 128, 128, 128, 128, 128, 128])
+    let red   = ((pixels >> 8) & 248) | ((pixels >> 13) & 7)
+    let green = ((pixels >> 3) & 252) | ((pixels >> 9) & 3)
+    let blue  = ((pixels << 3) & 248) | ((pixels >> 2) & 7)
+    let rg    = packUnsigned(cast #bit(S16x8, red), cast #bit(S16x8, green))
+    let b     = packUnsigned(cast #bit(S16x8, blue), cast #bit(S16x8, blue))
+    store(target, shuffle(rg, LowRg) | shuffle(b, LowB))
+    storeLow8(target + 16, shuffle(rg, HighRg) | shuffle(b, HighB))
+}
+
+private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8,
+                                              target: *Image,
+                                              sourceStride: u64,
+                                              topDown, isRgb565: bool,
+                                              firstRow, rows: u64)
 {
     let targetStride = cast(u64, target.rowStride)
     let output       = target.pixels.storage() + firstRow * targetStride
@@ -1554,13 +1600,27 @@ private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8, target: *Ima
 
         #static if PIXEL_BYTES == 2
         {
-            while count >= 8
+            if isRgb565
             {
-                let packed = Math.Simd.load(cast(const [*] u16, source))
-                storeRgb5558(destination, packed)
-                source      += 16
-                destination += 24
-                count       -= 8
+                while count >= 8
+                {
+                    let packed = Math.Simd.load(cast(const [*] u16, source))
+                    storeRgb5658(destination, packed)
+                    source      += 16
+                    destination += 24
+                    count       -= 8
+                }
+            }
+            else
+            {
+                while count >= 8
+                {
+                    let packed = Math.Simd.load(cast(const [*] u16, source))
+                    storeRgb5558(destination, packed)
+                    source      += 16
+                    destination += 24
+                    count       -= 8
+                }
             }
         }
         else
@@ -1594,12 +1654,24 @@ private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8, target: *Ima
             #static if PIXEL_BYTES == 2
             {
                 let pixel = cast(u32, source[0]) | (cast(u32, source[1]) << 8)
-                let blue  = pixel & 0x1F
-                let green = (pixel >> 5) & 0x1F
-                let red   = (pixel >> 10) & 0x1F
-                destination[0] = cast(u8, (red << 3) | (red >> 2))
-                destination[1] = cast(u8, (green << 3) | (green >> 2))
-                destination[2] = cast(u8, (blue << 3) | (blue >> 2))
+                if isRgb565
+                {
+                    let blue  = pixel & 0x1F
+                    let green = (pixel >> 5) & 0x3F
+                    let red   = (pixel >> 11) & 0x1F
+                    destination[0] = cast(u8, (red << 3) | (red >> 2))
+                    destination[1] = cast(u8, (green << 2) | (green >> 4))
+                    destination[2] = cast(u8, (blue << 3) | (blue >> 2))
+                }
+                else
+                {
+                    let blue  = pixel & 0x1F
+                    let green = (pixel >> 5) & 0x1F
+                    let red   = (pixel >> 10) & 0x1F
+                    destination[0] = cast(u8, (red << 3) | (red >> 2))
+                    destination[1] = cast(u8, (green << 3) | (green >> 2))
+                    destination[2] = cast(u8, (blue << 3) | (blue >> 2))
+                }
             }
             else
             {

@@ -30,3 +30,32 @@ using Core, Gui, Viewers
     Swag.require(image.pixelColor(4, 4).a == 0 and image.pixelColor(30, 4).argb == 0xFF2468AC)
     Swag.require(thumbnail.pixelColor(2, 2).a == 0 and thumbnail.pixelColor(15, 2).argb == 0xFF2468AC)
 }
+
+// Opening a large SVG limits its display texture while keeping the drawing's actual size.
+#test
+{
+    const Source = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5184 3456'><path d='M0 0H5184V3456H0Z' fill='#2468AC'/></svg>"
+    let fileName = Testing.tempFilePath("scope-svg-display-cache-", ".svg")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, Source)
+    let cachePath = expect ViewerDisplayCache.key(fileName, "image", ".svg", "display-1280×853", "svg-scanfill-v2")
+    defer discard catch File.delete(cachePath)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 420)
+    var index  = createViewerPluginRegistry()
+    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    window.resize(640, 420)
+    window.openFile(fileName, remember: false)
+    completeViewerWindowClassification(&host, window)
+
+    Swag.require(window.activeChoiceIndex < window.instances.count and window.choices[window.activeChoiceIndex].key == "image")
+    let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
+    completeViewerBackgroundLoad(&host, &view.load)
+    Swag.require(view.failureReason.isEmpty() and view.facts.vector)
+    let texture = view.imageView.presentationTexture()
+    Swag.require(texture.isValid() and texture.width == 1280 and texture.height == 853)
+    view.imageView.actualSize()
+    let content = view.imageView.contentRect()
+    Swag.require(content.width == 5184 and content.height == 3456)
+}

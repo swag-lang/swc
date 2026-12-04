@@ -10,7 +10,9 @@ SWC_BEGIN_NAMESPACE();
 // seed on each entry and a coherent write-back at each exclusive exit. Private
 // homes can cross conditional calls by restoring clobbered caches after them;
 // written homes retain their stores to keep memory coherent on all exits.
-// Aliases, liveness and stack changes bound these rewrites.
+// Aliases, liveness and stack changes bound these rewrites. A constant loaded
+// inside a loop moves to a register the loop leaves free, and a constant load
+// whose value a register still holds reads that register instead.
 class MicroPostRaLoopHoistPass final : public MicroPass
 {
 public:

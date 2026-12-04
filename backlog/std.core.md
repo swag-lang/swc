@@ -331,15 +331,16 @@ outcomes owned by `core` together.
   harness included) on the shortest `'g'` text of `Dtoa` (`1.3475146317234123e+09`) against
   26.2 ms (398) for libstdc++ `std::from_chars`, and 31.4 ms (393) against 28.9 ms (385) on the
   `std::to_chars` text (`1347514631.7234123`). The SWAR constants are still reloaded with
-  `movabs` inside the digit loops (compiler.optimization.140), and each loop entry executes
-  its alignment padding (compiler.optimization.147).
+  `movabs` inside the digit loops: every integer register is live across them, so none is
+  left to carry a constant. Each loop entry executes its alignment padding
+  (compiler.optimization.147).
 - Next: compare `eiselLemire64` and the result copies through hidden return pointers with
   fast_float instruction by instruction. A four-digit step after the eight-digit chunks, or
   converting the digits that end a run from one chunk by a trailing-zero count, saved
   instructions but no time: the next position then waits on the count.
 - Done when: the exponent-form benchmark is within 15% of `std::from_chars`, with the
   `text/parse.swg` rounding tests unchanged.
-- Related: compiler.optimization.140, compiler.optimization.147.
+- Related: compiler.optimization.147.
 
 ### std.core.059 — Improve bulk SHA-384/512 HMAC throughput
 

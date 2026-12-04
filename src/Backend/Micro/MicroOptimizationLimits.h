@@ -437,6 +437,12 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound raw-bit copy tracing for an invariant spill source.
         inline constexpr uint32_t K_MAX_SPILL_SOURCE_LOOKBACK = 16;
+
+        // [analysis-budget] Bound the loops whose constants move to a free register; each one recomputes liveness.
+        inline constexpr uint32_t K_MAX_CONSTANT_LOOPS = 16;
+
+        // [analysis-budget] Bound the repeated constants whose holding registers the forward analysis tracks.
+        inline constexpr uint32_t K_MAX_HELD_CONSTANTS = 16;
     }
 
     namespace PostRALoopRotate

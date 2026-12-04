@@ -769,29 +769,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   and unittest campaigns.
 - Related: compiler.codegen.003, compiler.optimization.111.
 
-### compiler.optimization.140 — Keep wide integer constants in a register across loops
-
-- Evidence: `imul reg, imm64` keeps its 64-bit immediate inline until legalization, which runs
-  after LICM and value numbering, so each reader gets its own ten-byte `movabs` inside the
-  loop. Core `Hash.murmur3` (MurmurHash64A) reloads `0xC6A4A7935BD1E995` three times per
-  eight-byte block with free registers; gcc and clang keep it in one register. Admitting
-  wide `LoadRegImm` values in LICM does nothing, because the loads do not exist yet there.
-- Measured: keeping a wide multiplier as a register load (no fold into `imul`, no copy or
-  constant forwarding back to an immediate, value numbering sharing the load) took murmur from
-  10.7 to 10.5 ms best of 15 and left the bulk hash case flat, inside noise. It needs the guard
-  in constant folding too, or that pass and value numbering re-enter the same state on core
-  `Crc64` (`--validate-micro` names the pair). The gap to gcc was elsewhere: gcc's interprocedural
-  constant propagation clones the hash for the bench's constant length 13 even when it is
-  `noinline`, so its tail is straight-line code with one `xor` into the hash; a `noipa` build
-  of the generic function runs as slowly as ours did. The bench's length reaches the call as
-  the constant 13; cloning the hash for it is compiler.optimization.112.
-- Next: materialize a wide immediate operand into a virtual register before LICM, where a
-  loop reads it, and keep constant folding from re-inlining it; then let value numbering share
-  one register per value, with a cap on distinct values held across a loop.
-- Done when: the murmur3 block loop loads its multiplier once outside the loop, without extra
-  spills in SHA-512 or other loops with many constants.
-- Related: compiler.codegen.007.
-
 ### compiler.optimization.142 — Weigh float store selects and trim the loop around them
 
 - Evidence: BranchSimplify turns a float triangle that rewrites the block's own stores into
@@ -847,7 +824,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   and left murmur flat (7.4 to 7.6 ms either way), so the compare chain stays below 32 cases.
 - Done when: every `BranchSimplify` rewrite applies to the other branches of a function with
   a table dispatch as it would without the table, with C++ tests on such a function.
-- Related: compiler.optimization.140.
 
 ### compiler.optimization.144 — Find what bounds the fully unrolled n-body step
 
@@ -919,7 +895,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   for a loop that runs few iterations or jump over the padding.
 - Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops,
   without a slowdown on the bench loops that alignment helps.
-- Related: compiler.optimization.140.
 
 ### compiler.optimization.148 — Copy a short runtime-sized block without a byte loop
 

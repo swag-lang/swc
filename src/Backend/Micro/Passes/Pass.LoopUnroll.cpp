@@ -1434,6 +1434,10 @@ namespace
     // when the written row starts inside the group window above the read row,
     // so a runtime check sends 0 < (C + dC) - (B + dB) < window to the
     // original loop, which also finishes the remainder.
+    //
+    // A group is two 256-bit registers: the x86-64-v3 baseline has them, and
+    // the loads, stores and loop overhead per element bound this loop, so
+    // twice the lanes per instruction halve its cost.
     bool vectorizeIndexedStream(MicroPassContext& context, const std::vector<MicroInstrRef>& order, const RelocationsBySlot& relocsBySlot, uint32_t header, uint32_t jump)
     {
         constexpr uint32_t length = 9;
@@ -1477,6 +1481,10 @@ namespace
             return false;
         const uint64_t elementSize = bits == MicroOpBits::B64 ? sizeof(double) : sizeof(float);
 
+        constexpr MicroOpBits vectorBits  = MicroOpBits::B256;
+        constexpr uint64_t    vectorBytes = 32;
+        constexpr uint64_t    groupBytes  = 2 * vectorBytes;
+
         const auto vectorOp = [&](MicroOp scalar) {
             const bool wide = bits == MicroOpBits::B64;
             switch (scalar)
@@ -1509,7 +1517,7 @@ namespace
         const auto unitAccess = [&](const MicroInstrOperand* access, uint8_t bitsIndex, uint8_t indexIndex) {
             return access[indexIndex].reg == counter && access[bitsIndex].opBits == bits && access[bitsIndex == 3 ? 4 : 3].opBits == MicroOpBits::B64 &&
                    access[5].valueU64 == elementSize && !access[6].hasWideImmediateValue() && X64Immediate::canEncodeSigned32(access[6].valueU64) &&
-                   X64Immediate::canEncodeSigned32(access[6].valueU64 + 2 * 16);
+                   X64Immediate::canEncodeSigned32(access[6].valueU64 + groupBytes);
         };
         if (!unitAccess(loadB, 3, 2) || !unitAccess(loadC, 3, 2) || !unitAccess(store, 4, 1))
             return false;
@@ -1576,7 +1584,6 @@ namespace
         const MicroReg dataC0    = MicroReg::virtualFloatReg(nextFloat++);
         const MicroReg dataC1    = MicroReg::virtualFloatReg(nextFloat);
 
-        constexpr uint64_t  groupBytes = 2 * 16;
         const uint64_t      lanes      = groupBytes / elementSize;
         const uint64_t      scalarId   = backEdge[2].valueU64;
         const uint64_t      mainId     = builder.createLabel().get();
@@ -1631,7 +1638,7 @@ namespace
             MicroInstrOperand args[4]                                   = {};
             args[opcode == MicroInstrOpcode::LoadVecRegMem ? 0 : 1].reg = reg;
             args[opcode == MicroInstrOpcode::LoadVecRegMem ? 1 : 0].reg = pointer;
-            args[2].opBits                                              = MicroOpBits::B128;
+            args[2].opBits                                              = vectorBits;
             args[3].valueU64                                            = offset;
             emit(opcode, args);
         };
@@ -1640,7 +1647,7 @@ namespace
             args[0].reg               = dst;
             args[1].reg               = lhs;
             args[2].reg               = rhs;
-            args[3].opBits            = MicroOpBits::B128;
+            args[3].opBits            = vectorBits;
             args[4].microOp           = operation;
             emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
         };
@@ -1674,9 +1681,9 @@ namespace
             MicroInstrOperand broadcast[4] = {};
             broadcast[0].reg               = splat;
             broadcast[1].reg               = scalar;
-            broadcast[2].opBits            = MicroOpBits::B128;
-            broadcast[3].valueU64          = bits == MicroOpBits::B64 ? 0x44 : 0x00;
-            emit(MicroInstrOpcode::VecShuffleRegRegImm, broadcast);
+            broadcast[2].opBits            = vectorBits;
+            broadcast[3].microOp           = bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32;
+            emit(MicroInstrOpcode::VecUnaryRegReg, broadcast);
         }
 
         {
@@ -1687,15 +1694,15 @@ namespace
         emitAddress(pointerB, accessB, 1, 2);
         emitAddress(pointerC, accessC, 1, 2);
         emitVector(MicroInstrOpcode::LoadVecRegMem, dataB0, pointerB, 0);
-        emitVector(MicroInstrOpcode::LoadVecRegMem, dataB1, pointerB, 16);
+        emitVector(MicroInstrOpcode::LoadVecRegMem, dataB1, pointerB, vectorBytes);
         emitVector(MicroInstrOpcode::LoadVecRegMem, dataC0, pointerC, 0);
-        emitVector(MicroInstrOpcode::LoadVecRegMem, dataC1, pointerC, 16);
+        emitVector(MicroInstrOpcode::LoadVecRegMem, dataC1, pointerC, vectorBytes);
         emitBinary(dataB0, splat, dataB0, firstOp);
         emitBinary(dataB1, splat, dataB1, firstOp);
         emitBinary(dataC0, dataC0, dataB0, secondOp);
         emitBinary(dataC1, dataC1, dataB1, secondOp);
         emitVector(MicroInstrOpcode::StoreVecMemReg, dataC0, pointerC, 0);
-        emitVector(MicroInstrOpcode::StoreVecMemReg, dataC1, pointerC, 16);
+        emitVector(MicroInstrOpcode::StoreVecMemReg, dataC1, pointerC, vectorBytes);
         emitBinaryImm(counter, MicroOp::Add, lanes);
         {
             MicroInstrOperand compare[3] = {};

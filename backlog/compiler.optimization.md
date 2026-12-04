@@ -684,10 +684,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   address calculations, as in WebP row prediction. More reduction forms need a general
   analysis. Loops that write memory also need alias proofs or runtime checks.
   The unit-stride float row update `c[j] = c[j] op (s op b[j])` (f32/f64; add, subtract,
-  multiply) vectorizes in two-register groups behind a runtime overlap check, keeping the
-  original loop for short rows, close overlaps and remainders: the 256x256 matmul row update
-  runs at 14.6 ms against 38.8 ms scalar (gcc-14 -O2 38.0, clang -O2 15.2). Other shapes that
-  write memory still need the general alias proofs or checks.
+  multiply) vectorizes in groups of two 256-bit registers (contracted to FMA) behind a
+  runtime overlap check, keeping the original loop for short rows, close overlaps and
+  remainders: the 256x256 matmul runs at 7.7 ms against 11.7 ms with 128-bit groups
+  (clang -O2 with AVX2 and FMA 9.4, gcc -O3 for the host CPU 11.1, clang -O2 13.2). Rows
+  shorter than one group (8 doubles, 16 floats) now stay scalar. Groups of four registers
+  measured 7.1 ms but raise that threshold to 16 doubles; a narrower second loop would let
+  both coexist. Other shapes that write memory still need the general alias proofs or checks.
 - Next: add loop vectorization that recognizes associative reductions, versions
   alias/alignment checks, and generates masked or peeled tails using the explicit SIMD
   operation set.

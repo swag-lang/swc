@@ -160,7 +160,9 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Evidence: native, JIT, foreign-return and callback dirty-AVX-state probes match
   clean-state results and performance after the boundary fix. The compiler cost of the
-  boundary handling remains unmeasured.
+  boundary handling remains unmeasured. Only the fused zero-store and carry-less helpers
+  end with `vzeroupper`; typed 256-bit values and the vectorized float row update
+  (compiler.optimization.138) return to their callers with dirty upper halves.
 - Next: check compile time and memory for the boundary analysis on an existing consumer
   with foreign calls. Inspect whether application callers reach those calls with dirty upper
   lanes when executing their ordinary input.

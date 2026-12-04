@@ -4601,11 +4601,11 @@ void X64Encoder::encodeOpTernaryRegRegMem(MicroReg regDst, MicroReg regLeft, Mic
 {
     SWC_ASSERT(regDst.isFloat() && regLeft.isFloat());
     SWC_ASSERT(memBase.isInt() || memBase.isInstructionPointer());
-    SWC_ASSERT(isVecMicroOp(op) ? opBits == MicroOpBits::B128 : opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
+    SWC_ASSERT(isVecMicroOp(op) ? opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256 : opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
     SWC_ASSERT(isFusedFloatMicroOp(op));
     SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(memOffset));
 
-    emitVex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(regDst), microRegToX64Reg(regLeft), microRegToX64Reg(memBase), fusedFloatElementBits(op, opBits) == MicroOpBits::B64);
+    emitVex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(regDst), microRegToX64Reg(regLeft), microRegToX64Reg(memBase), fusedFloatElementBits(op, opBits) == MicroOpBits::B64, false, opBits == MicroOpBits::B256);
     emitCpuOp(store_, fusedFloatOpcode(op));
     emitMemoryOperand(store_, memOffset, encodeReg(regDst), memBase);
 }
@@ -4657,8 +4657,8 @@ void X64Encoder::encodeOpTernaryRegRegReg(MicroReg reg0, MicroReg reg1, MicroReg
         // Scalar forms retain the destination's upper lanes; packed forms use all lanes.
         // The x86-64-v3 target includes FMA; W selects the element width.
         SWC_ASSERT(reg0.isFloat() && reg1.isFloat() && reg2.isFloat());
-        SWC_ASSERT(isVecMicroOp(op) ? opBits == MicroOpBits::B128 : opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
-        emitVex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(reg0), microRegToX64Reg(reg1), microRegToX64Reg(reg2), fusedFloatElementBits(op, opBits) == MicroOpBits::B64);
+        SWC_ASSERT(isVecMicroOp(op) ? opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256 : opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
+        emitVex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(reg0), microRegToX64Reg(reg1), microRegToX64Reg(reg2), fusedFloatElementBits(op, opBits) == MicroOpBits::B64, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, fusedOpcode);
         emitModRm(store_, reg0, reg2);
         return;

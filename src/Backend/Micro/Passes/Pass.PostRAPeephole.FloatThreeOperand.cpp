@@ -291,7 +291,16 @@ namespace PostRaPeephole
                 demand.read(ops[1].reg, source);
                 return;
             }
-            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[0].reg.isFloat() && ops[3].opBits == MicroOpBits::B128)
+            if (inst.op == MicroInstrOpcode::VecUnaryRegReg && ops[0].reg.isFloat() && ops[1].reg.isFloat() &&
+                (ops[3].microOp == MicroOp::VecBroadcast32 || ops[3].microOp == MicroOp::VecBroadcast64))
+            {
+                // A broadcast defines every lane of its destination from the low
+                // element of its source.
+                demand.clear(ops[0].reg);
+                demand.read(ops[1].reg, ops[3].microOp == MicroOp::VecBroadcast64 ? 3 : 1);
+                return;
+            }
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[0].reg.isFloat() && (ops[3].opBits == MicroOpBits::B128 || ops[3].opBits == MicroOpBits::B256))
             {
                 // A packed three-operand result defines the whole destination.
                 // Its inputs remain fully demanded, including when they alias it.
@@ -596,7 +605,7 @@ namespace PostRaPeephole
             else
                 return false;
             out.elementBits = out.bits;
-            if (out.bits == MicroOpBits::B128)
+            if (out.bits == MicroOpBits::B128 || out.bits == MicroOpBits::B256)
             {
                 if (out.memory || inst.op != MicroInstrOpcode::OpBinaryRegRegReg)
                     return false;
@@ -676,7 +685,7 @@ namespace PostRaPeephole
             else
                 return false;
 
-            if (multiply.bits == MicroOpBits::B128)
+            if (multiply.bits == MicroOpBits::B128 || multiply.bits == MicroOpBits::B256)
             {
                 // Contraction can change which NaN payload wins. Keep packed
                 // expressions with observable NaNs in their original form.

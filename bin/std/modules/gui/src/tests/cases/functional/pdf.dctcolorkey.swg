@@ -18,6 +18,30 @@ private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string,
     return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice()).toSlice())
 }
 
+private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask: string)->Document
+{
+    var raw: Array!{u8}
+    raw.reserve(samples.count * 2)
+    for sample in samples
+    {
+        raw.add(cast(u8, sample >> 8))
+        raw.add(cast(u8, sample))
+    }
+
+    var zlib: Compress.ZLib
+    let compressed = #move expect zlib.compress(raw.toSlice())
+    var objects: Array!{u8}
+    var dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceCMYK /BitsPerComponent 16 /Filter /FlateDecode /Decode [1 0 0 1 0.25 0.75 1 0]",
+                                     width, height)
+    if mask.count
+    {
+        dictionary += Format.toString(" /Mask [%]", mask)
+    }
+    addStreamObject(&objects, 5, dictionary.toString(), compressed.toSlice())
+    let content = cast(const [..] u8, "q 5 0 0 2 0 0 cm /Im0 Do Q")
+    return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice(), "[0 0 5 2]").toSlice())
+}
+
 // A grayscale JPEG key compares the original sample even when /Decode inverts it.
 #test
 {
@@ -161,6 +185,59 @@ private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string,
                 let alpha  = index == 0 and sample.r <= 118 and sample.g >= 70 ? 0_u8 : 255_u8
                 Swag.require(image.pixelColor(x, y) == Color.fromArgb(alpha, 255 - sample.r, sample.g, 255 - sample.b))
             }
+        }
+    }
+}
+
+// CMYK16 color keys are fused into conversion without changing raw-range alpha or Decode colors.
+#test
+{
+    const Samples: [40] u16 = [
+        1000, 3000, 5000, 7000,
+        2000, 4000, 6000, 8000,
+        1500, 3500, 5500, 8001,
+        1500, 2999, 5500, 7500,
+        1500, 3500, 5500, 7500,
+        65535, 0, 5000, 7000,
+        0, 65535, 0, 65535,
+        1999, 3999, 5999, 7999,
+        2001, 4000, 5000, 7000,
+        1000, 3000, 6000, 7000
+    ]
+    let ranges  = "1000 2000 3000 4000 5000 6000 7000 8000"
+    let keyed   = cmyk16ColorKeyPdf(5, 2, Samples, ranges)
+    let unkeyed = cmyk16ColorKeyPdf(5, 2, Samples, "")
+    let image   = unwrap onlyItem(keyed.pages[0], .Image).imageValue()
+    let base    = unwrap onlyItem(unkeyed.pages[0], .Image).imageValue()
+    for pixel in 10
+    {
+        var matches = true
+        for component in 4
+        {
+            let raw = Samples[pixel * 4 + component]
+            let low = cast(u16, 1000 + component * 2000)
+            let high = low + 1000
+            if raw < low or raw > high
+            {
+                matches = false
+            }
+        }
+
+        let x = cast(s32, pixel % 5)
+        let y = cast(s32, pixel / 5)
+        let actual = image.pixelColor(x, y)
+        let expected = base.pixelColor(x, y)
+        Swag.require(actual.r == expected.r and actual.g == expected.g and actual.b == expected.b)
+        Swag.require(actual.a == (matches ? 0_u8 : 255_u8))
+    }
+
+    let saved = #move expect Document.decode((expect keyed.encode()).toSlice())
+    let again = unwrap onlyItem(saved.pages[0], .Image).imageValue()
+    for y in 2
+    {
+        for x in 5
+        {
+            Swag.require(again.pixelColor(x, y) == image.pixelColor(x, y))
         }
     }
 }

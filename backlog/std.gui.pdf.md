@@ -923,6 +923,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   SIMD comparison against the native 16-bit color key takes the combined case from
   17.58 to 12.28 ms of load. At 1200 px it takes 17.60 ms end to end against
   PDFium at 36.80 ms. Eight paired bitmaps keep their checksums.
+- CMYK16 color-key coverage now checks inclusive bounds, single-channel misses, original samples
+  before a nontrivial `/Decode` array, and save/reopen pixels. A fused conversion-and-key pass
+  was measured on a generated 8-megapixel image: three interleaved one-core series measured
+  303.74 ms before and 303.54 ms after, with identical raster CRCs. The difference is within
+  run-to-run noise, so the extra pass was discarded.
 - Gray color keys compare packed native 1-, 2-, 4- and 16-bit samples. The one-bit
   key fixture loads in 20.23 instead of 63.24 ms of CPU time. A packed lookup
   also applies fractional Gray decode ranges through four bits. The two-bit

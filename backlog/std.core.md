@@ -338,6 +338,13 @@ outcomes owned by `core` together.
   fast_float instruction by instruction. A four-digit step after the eight-digit chunks, or
   converting the digits that end a run from one chunk by a trailing-zero count, saved
   instructions but no time: the next position then waits on the count.
+  Clinger's fast path now takes every mantissa up to 2^53 (it stopped at 2^52, sending a
+  quarter of the tokens to `eiselLemire64`) and every exponent from 0 to 22 whatever the
+  mantissa: the exponent form went from 31.7 to 28.9 ms against 28.4 ms (2 to 5% across
+  runs, 470 to 440 instructions a token), the `to_chars` form from 31.2 to 29.8 ms against
+  29.0 ms (3%), which meets the target below.
+  What remains is generated code (the reloaded SWAR constants and executed loop padding), so
+  retire this entry once the compiler entries own it.
 - Done when: the exponent-form benchmark is within 15% of `std::from_chars`, with the
   `text/parse.swg` rounding tests unchanged.
 - Related: compiler.optimization.147.

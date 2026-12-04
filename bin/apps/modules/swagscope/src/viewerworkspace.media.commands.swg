@@ -240,16 +240,19 @@ impl ViewerWindow
 {
     mtd addMediaCommands()
     {
-        let group = func()->string => appStrings().scene_Transport
-        .lens.addCommands(func()->string => appStrings().lens_View, [MediaCommands.Transport])
-        .lens.addCommands(group, [MediaCommands.Play, MediaCommands.Pause, MediaCommands.Stop])
-        .lens.addCommands(group, MediaCommands.PlayModes)
+        // The command menu offers the group transport under Playback; the links of the views
+        // stay in their sheet and in the lens.
+        let group    = func()->string => appStrings().scene_Transport
+        let playback = func()->string => appStrings().lens_Playback
+        .lens.addCommands(func()->string => appStrings().lens_View, [MediaCommands.Transport], inMenu: false)
+        .lens.addCommands(group, [MediaCommands.Play, MediaCommands.Pause, MediaCommands.Stop], menuFamily: playback, menuGroup: group)
+        .lens.addCommands(group, MediaCommands.PlayModes, menuFamily: playback, menuGroup: group)
         let title = func()->string => appStrings().scene_Linked
-        .lens.addCommands(title, [MediaCommands.Links])
-        .lens.addCommands(title, MediaCommands.Axes)
-        .lens.addCommands(title, MediaCommands.Times)
-        .lens.addCommands(title, MediaCommands.Ends)
-        .lens.addCommands(title, [MediaCommands.AlignHere, MediaCommands.AlignSound, MediaCommands.Solo])
+        .lens.addCommands(title, [MediaCommands.Links], inMenu: false)
+        .lens.addCommands(title, MediaCommands.Axes, inMenu: false)
+        .lens.addCommands(title, MediaCommands.Times, inMenu: false)
+        .lens.addCommands(title, MediaCommands.Ends, inMenu: false)
+        .lens.addCommands(title, [MediaCommands.AlignHere, MediaCommands.AlignSound, MediaCommands.Solo], inMenu: false)
     }
 
     mtd computeMediaCommand(evt: *CommandStateEvent)->bool

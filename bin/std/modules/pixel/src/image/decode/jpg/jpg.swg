@@ -252,6 +252,10 @@ internal struct Decoder
         simpleCmyk:      bool
         cmykMasks:       [4] u8
         cmykSamples:     [4][256] u8
+        hasCmykColorKey: bool
+        cmykColorKeyCanMatch: bool
+        cmykColorKeyMinimum: [4] u8
+        cmykColorKeyMaximum: [4] u8
         hasJfifMarker:   bool
         adobeTransform:  u8
 
@@ -346,7 +350,7 @@ impl Decoder
 
     mtd(Rgb: bool) decodePixels(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
     {
-        let stride      = cast(u64, .imageSizeX) * 3
+        let stride      = cast(u64, .imageSizeX) * (.hasCmykColorKey ? 4_u64 : 3_u64)
         let lines       = lineCount ? lineCount : .imageSizeY
         var destination = buf + cast(u64, .imageSizeY - 1 - firstLine) * stride
         if .compsInFrame == 1
@@ -458,15 +462,7 @@ public func decodeRgbInto(target: *Image, bytes: const [..] u8, expectedWidth: s
     target[] = #move result
 }
 
-// Decodes a four-component JPEG into a tightly packed [[Pixel.PixelFormat.BGR8]] image.
-//
-// The four ranges map encoded C, M, Y, and K sample values to ink amounts. Each range's
-// `x` is the amount at sample zero and `y` is the amount at sample 255. The amounts clamp
-// to 0–1 before multiplying the light left by the color ink and the black ink. An Adobe
-// YCCK transform is reversed before this mapping. Adobe ink inversion is left to the ranges.
-// The input is borrowed for the call. The decoder discards metadata and uses the default
-// [[Pixel.DecodeOptions]] limits. Invalid ranges, malformed data and non-CMYK frames fail.
-public func decodeCmyk(bytes: const [..] u8, ranges: [4] Math.Vector2)->Image fail
+private func decodeCmykImage(bytes: const [..] u8, ranges: [4] Math.Vector2, colorKey: [8] s64, hasColorKey: bool)->Image fail
 {
     let options = DecodeOptions{decodeMetadata: false}
     if bytes.count > options.maxInputBytes
@@ -483,6 +479,25 @@ public func decodeCmyk(bytes: const [..] u8, ranges: [4] Math.Vector2)->Image fa
 
     decoder.mapCmyk    = true
     decoder.simpleCmyk = true
+    if hasColorKey
+    {
+        decoder.hasCmykColorKey       = true
+        decoder.cmykColorKeyCanMatch = true
+        for component in 4
+        {
+            let low  = colorKey[component * 2]
+            let high = colorKey[component * 2 + 1]
+            if low > 255 or high < 0 or low > high
+            {
+                decoder.cmykColorKeyCanMatch = false
+                continue
+            }
+
+            decoder.cmykColorKeyMinimum[component] = cast(u8, Math.max(low, 0))
+            decoder.cmykColorKeyMaximum[component] = cast(u8, Math.min(high, 255))
+        }
+    }
+
     for range, component in ranges
     {
         if not range.isFinite()
@@ -514,11 +529,37 @@ public func decodeCmyk(bytes: const [..] u8, ranges: [4] Math.Vector2)->Image fa
         }
     }
 
-    try options.checkImage(decoder.imageSizeX, decoder.imageSizeY, .BGR8)
+    let format = decoder.hasCmykColorKey ? PixelFormat.BGRA8 : PixelFormat.BGR8
+    try options.checkImage(decoder.imageSizeX, decoder.imageSizeY, format)
     try decoder.start()
-    var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, .BGR8)
+    var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, format)
     try decoder.decodePixels!{false}(result.pixels.storage())
     return #move result
+}
+
+// Decodes a four-component JPEG into a tightly packed [[Pixel.PixelFormat.BGR8]] image.
+//
+// The four ranges map encoded C, M, Y, and K sample values to ink amounts. Each range's
+// `x` is the amount at sample zero and `y` is the amount at sample 255. The amounts clamp
+// to 0–1 before multiplying the light left by the color ink and the black ink. An Adobe
+// YCCK transform is reversed before this mapping. Adobe ink inversion is left to the ranges.
+// The input is borrowed for the call. The decoder discards metadata and uses the default
+// [[Pixel.DecodeOptions]] limits. Invalid ranges, malformed data and non-CMYK frames fail.
+public func decodeCmyk(bytes: const [..] u8, ranges: [4] Math.Vector2)->Image fail
+{
+    return try decodeCmykImage(bytes, ranges, [0, 0, 0, 0, 0, 0, 0, 0], false)
+}
+
+// Decodes a four-component JPEG and sets alpha to zero for samples inside the color key.
+//
+// `colorKey` contains four inclusive minimum/maximum pairs in C, M, Y, and K order. Values
+// outside the byte range are clipped; a pair with no possible byte match makes every pixel
+// opaque. Adobe YCCK samples are reversed before the key is compared. The key is applied before
+// `ranges` map the ink channels. The result is a tightly packed BGRA8 image. The input is
+// borrowed, metadata is discarded, and the default [[Pixel.DecodeOptions]] limits apply.
+public func decodeCmykKeyed(bytes: const [..] u8, ranges: [4] Math.Vector2, colorKey: [8] s64)->Image fail
+{
+    return try decodeCmykImage(bytes, ranges, colorKey, true)
 }
 
 // JNG declares the geometry, color components, and scan type outside the JPEG payload.

@@ -93,6 +93,41 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     host.pump()
 }
 
+// The Commands glyph opens the families of the lens under it, File open beside the root,
+// over a document that stays undimmed.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, width: 900, height: 565)
+    defer host.shutdown()
+    workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
+    openViews(&host, workspace)
+    host.finishAnimations()
+
+    var captured: bool
+    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    {
+        if captured[] or not host.capturedPopupMenu()
+        {
+            return
+        }
+
+        captured[] = true
+        Swag.require(host.openPopupSubMenu(appStrings().lens_File))
+        host.finishAnimations()
+        var image = host.render(&host.surfaceWnd)
+        assertScopeImageGolden(&image, "menus.commands.file.encre")
+        Swag.require(host.dismissPopupMenu())
+    }
+
+    let button = workspace.primary.commandsCaptionButton
+    button.sigPressed.call(cast(*Button, button))
+    host.app.sigFrame.clear()
+    Swag.require(captured)
+    host.pump()
+}
+
 // Exercise the shipped opener and modal path, keeping the surrounding view in the image.
 internal func assertScopeAnchoredMenuWith(host: *Testing.HeadlessHost, window: *ViewerWindow, golden: string, open: func||())
 {

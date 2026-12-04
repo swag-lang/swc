@@ -2954,9 +2954,25 @@ private impl Writer
         .append(" >>\n")
         .endObject()
 
-        // A shorter lazy search reduces save time for long operator streams.
-        const ContentCompressionLevel = cast(Compress.Deflate.CompressionLevel, 5)
-        let level      = content.count >= 16 * 1024 ? ContentCompressionLevel : Compress.Deflate.CompressionLevel.Default
+        // Dense vector pages have little repeated structure after path serialization. A shorter
+        // match search helps their large streams; mixed pages keep the more compact level 4.
+        var vectorOnly = page.items.count != 0
+        for item in page.items where item.kind != .Path or item.hasAxialShading
+        {
+            vectorOnly = false
+            break
+        }
+
+        var level = Compress.Deflate.CompressionLevel.Default
+        if content.count >= 512 * 1024
+        {
+            level = cast(Compress.Deflate.CompressionLevel, vectorOnly ? 3 : 4)
+        }
+        else if content.count >= 16 * 1024
+        {
+            level = cast(Compress.Deflate.CompressionLevel, 5)
+        }
+
         let compressed = #move try .zlib.compress(cast(const [..] u8, content), level)
         .streamObject(objects.content, compressed.toSlice(), "/Filter /FlateDecode")
 

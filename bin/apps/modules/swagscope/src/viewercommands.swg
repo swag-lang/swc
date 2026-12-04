@@ -7,6 +7,7 @@ using Core, Gui
 namespace ViewerCommands
 {
     const Lens              = "scope.lens"
+    const About             = "scope.about"
     const Information       = "scope.information"
     const Open              = "scope.open"
     const Explore           = "scope.explore"
@@ -162,37 +163,63 @@ impl ViewerWindow
             .addSource(.Line, func|window = me|(results) { window.describeFileLines(results) })
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Open, func()->string => appStrings().search_Open)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Explore, func()->string => appStrings().search_Browse)
-            .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.Close, ViewerCommands.ReturnToExplorer, ViewerCommands.Reload, ViewerCommands.Print,
-                                                                    ViewerCommands.PreviousFile, ViewerCommands.NextFile, ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
-                                                                    ViewerCommands.Locate, ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget,
-                                                                    ViewerCommands.SameKind, ViewerCommands.ClearHistory])
-            .addCommands(func()->string => appStrings().lens_Folder, [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.Refresh,
-                                                                      ViewerCommands.ClearCaches,
-                                                                      ViewerCommands.EditLocation, ViewerCommands.ChooseFolder, ViewerCommands.CopyLocation,
-                                                                      ViewerCommands.OpenSystemFolder, ViewerCommands.RevealArchive,
-                                                                      ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
-                                                                      ViewerCommands.SortModified, ViewerCommands.SortAscending, ViewerCommands.SortDescending,
-                                                                      ViewerCommands.FilterAll, ViewerCommands.FilterVideos, ViewerCommands.FilterImages,
-                                                                      ViewerCommands.FilterAudio, ViewerCommands.FilterDocuments, ViewerCommands.FilterSubtitles,
-                                                                      ViewerCommands.FilterArchives, ViewerCommands.FilterFolders, ViewerCommands.OnlineMovies,
-                                                                      ViewerCommands.OnlineMusic, ViewerCommands.ChooseMusic, ViewerCommands.OpenChosen,
-                                                                      ViewerCommands.ExtractAll, ViewerCommands.ExtractChosen,
-                                                                      ViewerCommands.AlbumPlay, ViewerCommands.AlbumShuffle])
-            .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Modes)
-            .addCommand(func()->string => appStrings().lens_View, ViewerCommands.ThumbnailCaptions)
-            .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Boards)
-            .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops)
-            .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork)
-            .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext, ViewerCommands.FindPrevious, ViewerCommands.SearchMode,
-                                                                    ViewerCommands.FilterMode, ViewerCommands.MatchCase, ViewerCommands.WholeWord, ViewerCommands.RegularExpression])
+            .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.Close, ViewerCommands.ReturnToExplorer, ViewerCommands.Reload, ViewerCommands.Print])
+            .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.PreviousFile, ViewerCommands.NextFile], menuSection: 1)
+            .addCommands(func()->string => appStrings().lens_File,
+                         [ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
+                          ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget],
+                         menuGroup: func()->string => appStrings().menu_ThisFile)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.SameKind, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ClearHistory, menuSection: 2)
+            .addCommands(func()->string => appStrings().lens_Folder, [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.Refresh])
+            .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.ClearCaches, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Folder,
+                         [ViewerCommands.EditLocation, ViewerCommands.ChooseFolder, ViewerCommands.CopyLocation,
+                          ViewerCommands.OpenSystemFolder, ViewerCommands.RevealArchive],
+                         menuSection: 1)
+
+            // The explorer's own sort, kind and view menus, and the actions of what it holds,
+            // stay direct controls and lens rows.
+            .addCommands(func()->string => appStrings().lens_Folder,
+                         [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
+                          ViewerCommands.SortModified, ViewerCommands.SortAscending, ViewerCommands.SortDescending,
+                          ViewerCommands.FilterAll, ViewerCommands.FilterVideos, ViewerCommands.FilterImages,
+                          ViewerCommands.FilterAudio, ViewerCommands.FilterDocuments, ViewerCommands.FilterSubtitles,
+                          ViewerCommands.FilterArchives, ViewerCommands.FilterFolders, ViewerCommands.OnlineMovies,
+                          ViewerCommands.OnlineMusic, ViewerCommands.ChooseMusic, ViewerCommands.OpenChosen,
+                          ViewerCommands.ExtractAll, ViewerCommands.ExtractChosen,
+                          ViewerCommands.AlbumPlay, ViewerCommands.AlbumShuffle],
+                         inMenu: false)
+            .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Modes, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_View, ViewerCommands.ThumbnailCaptions, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Boards, inMenu: false)
+            .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext, ViewerCommands.FindPrevious])
+            .addCommands(func()->string => appStrings().lens_Find,
+                         [ViewerCommands.SearchMode, ViewerCommands.FilterMode, ViewerCommands.MatchCase,
+                          ViewerCommands.WholeWord, ViewerCommands.RegularExpression],
+                         inMenu: false)
             .addCommand(func()->string => appStrings().lens_View, ViewerCommands.FullScreen, func()->string => appStrings().search_FullScreen)
-            .addCommands(func()->string => appStrings().lens_View,
-                         [ViewerCommands.Information, ViewerCommands.Outline, ViewerCommands.SidePanel, ViewerCommands.GeneralOptions])
+            .addCommands(func()->string => appStrings().lens_View, [ViewerCommands.Information, ViewerCommands.Outline, ViewerCommands.SidePanel])
+            .addCommand(func()->string => appStrings().lens_View, ViewerCommands.GeneralOptions, menuFamily: func()->string => Gui.strings().lens_Application)
             .addCommands(func()->string => appStrings().lens_Playback,
                          [ViewerCommands.PlayOnce, ViewerCommands.PlayRepeat, ViewerCommands.PlayFolder, ViewerCommands.PlayShuffle])
+
+            // The Commands glyph opens these families from its root, in this order.
+            .addMenuFamily(func()->string => appStrings().lens_File)
+            .addMenuFamily(func()->string => appStrings().scene_SceneList)
+            .addMenuFamily(func()->string => appStrings().lens_View)
+            .addMenuFamily(func()->string => appStrings().lens_Find)
+            .addMenuFamily(func()->string => appStrings().lens_Folder)
+            .addMenuFamily(func()->string => appStrings().lens_Playback)
+            .addMenuFamily(func()->string => Gui.strings().lens_Application)
         }
 
+        // The appearance owner answers Theme, Language and About in the lens; the command menu
+        // offers Theme and Language as submenus, then About.
         .appearanceButton.addToLens(.lens)
+        .lens.addCommand(func()->string => Gui.strings().lens_Application, ViewerCommands.About, menuSection: 2, inLens: false)
         if .workspace
         {
             .addSceneCommands()
@@ -811,7 +838,7 @@ impl ViewerWindow
     {
         switch id
         {
-        case ViewerCommands.Open, ViewerCommands.Explore, ViewerCommands.Lens,
+        case ViewerCommands.Open, ViewerCommands.Explore, ViewerCommands.Lens, ViewerCommands.About,
              ViewerCommands.FullScreen, ViewerCommands.Dismiss, ViewerCommands.GeneralOptions,
              ViewerCommands.ClearHistory, ViewerCommands.OnlineMovies, ViewerCommands.OnlineMusic:
             return false
@@ -883,6 +910,10 @@ impl ViewerWindow
         case ViewerCommands.GeneralOptions:
             name = texts.ui_GeneralOptions
             icon = .commandGlyph(.Settings)
+
+        case ViewerCommands.About:
+            name = Gui.strings().appearance_About
+            icon = .commandGlyph(.About)
 
         case ViewerCommands.Open:
             name = texts.cmd_Open
@@ -1402,6 +1433,9 @@ impl ViewerWindow
 
         case ViewerCommands.GeneralOptions:
             .showGeneralOptions()
+
+        case ViewerCommands.About:
+            .showAbout()
 
         case ViewerCommands.Open:
             .chooseFile()

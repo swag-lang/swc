@@ -175,7 +175,9 @@ func viewCloseHint(name, action, shortcut: string)->String
 // reports — reads from the left, after the name and the cross of a grid cell; what the viewer
 // adds of its own, a zoom or a reading time, packs against the right edge. The viewer
 // contributions are measured first, because they say exactly what they need, and the details
-// take what remains before they end in an ellipsis.
+// take what remains before they end in an ellipsis. A reading a group lets yield to the details
+// stands only while they keep their whole width beside it; it is the one part of a contribution
+// that gives way before the details are cut.
 struct ViewerReadingLine
 {
     using wnd: Wnd
@@ -236,7 +238,43 @@ impl ViewerReadingLine
     mtd hasContent()->bool => not .details.name.isEmpty() or not .contributions().isEmpty()
 
     // Packs the viewer contributions against the right edge and gives the details the rest.
+    //
+    // The line is laid out with every reading that yields standing first. When the details then
+    // lose part of their words, it is laid out again with those readings left out. What stands
+    // depends on the width of the line and the details alone, never on what a reading says.
     mtd computeLayout()
+    {
+        let viewers  = .contributions()
+        var yielding = false
+        for one in viewers
+        {
+            if one is ViewerInfoGroup as group
+            {
+                group.setYielded(false)
+                yielding = yielding or group.yieldingWidth() > 0
+            }
+        }
+
+        .placeContributions()
+        if not yielding or .details.position.width >= Math.ceil(.details.itf.measureContent({}).x)
+        {
+            return
+        }
+
+        for one in viewers
+        {
+            if one is ViewerInfoGroup as group
+            {
+                group.setYielded(true)
+            }
+        }
+
+        .placeContributions()
+    }
+
+    // Lays the contributions out from the right edge, each at the width it measures, and the
+    // name and the details in what remains.
+    mtd placeContributions()
     {
         let client  = .clientRect()
         let viewers = .contributions()
@@ -252,8 +290,13 @@ impl ViewerReadingLine
         {
             // The room a viewer reserved is its preferred size, never the width the last pass gave
             // it: reading the current width back would let the group only ever shrink.
-            let one    = viewers[i]
-            let limit  = one.preferredSize.x > 0 ? one.preferredSize.x : one.position.width
+            let one   = viewers[i]
+            var limit = one.preferredSize.x > 0 ? one.preferredSize.x : one.position.width
+            if one is ViewerInfoGroup as group
+            {
+                limit = group.widthLimit()
+            }
+
             let wanted = Math.min(Math.ceil(one.itf.measureContent(Math.Point{limit, client.height}).x), limit)
             let room   = right - client.x - reserved
             let width  = named and wanted > room ? 0.0 : Math.max(Math.min(wanted, room), 0)

@@ -1020,7 +1020,7 @@ namespace
     // analysis can name further functions, so the caller walks the call graph again after it.
     Result materializeLazyBodies(NativeBackendBuilder& builder, const std::span<SymbolFunction* const> functions, bool& outMaterialized)
     {
-        outMaterialized = Sema::scheduleLazyBodies(builder.ctx(), std::span<const SymbolFunction* const>(functions.data(), functions.size()), 2);
+        outMaterialized = Sema::scheduleLazyBodies(builder.ctx(), std::span<const SymbolFunction* const>(functions.data(), functions.size()));
         if (!outMaterialized)
             return Result::Continue;
 

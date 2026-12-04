@@ -2,14 +2,22 @@ using Swag, Core
 
 const OVERSAMPLE = 4_u32
 
+struct RasterCell
+{
+    area:  f64
+    cover: f64
+}
+
 struct Edge
 {
-    x0:   f64
-    y0:   f64
-    x1:   f64
-    y1:   f64
-    minY: f64
-    maxY: f64
+    x0:       f64
+    y0:       f64
+    x1:       f64
+    y1:       f64
+    minY:     f64
+    maxY:     f64
+    firstRow: s32
+    lastRow:  s32
 }
 
 func quadraticFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y: f64, tolerance: f64)->bool
@@ -27,12 +35,14 @@ func addEdge(edges: *Array!{Edge}, x0, y0, x1, y1: f64)
     }
 
     var edge: Edge
-    edge.x0   = x0
-    edge.y0   = y0
-    edge.x1   = x1
-    edge.y1   = y1
-    edge.minY = Math.min(y0, y1)
-    edge.maxY = Math.max(y0, y1)
+    edge.x0       = x0
+    edge.y0       = y0
+    edge.x1       = x1
+    edge.y1       = y1
+    edge.minY     = Math.min(y0, y1)
+    edge.maxY     = Math.max(y0, y1)
+    edge.firstRow = 0
+    edge.lastRow  = 0
     edges.add(edge)
 }
 
@@ -166,7 +176,7 @@ func buildEdges(outline: const *Outline)->Array!{Edge}
 // The piece runs from (xa, ya) to (xb, yb) in pixel space with ya < yb; 's' is the
 // winding sign (+1 for an upward edge, -1 for a downward one). Final per-pixel
 // coverage is reconstructed as: running_cover + cover[x] - area[x].
-func accumulateSpan(area, cover: [*] f64, width: s32, xa, ya, xb, yb, s: f64)
+func accumulateSpan(cells: [*] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
 {
     let dyTotal = yb - ya
     if dyTotal <= 0.0
@@ -199,8 +209,8 @@ func accumulateSpan(area, cover: [*] f64, width: s32, xa, ya, xb, yb, s: f64)
             xf = 1.0
         }
 
-        cover[cx] += s * dyTotal
-        area[cx]  += s * dyTotal * xf
+        cells[cx].cover += s * dyTotal
+        cells[cx].area  += s * dyTotal * xf
         return
     }
 
@@ -255,8 +265,8 @@ func accumulateSpan(area, cover: [*] f64, width: s32, xa, ya, xb, yb, s: f64)
             xf = 1.0
         }
 
-        cover[cx] += s * dh
-        area[cx]  += s * dh * xf
+        cells[cx].cover += s * dh
+        cells[cx].area  += s * dh * xf
     }
 }
 
@@ -307,10 +317,8 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     var dst = bitmapBuffer
 
     // Per-row signed-area accumulation buffers (analytic anti-aliasing).
-    faceData.rasterArea.resize(cast(u64, width))
-    faceData.rasterCover.resize(cast(u64, width))
-    let areaBuffer  = faceData.rasterArea.storage()
-    let coverBuffer = faceData.rasterCover.storage()
+    faceData.rasterCells.resize(cast(u64, width))
+    let cellBuffer = faceData.rasterCells.storage()
 
     let leftF = cast(f64, left)
     let topF  = cast(f64, top)
@@ -333,6 +341,8 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
         let firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
         let lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
+        faceData.rasterEdges[edgeIndex].firstRow = firstRow
+        faceData.rasterEdges[edgeIndex].lastRow  = lastRow
         for py in firstRow until lastRow
         {
             rowOffsets[py + 1] += 1
@@ -355,9 +365,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             continue
         }
 
-        let firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
-        let lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
-        for py in firstRow until lastRow
+        for py in edge.firstRow until edge.lastRow
         {
             rowEdgeIndices[rowCursors[py]] = edgeIndex
             rowCursors[py] += 1
@@ -366,8 +374,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
     for py in rows
     {
-        Memory.clear(areaBuffer, faceData.rasterArea.count * #sizeof(f64))
-        Memory.clear(coverBuffer, faceData.rasterCover.count * #sizeof(f64))
+        Memory.clear(cellBuffer, faceData.rasterCells.count * #sizeof(RasterCell))
 
         for spanIndex in rowOffsets[py] until rowOffsets[py + 1]
         {
@@ -380,14 +387,14 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             let xAtLo  = edge.x0 + (edge.x1 - edge.x0) * (elo - edge.y0) * inv
             let xAtHi  = edge.x0 + (edge.x1 - edge.x0) * (ehi - edge.y0) * inv
             let s      = edge.y1 > edge.y0 ? 1.0 : -1.0
-            accumulateSpan(areaBuffer, coverBuffer, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
+            accumulateSpan(cellBuffer, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
         }
 
         var running: f64 = 0.0
         for px in width
         {
-            let val = running + coverBuffer[px] - areaBuffer[px]
-            running += coverBuffer[px]
+            let val = running + cellBuffer[px].cover - cellBuffer[px].area
+            running += cellBuffer[px].cover
 
             var c = Math.abs(val)
             if c > 1.0

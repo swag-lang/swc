@@ -435,10 +435,15 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     let bytes  = expect source.encodeToBytes("out.tga")
     Swag.require(Image.canLoad("in.tga"))
     Swag.require(Image.canSave("out.tga"))
-    for name in ["in.ICB", "in.vda", "in.vst"]
+    for extension in ["icb", "vda", "vst"]
     {
-        Swag.require(Image.canLoad(name))
-        let image = expect Image.decode(name, bytes.toSlice())
+        let name       = Format.toString("in.%", extension).toString()
+        let outputName = Format.toString("out.%", extension).toString()
+        Swag.require(Image.canLoad(name) and Image.canSave(outputName))
+        let aliasBytes = expect source.encodeToBytes(outputName)
+        Swag.require(aliasBytes.count == bytes.count)
+        Swag.require(Memory.compare(aliasBytes.storage(), bytes.storage(), bytes.count) == 0)
+        let image = expect Image.decode(name, aliasBytes.toSlice())
         Swag.require(image.width == 1 and image.height == 1)
         Swag.require(image.pixelColor(0, 0) == source.pixelColor(0, 0))
     }

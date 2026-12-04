@@ -89,29 +89,38 @@ private func startTextArithmetic(bytes: const [..] u8)->Mq.Decoder fail
 }
 
 // Decodes a self-contained arithmetic JBIG2 dictionary of directly coded symbols.
-// The segment body includes the flags, template-zero adaptive coordinates, counts and MQ data.
+//
+// The segment body includes the flags, standard template 0 or 2 adaptive coordinates, counts and MQ data.
 // The result owns the exported symbols in stream order.
 // The caller supplies its remaining decoded pixel budget, which decreases only on success.
 public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->Array!{SymbolBitmap} fail
 {
-    if segment.count < 20
+    if segment.count < 2
     {
         fail InvalidFormatError{"JBIG2 symbol dictionary header is truncated"}
     }
 
+    const Template2 = 0x0800_u16
     var input = ByteStream.openRead(segment)
     let flags = try input.readBigEndian!{u16}()
-    if flags
+    if flags != 0 and flags != Template2
     {
-        fail UnsupportedFormatError{"JBIG2 symbol dictionary needs direct arithmetic coding with template zero"}
+        fail UnsupportedFormatError{"JBIG2 symbol dictionary needs direct arithmetic coding with template 0 or 2"}
     }
 
-    if not Slice.equals(segment[2 until 10], StandardAdaptive[0])
+    let template      = flags == Template2 ? 2 : 0
+    let adaptiveCount = template == 0 ? 8_u64 : 2_u64
+    if segment.count < 2 + adaptiveCount + 8
+    {
+        fail InvalidFormatError{"JBIG2 symbol dictionary header is truncated"}
+    }
+
+    if not Slice.equals(segment[2 until 2 + adaptiveCount], StandardAdaptive[template][until adaptiveCount])
     {
         fail UnsupportedFormatError{"JBIG2 symbol dictionary uses nonstandard adaptive pixels"}
     }
 
-    input.advance(8)
+    input.advance(adaptiveCount)
     let exports = try input.readBigEndian!{u32}()
     let count   = try input.readBigEndian!{u32}()
     if exports > count or count > MaxSymbols
@@ -123,7 +132,7 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
     var bitmaps: Array!{SymbolBitmap}
     bitmaps.reserve(count)
     var bitmapContexts: Array!{Mq.Context}
-    bitmapContexts.resize(65_536)
+    bitmapContexts.resize(template == 0 ? 65_536 : 1_024)
     var heights, widths, exportRuns: [512] Mq.Context
     let available = Math.min(pixelBudget[], DecodeOptions{}.maxPixels)
     var remaining = available
@@ -162,7 +171,14 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
             let bitmap = bitmaps.emplaceInitAddress()
             bitmap.width   = cast(u32, width)
             bitmap.height  = cast(u32, height)
-            bitmap.samples = #move decodeStandardBitmap!{0}(&coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)
+            if template == 0
+            {
+                bitmap.samples = #move decodeStandardBitmap!{0}(&coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)
+            }
+            else
+            {
+                bitmap.samples = #move decodeStandardBitmap!{2}(&coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)
+            }
         }
 
         if first == bitmaps.count
@@ -248,8 +264,10 @@ private func stampSymbol(target: [*] u8, stride: u64, width, height: u32, symbol
     }
 }
 
-// Decodes an arithmetic JBIG2 text region with direct, horizontal, top-left symbols.
+// Decodes an arithmetic JBIG2 text region with direct, horizontal symbols.
+//
 // The segment body begins with the text-region flags and the instance count.
+// A symbol can use its top-left or bottom-left corner as its reference point.
 // The result owns packed one-bit rows in top-down order, most significant bit first.
 // The caller supplies a decoded pixel budget for symbol placements. Failures leave it intact.
 public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u32, symbols: const [..] SymbolBitmap, pixelBudget: *u64)->Array!{u8} fail
@@ -264,10 +282,12 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
     var input = ByteStream.openRead(segment)
     let flags = try input.readBigEndian!{u16}()
     let count = try input.readBigEndian!{u32}()
-    if (flags & 0x0073) != 0x0010
+    if flags & 0x0063
     {
-        fail UnsupportedFormatError{"JBIG2 text region needs direct arithmetic symbols with top-left reference"}
+        fail UnsupportedFormatError{"JBIG2 text region needs direct horizontal arithmetic symbols with a left reference corner"}
     }
+
+    let bottomLeft = (flags & 0x0010) == 0
 
     if count > MaxInstances or symbols.count > MaxSymbols or (count and not symbols.count)
     {
@@ -341,7 +361,9 @@ public func decodeArithmeticTextRegion(segment: const [..] u8, width, height: u3
             }
 
             remaining -= area
-            stampSymbol(result.storage(), stride, width, height, symbol, x, strip * stripSize + row, op)
+            let anchorY = strip * stripSize + row
+            let top     = bottomLeft ? anchorY - cast(s64, symbol.height) + 1 : anchorY
+            stampSymbol(result.storage(), stride, width, height, symbol, x, top, op)
             instances += 1
             let delta = readInteger(&coder, &columns)
             if delta == OutOfBand

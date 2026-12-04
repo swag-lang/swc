@@ -813,6 +813,17 @@ impl Decoder
                     channels[2] = ~packUnsigned(luma + bias.bc, luma + bias.bc)
                 }
 
+                var colorKeyOutside = splat(0_u8)
+                if .hasCmykColorKey and .cmykColorKeyCanMatch
+                {
+                    for component in 4
+                    {
+                        let lower = splat(.cmykColorKeyMinimum[component])
+                        let upper = splat(.cmykColorKeyMaximum[component])
+                        colorKeyOutside |= subSaturating(lower, channels[component]) | subSaturating(channels[component], upper)
+                    }
+                }
+
                 const First = Rgb ? 0 : 2
                 const Last  = 2 - First
                 if .mapCmyk
@@ -839,8 +850,26 @@ impl Decoder
                     }
 
                     let black = channels[3]
-                    let end   = multiplyLight(channels[Last], black)
-                    storeTriplets(destination, packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[1], black)), packUnsigned(end, end))
+                    if .hasCmykColorKey
+                    {
+                    let first = packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[First], black))
+                        let green = packUnsigned(multiplyLight(channels[1], black), multiplyLight(channels[1], black))
+                    let last  = packUnsigned(multiplyLight(channels[Last], black), multiplyLight(channels[Last], black))
+                    const FirstOffset = Rgb ? 2_u64 : 0_u64
+                    const LastOffset  = 2 - FirstOffset
+                        for lane in 8
+                        {
+                        destination[lane * 4 + FirstOffset] = first[lane]
+                        destination[lane * 4 + 1]           = green[lane]
+                        destination[lane * 4 + LastOffset]  = last[lane]
+                            destination[lane * 4 + 3] = .cmykColorKeyCanMatch and colorKeyOutside[lane] == 0 ? 0 : 255
+                        }
+                    }
+                    else
+                    {
+                        let end = multiplyLight(channels[Last], black)
+                        storeTriplets(destination, packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[1], black)), packUnsigned(end, end))
+                    }
                 }
                 else
                 {
@@ -851,7 +880,7 @@ impl Decoder
                     storeTriplets(destination, joinLow8(first, green), end)
                 }
 
-                destination += 24
+                destination += .hasCmykColorKey ? 32 : 24
             }
 
             mcu += layout.mcuBytes

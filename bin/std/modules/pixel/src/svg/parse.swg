@@ -384,6 +384,8 @@ private struct SvgTextRun
     fontSize:      f32
     letterSpacing: f32
     wordSpacing:   f32
+    textLength:    f32
+    stretchGlyphs: bool
     rotation:      f32     // Direction the baseline runs in, from the element transform.
     color:         Color
     opacity:       f32 = 1
@@ -644,6 +646,8 @@ private enum AttributeKind
     MarkerUnits
     Transform
     Style
+    TextLength
+    LengthAdjust
 }
 
 #assert(AttributeKind.count <= 64)
@@ -745,6 +749,8 @@ private func attributeKind(name: string)->AttributeKind
     case "markerUnits":         return .MarkerUnits
     case "transform":           return .Transform
     case "style":               return .Style
+    case "textLength":          return .TextLength
+    case "lengthAdjust":        return .LengthAdjust
     default:                    return .Unknown
     }
 }
@@ -4498,6 +4504,20 @@ private impl Parser
         run.forceItalic   = state.forceItalic
     }
 
+    mtd setTextLength(run: *SvgTextRun, state: const *GroupState, geo: *AttributeMap)
+    {
+        if let authored = geo.tryFind(.TextLength)
+        {
+            let length = parseImageLength(authored.value) * state.transform.axisScale().x
+            if length > 0 and Math.isFinite(length)
+            {
+                let adjust        = geo.tryFind(.LengthAdjust)
+                run.textLength    = length
+                run.stretchGlyphs = adjust and Latin1.trim(adjust.value) == "spacingAndGlyphs"
+            }
+        }
+    }
+
     // Normalizes a text run across XML nodes, interpreting references only in ordinary text.
     mtd readTextContent(state: const *GroupState)->{text: String, hasContent: bool} fail
     {
@@ -4636,9 +4656,20 @@ private impl Parser
                 }
             }
 
-            try .addTextRun(#move childText.text, &childState, &childGeo, &block, first)
+            if not childText.text.isEmpty()
+            {
+                try .addTextRun(#move childText.text, &childState, &childGeo, &block, first)
+                .setTextLength(block.runs.backPtr(), &childState, &childGeo)
+            }
+
             .skipUntil('>')
             .pos += 1
+        }
+
+        // An ancestor's requested length covers all its runs as a unit.
+        if block.runs.count == 1 and not block.runs[0].textLength
+        {
+            .setTextLength(block.runs.backPtr(), &state, geo)
         }
 
         if block.runs.count and not state.inDefs
@@ -6405,7 +6436,8 @@ impl Drawing
     // The result owns its shapes and decoded images. Text supports one-level `tspan`
     // runs with `x`, `y`, `dx`, `dy`, size, family class, anchor, weight, style, letter
     // and word spacing, solid fill, and opacity, and runs along the direction its element
-    // is turned by. Raster images honor `preserveAspectRatio`, with centered `meet`
+    // is turned by. A positive absolute `textLength` uses either `lengthAdjust` mode
+    // when the element's text forms one run. Raster images honor `preserveAspectRatio`, with centered `meet`
     // as the default. Patterns repeat vector shape tiles in user or object-bounding-box units. Filters support either a
     // Gaussian blur followed by offsets, or a standalone `feDropShadow`.
     //
@@ -6971,7 +7003,7 @@ impl Drawing
             // Repeated labels can be measured without shaping their glyphs again. The cache
             // lives for this paint and only keeps runs which use one font for every glyph.
             let authored      = run.text.toString()
-            let canCache      = clipRuns and scratch.remainingLookups and authored.count <= 96
+            let canCache      = clipRuns and not run.textLength and scratch.remainingLookups and authored.count <= 96
             let letterSpacing = cast #bit(u32, run.letterSpacing)
             let wordSpacing   = cast #bit(u32, run.wordSpacing)
             let cached        = canCache ? scratch.measurements.tryFind(authored) : null
@@ -7011,6 +7043,30 @@ impl Drawing
                 }
             }
 
+            var horizontalScale = 1.0_f32
+            if run.textLength
+            {
+                if run.stretchGlyphs and metrics.width > 0
+                {
+                    let scale = run.textLength / metrics.width
+                    if scale > 0 and Math.isFinite(scale)
+                    {
+                        horizontalScale = scale
+                        metrics.width   = run.textLength
+                    }
+                }
+                else if not run.stretchGlyphs and scratch.shaped.glyphs.count > 1
+                {
+                    let gaps    = cast(f32, scratch.shaped.glyphs.count - 1)
+                    let spacing = run.letterSpacing + (run.textLength - metrics.width) / gaps
+                    if Math.isFinite(spacing)
+                    {
+                        Painter.shapeRunInto(&scratch.shaped, authored, font, letterSpacing: spacing, wordSpacing: run.wordSpacing)
+                        metrics.width = run.textLength
+                    }
+                }
+            }
+
             var offset = advance
             if run.anchor == .Middle
             {
@@ -7028,6 +7084,14 @@ impl Drawing
             let below   = Math.max(font.descent, metrics.descent)
             let rotated = Math.abs(run.rotation) > 0.0001
             var runBox  = Rectangle{origin.x + offset, origin.y - above, metrics.width, above + below}
+            if run.textLength and scratch.shaped.hasInk
+            {
+                let ink    = scratch.shaped.inkBounds
+                let fitted = Rectangle{origin.x + offset + ink.x * horizontalScale,
+                                       origin.y + ink.y, ink.width * horizontalScale, ink.height}
+                runBox.expandToInclude(fitted)
+            }
+
             runBox.inflate(run.fontSize * 0.5)
             var rotation: Transform2
             if rotated
@@ -7057,12 +7121,23 @@ impl Drawing
                 }
             }
 
-            if rotated
+            let transformed = rotated or horizontalScale != 1
+            if transformed
             {
-                // Rotate around the baseline after measuring the upright text run.
+                // Stretch the upright glyphs along the baseline before turning the run.
+                var placement = rotation
+                if horizontalScale != 1
+                {
+                    placement = Transform2.createScale(horizontalScale, 1, origin.x + offset, origin.y)
+                    if rotated
+                    {
+                        placement.multiply(rotation)
+                    }
+                }
+
                 painter.pushState()
-                rotation.multiply(painter.transform())
-                painter.setTransform(rotation)
+                placement.multiply(painter.transform())
+                painter.setTransform(placement)
             }
 
             let color = run.color.withAlphaF32(run.opacity)
@@ -7072,7 +7147,7 @@ impl Drawing
             }
 
             painter.drawShapedRun(origin.x + offset, origin.y - font.ascent, &scratch.shaped, font, Brush.createSolid(color))
-            if rotated
+            if transformed
             {
                 painter.popState()
             }

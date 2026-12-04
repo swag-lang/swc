@@ -2109,8 +2109,7 @@ namespace
     }
 }
 
-std::atomic<int> g_dbgLazy[8];
-bool Sema::scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions, int dbgSource)
+bool Sema::scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
 {
     CompilerInstance&           compiler = ctx.compiler();
     JobManager&                 jobMgr   = ctx.global().jobMgr();
@@ -2138,7 +2137,6 @@ bool Sema::scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* 
 
         auto* job = compiler.makeJob<SemaJob>(ctx, *payloadContext, mutableFunction);
         jobMgr.enqueue(*job, JobPriority::Normal, compiler.jobClientId());
-        g_dbgLazy[dbgSource]++;
         any = true;
     }
 
@@ -2261,9 +2259,8 @@ void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
     {
         std::vector<const SymbolFunction*> callees;
         ctx.compiler().appendEscapeSummaryCallees(callees);
-        if (scheduleLazyBodies(ctx, callees, 1))
+        if (scheduleLazyBodies(ctx, callees))
         {
-            g_dbgLazy[6]++;
             waitDone(ctx, clientId);
             return;
         }
@@ -2272,9 +2269,6 @@ void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
     // Every sema job of this wave is done: the per-function borrow summaries are final,
     // so the call sites that snapshotted their argument borrows can be judged now.
     SemaEscape::reportDeferredChecks(ctx);
-    if (std::getenv("SWC_LAZY_STATS"))
-        std::fprintf(stderr, "LAZYSTATS deferred=%d escape=%d builder=%d callsite=%d jitprep=%dms waves=%d\n", g_dbgLazy[3].load(), g_dbgLazy[1].load(), g_dbgLazy[2].load(), g_dbgLazy[4].load(), g_dbgLazy[5].load() / 1000, g_dbgLazy[6].load());
-
     if (!Stats::hasError() && ctx.cmdLine().command != CommandKind::Test)
     {
         for (SourceFile* f : ctx.compiler().files())

@@ -10041,6 +10041,46 @@ SWC_TEST_BEGIN(PostRAPeephole_BranchedConditionBecomesConstantOnlyWhenOneEdgeIsD
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_MaterializedConditionPreservesCompareRelocation)
+{
+    MicroBuilder       builder(ctx);
+    const MicroReg      base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg  value = MicroReg::intReg(8);
+    const MicroLabelRef taken = builder.createLabel();
+    const MicroLabelRef done  = builder.createLabel();
+    builder.emitCmpMemImm(MicroReg::instructionPointer(), 0, ApInt(0, 32), MicroOpBits::B32);
+    const auto compareRef = builder.instructions().lastInstructionRef();
+    builder.addRelocation({
+        .kind           = MicroRelocation::Kind::GlobalInitAddress,
+        .form           = MicroRelocation::Form::Relative32,
+        .instructionRef = compareRef,
+        .targetAddress  = 0x1000,
+    });
+    builder.emitSetCondReg(value, MicroCond::Equal);
+    const auto setRef = builder.instructions().lastInstructionRef();
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, taken);
+    builder.emitLoadRegImm(value, ApInt(0x99, 64), MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 8, value, MicroOpBits::B8);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+    builder.placeLabel(taken);
+    builder.emitLoadMemReg(base, 16, value, MicroOpBits::B8);
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+    SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+    const MicroInstr* compare      = builder.instructions().ptr(compareRef);
+    const MicroInstr* materialized = builder.instructions().ptr(setRef);
+    if (!compare || compare->op != MicroInstrOpcode::CmpMemImm ||
+        !compare->ops(builder.operands())[0].reg.isInstructionPointer() ||
+        !materialized || materialized->op != MicroInstrOpcode::LoadRegImm ||
+        materialized->ops(builder.operands())[2].valueU64 != 1 ||
+        builder.codeRelocations().size() != 1 || builder.codeRelocations()[0].instructionRef != compareRef)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A return keeps every bit of the return register and of the registers the
 // caller preserves, so a narrow copy into one of them stays a merge.
 SWC_TEST_BEGIN(PostRAPeephole_NarrowCopyKeepsRegistersLiveAcrossReturn)

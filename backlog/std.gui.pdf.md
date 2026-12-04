@@ -409,7 +409,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Those dictionaries can come from a bounded `/JBIG2Globals` stream. The ISO 32000-1
   example with ASCIIHex globals matches all 3,432 PDFium pixels. Two shared-dictionary
   controls using direct and Flate global streams also match.
-- Next: add Huffman coding, refinements, halftones, and other text placements.
+- Direct arithmetic template 2 dictionaries and bottom-left text placement now decode the
+  public PDF.js `jbig2_symbol_offset.pdf` image. All 1,848 native samples match PDFium,
+  including the final partial byte of every packed row. The focused test rejects eight
+  unsupported dictionary or placement flag variants and keeps the remaining pixel budget intact.
+- Next: add Huffman coding, refinements, halftones, template 1 and 3 dictionaries, and
+  right-corner or transposed text placement.
 - Done when: those procedures and regions with multiple dictionaries match independent
   samples in public PDFs.
 - Related: std.gui.pdf.002, std.gui.pdf.015
@@ -608,6 +613,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
   forms page. All 76 rewritten corpus documents preserve their decompressed operators.
   The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
+  Streams with at least 512 KiB of generated operators use level 3 on path-only pages
+  and level 4 on mixed pages. Across 15 Release saves on five path-heavy public PDFs,
+  level 3 reduces median encode CPU by 14–23 percent against level 4: operators 26.510
+  to 21.995 ms, polygons 46.537 to 40.112 ms, map 29.606 to 22.933 ms, hairlines
+  32.217 to 27.580 ms, and graphics states 38.832 to 30.096 ms. Files grow 2.35–7.68
+  percent. The decompressed operators match and PDFium renders all five outputs
+  pixel-identically at scale 0.2. Mixed `pdfbox-survey.pdf` keeps level 4 and its
+  output size (126,868 bytes) is unchanged.
 - The writer emits single-digit font resource names directly. Save CPU falls from 23.29
   to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
   All eight timed documents retain their complete PDF bytes.
@@ -705,6 +718,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The 700-placement transparency control takes 1.43 instead of 32.67 ms to save
   and falls from 318,577 to 20,894 bytes. Its six Flate streams and the PDFium
   source raster at three scales match. Graphical soft masks keep their rendered coverage.
+- Three batches of two saves on CPU 2 compare Swag `Document.encode()` with PDFium
+  `FPDF_SaveAsCopy` on pinned public PDFs after the December 4 master sync. On `pdfbox-jpeg.pdf`, Swag takes 0.030 ms and
+  writes 41,127 bytes; PDFium takes 0.075 ms and writes 41,187 bytes. Both outputs reopen
+  with one page. On `perf_paths_operators.pdf`, PDFium writes 243,034 bytes, the input
+  size, in 0.070 ms; Swag rebuilds the model into 349,966 bytes in 21.995 ms, and both
+  outputs reopen with one page. This measures the respective API paths, not equal amounts
+  of work: PDFium copies existing source objects while Swag decodes and rewrites them.
+  The Python `FPDF_FILEWRITE` callback to a byte array versus a `memfd` shifts measured CPU by
+  0.015 ms on `pdfbox-jpeg.pdf` (0.091 vs 0.106 ms) and 0.008 ms on the operator fixture
+  (0.065 vs 0.073 ms), a material share of small-PDF save time.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -857,6 +880,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   ranges and exact alpha values.
   On a generated 2048-by-1024 Flate image, one-core Release page-load CPU falls from 35.91 to
   4.53 ms over six repeats. The before and after Swag render CRC-32 values match.
+- JPEG DeviceCMYK `/Mask` keys compare the four decoded ink samples before PDF `/Decode` ranges,
+  including Adobe YCCK. The 11-by-13 subsampled CMYK fixture checks exact per-channel hits,
+  one-channel misses and matching BGRA colors; YCCK checks full-range and impossible keys.
+  The YCCK BGRA writer advances 32 bytes per eight-pixel group and matches the unkeyed colors.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
@@ -952,6 +979,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The CPU painter blends the union of stroke bodies, caps and joins once per
   path, moving the curve fixture's mean RGB closer to PDFium. The geometry walk
   still creates every dash outline and the rasterizer samples four subrows.
+- The CPU scanline path sorts rows with up to four stroke intervals using fixed comparison
+  networks, and caches each edge's reciprocal vertical span to replace per-subrow divisions.
+  Five batches of three interleaved one-core runs on `perf_paths_curves.pdf` render at 2400 px
+  in 708.35 ms versus 723.07 ms before; PDFium takes 535.22 ms. At 1200 px the totals are
+  334.91 versus 333.99 ms, with PDFium at 248.63 ms. Swag raster CRC-32 values remain identical
+  at both sizes.
+- The public `jbig2_symbol_offset.pdf` now loads and renders with dimensions and sampled ink
+  presence matching PDFium at 1200 px (0.743 versus 0.860 ms total). Its 132-by-14 decoded
+  source image matches every PDFium sample; the final rendered bitmap CRCs differ.
 - Indexed image decoding
   brings the 1200 px indexed stress page from 389 to 55 ms. Palette conversion
   now happens once per entry. The page loads in 20 ms, down from 356 ms.

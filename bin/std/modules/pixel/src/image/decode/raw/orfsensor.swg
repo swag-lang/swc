@@ -184,6 +184,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     let count = cast(u64, width) * height
     result.samples.reserve(count)
     result.samples.count = count
+    let target = result.samples.storage()
     var table: [4096] u16
     table[0] = 0x0C0C
     var entry = 0_u32
@@ -200,6 +201,8 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     var bits = OlympusBitReader{bytes: source, bit: 56}
     for row in height
     {
+        let rowLine = target + cast(u64, row) * width
+        let northLine = row >= 2 ? rowLine - cast(u64, 2) * width : target
         var carry0: [2] u32
         var carry1: [2] s32
         var carry2: [2] u32
@@ -234,17 +237,17 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
             }
             else if row < 2
             {
-                predictor = result.samples[(row * width) + col - 2]
+                predictor = rowLine[col - 2]
             }
             else if col < 2
             {
-                predictor = result.samples[((row - 2) * width) + col]
+                predictor = northLine[col]
             }
             else
             {
-                let west = cast(s32, result.samples[row * width + col - 2])
-                let north = cast(s32, result.samples[(row - 2) * width + col])
-                let northwest = cast(s32, result.samples[(row - 2) * width + col - 2])
+                let west = cast(s32, rowLine[col - 2])
+                let north = cast(s32, northLine[col])
+                let northwest = cast(s32, northLine[col - 2])
                 if (west < northwest and northwest < north) or (north < northwest and northwest < west)
                 {
                     predictor = Math.abs(west - northwest) > 32 or Math.abs(north - northwest) > 32 ? west + north - northwest : (west + north) >> 1
@@ -261,7 +264,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
                 fail InvalidFormatError{"Olympus sensor predictor exceeds twelve-bit range"}
             }
 
-            result.samples[row * width + col] = cast(u16, sample)
+            rowLine[col] = cast(u16, sample)
         }
     }
 

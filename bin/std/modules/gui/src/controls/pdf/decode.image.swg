@@ -2602,7 +2602,7 @@ private func applyJpegDecode(parser: *PdfParser, decodeId: u32, raw: const [..] 
 
 private struct JpegColorKey
 {
-    bounds: [6] s64
+    bounds: [8] s64
     exact:  bool
 }
 
@@ -4338,6 +4338,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             {
             case "DeviceGray": keyComponents = 1
             case "DeviceRGB" where supportedRgbDecode: keyComponents = 3
+            case "DeviceCMYK" where parameters == InvalidNode: keyComponents = 4
             }
         }
 
@@ -4351,7 +4352,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         let decodeId       = parser.dict(nodeId, "Decode")
         if colorName == "DeviceCMYK" and
            parameters == InvalidNode and
-           (deviceOnly or maskId != InvalidNode)
+           (deviceOnly or maskId != InvalidNode or hasKey)
         {
             var ranges: [4] Vector2 = [{0, 1}, {0, 1}, {0, 1}, {0, 1}]
             if decodeId != InvalidNode and
@@ -4392,6 +4393,13 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                         canReuseDecode = false
                     }
                 }
+            }
+
+            if hasKey and keyComponents == 4
+            {
+                let colorKey = try readJpegColorKey(parser, explicitMask, keyComponents)
+                var keyed    = try Jpg.decodeCmykKeyed(raw, ranges, colorKey.bounds)
+                return cacheDecodedImage(parser, nodeId, resourcesId, false, #move keyed)
             }
 
             decoded = #move try Jpg.decodeCmyk(raw, ranges)

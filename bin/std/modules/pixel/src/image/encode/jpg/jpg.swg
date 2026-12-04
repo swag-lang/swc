@@ -413,12 +413,9 @@ impl Encoder
                 return
             }
 
-            #static if not HalfHeight
+            if cast(u32, .imageX) * .imageY >= 8_388_608 and .tryEncodeSubsampledFragments!{HalfHeight}()
             {
-                if cast(u32, .imageX) * .imageY >= 8_388_608 and .tryEncode422Fragments()
-                {
-                    return
-                }
+                return
             }
         }
 

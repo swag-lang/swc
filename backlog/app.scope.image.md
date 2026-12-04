@@ -269,7 +269,10 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 
 - Evidence: the pointer over a picture reads its pixel (counted in the stored picture through
   zoom, pan, rotation and mirror, `ImageView.pixelAt`) and its straight 8-bit color and opacity
-  into the information band. The color of the pixel read last can be copied as `#RRGGBB`, or
+  into a slot of its own before the zoom on the reading line. The slot is reserved at the width
+  of the widest reading for the picture, so nothing else on the line moves as the pointer comes
+  and goes; it gives way, rather than cut the summary, where the line is too narrow for both
+  (`Viewer.Host.createYieldingReading`), and embedded previews leave it out. The color of the pixel read last can be copied as `#RRGGBB`, or
   `#RRGGBBAA` when it is not opaque, from the lens, which names it and where it is, or with
   Ctrl+Shift+C. Stored channel depth, premultiplied versus straight values, palette index,
   physical resolution, keyboard stepping between pixels, a copy of the whole reading, and distance

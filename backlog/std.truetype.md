@@ -197,6 +197,20 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   7.1% at 64 px and 8.8% at 128 px; 122 of 159 bitmap cases improved. At 20 px the median regressed
   1.4%, so small glyphs remain an optimization target. Outline-only timings were within measurement
   noise.
+- Evidence: interleaving each scanline's area and cover accumulators into one `RasterCell` buffer
+  replaces two row clears with one and keeps the values consumed together in one allocation. A
+  repeated Release A/B on `48dbcde3` with the same 53 fixtures and 318 cases (7 paired batches,
+  11 samples each) kept every Swag fingerprint identical. Bitmap median time improved 1.3% overall
+  (111/159 cases faster), including 1.2% at 20 px, 1.3% at 64 px, and 1.4% at 128 px. CJK
+  common, CJK extension, and kana/hangul bitmap medians improved 1.3%, 0.5%, and 1.9%. Outline-only
+  timing shifted by -0.4% median and is not affected by the buffer; treat that as measurement noise.
+- Evidence: storing each non-horizontal edge's clipped first and last row during the bucket-count
+  pass avoids repeating two floor/ceil conversions and clamps during the scatter pass. The
+  repeated Release A/B on the same fixtures (7 paired batches, 11 samples each) kept all 318
+  fingerprints identical. Relative to the interleaved-cell baseline, bitmap median time improved
+  1.0% overall (99/159 cases faster), with gains of 1.8%, 0.8%, and 1.4% at 20, 64, and 128 px.
+  CJK common, CJK extension, and kana/hangul bitmap medians improved 1.3%, 0.6%, and 0.5%.
+  Outline-only timing shifted by -0.3% median and is unrelated to the cached rows.
 - Evidence: against FreeType 2.14.3 with hinting disabled, Swag was faster in 124 of 159 bitmap
   cases in the first compiler build. Repeating with the merged Release compiler gave 119 of 159
   wins (median time ratio 0.75). Outline point totals matched in all 159 cases; raw outline CRCs

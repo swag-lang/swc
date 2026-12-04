@@ -524,11 +524,36 @@ func orientedExifFixture(orientation: u32)->Image
     }
 }
 
+// Where the line of readings has no room for the summary whole beside the pointer's slot, the
+// slot gives way rather than cut the summary, and the pointer still moves nothing on the line.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.png"), false, 400, 600)
+    let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
+    let center = view.imageView.surfaceRect().center()
+    Swag.require(view.imageView.pixelAt(view.imageView.surfaceToLocal(center)).inside)
+
+    host.moveMouse(Math.Point{2, 2})
+    let readings = window.readingLine
+    let details  = readings.details.surfaceRect()
+    let zoom     = view.zoomLabel.surfaceRect()
+    Swag.require(view.probeLabel.preferredSize.x > 0 and not view.probeLabel.isLocallyVisible())
+    Swag.require(details.width >= Math.ceil(readings.details.itf.measureContent({}).x) or
+                 details.width + view.probeLabel.preferredSize.x > readings.clientRect().width)
+
+    host.moveMouse(center)
+    host.finishAnimations()
+    Swag.require(not view.probeLabel.isLocallyVisible())
+    Swag.require(readings.details.surfaceRect() == details and view.zoomLabel.surfaceRect() == zoom)
+}
+
 // Times the image sheet was described while the pointer probed the picture.
 var g_ImageDescriptions: u32
 
-// The pointer over a picture reads the pixel it stands on, and its color, after the summary;
-// leaving the picture gives the summary back.
+// The pointer over a picture reads the pixel it stands on, and its color, in a slot of its own
+// beside the zoom. The slot is reserved while the picture is shown, so nothing else on the line
+// of readings moves as the pointer comes and goes: only the reading appears and fades.
 #test
 {
     var host: Testing.HeadlessHost
@@ -538,16 +563,36 @@ var g_ImageDescriptions: u32
     let pixel  = view.imageView.pixelAt(view.imageView.surfaceToLocal(center))
     Swag.require(pixel.inside)
 
-    host.moveMouse(center)
-    let details = String.from(window.instances[window.activeChoiceIndex].details)
-    let color   = unwrap view.imageView.picture()
-    let stored  = color.pixelColor(pixel.x, pixel.y)
-    Swag.require(Utf8.startsWith(details.toSlice(), view.details.toString()), details)
-    Swag.require(Utf8.contains(details.toSlice(), Format.toString(Picture.texts().ui_ProbePixel, pixel.x, pixel.y).toString()), details)
-    Swag.require(Utf8.contains(details.toSlice(), Format.toString("#%{X02}%{X02}%{X02}", stored.r, stored.g, stored.b).toString()), details)
-
     host.moveMouse(Math.Point{2, 2})
-    Swag.require(window.instances[window.activeChoiceIndex].details == view.details)
+    host.finishAnimations()
+    let readings = window.readingLine
+    let slot     = view.probeLabel
+    let line     = String.from(readings.details.text())
+    let details  = readings.details.surfaceRect()
+    let info     = view.info.surfaceRect()
+    let zoom     = view.zoomLabel.surfaceRect()
+    let reserved = slot.surfaceRect()
+    Swag.require(slot.isVisible() and slot.text().count == 0 and reserved.width > 0)
+    Swag.require(reserved.right() <= zoom.x and details.right() <= info.x)
+
+    host.moveMouse(center)
+    host.finishAnimations()
+    let probe  = String.from(slot.text())
+    let color  = unwrap view.imageView.picture()
+    let stored = color.pixelColor(pixel.x, pixel.y)
+    Swag.require(Utf8.startsWith(probe.toSlice(), Format.toString(Picture.texts().ui_ProbePixel, pixel.x, pixel.y).toString()), probe)
+    Swag.require(Utf8.contains(probe.toSlice(), Format.toString("#%{X02}%{X02}%{X02}", stored.r, stored.g, stored.b).toString()), probe)
+    Swag.require(slot.presentationOpacity == 1 and Math.ceil(slot.itf.measureContent({}).x) <= reserved.width)
+    Swag.require(readings.details.text() == line and window.instances[window.activeChoiceIndex].details == view.details)
+    Swag.require(readings.details.surfaceRect() == details and view.info.surfaceRect() == info)
+    Swag.require(view.zoomLabel.surfaceRect() == zoom and slot.surfaceRect() == reserved)
+
+    // Leaving the picture fades the reading out of the slot, which keeps its place.
+    host.moveMouse(Math.Point{2, 2})
+    host.finishAnimations()
+    Swag.require(slot.text().count == 0 and slot.presentationOpacity == 0)
+    Swag.require(readings.details.surfaceRect() == details and view.info.surfaceRect() == info)
+    Swag.require(view.zoomLabel.surfaceRect() == zoom and slot.surfaceRect() == reserved)
 
     // The pixel read last stays offered in the lens, its color copied as a code.
     var code = Format.toString("#%{X02}%{X02}%{X02}", stored.r, stored.g, stored.b)
@@ -574,8 +619,8 @@ var g_ImageDescriptions: u32
         Swag.require(Clipboard.getString() == code, Clipboard.getString())
     }
 
-    // The pointer moving beside the picture tells the host nothing new, so the open sheet stays
-    // as it was described.
+    // The pointer over the picture or beside it tells the host nothing new, so the open sheet
+    // stays as it was described.
     window.toggleInformation()
     Swag.require(window.infoSheet.isLocallyVisible())
     g_ImageDescriptions = 0
@@ -586,12 +631,9 @@ var g_ImageDescriptions: u32
     Swag.require(not view.imageView.pixelAt(view.imageView.surfaceToLocal(first)).inside)
     Swag.require(not view.imageView.pixelAt(view.imageView.surfaceToLocal(second)).inside)
     host.moveMouse(corner.center())
-    let probed = g_ImageDescriptions
     host.moveMouse(first)
-    Swag.require(g_ImageDescriptions > probed)
-    let left = g_ImageDescriptions
     host.moveMouse(second)
-    Swag.require(g_ImageDescriptions == left, Format.toString("%", g_ImageDescriptions))
+    Swag.require(g_ImageDescriptions == 0, Format.toString("%", g_ImageDescriptions))
 }
 
 // The information sheet says how much of a picture its alpha hides: wholly transparent pixels,

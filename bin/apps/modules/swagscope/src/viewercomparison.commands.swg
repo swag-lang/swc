@@ -27,10 +27,12 @@ impl ViewerWindow
     mtd addComparisonCommands()
     {
         let group = func()->string => appStrings().scene_Compare
-        .lens.addCommands(group, ComparisonCommands.Text)
-        .lens.addCommand(group, ComparisonCommands.Swap)
-        .lens.addCommands(group, ComparisonCommands.PictureModes)
-        .lens.addCommands(group, ComparisonCommands.Zooms)
+
+        // The settings of an open comparison stay beside it and in the lens.
+        .lens.addCommands(group, ComparisonCommands.Text, inMenu: false)
+        .lens.addCommand(group, ComparisonCommands.Swap, inMenu: false)
+        .lens.addCommands(group, ComparisonCommands.PictureModes, inMenu: false)
+        .lens.addCommands(group, ComparisonCommands.Zooms, inMenu: false)
         .registerKeyShortcut(.None, .F7, ComparisonCommands.Next)
         .registerKeyShortcut(.Shift, .F7, ComparisonCommands.Previous)
     }

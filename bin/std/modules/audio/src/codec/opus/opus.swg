@@ -170,6 +170,7 @@ private struct Decoder
 
     channels:       u32
     gainQ8:         s32
+    declipMem:      [2] f32
     silk:           SilkDecoder
     celt:           CeltDecoder
     prevMode:       u32
@@ -197,6 +198,7 @@ private impl Decoder
         .prevMode       = 0
         .prevRedundancy = false
         .granuleKnown   = false
+        .declipMem      = [0.0_f32, 0.0_f32]
         .packet.clear()
     }
 
@@ -506,16 +508,139 @@ private impl Decoder
 
         if .gainQ8
         {
-            let gain = cast(f32, Math.exp(0.6931471805599453 * 6.48814081e-4 * cast(f64, .gainQ8)))
+            let gainLog2 = cast(f32, 6.48814081e-4_f32 * cast(f32, .gainQ8))
+            let integer = cast(s32, Math.floor(cast(f64, gainLog2)))
+            let fraction = gainLog2 - cast(f32, integer)
+            var gain = 0.99992522_f32 + fraction * (0.69583354_f32 + fraction * (0.22606716_f32 + 0.078024523_f32 * fraction))
+            gain *= cast(f32, Math.pow(2.0_f64, cast(f64, integer)))
             for i in frameSize * CC
             {
                 pcm[i] *= gain
             }
+            .softClip(frameSize)
+            .writePcm16Even(base, frameSize * CC)
+            .prevMode       = mode
+            .prevRedundancy = redundancy and not celtToSilk
+            return
         }
 
         .prevMode       = mode
         .prevRedundancy = redundancy and not celtToSilk
         .writePcm16(base, frameSize * CC)
+    }
+
+    mtd writePcm16Even(base: u64, count: u32)
+    {
+        let source = .pcm.storage()
+        for i in count
+        {
+            let bounded = Math.max(-32768.0_f32, Math.min(32767.0_f32, source[i] * 32768.0_f32))
+            var value = cast(s32, Math.trunc(bounded))
+            let fraction = Math.abs(bounded - cast(f32, value))
+            if fraction > 0.5_f32 or (fraction == 0.5_f32 and (value & 1) != 0)
+            {
+                value += bounded > 0.0_f32 ? 1 : -1
+            }
+            .output[base + i] = cast(s16, value)
+        }
+    }
+
+    // Port of libopus 1.5.2 opus_pcm_soft_clip, which is part of its S16 decode path.
+    mtd softClip(frames: u32)
+    {
+        let source   = .pcm.storage()
+        let channels = .channels
+        let count    = frames * channels
+        for i in count
+        {
+            source[i] = Math.max(-2.0_f32, Math.min(2.0_f32, source[i]))
+        }
+
+        for channel in channels
+        {
+            var a = .declipMem[channel]
+            for i in frames
+            {
+                let at = i * channels + channel
+                if source[at] * a >= 0.0_f32
+                {
+                    break
+                }
+                source[at] += a * source[at] * source[at]
+            }
+
+            var current = 0_u32
+            let x0 = source[channel]
+            while current < frames
+            {
+                var i = current
+                while i < frames
+                {
+                    let x = source[i * channels + channel]
+                    if x > 1.0_f32 or x < -1.0_f32
+                    {
+                        break
+                    }
+                    i += 1
+                }
+                if i == frames
+                {
+                    a = 0.0_f32
+                    break
+                }
+
+                var peak = i
+                var start = i
+                var end = i
+                var maxValue = Math.abs(source[i * channels + channel])
+                let signValue = source[i * channels + channel]
+                while start > 0 and signValue * source[(start - 1) * channels + channel] >= 0.0_f32
+                {
+                    start -= 1
+                }
+                while end < frames and signValue * source[end * channels + channel] >= 0.0_f32
+                {
+                    let magnitude = Math.abs(source[end * channels + channel])
+                    if magnitude > maxValue
+                    {
+                        maxValue = magnitude
+                        peak = end
+                    }
+                    end += 1
+                }
+
+                let special = start == 0 and signValue * x0 >= 0.0_f32
+                a = (maxValue - 1.0_f32) / (maxValue * maxValue)
+                a += a * 2.4e-7_f32
+                if signValue > 0.0_f32
+                {
+                    a = -a
+                }
+
+                for sample in start until end
+                {
+                    let at = sample * channels + channel
+                    source[at] += a * source[at] * source[at]
+                }
+
+                if special and peak >= 2
+                {
+                    var offset = x0 - source[channel]
+                    let delta = offset / cast(f32, peak)
+                    for sample in current until peak
+                    {
+                        offset -= delta
+                        let at = sample * channels + channel
+                        source[at] += offset
+                        source[at] = Math.max(-1.0_f32, Math.min(1.0_f32, source[at]))
+                    }
+                }
+
+                current = end
+            }
+
+            .declipMem[channel] = a
+        }
     }
 
     mtd writePcm16(base: u64, count: u32)

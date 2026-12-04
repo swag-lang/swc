@@ -22,6 +22,7 @@ private const TileBlockBits            = 13
 private const TileBlocks               = 1 << TileBlockBits
 internal const Poly1305TileSize        = TileBlocks * Poly1305BlockSize
 internal const Poly1305TilesPerGroup   = 32_u64
+private const IfmaOctetBlockThreshold  = 4096
 
 #[Swag.Inline]
 private func load32Le(data: const [*] u8)->u64
@@ -351,6 +352,39 @@ private func poly44ReduceQuad(state, factor: const *Poly44WideLimbs, scaled: con
 }
 
 #[Swag.Inline]
+private func poly44QuadStep(state: *Poly44WideLimbs, message: const *Poly44WideLimbs, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide)
+{
+    let a0 = state[][0] + message[][0]
+    let a1 = state[][1] + message[][1]
+    let a2 = state[][2] + message[][2]
+    let p0 = poly44WideDot!{false}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
+    let h0 = poly44WideDot!{true}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
+    let d1 = poly44WideDot!{false}(a0, factor[][1], a1, factor[][0], a2, scaled[][1]) + (h0 << 8)
+    let h1 = poly44WideDot!{true}(a0, factor[][1], a1, factor[][0], a2, scaled[][1])
+    let d2 = poly44WideDot!{false}(a0, factor[][2], a1, factor[][1], a2, factor[][0]) + (h1 << 8)
+    let wrap = (d2 >> 42) + (poly44WideDot!{true}(a0, factor[][2], a1, factor[][1], a2, factor[][0]) << 10)
+    let d0 = (p0 & WideLimb44Mask) + wrap + (wrap << 2)
+
+    state[][0] = d0 & WideLimb44Mask
+    state[][1] = (d1 & WideLimb44Mask) + (p0 >> 44) + (d0 >> 44)
+    state[][2] = ((d2 << 22) >> 22) + (d1 >> 44)
+}
+
+#[Swag.NoInline]
+private func poly44DualOctets(words: const [*] u64, count: u64, first, second: *Poly44WideLimbs, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide)
+{
+    for group in count
+    {
+        var firstMessage, secondMessage: Poly44WideLimbs
+        let offset = group * 16
+        poly44LoadQuad(words + offset, &firstMessage)
+        poly44LoadQuad(words + offset + 8, &secondMessage)
+        poly44QuadStep(first, &firstMessage, factor, scaled)
+        poly44QuadStep(second, &secondMessage, factor, scaled)
+    }
+}
+
+#[Swag.Inline]
 private func poly64FromLimbs(limbs: [5] u64)->[3] u64
 {
     let first  = limbs[0] + (limbs[1] << 26)
@@ -585,7 +619,14 @@ public impl Poly1305
             // Precompute the powers once for a run of full input blocks.
             const QuadBlockThreshold     = 128
             const IfmaQuadBlockThreshold = 128
-            if useIfma and blocks >= IfmaQuadBlockThreshold
+            if useIfma and blocks >= IfmaOctetBlockThreshold
+            {
+                let octets = blocks / 8
+                .absorbIfmaOctets(data.buffer + offset, octets)
+                offset += octets * 8 * Poly1305BlockSize
+                blocks &= 7
+            }
+            else if useIfma and blocks >= IfmaQuadBlockThreshold
             {
                 let quads = blocks / 4
                 .absorbIfmaQuads(data.buffer + offset, quads)
@@ -911,6 +952,71 @@ public impl Poly1305
             }
 
             poly44ReduceQuad(&.state, &.final, &.finalScaled, &.low, &.high)
+
+            poly44Carry(.low, .high, &.reduced)
+            me.accumulator = poly44ToLimbs(.reduced)
+        }
+    }
+
+    private mtd absorbIfmaOctets(blocks: const [*] u8, count: u64)
+    {
+        // Keep both four-lane streams independent across eight-block groups.
+        var scratch: struct
+        {
+            powers:                                      [9][5] u64
+            widePowers:                                  [9][3] u64
+            uniform, firstFinal, secondFinal:            Poly44WideLimbs
+            firstState, secondState, firstMessage, secondMessage: Poly44WideLimbs
+            uniformScaled, firstScaled, secondScaled:    [2] Poly44Wide
+            initial, firstLow, firstHigh, secondLow, secondHigh, low, high, reduced: [3] u64
+        }
+
+        defer secureClear(Swag.makeSlice(&scratch, 1))
+        with scratch
+        {
+            .powers[1] = me.r
+            for exponent in 2 until 9
+            {
+                .powers[exponent] = poly1305MultiplyReduced(.powers[exponent - 1], me.r)
+            }
+
+            for exponent in 1 until 9
+            {
+                .widePowers[exponent] = poly44FromLimbs(.powers[exponent])
+            }
+
+            .initial = poly44FromLimbs(me.accumulator)
+            for limb in 3
+            {
+                let power8 = .widePowers[8][limb]
+                .uniform[limb]     = cast(Poly44Wide, [power8, power8, power8, power8])
+                .firstFinal[limb]  = cast(Poly44Wide, [.widePowers[8][limb], .widePowers[6][limb],
+                                                       .widePowers[7][limb], .widePowers[5][limb]])
+                .secondFinal[limb] = cast(Poly44Wide, [.widePowers[4][limb], .widePowers[2][limb],
+                                                       .widePowers[3][limb], .widePowers[1][limb]])
+                .firstState[limb]  = cast(Poly44Wide, [.initial[limb], 0_u64, 0, 0])
+            }
+
+            poly44ScaleWide(&.uniform, &.uniformScaled)
+            poly44ScaleWide(&.firstFinal, &.firstScaled)
+            poly44ScaleWide(&.secondFinal, &.secondScaled)
+            let words = cast(const [*] u64, blocks)
+            poly44DualOctets(words, count - 1, &.firstState, &.secondState, &.uniform, &.uniformScaled)
+            poly44LoadQuad(words + (count - 1) * 16, &.firstMessage)
+            poly44LoadQuad(words + (count - 1) * 16 + 8, &.secondMessage)
+            for limb in 3
+            {
+                .firstState[limb]  += .firstMessage[limb]
+                .secondState[limb] += .secondMessage[limb]
+            }
+
+            poly44ReduceQuad(&.firstState, &.firstFinal, &.firstScaled, &.firstLow, &.firstHigh)
+            poly44ReduceQuad(&.secondState, &.secondFinal, &.secondScaled, &.secondLow, &.secondHigh)
+            for limb in 3
+            {
+                .low[limb]  = .firstLow[limb] + .secondLow[limb]
+                .high[limb] = .firstHigh[limb] + .secondHigh[limb]
+            }
 
             poly44Carry(.low, .high, &.reduced)
             me.accumulator = poly44ToLimbs(.reduced)

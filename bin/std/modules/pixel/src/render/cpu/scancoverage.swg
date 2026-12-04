@@ -127,6 +127,17 @@ internal impl ScanScratch
             // A few coarse passes move out-of-order crossings before the final insertion pass.
             if line.count > 8
             {
+                var index = 1_u64
+                while index < line.count and points[index - 1].x <= points[index].x
+                {
+                    index += 1
+                }
+
+                if index == line.count
+                {
+                    return
+                }
+
                 for gap in [23_u64, 10, 4]
                 {
                     insertWithGap(points, line.count, gap)

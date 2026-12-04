@@ -82,6 +82,7 @@ struct View
     commands:          Array!{Command}
     sources:           Array!{Source}
     restSources:       Array!{Provider}     // What the lens offers before anything is typed.
+    menuFamilies:      Array!{MenuLabelResolver}     // Root families of the command menu placed ahead of the others.
     recent:            Array!{String}       // Commands chosen last, the latest first.
     sectionOrder:      Array!{u64}          // Sections in the order they show, by index into the results.
     scroll:            f32
@@ -500,6 +501,17 @@ impl View
         }
     }
 
+    // Places the root family `family` of the command menu ahead of the undeclared ones.
+    //
+    // Declared families open from the root in the order of their declaration, before every other
+    // family, which keeps the order of its first registered command. Declaring a family adds no
+    // command: a family without a visible command stays out of the menu. The lens keeps the order
+    // of its registrations.
+    mtd addMenuFamily(family: MenuLabelResolver)
+    {
+        .menuFamilies.add(family)
+    }
+
     // Builds a popup menu solely from the registered commands and their current state.
     //
     // Families open from the root, and an optional group opens one further submenu. A family
@@ -539,6 +551,27 @@ impl View
             }
 
             entries.add(MenuCommand{command.commandId.toString(), family, command.menuGroup ? command.menuGroup() : "", command.menuSection})
+        }
+
+        // Declared families come first, in the order of their declaration.
+        if .menuFamilies.count
+        {
+            var ordered: Array!{String}
+            for declared in .menuFamilies
+            {
+                let label = declared()
+                if families.contains(label) and not ordered.contains(label)
+                {
+                    ordered.add(label)
+                }
+            }
+
+            for family in families where not ordered.contains(family)
+            {
+                ordered.add(family)
+            }
+
+            families = #move ordered
         }
 
         for family in families

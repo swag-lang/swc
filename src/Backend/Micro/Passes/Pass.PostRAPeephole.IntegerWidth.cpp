@@ -530,7 +530,11 @@ namespace PostRaPeephole
                 const MicroInstrRef cmpRef = analysis.refs[setIndex - 1];
                 const MicroInstr*   cmp    = ctx.storage->ptr(cmpRef);
                 const auto*         cmpOps = cmp->ops(*ctx.operands);
-                if (!ctx.isClaimed(cmpRef) && cmpOps && MicroInstr::isCompareOrTest(cmp->op))
+                // RIP-relative comparisons cannot fuse. Keep their displacement relocation
+                // attached to the original instruction when materializing the condition.
+                const bool usesRelocation = cmpOps && MicroInstr::isRelocatableMemoryAccess(cmp->op) &&
+                                            cmpOps[MicroInstr::info(cmp->op).memBaseOperandIndex].reg.isInstructionPointer();
+                if (!ctx.isClaimed(cmpRef) && cmpOps && !usesRelocation && MicroInstr::isCompareOrTest(cmp->op))
                 {
                     const auto touch = MicroPassHelpers::regTouch(*cmp, *ctx.operands, reg, ctx.encoder);
                     if (!touch.use && !touch.def && ctx.claimAll({cmpRef, setRef}))

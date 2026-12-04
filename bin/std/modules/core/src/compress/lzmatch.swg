@@ -120,6 +120,12 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
 {
     let from = output - distance
 
+    if length >= 32 and distance >= length
+    {
+        Memory.copy(output, from, length)
+        return
+    }
+
     // Long matches amortize the bulk copies that double the decoded prefix.
     if distance >= 8 and length >= 8 and (not BulkLongMatches or length < 512)
     {

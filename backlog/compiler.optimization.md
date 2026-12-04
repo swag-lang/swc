@@ -784,3 +784,24 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: a function with a table dispatch unrolls and if-converts its other loops and
   branches as it would without the table, with C++ tests on such a function.
 - Related: compiler.optimization.140.
+
+### compiler.optimization.144 — Find what bounds the fully unrolled n-body step
+
+- Evidence: bench `nbody` runs at about 169 ms against gcc -O2 -mfma 193 ms, gcc -O2 224 ms,
+  gcc -O3 254 ms and clang -O2 254 ms (min of 40 interleaved runs on a loaded host whose
+  cores run near 3.8 GHz). Its step is ten pairs fully unrolled; each pair of square roots
+  and divisions, and the paired distances, run packed. The step takes about 125 cycles for
+  about 350 instructions. That is above both the loop-carried latency, about 80 cycles
+  (position load, subtract, distance, packed square root, multiply, packed divide, velocity
+  FMA, store and reload, position FMA, store and reload), and the llvm-mca throughput bound
+  of about 76 cycles, which is set by the scalar multiplies on ports 0 and 1. Removing about
+  30 instructions per step moved the time by less than 2 %, and separating the packed
+  multiplies from their additions did not change it either.
+- Next: measure the step with hardware counters on an idle host (uops per port, divider
+  occupancy, store-forwarding stalls) before choosing a transform. If ports 0 and 1 bound it,
+  pack the pair consumers (`v[j] += d * m[i] * mag` is independent and adjacent across a root
+  pair). If store forwarding bounds it, keep the step's positions and velocities in registers
+  where pressure allows, which removes two store-and-reload trips per step.
+- Done when: `nbody` improves measurably with bench, bench2 and bench3 controls flat, or the
+  counters show the step at a bound no rewrite under the release math flags can lower.
+- Related: compiler.optimization.138.

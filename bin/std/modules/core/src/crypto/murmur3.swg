@@ -96,8 +96,10 @@ public func murmur3(key: const [*] u8, len: u64, seed: u64)->u64
         fallthrough
 
     case 4:
-        h ^= cast(u64, tail[3]) << 24
-        fallthrough
+        var low: u32
+        Swag.memcpy(&low, tail, #sizeof(low))
+        h ^= cast(u64, Math.littleEndianToNative(low))
+        h *= m
 
     case 3:
         h ^= cast(u64, tail[2]) << 16

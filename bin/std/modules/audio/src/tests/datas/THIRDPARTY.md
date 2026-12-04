@@ -304,6 +304,16 @@ format. FFmpeg and libopus generated only the fixtures and are not build or runt
 - `opus-mono-silk.opus` SHA-256: `1da049c423881c70df30ef93c5388429f951663d74640ec690f7b05fdbebd723`
 - `opus-stereo-hybrid.opus` SHA-256: `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1`
 - `opus-transient-48000.opus` SHA-256: `330464417a632d26350ab67648ebf86a7672c8b1ed6a3a5c0e470936d7806e9e`
+
+`opus-mono-silk-plus6db.opus` is the synthetic mono SILK fixture `opus-mono-silk.opus` with its
+OpusHead output gain changed to +6 dB (Q8 value 1536); the Ogg page checksum was recomputed and
+all audio packets are unchanged. The accompanying interleaved PCM16 reference was decoded by
+libopus 1.5.2 directly: create a 48 kHz mono decoder, set `OPUS_SET_GAIN` (request 4034) to Q8
+1536, decode the Ogg audio packets, discard the 312 preskip frames, and retain the following
+48,000 frames. This matches the base fixture's direct libopus S16 decode path.
+
+- `opus-mono-silk-plus6db.opus` SHA-256: `ec54c81493c43f0f34d877548a991077dbd1b3284999ce94934697e6183711b9`
+- `opus-mono-silk-plus6db.pcm` SHA-256: `df12cc34f53dd80cd58da108b30ef15ba195326ff98cc6c6fa4871107354d4ab`
 - License: same as this repository.
 
 ## IEEE Float64 WAVE

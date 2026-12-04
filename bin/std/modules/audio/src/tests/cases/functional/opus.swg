@@ -47,6 +47,11 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64)
     }
 
     let rms = Math.sqrt(energy / cast(f64, decoded.count)) / 32768.0_f64
+    if name == "opus-mono-silk-plus6db"
+    {
+        Swag.require(worst <= 1.0_f64)
+    }
+
     if rms > tolerance
     {
         Swag.print("opus ", name, ": rms ", rms, " over ", decoded.count, " samples, worst ", worst, " at ", worstAt, "\n")
@@ -125,6 +130,12 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64)
 #test
 {
     opusAssertCloseTo("opus-mono-silk", 1, 0.0_f64)
+}
+
+// OpusHead's Q8 output gain is applied to the decoded SILK samples.
+#test
+{
+    opusAssertCloseTo("opus-mono-silk-plus6db", 1, 0.000031_f64)
 }
 
 // Stereo voice at a middle bitrate: hybrid frames, the mid/side coding of SILK, the CELT bands

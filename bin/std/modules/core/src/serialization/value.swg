@@ -559,6 +559,24 @@ public impl Value
         .preservedWire.clear()
     }
 
+    // Appends a canonically ordered field without rescanning the record. Decoders use this
+    // after they have validated strictly increasing IDs on the wire.
+    internal mtd appendSortedFieldMove(id: u32, value: #move Value) fail
+    {
+        if .kind != .Record
+        {
+            fail SerializationError{"serialization value is not a record"}
+        }
+
+        if not id or (.fields.count and .fields[.fields.count - 1].id >= id)
+        {
+            fail SerializationError{"serialization record field IDs must be nonzero and increasing"}
+        }
+
+        .fields.add({id: id, value: #move value})
+        .preservedWire.clear()
+    }
+
     // Replaces a record field with an owned copy of `value`, or adds it when absent.
     mtd setField(id: u32, value: Value) fail
     {

@@ -808,3 +808,21 @@ func tagBin2SingleFieldDocument(node: const [..] u8)->Array!{u8}
     let textCharge  = 2_u64 * 128 + 64
     rejectTagBin2ValueAllocation(arrayNode.toSlice(), slotsCharge + 2 * textCharge - 1)
 }
+
+#test
+{
+    // Generic record decoding appends already-canonical field IDs directly, avoiding a
+    // duplicate scan for every field in a large record.
+    let typeId = expect Guid128.parse("8c9daebf-c0d1-e2f3-0415-263748596a7b")
+    var source = expect Serialization.Value.record(typeId, 1)
+    for index in 1024
+    {
+        expect source.addField(cast(u32, index + 1), Serialization.Value.fromU64(index))
+    }
+
+    let bytes = expect Serialization.TagBin2.encode(&source)
+    let decoded = expect Serialization.TagBin2.decode(bytes.toSlice())
+    Swag.require(decoded.count() == 1024)
+    let last = expect decoded.field(1023)
+    Swag.require(last.id == 1024 and expect last.value.asU64() == 1023)
+}

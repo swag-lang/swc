@@ -541,12 +541,11 @@ namespace
                 const MicroInstr* nested   = storage.ptr(instrRefs[lastSlot]);
                 if (!nested)
                     continue;
-                const MicroInstrOperand* nestedOps      = nested->ops(operands);
-                MicroReg                 innerBase      = MicroReg::invalid();
-                MicroReg                 innerIndex     = MicroReg::invalid();
-                int64_t                  innerAdd       = 0;
-                bool                     copyArithmetic = false;
-                bool                     subtractFixed  = false;
+                const MicroInstrOperand* nestedOps     = nested->ops(operands);
+                MicroReg                 innerBase     = MicroReg::invalid();
+                MicroReg                 innerIndex    = MicroReg::invalid();
+                int64_t                  innerAdd      = 0;
+                bool                     subtractFixed = false;
                 if (nested->op == MicroInstrOpcode::LoadAddrAmcRegMem && definition->count == 1)
                 {
                     if (!nestedOps || nestedOps[0].reg != nestedReg || nestedOps[3].opBits != MicroOpBits::B64 ||
@@ -567,10 +566,9 @@ namespace
                     if (!copy || copy->op != MicroInstrOpcode::LoadRegReg || !copyOps ||
                         copyOps[0].reg != nestedReg || copyOps[1].reg == nestedReg || copyOps[2].opBits != MicroOpBits::B64)
                         continue;
-                    innerBase      = copyOps[1].reg;
-                    innerIndex     = nestedOps[1].reg;
-                    copyArithmetic = true;
-                    subtractFixed  = nestedOps[3].microOp == MicroOp::Subtract;
+                    innerBase     = copyOps[1].reg;
+                    innerIndex    = nestedOps[1].reg;
+                    subtractFixed = nestedOps[3].microOp == MicroOp::Subtract;
                 }
                 else
                     continue;

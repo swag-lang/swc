@@ -798,12 +798,27 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Measured: a whole-struct vector select (all four fields in one register) ran at 43.6 ms in a
   C model. It stores `vx` on a path that did not store it, so it is not a legal rewrite. Do not
   extend the conversion to arms whose locations the block only read.
-- Next: give the conversion a branch-weight input (profile data or a static estimate) and keep
-  branches the weights call predictable. Strength-reduce element indices whose
-  stride is not an encodable scale into a pointer induction variable. Admit the
-  `copy + and/xor [rip]` fold where the mask's upper lanes are dead.
-- Done when: a predictable-branch control loop keeps its branch, the particles loop advances
-  one pointer, and its mask feeds `vandps` directly, with bench, bench2 and bench3 controls flat.
+- Measured (cachegrind branch simulation, bench2 `particles`): the `p.y < 0` branch is taken
+  on 3.2 % of the 50 M element updates, and the gcc -O2 binary mispredicts 1.68 M conditional
+  branches against 1.58 M takes: almost every take is a miss, because each particle bounces
+  at its own phase. The Swag select build mispredicts 14 K. A weight that only says "rarely
+  taken" would keep this branch and pay the misses gcc pays, so a taken-rate bias alone is
+  the wrong input for this conversion.
+- Measured (hand-written loops in one C harness, min of 33 interleaved runs on a loaded
+  4-core Xeon at 2.3 GHz): the current Swag loop 47.0 ms, gcc's branched loop 50.5 ms; the
+  same loop with a pointer induction variable, `vmovss` instead of `vmovd`, `vblendvps` and
+  the mask fed to `vandps` directly 46.0 ms; pointer induction alone 47.3 ms; `x` and `y`
+  joined into one 8-byte store 50.0 ms. The three trims together are worth about 2 %, inside
+  the noise of this host: the loop is bound by its three stores and its FMA chains, not by
+  the index `lea` or the mask copy. Particles no longer shows a gap against gcc -O2 or
+  clang -O2.
+- Next: when the conversion gets a weight input, make it a misprediction estimate (taken
+  rate combined with how regular the outcome is), not a taken-rate bias, and keep the select
+  for a rarely taken branch whose takes do not repeat with a short period, as here. Treat the
+  pointer induction and the `copy + and/xor [rip]` fold as cleanups to land with another
+  loop that measures them, not as particles work.
+- Done when: a predictable-branch control loop keeps its branch while particles keeps its
+  select, with bench, bench2 and bench3 controls flat.
 - Related: compiler.optimization.138.
 
 ### compiler.optimization.143 — Optimize the rest of a function that dispatches through a table

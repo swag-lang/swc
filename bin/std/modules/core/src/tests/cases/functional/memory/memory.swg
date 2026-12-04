@@ -222,6 +222,44 @@ impl MemoryArrayDropProbe
     }
 }
 
+// Runtime-sized fills of every length up to 80, at unaligned offsets and with several values,
+// write exactly the filled range and leave the guard bytes around it unchanged.
+#test
+{
+    const Values: [4] u8 = [0x00, 0x01, 0x5A, 0xFF]
+    for size in 81
+    {
+        for offset in 16
+        {
+            for value in Values
+            {
+                var bytes: [112] u8
+                for i in bytes.count
+                {
+                    bytes[i] = cast(u8, (i * 3 + 7) % 251)
+                }
+
+                var expected = bytes
+                for i in size
+                {
+                    expected[offset + i] = value
+                }
+
+                if value == 0
+                {
+                    Memory.clear(&bytes[offset], cast(u64, size))
+                }
+                else
+                {
+                    Memory.set(&bytes[offset], value, cast(u64, size))
+                }
+
+                Swag.require(bytes == expected)
+            }
+        }
+    }
+}
+
 #test
 {
     let left:  [3] u8 = [0x7F, 0xFF, 0x00]

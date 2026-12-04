@@ -108,18 +108,47 @@ func __memoryCopyBackward(target: [*] u8, source: const [*] u8, size: u64)
     cast(*MemoryVector, target)[] = head
 }
 
+// Fills sizes below 32 with two stores of the widest size that fits, the second one ending at
+// `size`. Larger fills run the vector loops and end with a vector store ending at `size`.
 func memset(dst: [*] void, value: u8, size: u64)
 {
-    if not size
+    let target = cast([*] u8, dst)
+    if size < 2 * MemoryVectorSize
     {
+        if size >= MemoryVectorSize
+        {
+            let vector = Swag.vecSplat(cast(u64, value) * 0x0101_0101_0101_0101_u64)
+            cast(*MemoryFillVector, target)[] = vector
+            cast(*MemoryFillVector, (target + size - MemoryVectorSize))[] = vector
+        }
+        else if size >= MemoryWordSize
+        {
+            let word = cast(u64, value) * 0x0101_0101_0101_0101_u64
+            cast(*u64, target)[] = word
+            cast(*u64, (target + size - MemoryWordSize))[] = word
+        }
+        else if size >= 4
+        {
+            let word = cast(u32, value) * 0x0101_0101_u32
+            cast(*u32, target)[] = word
+            cast(*u32, (target + size - 4))[] = word
+        }
+        else if size >= 2
+        {
+            let word = cast(u16, value) * 0x0101_u16
+            cast(*u16, target)[] = word
+            cast(*u16, (target + size - 2))[] = word
+        }
+        else if size
+        {
+            target[0] = value
+        }
+
         return
     }
 
-    let target = cast([*] u8, dst)
+    let vector = Swag.vecSplat(cast(u64, value) * 0x0101_0101_0101_0101_u64)
     var offset = 0_u64
-
-    let word   = cast(u64, value) * 0x0101_0101_0101_0101_u64
-    let vector = Swag.vecSplat(word)
     while size - offset >= 4 * MemoryVectorSize
     {
         let targetVectors = cast([*] MemoryFillVector, (target + offset))
@@ -130,23 +159,13 @@ func memset(dst: [*] void, value: u8, size: u64)
         offset += 4 * MemoryVectorSize
     }
 
-    while size - offset >= MemoryVectorSize
+    while size - offset > MemoryVectorSize
     {
         cast(*MemoryFillVector, (target + offset))[] = vector
         offset += MemoryVectorSize
     }
 
-    while size - offset >= MemoryWordSize
-    {
-        cast(*u64, (target + offset))[] = word
-        offset += MemoryWordSize
-    }
-
-    while offset < size
-    {
-        target[offset] = value
-        offset         += 1
-    }
+    cast(*MemoryFillVector, (target + size - MemoryVectorSize))[] = vector
 }
 
 func memcpy(dst: [*] void, src: const [*] void, size: u64)

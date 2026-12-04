@@ -1048,14 +1048,3 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   that a line-fitted function lands at 0 mod 64 in a linked Linux image.
 - Done when: `life` is within noise of gcc -O2 over shifted builds per side, with that test.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
-
-### compiler.optimization.159 — Fill a short runtime-sized block without a byte loop
-
-- Evidence: `Swag.memset` with a runtime size (`Memory.set`, `Memory.clear`) still finishes with
-  a one-byte-per-iteration loop after its 64-, 16- and 8-byte loops in `bin/runtime/memory.swg`,
-  while `memcpy` now ends with overlapping moves and copies below 32 bytes with two moves.
-- Next: finish `memset` with a last overlapping word or vector store ending at `size`, and fill
-  sizes below 32 with two overlapping stores of the widest size that fits, as `__memoryCopySmall`
-  does.
-- Done when: an 18-byte runtime-sized `Memory.set` executes no loop iteration, with the memory
-  tests unchanged.

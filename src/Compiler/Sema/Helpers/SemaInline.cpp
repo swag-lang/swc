@@ -2985,6 +2985,18 @@ bool SemaInline::canInlineCall(Sema& sema, const SymbolFunction& fn, const AstFu
     return false;
 }
 
+// Runs when the walk enters the expansion root, after tryInlineCall has substituted it for the
+// call. A signature that waits pauses this entry only: the resumed walk re-enters the same root and
+// retries, keeping the clone and the symbols already declared, so an unresolved name reaches the
+// wait checker instead of restarting the whole expansion with fresh symbols.
+Result SemaInline::predeclareLocalFunctions(Sema& sema, AstNodeRef nodeRef)
+{
+    SemaInlinePayload* inlinePayload = sema.inlinePayload(nodeRef);
+    if (!inlinePayload || inlinePayload->inlineRootRef != nodeRef)
+        return Result::Continue;
+    return predeclareInlineLocalFunctions(sema, nodeRef, *inlinePayload);
+}
+
 Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFunction& fn, std::span<AstNodeRef> args, AstNodeRef ufcsArg, std::span<AstNodeRef> sourceArgs)
 {
     if (sema.hasSubstitute(callRef))
@@ -3382,8 +3394,6 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
             inlineScope->setSymMap(const_cast<SymbolFunction*>(&fn));
         }
     }
-
-    SWC_RESULT(predeclareInlineLocalFunctions(sema, inlineRootRef, *inlinePayload));
 
     sema.deferPostNodeAction(inlineRootRef, [inlinePayload](Sema& inSema, AstNodeRef nodeRef) {
         SWC_ASSERT(inlinePayload != nullptr);

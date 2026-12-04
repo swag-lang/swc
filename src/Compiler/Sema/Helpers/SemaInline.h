@@ -20,6 +20,7 @@ namespace SemaInline
 
     bool   canInlineCall(Sema& sema, const SymbolFunction& fn, const AstFunctionDecl** outDecl = nullptr, const Ast** outDeclAst = nullptr);
     Result tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFunction& fn, std::span<AstNodeRef> args, AstNodeRef ufcsArg, std::span<AstNodeRef> sourceArgs = {});
+    Result predeclareLocalFunctions(Sema& sema, AstNodeRef nodeRef);
 }
 
 struct SemaInlinePayload

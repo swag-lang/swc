@@ -1613,6 +1613,11 @@ Result Sema::postDecl(AstNode& node)
 
 Result Sema::preNode(AstNode& node)
 {
+    // An inline expansion root declares its local functions before anything else enters it, so
+    // a paused signature resumes here with nothing pushed twice.
+    if (node.is(AstNodeId::FunctionBody) || node.is(AstNodeId::EmbeddedBlock))
+        SWC_RESULT(SemaInline::predeclareLocalFunctions(*this, curNodeRef()));
+
     const AstNodeIdInfo& info   = Ast::nodeIdInfos(node.id());
     const Result         result = info.semaPreNode(*this, node);
     if (result != Result::Continue)

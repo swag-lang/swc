@@ -240,7 +240,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   fixtures. A 2 MiB read window is used only for PCM24; other conversions keep
   the 256 KiB window. The MP3 reader now applies Xing/LAME end padding: an
   MPEG-2.5 11.025 kHz fixture presents exactly 3,307 PCM frames after 1,105
-  leading and 196 trailing frames of trim. Opus coverage now includes mono
+  leading and 196 trailing frames of trim. MP3 coverage also includes a 22.05 kHz
+  MPEG-2 joint-stereo fixture with distinct channels and an FFmpeg PCM reference.
+  Opus coverage now includes mono
   CELT and checks explicit rejection of a valid 5.1 family-1 mapping. FLAC
   encoding now deinterleaves six-channel PCM in SIMD batches: the 5.1 fixture's
   paired median falls 2.3% (18,477 to 18,043 us), with byte-identical FLAC and

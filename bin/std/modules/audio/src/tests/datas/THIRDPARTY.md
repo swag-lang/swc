@@ -249,9 +249,9 @@ page. Both files decode to the same PCM16 as the native fixtures in FFmpeg 9.1.
 - `flac-quad-20bit-250000.oga` SHA-256 `21937830c7845730fbbb262051666c0eb681d1ca50ee03478e42e70639ad4335`
 - License is the same as this repository.
 
-The eleven `mp3-*.mp3` files are MPEG Layer III streams generated for this repository with
-libmp3lame through PyAV 17.1, from mathematically generated inputs, so they contain no third-party
-recording. There is one per sampling frequency of the three MPEG versions, because each frequency
+The original MPEG Layer III fixture matrix was generated for this repository with libmp3lame
+through PyAV 17.1 from mathematical inputs, so it contains no third-party recording. It covers each
+sampling frequency of the three MPEG versions, because each frequency
 selects a different scalefactor band table and a wrong one is silent about itself:
 `mp3-stereo-44100` (joint stereo, 128 kbit/s, with an ID3v2 prologue, an encoder information
 frame, and a stated encoder delay) and `mp3-mono-48000`, `mp3-mono-32000` for MPEG-1;
@@ -264,6 +264,16 @@ fill the escape-coded Huffman tables with values above fifteen; a steady tone re
 `mp3-transient-22050.mp3` uses synthetic attacks at MPEG-2's 22.05 kHz mono rate, encoded at
 160 kbit/s, to exercise short blocks with the lower-rate granule and scalefactor layout. It was
 generated with FFmpeg's libmp3lame encoder; its PCM16 reference is an FFmpeg decode.
+
+`mp3-mpeg2-stereo-22050.mp3` is a one-second synthetic stereo source at 22.05 kHz, encoded
+with FFmpeg 7.1.5's libmp3lame encoder at 64 kbit/s and joint stereo. Left and right use separate
+frequency sweeps and high-frequency tones, with four channel-specific decaying transients. The
+Xing header is omitted so its reference includes the complete decoded frame stream.
+
+- `mp3-mpeg2-stereo-22050.mp3` SHA-256: `862c4800531bb07f216d7142e95b14018c8a891909d2fd6545f6de173e1a84ed`
+- `mp3-mpeg2-stereo-22050.pcm` SHA-256: `01190ad54156b791e1a9dab42183ebee2101e9d86076d815c7d75cfa43f8d460`
+- License: same as this repository.
+
 `mp3-mpeg25-gapless-11025.mp3` is a 3,307-frame mono source at 11.025 kHz encoded at 64 kbit/s
 with FFmpeg 7.1.5's libmp3lame encoder. Its Info/LAME metadata records 576 priming frames and
 725 padding frames; after the decoder's 529-frame synthesis delay is accounted for, Swag trims

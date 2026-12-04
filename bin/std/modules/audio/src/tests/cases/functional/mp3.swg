@@ -222,6 +222,13 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     mp3AssertCloseTo("mp3-mono-22050", 22_050, 1)
 }
 
+// MPEG-2 stereo uses one 576-sample granule per frame. The channels carry distinct tones
+// and transients so stereo reconstruction cannot pass by returning a mono duplicate.
+#test
+{
+    mp3AssertCloseTo("mp3-mpeg2-stereo-22050", 22_050, 2)
+}
+
 // Every sampling frequency of the three versions, because each one selects its own scalefactor
 // band table and a wrong row is silent about itself.
 #test

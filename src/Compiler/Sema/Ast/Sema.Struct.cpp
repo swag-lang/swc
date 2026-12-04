@@ -250,6 +250,8 @@ Result AstStructDecl::semaPreDecl(Sema& sema) const
     auto& sym = SemaHelpers::registerSymbol<SymbolStruct>(sema, *this, tokNameRef);
     sym.setDeclNodeRef(sema.curNodeRef());
     sym.setGenericRoot(spanGenericParamsRef.isValid());
+    if (spanGenericParamsRef.isValid())
+        sym.setGenericLexicalScopes(SemaGeneric::captureLexicalScopes(sema));
 
     if (sym.inSwagNamespace(sema.ctx()) && sema.typeMgr().isTypeInfoRuntimeStruct(sym.idRef()))
         sym.addExtraFlag(SymbolStructFlagsE::TypeInfo);
@@ -308,6 +310,8 @@ Result AstUnionDecl::semaPreDecl(Sema& sema) const
     auto& sym = SemaHelpers::registerSymbol<SymbolStruct>(sema, *this, tokNameRef);
     sym.setDeclNodeRef(sema.curNodeRef());
     sym.setGenericRoot(spanGenericParamsRef.isValid());
+    if (spanGenericParamsRef.isValid())
+        sym.setGenericLexicalScopes(SemaGeneric::captureLexicalScopes(sema));
     sym.addExtraFlag(SymbolStructFlagsE::Union);
     if (nodeTagTypeRef.isValid())
         sym.addExtraFlag(SymbolStructFlagsE::Tagged);

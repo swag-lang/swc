@@ -148,6 +148,15 @@ private:
     std::array<IdentifierRef, UNIQ_COUNT> uniqIdentifiers_ = {};
 };
 
+// What a local scope declared when a generic was declared in it. An instance is analyzed away
+// from the function body, so the generic keeps these to resolve names as the body does.
+struct SemaLexicalScope
+{
+    SymbolMap*               symMap = nullptr;
+    SmallVector8<Symbol*>    symbols;
+    SmallVector8<SymbolMap*> usingSymMaps;
+};
+
 // Allocate frequently opened scopes in chunks. Destroy closed scopes in place,
 // but never reuse their addresses: inline payloads retain references to the
 // scope they expanded from.

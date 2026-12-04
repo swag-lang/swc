@@ -17,6 +17,7 @@ class SymbolImpl;
 class SymbolInterface;
 class SymbolFunction;
 class SymbolStruct;
+struct SemaLexicalScope;
 struct AstFunctionDecl;
 struct AstNode;
 struct AttributeList;
@@ -79,6 +80,9 @@ namespace SemaGeneric
 
     TypeRef unwrapGenericDeductionType(TaskContext& ctx, TypeRef typeRef);
     void    prepareGenericInstantiationContext(Sema& sema, SymbolMap* startSymMap, const SymbolImpl* impl, const SymbolInterface* itf, const AttributeList& attrs);
+
+    std::vector<SemaLexicalScope> captureLexicalScopes(Sema& sema);
+    void                          restoreLexicalScopes(Sema& sema, std::span<const SemaLexicalScope> scopes);
 
     void appendGenericParams(Sema& sema, SpanRef spanRef, SmallVector<GenericParamDesc>& outParams);
     void appendGenericParams(Sema& sema, const AstNode& declNode, SpanRef spanRef, SmallVector<GenericParamDesc>& outParams);

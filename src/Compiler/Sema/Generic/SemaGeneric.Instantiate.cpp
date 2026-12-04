@@ -350,10 +350,12 @@ namespace SemaGeneric
             if (const auto* function = root.safeCast<SymbolFunction>())
             {
                 prepareGenericInstantiationContext(child, functionDeclStartSymMap(*function), functionDeclImplContext(sema, *function), functionDeclInterfaceContext(sema, *function), function->attributes());
+                restoreLexicalScopes(child, declContextRoot(*function)->genericLexicalScopes());
             }
             else
             {
                 prepareGenericInstantiationContext(child, const_cast<SymbolMap*>(root.ownerSymMap()), nullptr, nullptr, root.attributes());
+                restoreLexicalScopes(child, root.cast<SymbolStruct>().genericRootOrSelf()->genericLexicalScopes());
 
                 if (root.isPublic())
                     child.frame().setCurrentAccess(SymbolAccess::Public);

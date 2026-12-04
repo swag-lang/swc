@@ -20,6 +20,7 @@ class SymbolInterface;
 class Sema;
 class TaskContext;
 class TypeInfo;
+struct SemaLexicalScope;
 
 struct SymbolStructUsingPathStep
 {
@@ -187,6 +188,9 @@ public:
     void                         setGenericInstance(SymbolStruct* root, const GenericInstanceOrigin& origin) noexcept;
     const GenericInstanceOrigin* genericInstanceOrigin() const noexcept;
     bool                         sameGenericFamily(const SymbolStruct& other) const noexcept;
+
+    std::span<const SemaLexicalScope> genericLexicalScopes() const noexcept;
+    void                              setGenericLexicalScopes(std::vector<SemaLexicalScope> scopes) noexcept;
 
     SymbolStruct*       genericRootOrSelf() noexcept;
     const SymbolStruct* genericRootOrSelf() const noexcept;

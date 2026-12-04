@@ -239,6 +239,55 @@ namespace SemaGeneric
         sema.frame().currentAttributes() = attrs;
     }
 
+    // Record the local scopes a generic is declared in, innermost first, up to the enclosing
+    // top-level scope: the instantiation context rebuilds everything above it on its own.
+    std::vector<SemaLexicalScope> captureLexicalScopes(Sema& sema)
+    {
+        std::vector<SemaLexicalScope> scopes;
+        if (!SemaHelpers::currentLocalSymbolScope(sema))
+            return scopes;
+
+        for (const SemaScope* scope = sema.lookupScope(); scope && !scope->isTopLevel(); scope = scope->lookupParent())
+        {
+            SemaLexicalScope& captured = scopes.emplace_back();
+            captured.symMap            = const_cast<SymbolMap*>(scope->symMap());
+            captured.symbols           = scope->symbols();
+            captured.usingSymMaps      = scope->usingSymMaps();
+        }
+
+        return scopes;
+    }
+
+    // Put the recorded local scopes back between the enclosing namespaces and the declaration
+    // scope, so an instance resolves a name to the same local type, constant or function as a
+    // non-generic declaration in the same body.
+    void restoreLexicalScopes(Sema& sema, std::span<const SemaLexicalScope> scopes)
+    {
+        if (scopes.empty())
+            return;
+
+        SWC_ASSERT(!sema.scopes_.empty() && sema.scopes_.back().get() == sema.curScope_);
+        SemaScopePtr declScope = std::move(sema.scopes_.back());
+        sema.scopes_.pop_back();
+
+        SemaScope* parentScope = declScope->parent();
+        for (size_t index = scopes.size(); index > 0; --index)
+        {
+            const SemaLexicalScope& captured = scopes[index - 1];
+            sema.scopes_.emplace_back(sema.scopeArena_.create(SemaScopeFlags{SemaScopeFlagsE::Zero}, parentScope));
+            parentScope = sema.scopes_.back().get();
+            parentScope->setSymMap(captured.symMap);
+            for (Symbol* symbol : captured.symbols)
+                parentScope->addSymbol(symbol);
+            for (SymbolMap* usingSymMap : captured.usingSymMaps)
+                parentScope->addUsingSymMap(usingSymMap);
+        }
+
+        declScope->setParent(parentScope);
+        declScope->setLookupParent(parentScope);
+        sema.scopes_.push_back(std::move(declScope));
+    }
+
     TypeRef unwrapGenericDeductionType(TaskContext& ctx, TypeRef typeRef)
     {
         return ctx.typeMgr().unwrapAliasEnumOrSelf(ctx, typeRef);

@@ -601,6 +601,8 @@ Result AstFunctionDecl::semaPreDecl(Sema& sema) const
     }
 
     sym.setGenericRoot(spanGenericParamsRef.isValid());
+    if (spanGenericParamsRef.isValid())
+        sym.setGenericLexicalScopes(sema.ctx(), SemaGeneric::captureLexicalScopes(sema));
     if (nodeBodyRef.isInvalid())
         sym.addExtraFlag(SymbolFunctionFlagsE::Empty);
 

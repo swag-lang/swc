@@ -56,6 +56,17 @@ additional source material.
 - SHA-256: `8e49755616815440387693f74fbd354fba0561ba97312ee7519426527a4d5757`
 - License: same as this repository.
 
+`dts-stereo-44100.dts` is a half-second 44.1 kHz stereo DTS Core stream generated for this
+repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its input is synthetic PCM16:
+left is a 440 Hz sine at amplitude 12,000 and right is a 660 Hz sine at amplitude 9,000.
+The stream contains 44 Core packets (22,528 decoded frames), no third-party recording. Its
+`.pcm` reference is the full interleaved PCM16 decode from FFmpeg 9.1; Swag's decode differs
+by at most one LSB.
+
+- `dts-stereo-44100.dts` SHA-256: `0ddfb1d6c233eafb0241d00b22bea48376d6d9d2f55ae1466e3f03a7fb651fab`
+- `dts-stereo-44100.pcm` SHA-256: `0df83d1cfbce6b38fcd483265a226470cfccf10f846b2adf7ef4726bdd1e8965`
+- License: same as this repository.
+
 `aac-lc-5.1-48000.aac`, `ac3-5.1-48000.ac3`, and `eac3-5.1-48000.eac3` are half-second 48 kHz
 5.1 streams generated for this repository with FFmpeg
 `N-126262-g1019f8f036-20260824`. Their six synthetic inputs are 300, 400, 500, 600, 700, and

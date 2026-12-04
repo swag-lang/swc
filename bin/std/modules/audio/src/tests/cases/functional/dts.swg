@@ -201,6 +201,20 @@ private func dtsTonePower(samples: const [*] s16, firstFrame, frameCount, channe
     return real * real + imaginary * imaginary
 }
 
+private func dtsTonePowerAtRate(samples: const [*] s16, firstFrame, frameCount, channels, channel: u64, frequency, sampleRate: f64)->f64
+{
+    var real, imaginary: f64
+    for frame in frameCount
+    {
+        let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / sampleRate
+        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
+        real      += value * Math.cos(angle)
+        imaginary -= value * Math.sin(angle)
+    }
+
+    return real * real + imaginary * imaginary
+}
+
 private func dtsToneRms(samples: const [*] s16, firstFrame, frameCount, channels, channel: u64)->f64
 {
     var power: f64
@@ -467,6 +481,44 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     })
 
     return result
+}
+
+// A two-tone 44.1 kHz Core stream pins stereo metadata, WAVE FL/FR order, and reference PCM.
+#test
+{
+    const SampleRate = 44_100.0_f64
+    const Channels   = 2_u64
+    const Frames     = 22_528_u64
+    let path         = audioGetTestDataPath("dts-stereo-44100.dts")
+    let source       = expect File.readAllBytes(path.toString())
+    let info         = expect Dts.frameInfo(source.toSlice())
+    var sound        = expect SoundFile.load(path.toString(), preloadData: false)
+
+    Swag.require(info.sampleRate == 44_100 and info.channels == Channels and info.speakerMask == 0x3)
+    Swag.require(info.frames == 512 and sound.packetCount() == 44)
+    Swag.require(sound.sampleEncoding() == .Dts)
+    Swag.require(sound.sampleRateHz() == 44_100 and sound.numChannels() == Channels)
+    Swag.require(sound.speakerChannelMask() == 0x3 and sound.sampleFrameCount() == Frames)
+    let first = expect sound.packet(0)
+    Swag.require(first.sourceOffset == 0 and first.byteSize == info.frameBytes and first.sampleFrameCount == 512)
+
+    let decoded   = dtsDecodePcm(path.toString())
+    let reference = expect File.readAllBytes(audioGetTestDataPath("dts-stereo-44100.pcm").toString())
+    Swag.require(decoded.count == Frames * Channels)
+    Swag.require(reference.count == decoded.count * #sizeof(s16))
+    let wanted = cast(const [*] s16, reference.storage())
+    for index in decoded.count
+    {
+        Swag.require(Math.abs(cast(s32, decoded[index]) - cast(s32, wanted[index])) <= 1)
+    }
+
+    // Analyze the center of the file so priming and end padding do not affect channel isolation.
+    let samples = decoded.storage()
+    let leftTone  = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 440.0, SampleRate)
+    let leftOther = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 660.0, SampleRate)
+    let rightTone  = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 1, 660.0, SampleRate)
+    let rightOther = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 1, 440.0, SampleRate)
+    Swag.require(leftTone > 1_000.0 * leftOther and rightTone > 1_000.0 * rightOther)
 }
 
 // The history flag selects the preceding band's last four reconstructed samples.

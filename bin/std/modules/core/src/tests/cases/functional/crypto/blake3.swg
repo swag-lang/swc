@@ -79,6 +79,11 @@ func assertBlake3OutputPrefix(output: const [..] u8, expected: const [..] string
     Swag.require(offset == output.count)
 }
 
+func assertBlake3OutputDigest(output: const [..] u8, expected: Hash.Sha256.Digest)
+{
+    Swag.require(Slice.equals(Hash.Sha256.compute(output), expected))
+}
+
 #test
 {
     // Official BLAKE3 vectors cover empty input and the 64-byte block boundary.
@@ -349,5 +354,45 @@ func assertBlake3OutputPrefix(output: const [..] u8, expected: const [..] string
         expect Hash.Blake3.compute(input.toSlice(), output)
         Swag.require(Crypto.constantTimeEqual(output, digest[until length]))
         Swag.require(storage[0] == 0xA5 and storage[length + 1] == 0x5A)
+    }
+}
+
+#test
+{
+    // Cover both sides of the keyed XOF SIMD8 cutoff and its first complete wide batch.
+    const Lengths = [1023_u64, 1024, 1025]
+    const KeyedXofDigests = [
+        [0x518D437F_u32, 0xAD2D1880, 0xA829FBFB, 0x6578F4ED, 0xB694406B, 0x2E386680, 0x6156EB69, 0xAA6B6577],
+        [0xA98EE55D_u32, 0x2349C6DE, 0xAD50E162, 0xA1C2E80A, 0x2F18ADB3, 0xE9D6C43E, 0x515EBEE1, 0xE6367A5C],
+        [0x507C282D_u32, 0xB07A6232, 0xFC56BFDC, 0x6A55B895, 0x9F7DEA1A, 0xC2DB8312, 0xA6DFFBD7, 0x5A79E7ED]
+    ]
+    const DerivedXofDigests = [
+        [0x941AF01A_u32, 0xFE8837CC, 0x8FF6458F, 0x3B953AB3, 0xE011E916, 0xD5DFC147, 0x71F589F0, 0xE694FF8B],
+        [0x91FACE7C_u32, 0xF5426B93, 0xBEA97EB3, 0xDEC24C1A, 0x20728B0C, 0xCB4D1052, 0xD98A3A98, 0x394A6AA3],
+        [0x25DCDF0E_u32, 0x7B726E0B, 0x6CF60B2B, 0x61C05AE3, 0xE786B63D, 0xBCDCE229, 0x5CF5FCED, 0x8FDB496C]
+    ]
+
+    let input   = blake3Pattern(8193)
+    let key     = "whats the Elvish word for friend"
+    let context = "BLAKE3 2019-12-27 16:29:52 test vectors context"
+    for index in Lengths.count
+    {
+        let length = Lengths[index]
+
+        var keyedStorage: [1027] u8
+        keyedStorage[0] = 0xA5
+        keyedStorage[length + 1] = 0x5A
+        let keyedOutput = keyedStorage[1 until length + 1]
+        expect Hash.Blake3.computeKeyed(key, input.toSlice(), keyedOutput)
+        assertBlake3OutputDigest(keyedOutput, KeyedXofDigests[index])
+        Swag.require(keyedStorage[0] == 0xA5 and keyedStorage[length + 1] == 0x5A)
+
+        var derivedStorage: [1027] u8
+        derivedStorage[0] = 0xA5
+        derivedStorage[length + 1] = 0x5A
+        let derivedOutput = derivedStorage[1 until length + 1]
+        expect Hash.Blake3.deriveKey(context, input.toSlice(), derivedOutput)
+        assertBlake3OutputDigest(derivedOutput, DerivedXofDigests[index])
+        Swag.require(derivedStorage[0] == 0xA5 and derivedStorage[length + 1] == 0x5A)
     }
 }

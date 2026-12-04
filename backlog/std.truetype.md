@@ -227,6 +227,10 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   128/159 cases faster); the median gains at 20, 64, and 128 px were 1.6%, 1.0%, and 2.3% in the
   first run and 1.6%, 2.1%, and 1.9% in the repeat. CJK common, extension, and kana/hangul improved
   1.3%, 1.1%, and 0.7% in the first run, and 1.8%, 0.4%, and 2.2% in the repeat.
+- Evidence: removing the positive-height guard from `accumulateSpan` is safe because its only call
+  receives edges from their cached, clipped scanline interval. Two independent Release A/B runs
+  retained all 318 fingerprints and improved bitmap medians by 0.66% and 0.35% (93/159 and 85/159
+  cases faster). The per-size medians were positive in both runs, ranging from 0.08% to 0.92%.
 - Evidence: against FreeType 2.14.3 with hinting disabled, Swag was faster in 124 of 159 bitmap
   cases in the first compiler build. Repeating with the merged Release compiler gave 119 of 159
   wins (median time ratio 0.75). Outline point totals matched in all 159 cases; raw outline CRCs

@@ -3015,7 +3015,7 @@ internal impl IImageEncoder for Encoder
 
         if settings.compression == .Lossy
         {
-            try encodeLossyVp8(result, &image, settings.quality)
+            try encodeLossyVp8!{true}(result, &image, settings.quality)
             return
         }
 

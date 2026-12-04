@@ -65,6 +65,29 @@ using Swag, Core, Core.Errors
     Swag.require(decoded.width == 1 and decoded.height == 1 and decoded.pixels.count == 4)
 }
 
+// Exact predictor matches skip transforms without changing the VP8 bitstream.
+#test
+{
+    const Width  = 65
+    const Height = 61
+    var image = Image.create(Width, Height, .RGB8)
+    for pixel in Width * Height
+    {
+        image.pixels[pixel * 3]     = 51
+        image.pixels[pixel * 3 + 1] = 128
+        image.pixels[pixel * 3 + 2] = 203
+    }
+
+    var reference, candidate, production: ConcatBuffer
+    discard expect Webp.encodeLossyVp8Core!{false, false}(&reference, &image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(&candidate, &image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false}(&production, &image, 100)
+
+    Swag.require(shortcutCount > 0)
+    Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))
+    Swag.require(Slice.equals(reference.toSlice(), production.toSlice()))
+}
+
 // The compressed alpha layer preserves every source value across odd-sized rows.
 #test
 {

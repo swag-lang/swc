@@ -672,6 +672,32 @@ done
 | `../goldens/ffmpeg-h264-c422-cabac.yuv` | 28000 | `5ba5279b406fdc8871e246d0e5db6fbc92c9429c14d33f0fb7a9824b8628a65b` |
 | `../goldens/ffmpeg-h264-c422-cavlc.yuv` | 28000 | `8ec0597136727fcb70bbad54625894ce559afa2948910d4836ae2790c7d71c21` |
 
+`ffmpeg-h264-avc3.mp4` is an eight-frame 64x48 High-profile 4:2:0 stream generated from
+FFmpeg's synthetic `testsrc2` pattern at 25 fps. libx264 writes an `avc3` MP4 sample entry,
+two closed GOPs, B pictures, and repeats the SPS and PPS in each IDR access unit. FFprobe 7.1.5
+reports presentation timestamps 0.00 through 0.28 seconds in 0.04-second steps. The test checks
+that both IDR samples contain those parameter sets and compares every decoded Y, Cb and Cr plane
+with FFmpeg's output, including backward seeks.
+
+Generate the MP4 and planar reference with FFmpeg 7.1.5 and libx264 core 164:
+
+```sh
+ffmpeg -threads 1 -filter_threads 1 -f lavfi \
+  -i 'testsrc2=size=64x48:rate=25:duration=0.32' -frames:v 8 -an \
+  -c:v libx264 -threads 1 -profile:v high -preset medium -qp 25 -pix_fmt yuv420p \
+  -x264-params 'repeat-headers=1:keyint=4:min-keyint=4:scenecut=0:bframes=2:ref=2' \
+  -tag:v avc3 -movflags +faststart -fflags +bitexact ffmpeg-h264-avc3.mp4
+ffmpeg -threads 1 -i ffmpeg-h264-avc3.mp4 -an -c:v rawvideo -threads 1 \
+  -pix_fmt yuv420p -f rawvideo ../goldens/ffmpeg-h264-avc3.yuv
+```
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-avc3.mp4` | 4617 | `c95286ad998dde913526f119e5820b184c030ff37f2b82ab9222c0a9d961cab4` |
+| `../goldens/ffmpeg-h264-avc3.yuv` | 36864 | `02f416af97b6edf3e9ad36f93845b4ccc3a80ba6d66b9b072dac1a7aa3ee8c9a` |
+
+The synthetic fixture and reference use the same license as this repository.
+
 `ffmpeg-h264-c444-lowqp.mp4` is a 160x128, 12-frame clip generated for this repository and
 encoded with libx264 through PyAV 17.1 in the same profile, at a quality that keeps the
 quantizer low, with the largest chroma quantizer offset the syntax allows. That pair straddles

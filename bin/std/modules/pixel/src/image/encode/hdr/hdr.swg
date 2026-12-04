@@ -29,8 +29,16 @@ private func encodePixel(red, green, blue: f32, target: [*] u8) fail
         return
     }
 
-    // RGBE stores a shared binary exponent and 8-bit channel mantissas.
-    let exponent = cast(s32, Math.floor(Math.log2(cast(f64, maximum)))) + 1
+    // The highest set bit of a subnormal supplies its missing leading 1.
+    let bits  = cast #bit(u32, maximum)
+    let field = cast(s32, bits >> Swag.F32.MantBits)
+    var exponent = field + Swag.F32.Bias + 1
+    if not field
+    {
+        let significandBits = cast(s32, 32 - Math.leadingZeros(bits))
+        exponent += significandBits - Swag.F32.MantBits
+    }
+
     let biasedExponent = exponent + 128
     if biasedExponent < 1 or biasedExponent > 255
     {

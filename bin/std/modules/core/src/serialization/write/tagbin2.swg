@@ -378,6 +378,11 @@ impl TagBin2
             record.sidecar = assume cast(const *Array!{Serialization.UnknownField},
                                          unwrap data + plan.unknownFieldsOffset)
             let sidecar = record.sidecar
+            if sidecar.count > Serialization.TagBin2.MaxItems
+            {
+                fail SerializationError{"TagBin v2 unknown-field sidecar exceeds the item limit"}
+            }
+
             for unknown, index in sidecar.toSlice()
             {
                 if unknown.ownsStringView
@@ -393,28 +398,10 @@ impl TagBin2
                 record.unknownOrder.add(index)
             }
 
-            for index in record.unknownOrder.count
-            {
-                if index == 0
-                {
-                    continue
-                }
-
-                var cursor = index
-                while cursor > 0
-                {
-                    let left  = record.unknownOrder[cursor - 1]
-                    let right = record.unknownOrder[cursor]
-                    if sidecar[left].id <= sidecar[right].id
-                    {
-                        break
-                    }
-
-                    record.unknownOrder[cursor - 1] = right
-                    record.unknownOrder[cursor]     = left
-                    cursor -= 1
-                }
-            }
+            let sidecarForSort = assume cast(const *Array!{Serialization.UnknownField},
+                                             record.sidecar)
+            record.unknownOrder.sort(func|sidecar = sidecarForSort|(left, right: u64)->s32 =>
+                                     sidecar[left].id <=> sidecar[right].id)
 
             var previous = 0_u32
             for index in record.unknownOrder

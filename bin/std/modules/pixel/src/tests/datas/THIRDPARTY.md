@@ -114,3 +114,11 @@ disabled. Both fixtures are synthetic and use this repository's license.
 12.3.0 at quality 86. Textured columns 4, 11, and 16 use `(47*x + 23*y + x*y) % 256`; every
 other source sample is 96. A restart marker follows every seven MCUs, crossing the 17-MCU rows.
 The fixture uses this repository's license. SHA-256 `55de23636fa6b725e6ffe667c051d27682e19d51b6962a3ffeecf3a32c8b4f14`.
+
+### JPEG progressive asymmetric sampling
+
+`sampling-thirds-progressive.jpg` was encoded with ImageMagick at quality 86 using
+progressive scans from the repository's synthetic `sampling-thirds.jpg`. The 43×35
+image uses Y 1×1, Cb 3×1, and Cr 1×3 sampling, exercising asymmetric component
+layouts and padded MCU blocks. It uses this repository's license. SHA-256
+`5dfabebdb6edd837291c67e5d4c2fa3296ba51234ff18147b25f20491625c460`.

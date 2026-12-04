@@ -1,6 +1,8 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
-//! Supported: Motion JPEG, MPEG-4 Part 2, 16-bit RGB555 under BI_RGB, 16-bit RGB565 under BI_BITFIELDS, and 24-/32-bit RGB video. Reads integer PCM and MPEG Layer III audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML frame indexes across RIFF AVIX continuations.
-//! Not supported: RGB BI_BITFIELDS masks other than RGB565 or video codecs other than Motion JPEG, MPEG-4 Part 2, or uncompressed RGB.
+//! Supported: Motion JPEG, MPEG-4 Part 2, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
+//! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer III
+//! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
+//! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565 or video codecs other than Motion JPEG, MPEG-4 Part 2, or uncompressed RGB.
 //! Role: This file owns RIFF chunks, stream indexes, frame/audio packet lookup, and top-level decode.
 //
 #global namespace Avi
@@ -235,6 +237,7 @@ private struct Layout
     main:              MainHeader             // Contents of the `avih` chunk.
     stream:            StreamHeader           // Stream header of the first video stream.
     format:            Bmp.Header             // Bitmap header describing the frames of that stream.
+    isRgb555Bitfields: bool                   // Whether its explicit masks describe RGB555 pixels.
     isRgb565:          bool                   // Whether its explicit masks describe RGB565 pixels.
     movieLists:        Array!{MovieList}      // Every `movi` list in file order.
     openDmlIndex:      Chunk                  // The video stream's `indx` chunk, if any.
@@ -463,12 +466,15 @@ private impl Layout
                     let redMask   = try source.readLittleEndian!{u32}()
                     let greenMask = try source.readLittleEndian!{u32}()
                     let blueMask  = try source.readLittleEndian!{u32}()
-                    if redMask != 0xF800 or greenMask != 0x07E0 or blueMask != 0x001F
+                    let isRgb555 = redMask == 0x7C00 and greenMask == 0x03E0 and blueMask == 0x001F
+                    let isRgb565 = redMask == 0xF800 and greenMask == 0x07E0 and blueMask == 0x001F
+                    if not isRgb555 and not isRgb565
                     {
-                        fail UnsupportedFormatError{"AVI decoder only supports BI_BITFIELDS masks 0xF800, 0x07E0, and 0x001F"}
+                        fail UnsupportedFormatError{"AVI decoder only supports RGB555 or RGB565 BI_BITFIELDS masks"}
                     }
 
-                    .isRgb565 = true
+                    .isRgb555Bitfields = isRgb555
+                    .isRgb565          = isRgb565
                 }
 
                 .format      = format
@@ -984,7 +990,7 @@ private impl Decoder
         }
 
         let bitCount = layout.format.biBitCount
-        let isRgb555 = bitCount == 16 and compression == Bmp.BI_RGB
+        let isRgb555 = bitCount == 16 and (compression == Bmp.BI_RGB or layout.isRgb555Bitfields)
         .info.codecName = "Uncompressed RGB"
         if bitCount != 24 and bitCount != 32 and not isRgb555 and not .isRgb565
         {

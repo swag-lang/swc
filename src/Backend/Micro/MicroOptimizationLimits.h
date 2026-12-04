@@ -133,6 +133,9 @@ namespace MicroOptimizationLimits
         // [target-layout] Header padding a loop keeps rather than move its closing branch group (gcc's `.p2align 4,,10`).
         inline constexpr uint32_t K_LOOP_HEADER_MAX_KEPT_PADDING = 10;
 
+        // [analysis-budget] Layouts redone per pinning round so that header padding sits behind a barrier; past it the header pads in place.
+        inline constexpr uint32_t K_MAX_BARRIER_LAYOUTS = 2;
+
         // [target-layout] Keep fused loop compare/branch groups away from the affected x64 fetch boundary.
         inline constexpr uint32_t K_BRANCH_BOUNDARY = 32;
 

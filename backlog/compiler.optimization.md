@@ -889,13 +889,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.147 — Keep loop alignment padding off the fall-through path
 
-- Evidence: the loops of `Atod.shortNumber` are aligned with two or three multi-byte `nop`s
-  placed where the code before the loop falls into it, so each entry executes them: 11 of the
-  277 instructions per token on exponent-form tokens.
-- Next: when the block before an aligned loop header falls through, either skip the alignment
-  for a loop that runs few iterations or jump over the padding.
-- Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops,
-  without a slowdown on the bench loops that alignment helps.
+- Evidence: header padding sits behind the last return, jump or trap before a loop when one
+  exists, so the first chunk loop and the exponent loop of `Atod.shortNumber` no longer run it.
+  Its integer digit loop and both fraction loops have no such barrier after the loop before them
+  and still run 9 `nop`s per exponent-form token (15 before). Jumping over that padding measured
+  slower (bench `hash` 274 to 292 ms, 1M-token `Atod.parse` 302 to 315 ms), and leaving those
+  loops unaligned slower still (bench3 `strcmp` 92 to 108 ms, `utf8` 494 to 534 ms).
+- Next: count the front-end slots the remaining padding takes on the `Atod.parse` benchmark with
+  hardware counters, and delete this entry if they cost no measurable time.
+- Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops, or the
+  remaining ones are shown to cost no time, without a slowdown on the bench loops that alignment
+  helps.
 
 ### compiler.optimization.149 — Keep float values out of integer registers in the vec3 loop
 

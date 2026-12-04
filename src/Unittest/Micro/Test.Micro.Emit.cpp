@@ -195,6 +195,66 @@ namespace
     {
         return loop.innerStart / 64 == (loop.innerEnd - 1) / 64;
     }
+
+    struct EmittedEntry
+    {
+        std::vector<uint8_t> code;
+        uint32_t             header = 0;
+    };
+
+    // `leadNops` nops, then the loop header and a loop of 5 nops closed by `cmp rax, rcx; jb
+    // header`, then ret. With `barrier`, the lead is followed by `cmp rax, rcx; jb join; ret`
+    // and two `cmp rax, rcx` at `join`, which falls into the header.
+    Result emitEntry(TaskContext& ctx, const uint32_t leadNops, const bool barrier, EmittedEntry& out)
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef header = builder.createLabel();
+        const MicroLabelRef join   = builder.createLabel();
+        for (uint32_t i = 0; i < leadNops; ++i)
+            builder.emitNop();
+        if (barrier)
+        {
+            builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, join);
+            builder.emitRet();
+            builder.placeLabel(join);
+            builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
+            builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
+        }
+        builder.placeLabel(header);
+        for (uint32_t i = 0; i < 5; ++i)
+            builder.emitNop();
+        builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.emitRet();
+
+        MicroRegisterAllocationPass regAllocPass;
+        MicroLegalizePass           legalizePass;
+        MicroEmitPass               emitPass;
+        emitPass.setAlignLoopHeaders(true);
+        MicroPassManager passes;
+        passes.addStartPass(regAllocPass);
+        passes.addStartPass(legalizePass);
+        passes.addStartPass(regAllocPass);
+        passes.addStartPass(emitPass);
+
+        X64Encoder       encoder(ctx);
+        MicroPassContext passContext;
+        SWC_RESULT(builder.runPasses(passes, &encoder, passContext));
+
+        const uint32_t size = encoder.size();
+        if (size < 6 || encoder.byteAt(size - 1) != K_RET || encoder.byteAt(size - 3) != K_JB_SHORT)
+            return Result::Error;
+        for (uint32_t i = 0; i < size; ++i)
+            out.code.push_back(encoder.byteAt(i));
+        out.header = size - 1 + static_cast<int8_t>(encoder.byteAt(size - 2));
+        return Result::Continue;
+    }
+
+    bool isNopStart(const uint8_t byte)
+    {
+        return byte == 0x90 || byte == 0x66 || byte == 0x0F;
+    }
 }
 
 // The closing cmp/jb would straddle the 32-byte boundary in both loops.
@@ -327,6 +387,38 @@ SWC_TEST_BEGIN(MicroEmit_LoopFetchLineFitBounds)
     EmittedNest large;
     SWC_RESULT(emitNest(ctx, 1, 0, 140, false, large));
     if (large.codeAlignment >= 64)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A loop entered by falling into it runs its header padding once per entry. Behind a return
+// the same padding moves the loop and is never run: the join block falls straight into the
+// aligned header.
+SWC_TEST_BEGIN(MicroEmit_LoopPaddingSitsBehindBarrier)
+{
+    EmittedEntry entry;
+    SWC_RESULT(emitEntry(ctx, 1, true, entry));
+    // nop, cmp, jb, ret at 6, then the padding, then the join's two compares right before the header.
+    if (entry.header != 16 || entry.code[6] != K_RET || !isNopStart(entry.code[7]))
+        return Result::Error;
+    for (uint32_t i = 0; i < 3; ++i)
+        if (entry.code[entry.header - 6 + i] != entry.code[entry.header - 3 + i] || entry.code[entry.header - 6] != 0x48)
+            return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// With no barrier to pad behind, the header keeps its padding in place: jumping over it or
+// dropping the alignment both measured slower than running the nops.
+SWC_TEST_BEGIN(MicroEmit_LoopPaddingStaysWithoutBarrier)
+{
+    EmittedEntry entry;
+    SWC_RESULT(emitEntry(ctx, 1, false, entry));
+    for (uint32_t i = 1; i < entry.header; ++i)
+        if (entry.code[i] == 0xEB || entry.code[i] == 0xC3)
+            return Result::Error;
+    if (entry.header != 16 || !isNopStart(entry.code[1]))
         return Result::Error;
     return Result::Continue;
 }

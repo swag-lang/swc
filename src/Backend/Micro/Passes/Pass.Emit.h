@@ -58,6 +58,11 @@ private:
         uint32_t pinnedStamp     = 0; // function
         uint32_t pinnedPhase     = 0;
         uint32_t pinnedAlignment = 0;
+        uint32_t barrierDistance = 0; // bytes from the end of the barrier padding to the header
+        uint32_t distanceStamp   = 0; // function
+        uint32_t barrierPadding  = 0;
+        uint32_t barrierPadEnd   = 0;
+        uint32_t barrierStamp    = 0; // layout
     };
 
     struct SlotInfo
@@ -65,6 +70,8 @@ private:
         uint32_t relocationIndex = 0;
         uint32_t relocationStamp = 0; // function
         uint32_t shortJumpStamp  = 0; // short-jump epoch
+        uint32_t paddedLabel     = 0; // loop header padded behind this barrier
+        uint32_t barrierStamp    = 0; // function
     };
 
     struct LoopSpan
@@ -91,6 +98,9 @@ private:
     void             nextFunctionStamp();
     void             nextLayoutStamp();
     void             nextShortJumpEpoch();
+    void             collectHeaderEntries(const MicroPassContext& context);
+    void             encodeBarrierPadding(Encoder& encoder, MicroInstrRef instructionRef);
+    void             encodeHeaderPadding(Encoder& encoder, LabelInfo& label);
 
     std::vector<LabelInfo>        labels_;
     std::vector<SlotInfo>         slots_;
@@ -108,6 +118,7 @@ private:
     FusionKind                    prevFusion_       = FusionKind::None;
     bool                          alignLoopHeaders_ = false;
     bool                          cleanUpperState_  = false;
+    bool                          barrierMismatch_  = false;
     uint32_t                      lineFitStamp_     = 0;
 };
 

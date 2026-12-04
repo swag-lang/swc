@@ -501,6 +501,34 @@ namespace ResizeTools
     {
         let srcRow = imgSrc.pixels.storage() + cast(u64, row) * cast(u64, imgSrc.rowStride)
         let dstRow = imgDst.pixels.storage() + cast(u64, row) * cast(u64, imgDst.rowStride)
+        if imgSrc.pixelFormat == .RGBAF32 and imgDst.pixelFormat == .RGBAF32
+        {
+            for x in imgDst.width
+            {
+                let contribution = contrib.row[x]
+                var sum          = PixelValue{0, 0, 0, 0}
+                var weight       = contribution.weights.storage()
+                for var sourceX = contribution.left; sourceX <= contribution.right; sourceX += 1
+                {
+                    let value  = cast(const [*] f32, srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel)
+                    let factor = cast(f32, weight[])
+                    sum.r  += value[0] * factor
+                    sum.g  += value[1] * factor
+                    sum.b  += value[2] * factor
+                    sum.a  += value[3] * factor
+                    weight += 1
+                }
+
+                let destination = cast([*] f32, dstRow + cast(u64, x) * imgDst.bytesPerPixel)
+                destination[0] = sum.r
+                destination[1] = sum.g
+                destination[2] = sum.b
+                destination[3] = sum.a
+            }
+
+            return
+        }
+
         for x in imgDst.width
         {
             let contribution = contrib.row[x]
@@ -526,6 +554,34 @@ namespace ResizeTools
     {
         let srcCol = imgSrc.pixels.storage() + cast(u64, col) * imgSrc.bytesPerPixel
         let dstCol = imgDst.pixels.storage() + cast(u64, col) * imgDst.bytesPerPixel
+        if imgSrc.pixelFormat == .RGBAF32 and imgDst.pixelFormat == .RGBAF32
+        {
+            for y in imgDst.height
+            {
+                let contribution = contrib.row[y]
+                var sum          = PixelValue{0, 0, 0, 0}
+                var weight       = contribution.weights.storage()
+                for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
+                {
+                    let value  = cast(const [*] f32, srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride))
+                    let factor = cast(f32, weight[])
+                    sum.r  += value[0] * factor
+                    sum.g  += value[1] * factor
+                    sum.b  += value[2] * factor
+                    sum.a  += value[3] * factor
+                    weight += 1
+                }
+
+                let destination = cast([*] f32, dstCol + cast(u64, y) * cast(u64, imgDst.rowStride))
+                destination[0] = sum.r
+                destination[1] = sum.g
+                destination[2] = sum.b
+                destination[3] = sum.a
+            }
+
+            return
+        }
+
         for y in imgDst.height
         {
             let contribution = contrib.row[y]
@@ -596,17 +652,126 @@ namespace ResizeTools
     {
         if srcImage.pixelFormat.hasAlpha() and srcImage.alphaMode == .Straight
         {
+            let byteStraight = srcImage.pixelFormat == .RGBA8 or srcImage.pixelFormat == .BGRA8
+
+            func straightByteToPremultipliedFloat(dst: *Image, src: const *Image)
+            {
+                func(BLUEFIRST: bool) convertRows(dst: *Image, src: const *Image)
+                {
+                    parallel for |dst, src| row in src.height
+                    {
+                        let sourceRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
+                        let targetRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
+                        for x in src.width
+                        {
+                            let source      = sourceRow + cast(u64, x) * 4
+                            let destination = cast([*] f32, targetRow + cast(u64, x) * 16)
+                            let alpha       = cast(f32, source[3]) / 255.0
+                            #static if BLUEFIRST
+                            {
+                                destination[0] = cast(f32, source[2]) / 255.0 * alpha
+                                destination[1] = cast(f32, source[1]) / 255.0 * alpha
+                                destination[2] = cast(f32, source[0]) / 255.0 * alpha
+                            }
+                            else
+                            {
+                                destination[0] = cast(f32, source[0]) / 255.0 * alpha
+                                destination[1] = cast(f32, source[1]) / 255.0 * alpha
+                                destination[2] = cast(f32, source[2]) / 255.0 * alpha
+                            }
+
+                            destination[3] = alpha
+                        }
+                    }
+                }
+
+                if src.pixelFormat == .BGRA8
+                {
+                    convertRows!{true}(dst, src)
+                }
+                else
+                {
+                    convertRows!{false}(dst, src)
+                }
+            }
+
+            func premultipliedFloatToStraightByte(dst: *Image, src: const *Image)
+            {
+                func(BLUEFIRST: bool) convertRows(dst: *Image, src: const *Image)
+                {
+                    parallel for |dst, src| row in src.height
+                    {
+                        let sourceRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
+                        let targetRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
+                        for x in src.width
+                        {
+                            let source      = cast(const [*] f32, sourceRow + cast(u64, x) * 16)
+                            let destination = targetRow + cast(u64, x) * 4
+                            let alpha       = source[3]
+                            var red, green, blue: f32 = 0
+                            if alpha > 0
+                            {
+                                red   = source[0] / alpha
+                                green = source[1] / alpha
+                                blue  = source[2] / alpha
+                            }
+
+                            #static if BLUEFIRST
+                            {
+                                destination[0] = normalizedToU8(blue)
+                                destination[1] = normalizedToU8(green)
+                                destination[2] = normalizedToU8(red)
+                            }
+                            else
+                            {
+                                destination[0] = normalizedToU8(red)
+                                destination[1] = normalizedToU8(green)
+                                destination[2] = normalizedToU8(blue)
+                            }
+
+                            destination[3] = normalizedToU8(alpha)
+                        }
+                    }
+                }
+
+                if dst.pixelFormat == .BGRA8
+                {
+                    convertRows!{true}(dst, src)
+                }
+                else
+                {
+                    convertRows!{false}(dst, src)
+                }
+            }
+
             // Keep both filtered passes premultiplied in float, then quantize only after unassociation.
-            var premultipliedSource = srcImage[].convertedTo(.RGBAF32)
-            premultipliedSource.convertAlphaTo(.Premultiplied)
+            var premultipliedSource: Image
+            if byteStraight
+            {
+                premultipliedSource = Image.create(srcImage.width, srcImage.height, .RGBAF32, alphaMode: .Premultiplied)
+                straightByteToPremultipliedFloat(&premultipliedSource, srcImage)
+            }
+            else
+            {
+                premultipliedSource = srcImage[].convertedTo(.RGBAF32)
+                premultipliedSource.convertAlphaTo(.Premultiplied)
+            }
 
             var tmp      = Image.create(dstImage.width, srcImage.height, .RGBAF32, alphaMode: .Premultiplied)
             var filtered = Image.create(dstImage.width, dstImage.height, .RGBAF32, alphaMode: .Premultiplied)
             scaleRow(&tmp, &premultipliedSource, mode)
             scaleCol(&filtered, &tmp, mode)
-            filtered.convertAlphaTo(.Straight)
-            let result = filtered.convertedTo(dstImage.pixelFormat)
-            Memory.copy(dstImage.pixels.storage(), result.pixels.storage(), dstImage.byteCount)
+            if byteStraight
+            {
+                premultipliedFloatToStraightByte(dstImage, &filtered)
+            }
+            else
+            {
+                filtered.convertAlphaTo(.Straight)
+                let result = filtered.convertedTo(dstImage.pixelFormat)
+                Memory.copy(dstImage.pixels.storage(), result.pixels.storage(), dstImage.byteCount)
+            }
+
             return
         }
 

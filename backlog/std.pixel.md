@@ -170,12 +170,13 @@ ships; history lives in Git, not here.
 ### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
 
 - Evidence: `GlyphAtlas.data` retains every bitmap/MSDF page after upload. `RenderCpu` samples
-  those bytes directly. OpenGL now uploads the bounding rectangle of appended glyphs, but that
-  rectangle can include existing pixels, and initial texture allocation still reads the full page.
-- Next: measure retained atlas bytes in a long document session, then separate backend storage
-  policy. Keep full pages for CPU rendering; investigate tightly packed pending-glyph buffers for
-  OpenGL, with zero-initialized texture storage, bounded staging memory, and an explicit texture
-  recreation strategy. Do not discard page bytes while rectangle uploads still depend on them.
+  those bytes directly. OpenGL uploads the bounding rectangle of appended glyphs. In a cold
+  32 px MSDF run, two pages retained 512 KiB; adding five glyphs copied 22.7 KiB and uploaded a
+  95.9 KiB rectangle. A packed staging buffer would reduce that incremental upload, but measured
+  only about 0.4 ms saved on Mesa and would add temporary memory without freeing the CPU pages.
+- Next: measure retained atlas bytes in a long document session and investigate whether OpenGL
+  can rebuild uploaded pages after context loss from glyph descriptors alone. Keep full pages for
+  CPU rendering; do not add compact staging unless it also enables a measured host-memory saving.
 - Done when: OpenGL releases uploaded staging pixels without changing bitmap/MSDF output,
   fallback fonts, mipmap padding, or context/resource lifetime; CPU rendering remains unchanged
   and the measured host-memory saving justifies the additional ownership machinery.
@@ -485,10 +486,12 @@ ships; history lives in Git, not here.
 
 ### std.pixel.040 — Half-size and gradient paths still have unoptimized scalar work
 
-- Evidence: RGB/BGR and RGBA/BGRA half-size paths use packed parallel row loops; other formats
-  still compute each pixel through `readPixelValue` and `writePixelValue`. The two-color legacy
-  gradient computes one row and copies it, while the four-corner and logical-pixel paths still
-  process pixels individually. Fill already copies rows.
+- Evidence: RGB/BGR and RGBA/BGRA half-size paths use packed parallel row loops; RGBAF32 now
+  uses a direct row path with byte-exact parity against the generic read/write reference on even
+  and odd dimensions. On 64 reductions of a 1920 × 1080 image, its native median fell from 421 ms
+  to 40 ms and JIT median from 1,530 ms to 126 ms. Other formats still use generic pixel reads
+  and writes. The two-color legacy gradient computes one row and copies it, while the four-corner
+  and logical-pixel paths still process pixels individually. Fill already copies rows.
 - Next: compare packed byte-color half-size rows and the remaining gradient work against
   their scalar paths, and a packed source-over kernel against its row-wise scalar implementation.
 - Done when: supported pixel formats, alpha preservation, odd widths, stride, overlap, and tails
@@ -497,17 +500,31 @@ ships; history lives in Git, not here.
 
 ### std.pixel.041 — Convolution, resize, smart-crop, and Haar kernels remain scalar
 
-- Next: vectorize interior convolution, horizontal/vertical resampling, integral-image box output,
-  Sobel/normalization maps, and contiguous Haar passes while keeping borders and unfavorable gathers
-  scalar.
+- Evidence: RGBAF32 horizontal and vertical resampling now bypass per-pixel format dispatch. Four
+  bicubic 640 × 480 to 1024 × 768 resizes measured a native median of 237 ms before and 151 ms
+  after, and a JIT median of 569 ms before and 348 ms after. Straight RGBA8 and BGRA8 resize now
+  fuse byte-to-premultiplied-float input and float-to-straight-byte output. For bicubic 1920 × 1080
+  to 1280 × 720, native medians improved 27–40% across opaque and variable-alpha inputs; all output
+  bytes matched the generic reference in the four benchmark workloads, including transparent
+  pixels. The broader resize matrix bounds integer components to one unit and RGBAF32 to 1e-6;
+  8-bit alpha remains exact. Dedicated odd-width RGBA8/BGRA8 fusion cases remain byte-exact.
+  Other formats still use the generic pixel path.
+- Next: vectorize interior convolution, horizontal/vertical resampling for remaining formats,
+  integral-image box output, Sobel/normalization maps, and contiguous Haar passes while keeping
+  borders and unfavorable gathers scalar.
 - Done when: golden images remain within the declared numeric tolerance and representative
   large-image workloads show per-stage gains.
 - Related: std.core.044, compiler.codegen.022.
 
 ### std.pixel.042 — LUT and transcendental image filters have no packed path
 
-- Next: use gathered tables or vector math to accelerate gamma, contrast, fade, colorize, HSL, and
-  noise kernels without weakening their output contract merely to fit today's instruction set.
+- Evidence: straight-byte `colorize` at strength 1 now writes a byte HSL table directly, with exact
+  output and alpha checks across RGB8, BGR8, RGBA8 and BGRA8. Paired Release native 4096 × 4096
+  measurements per call fell from 40.5 to 32.1 ms for RGB8 and 38.8 to 32.2 ms for BGRA8; strength
+  0.5 showed no consistent change.
+- Next: use gathered tables or vector math to accelerate gamma, contrast, fade, intermediate-strength
+  colorize, HSL, and noise kernels without weakening their output contract merely to fit today's
+  instruction set.
 - Done when: each filter declares exact or bounded-error parity, uses the profitable gather/math
   path under feature dispatch, and retains a scalar fallback.
 - Related: std.core.042, std.core.044, std.core.047.

@@ -180,6 +180,12 @@ struct RenderOgl
 
         gradientTexture:         GLuint                    // Dynamically sized gradient-stop table.
         gradientTextureCapacity: u64                       // Stop slots allocated in `gradientTexture`.
+        gradientUploadValid:     bool                      // Upload arrays match the stop table in the current texture.
+        textureSamplers:         [6]GLuint                 // Brush filters plus bitmap/MSDF font filters.
+        boundSampler0:           GLuint                    // Last unit-0 sampler bound in the current submission.
+        boundSampler0Valid:      bool                      // Whether `boundSampler0` is known for unit 0.
+        boundSampler1:           GLuint                    // Last unit-1 font sampler bound in the current submission.
+        boundSampler1Valid:      bool                      // Whether `boundSampler1` is known for unit 1.
         gradientOffsetUpload:    Array!{Vector4}           // Reused first texture row.
         gradientColorUpload:     Array!{Vector4}           // Reused second texture row.
         blendingMode:            BlendingMode = .Alpha     // Active OpenGL blending mode.
@@ -863,9 +869,18 @@ impl RenderOgl
 
         .chromaPlanes.clear()
         .gradientTextureCapacity = 0
+        .gradientUploadValid     = false
         .curShader               = null
         .planarPrevShader        = null
         .advancedBarrierActive   = false
+        .boundSampler0           = 0
+        .boundSampler0Valid      = false
+        .boundSampler1           = 0
+        .boundSampler1Valid      = false
+        for i in 6
+        {
+            .textureSamplers[i] = 0
+        }
     }
 
     // Releases queued and currently bound render-target descriptors, and the glyph atlases.
@@ -902,6 +917,89 @@ impl RenderOgl
                 glDeleteTextures(1, &id)
                 atlas.texture.clear()
             }
+        }
+    }
+
+    // Deletes immutable sampler states while the renderer's shared context is current.
+    internal mtd releaseTextureSamplers()
+    {
+        .boundSampler0      = 0
+        .boundSampler0Valid = false
+        .boundSampler1      = 0
+        .boundSampler1Valid = false
+        if not .textureSamplers[0]
+        {
+            return
+        }
+
+        glDeleteSamplers(6, &.textureSamplers[0])
+        for i in 6
+        {
+            .textureSamplers[i] = 0
+        }
+    }
+
+    private mtd createTextureSamplers()
+    {
+        .boundSampler0      = 0
+        .boundSampler0Valid = false
+        .boundSampler1      = 0
+        .boundSampler1Valid = false
+        if .textureSamplers[0]
+        {
+            return
+        }
+
+        // Immutable sampler states replace per-texture parameter mutation on every draw.
+        // The first four indices are wrap mode * 2 + filter mode; the last two are bitmap/MSDF fonts.
+        glGenSamplers(6, &.textureSamplers[0])
+        if not .textureSamplers[0] or
+           not .textureSamplers[1] or
+           not .textureSamplers[2] or
+           not .textureSamplers[3] or
+           not .textureSamplers[4] or
+           not .textureSamplers[5] or
+           glGetError() != GL_NO_ERROR
+        {
+            Swag.panic("OpenGL cannot allocate texture samplers", #curlocation)
+        }
+
+        for wrapMode in 2
+        {
+            for filterMode in 2
+            {
+                let sampler = .textureSamplers[wrapMode * 2 + filterMode]
+                let wrap    = wrapMode == 0 ? GL_CLAMP_TO_EDGE : GL_REPEAT
+                let filter  = filterMode == 0 ? GL_NEAREST : GL_LINEAR
+                glBindSampler(0, sampler)
+                glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, cast(GLint, wrap))
+                glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, cast(GLint, wrap))
+                glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, cast(GLint, filter))
+                glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, cast(GLint, filter))
+            }
+        }
+
+        let bitmapFontSampler = .textureSamplers[4]
+        glSamplerParameteri(bitmapFontSampler, GL_TEXTURE_WRAP_S, cast(GLint, GL_CLAMP_TO_EDGE))
+        glSamplerParameteri(bitmapFontSampler, GL_TEXTURE_WRAP_T, cast(GLint, GL_CLAMP_TO_EDGE))
+        glSamplerParameteri(bitmapFontSampler, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_NEAREST))
+        glSamplerParameteri(bitmapFontSampler, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_NEAREST))
+
+        let msdfFontSampler = .textureSamplers[5]
+        glSamplerParameteri(msdfFontSampler, GL_TEXTURE_WRAP_S, cast(GLint, GL_CLAMP_TO_EDGE))
+        glSamplerParameteri(msdfFontSampler, GL_TEXTURE_WRAP_T, cast(GLint, GL_CLAMP_TO_EDGE))
+        glSamplerParameteri(msdfFontSampler, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
+        glSamplerParameteri(msdfFontSampler, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_LINEAR_MIPMAP_LINEAR))
+
+        glBindSampler(0, 0)
+        .boundSampler0      = 0
+        .boundSampler0Valid = false
+        .boundSampler1      = 0
+        .boundSampler1Valid = false
+
+        if glGetError() != GL_NO_ERROR
+        {
+            Swag.panic("OpenGL cannot configure texture samplers", #curlocation)
         }
     }
 
@@ -1013,6 +1111,10 @@ impl RenderOgl
         // zero-sized target and a zero transform, and draw nothing at all.
         .curRC = rc
         .native.setCurrentContext(oglContext(rc)[])
+        .boundSampler0      = 0
+        .boundSampler0Valid = false
+        .boundSampler1      = 0
+        .boundSampler1Valid = false
         .resetTransformImpl()
     }
 
@@ -1178,8 +1280,15 @@ impl RenderOgl
     // Call this once after a native context is current.
     internal mtd initImpl()
     {
+        .boundSampler0           = 0
+        .boundSampler0Valid      = false
+        .boundSampler1           = 0
+        .boundSampler1Valid      = false
+        .gradientTextureCapacity = 0
+        .gradientUploadValid     = false
         glInitExtensions()
         .applyPresentPolicy()
+        .createTextureSamplers()
 
         let renderer = glGetString(GL_RENDERER)
         .rendererName = renderer ? cast(string, cast(const cstring, renderer)) : "unavailable"
@@ -1243,6 +1352,12 @@ impl RenderOgl
 
         // antialiasing coverage
         glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, #sizeof(VertexLayout), offset)
+
+        // The shared context keeps this vertex layout active across painter submissions.
+        for i in 4
+        {
+            glEnableVertexAttribArray(cast(GLuint, i))
+        }
 
         // Generate predefined textures
         .whiteTexture = generateTexture([1], 1, 1)
@@ -1561,6 +1676,19 @@ impl RenderOgl
     // Uploads one plane, letting the driver skip whatever padding the source rows carry.
     private mtd uploadPlane(handle: GLuint, pixels: const [*] u8, stride: u64, width, height: s32)->bool
     {
+        glBindTexture(GL_TEXTURE_2D, handle)
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, cast(GLint, stride))
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0)
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cast(GLsizei, width), cast(GLsizei, height), GL_RED, GL_UNSIGNED_BYTE, pixels)
+        return glGetError() == GL_NO_ERROR
+    }
+
+    // Uploads a planar picture while saving and restoring shared GL unpack state once.
+    private mtd uploadPlanarPlanes(lumaHandle, chromaBHandle, chromaRHandle: GLuint, view: const *YuvPlanarView)->bool
+    {
         var previousTexture, previousBuffer, previousAlignment, previousRowLength, previousSkipRows, previousSkipPixels: GLint
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture)
         glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previousBuffer)
@@ -1578,14 +1706,9 @@ impl RenderOgl
             glPixelStorei(GL_UNPACK_SKIP_PIXELS, previousSkipPixels)
         }
 
-        glBindTexture(GL_TEXTURE_2D, handle)
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, cast(GLint, stride))
-        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0)
-        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0)
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cast(GLsizei, width), cast(GLsizei, height), GL_RED, GL_UNSIGNED_BYTE, pixels)
-        return glGetError() == GL_NO_ERROR
+        return .uploadPlane(lumaHandle, view.luma, view.lumaStride, view.width, view.height) and
+               .uploadPlane(chromaBHandle, view.chromaB, view.chromaStride, view.chromaWidth(), view.chromaHeight()) and
+               .uploadPlane(chromaRHandle, view.chromaR, view.chromaStride, view.chromaWidth(), view.chromaHeight())
     }
 
     // Registers a planar picture as three single-channel planes the shader converts.
@@ -1658,9 +1781,7 @@ impl RenderOgl
             return false
         }
 
-        if not .uploadPlane(cast(GLuint, texture.handle), view.luma, view.lumaStride, texture.width, texture.height) or
-           not .uploadPlane(planes.value.chromaB, view.chromaB, view.chromaStride, view.chromaWidth(), view.chromaHeight()) or
-           not .uploadPlane(planes.value.chromaR, view.chromaR, view.chromaStride, view.chromaWidth(), view.chromaHeight())
+        if not .uploadPlanarPlanes(cast(GLuint, texture.handle), planes.value.chromaB, planes.value.chromaR, view)
         {
             return false
         }
@@ -1837,9 +1958,17 @@ impl RenderOgl
             let lumaSize     = cast(u64, texture.width) * cast(u64, texture.height)
             let chromaSize   = cast(u64, chromaWidth) * cast(u64, chromaHeight)
             let source       = cast(const [*] u8, pixels)
-            if not .uploadPlane(cast(GLuint, texture.handle), source, cast(u64, texture.width), texture.width, texture.height) or
-               not .uploadPlane(planes.value.chromaB, source + lumaSize, cast(u64, chromaWidth), chromaWidth, chromaHeight) or
-               not .uploadPlane(planes.value.chromaR, source + lumaSize + chromaSize, cast(u64, chromaWidth), chromaWidth, chromaHeight)
+            let view         = YuvPlanarView{
+                luma: source,
+                chromaB: source + lumaSize,
+                chromaR: source + lumaSize + chromaSize,
+                lumaStride: cast(u64, texture.width),
+                chromaStride: cast(u64, chromaWidth),
+                width: texture.width,
+                height: texture.height,
+                chromaShift: texture.pixelFormat == .Yuv444 ? 0 : 1,
+                fullHeightChroma: texture.pixelFormat == .Yuv422}
+            if not .uploadPlanarPlanes(cast(GLuint, texture.handle), planes.value.chromaB, planes.value.chromaR, &view)
             {
                 return false
             }
@@ -2290,15 +2419,16 @@ impl RenderOgl
             // Distance-field atlases are mipmapped: trilinear minification fixes the
             // undersampling that wrecks a minified MSDF at arbitrary scale ratios.
             let isDF = cache.renderMode.isDistanceField()
-            let magF = isDF ? GL_LINEAR : GL_NEAREST
-            let minF = isDF ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST
             glActiveTexture(GL_TEXTURE1)
             let texture = cache.atlases[params.atlasIndex].texture.handle
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, texture))
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magF)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minF)
+            let sampler = .textureSamplers[isDF ? 5 : 4]
+            if not .boundSampler1Valid or .boundSampler1 != sampler
+            {
+                glBindSampler(1, sampler)
+                .boundSampler1      = sampler
+                .boundSampler1Valid = true
+            }
 
         case .ResetTextureFont:
             glActiveTexture(GL_TEXTURE1)
@@ -2528,6 +2658,7 @@ impl RenderOgl
                     if .gradientTextureCapacity < params.gradientStopCount
                     {
                         let newCapacity = Math.max(.gradientTextureCapacity * 2, params.gradientStopCount)
+                        .gradientUploadValid = false
                         glActiveTexture(GL_TEXTURE2)
                         glBindTexture(GL_TEXTURE_2D, .gradientTexture)
                         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, cast(GLsizei, newCapacity), 2, 0, GL_RGBA, GL_FLOAT, null)
@@ -2544,45 +2675,66 @@ impl RenderOgl
                         glBindTexture(GL_TEXTURE_2D, .gradientTexture)
                     }
 
-                    .gradientOffsetUpload.resize(params.gradientStopCount)
-                    .gradientColorUpload.resize(params.gradientStopCount)
-                    for i in params.gradientStopCount
+                    var uploadStops = true
+                    if .gradientUploadValid and
+                       .gradientOffsetUpload.count == params.gradientStopCount and
+                       .gradientColorUpload.count == params.gradientStopCount
                     {
-                        .gradientOffsetUpload[i] = Vector4{stops[i].offset, 0, 0, 0}
-                        .gradientColorUpload[i]  = stops[i].color.toVector4()
+                        uploadStops = false
+                        for i in params.gradientStopCount
+                        {
+                            let uploaded = .gradientColorUpload[i]
+                            let current  = stops[i].color.toVector4()
+                            if .gradientOffsetUpload[i].x != stops[i].offset or
+                               uploaded.x != current.x or
+                               uploaded.y != current.y or
+                               uploaded.z != current.z or
+                               uploaded.w != current.w
+                            {
+                                uploadStops = true
+                                break
+                            }
+                        }
                     }
 
-                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cast(GLsizei, params.gradientStopCount), 1, GL_RGBA, GL_FLOAT, .gradientOffsetUpload.buffer)
-                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 1, cast(GLsizei, params.gradientStopCount), 1, GL_RGBA, GL_FLOAT, .gradientColorUpload.buffer)
+                    if uploadStops
+                    {
+                        .gradientUploadValid = false
+                        .gradientOffsetUpload.resize(params.gradientStopCount)
+                        .gradientColorUpload.resize(params.gradientStopCount)
+                        for i in params.gradientStopCount
+                        {
+                            .gradientOffsetUpload[i] = Vector4{stops[i].offset, 0, 0, 0}
+                            .gradientColorUpload[i]  = stops[i].color.toVector4()
+                        }
+
+                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cast(GLsizei, params.gradientStopCount), 1, GL_RGBA, GL_FLOAT, .gradientOffsetUpload.buffer)
+                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 1, cast(GLsizei, params.gradientStopCount), 1, GL_RGBA, GL_FLOAT, .gradientColorUpload.buffer)
+                    }
+
                     if glGetError() != GL_NO_ERROR
                     {
                         fail RenderResourceError{"OpenGL cannot upload gradient stops"}
+                    }
+
+                    if uploadStops
+                    {
+                        // Keep the cache valid only after both table rows reached the texture.
+                        .gradientUploadValid = true
                     }
 
                     glActiveTexture(GL_TEXTURE0)
                 }
             }
 
-            switch #complete params.uvMode
+            let wrapMode   = params.uvMode == .Tile ? 1_u64 : 0_u64
+            let filterMode = params.interpolationMode == .Linear ? 1_u64 : 0_u64
+            let sampler    = .textureSamplers[wrapMode * 2 + filterMode]
+            if not .boundSampler0Valid or .boundSampler0 != sampler
             {
-            case .Fill, .FillSubRect:
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-
-            case .Tile:
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
-            }
-
-            switch #complete params.interpolationMode
-            {
-            case .Pixel:
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-
-            case .Linear:
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+                glBindSampler(0, sampler)
+                .boundSampler0      = sampler
+                .boundSampler0Valid = true
             }
 
         case .ReleaseTexture:
@@ -2760,6 +2912,12 @@ impl RenderOgl
     // Executes a completed painter command stream.
     internal mtd drawImpl(dc: *Painter) fail
     {
+        // The GL context is public to callers between submissions. Forget this mirror at
+        // the boundary, then elide redundant binds only while this command stream executes.
+        .boundSampler0      = 0
+        .boundSampler0Valid = false
+        .boundSampler1      = 0
+        .boundSampler1Valid = false
         let previousTarget = .curRT
         let targetDepth    = .stackRT.count
         var nextCommand: u64
@@ -2821,10 +2979,6 @@ impl RenderOgl
             glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength)
             glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows)
             glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels)
-            for i in 4
-            {
-                glDisableVertexAttribArray(cast(GLuint, i))
-            }
         }
 
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
@@ -2892,11 +3046,6 @@ impl RenderOgl
         glBindTexture(GL_TEXTURE_2D, .whiteTexture)
         .setBlendingMode(BlendingMode.Alpha)
         .setColorMask({true, true, true, false})
-
-        for i in 4
-        {
-            glEnableVertexAttribArray(cast(GLuint, i))
-        }
 
         for cmd, cmdIdx in dc.commandBuffer
         {

@@ -157,7 +157,10 @@ impl BackdropEffect
 
                 let offset = Math.max(0.5, radius * scale / extent)
                 var sizes: [7] struct{x, y: s32}
+                var downsampleTargets: Array!{*RenderTarget?}
+                downsampleTargets.resize(cast(u64, levels + 1))
                 sizes[0] = {width, height}
+                downsampleTargets[0] = content.target
                 for level in levels
                 {
                     let previous = sizes[level]
@@ -165,11 +168,12 @@ impl BackdropEffect
                     let h        = Math.max(1, (previous.y + 1) / 2)
                     sizes[level + 1] = {w, h}
                     content = pass(content, w, h, {mode: 2, radius: offset}, null)
+                    downsampleTargets[level + 1] = content.target
                 }
 
                 for var level = levels - 1; level >= 0; level -= 1
                 {
-                    content = pass(content, sizes[level].x, sizes[level].y, {mode: 3, radius: offset}, null)
+                    content = pass(content, sizes[level].x, sizes[level].y, {mode: 3, radius: offset}, downsampleTargets[level])
                 }
             }
         }

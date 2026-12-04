@@ -65,6 +65,35 @@ private func testAtlasUpload(mode: FontRenderMode)
 #test { testAtlasUpload(.Bitmap) }
 #test { testAtlasUpload(.Msdf) }
 
+// One upload command covers glyphs added by later draws in the same recording.
+#test
+{
+    var cache: FontCache
+    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let font = cache.createFont(face, 24, .Bitmap)
+
+    var cpu:      RenderCpu
+    let renderer: IRenderer = &cpu
+    renderer.begin({width: 96, height: 48})
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.drawString(2, 0, "A", font, Color.fromArgb(Argb.White))
+    let glyphsAfterFirstDraw = font.cache.glyphRef.count
+    painter.drawString(32, 0, "B", font, Color.fromArgb(Argb.White))
+    Swag.require(font.cache.glyphRef.count > glyphsAfterFirstDraw)
+    painter.end()
+
+    var uploadCommands: u64
+    for command in painter.commandBuffer where command.op is .UpdateFont
+    {
+        uploadCommands += 1
+    }
+
+    Swag.require(uploadCommands == 1)
+    expect renderer.draw(&painter)
+    renderer.end()
+}
+
 // The same reference advance is available before a glyph allocates atlas storage.
 #test
 {

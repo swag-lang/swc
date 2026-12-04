@@ -89,12 +89,15 @@ impl IRenderer for RenderOgl
         if not .contextCount and not .deviceLost
         {
             .native.setCurrentContext(ogl[])
+            .releaseTextureSamplers()
             .releaseFontTextures()
             .releaseClipMasks()
 
             // The last native context is about to go away. Planar chroma names belong to it,
             // and a later context may reuse those names for unrelated textures.
             .chromaPlanes.clear()
+            .gradientTextureCapacity = 0
+            .gradientUploadValid     = false
         }
 
         .native.dropContext(ogl[])

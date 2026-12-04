@@ -13,5 +13,4 @@ DrawTriangles n=6 bbox=(0,0)-(10,10) colors=[FFFF0000] cov=solid
 UnbindRenderTarget
 Transform 1 0 0 1 0 0
 SetBlendingMode Add
-ColorMask rgb-
 ReleaseRenderTarget rt#0

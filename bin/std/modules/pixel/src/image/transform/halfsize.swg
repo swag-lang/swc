@@ -97,6 +97,36 @@ impl Image
             return
         }
 
+        if .pixelFormat == .RGBAF32 and dstImage.pixelFormat == .RGBAF32
+        {
+            var context = {src: me, dst: dstImage}
+            parallel for |&context| parIndex in cast(u64, dstImage.height)
+            {
+                let row        = cast(u32, parIndex)
+                let src        = cast(const *Image, context.src)
+                let dst        = cast(*Image, context.dst)
+                let y0         = cast(s32, row) * 2
+                let sourceRow0 = src.pixels.storage() + cast(u64, y0) * cast(u64, src.rowStride)
+                let sourceRow1 = sourceRow0 + src.rowStride
+                let targetRow  = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
+                for x in dst.width
+                {
+                    let x0     = cast(u64, x) * 2 * src.bytesPerPixel
+                    let p0     = cast(const [*] f32, sourceRow0 + x0)
+                    let p1     = cast(const [*] f32, sourceRow0 + x0 + src.bytesPerPixel)
+                    let p2     = cast(const [*] f32, sourceRow1 + x0)
+                    let p3     = cast(const [*] f32, sourceRow1 + x0 + src.bytesPerPixel)
+                    let target = cast([*] f32, targetRow + cast(u64, x) * dst.bytesPerPixel)
+                    for channel in 4_u64
+                    {
+                        target[channel] = (p0[channel] + p1[channel] + p2[channel] + p3[channel]) * 0.25
+                    }
+                }
+            }
+
+            return
+        }
+
         let legacy = .pixelFormat == .BGR8 or
                      .pixelFormat == .BGRA8 or
                      .pixelFormat == .RGB8 or

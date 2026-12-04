@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Swag, Core
+using Swag, Core, Ogl
 
 // A realized offscreen drawable exercises the real shaders; CPU goldens cannot catch a GPU sampler
 // crossing the edge of a source rectangle into its brightly colored atlas neighbors.
@@ -39,6 +39,12 @@ func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
     painter.drawTexture({40, 4, 3, 4}, {1, 1, 6, 6}, texture)
     painter.drawTexture({48, 4, 27, 23}, {2, 1, 1, 6}, texture)
     painter.drawTexture({4, 32, 31, 23}, {1.25, 1.25, 5.5, 5.5}, texture)
+
+    // Alternate filtering on the same clamped texture; the next draw must not inherit the previous sampler.
+    painter.setInterpolationMode(.Pixel)
+    painter.drawTexture({84, 32, 31, 23}, {1, 1, 6, 6}, texture)
+    painter.setInterpolationMode(.Linear)
+    painter.drawTexture({120, 32, 31, 23}, {1, 1, 6, 6}, texture)
 
     // Texture state must not leak into a subsequent solid fill, including transparent RGB.
     painter.fillRect({40, 32, 35, 23}, Color.fromArgb(0_u8, 80_u8, 120_u8, 160_u8))
@@ -108,11 +114,10 @@ func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var window = expect Env.createWindow({identifier: "pixel-sampling-test", title: "Pixel sampling test", width: 192, height: 160})
-    expect window.showOffScreen()
     var ogl: RenderOgl
+    ogl.setOffscreen()
     let gpu: IRenderer = &ogl
-    var context        = expect gpu.createContext(window.nativeRenderHandle(), 192, 160)
+    var context        = expect gpu.createContext(null, 192, 160)
     defer gpu.deleteContext(&context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -123,7 +128,15 @@ func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
     for scale in [1.0_f32, 1.25, 1.5, 2.0]
     {
         let expected = renderSamplingScene(reference, scale)
-        let actual   = renderSamplingScene(gpu, scale)
+
+        // Simulate caller-owned GL work between submissions. The renderer must discard its
+        // sampler mirror at the submission boundary and bind the requested state again.
+        glActiveTexture(GL_TEXTURE0)
+        glBindSampler(0, 0)
+        let actual = renderSamplingScene(gpu, scale)
+        var boundSampler: GLint
+        glGetIntegerv(GL_SAMPLER_BINDING, &boundSampler)
+        Swag.require(boundSampler != 0, "renderer did not restore its unit-0 sampler")
 
         // Interpolation and alpha blending round on both backends. The existing four-fetch
         // shader differs by up to three channel levels; no outlier pixels are allowed.

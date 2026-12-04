@@ -116,6 +116,13 @@ using Core, Ogl
     painter.begin()
     painter.setColorMaskFull()
     painter.fillRect({0, 0, 64, 32}, gradient)
+    gradient.gradientStart  = Math.Vector2{32, -16}
+    gradient.gradientEnd    = Math.Vector2{32, 48}
+    gradient.gradientSpread = .Repeat
+    painter.fillRect({0, 0, 64, 32}, gradient)
+    gradient.gradientStops[6].color = Color.fromArgb(Argb.Yellow)
+    gradient.gradientSpread         = .Mirror
+    painter.fillRect({0, 0, 64, 32}, gradient)
     painter.drawString(2, 2, "AV", font, Argb.White)
     painter.end()
     expect gpu.draw(&painter)

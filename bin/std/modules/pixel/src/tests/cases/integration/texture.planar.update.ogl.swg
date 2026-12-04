@@ -15,14 +15,18 @@ using Swag, Core
     gpu.setCurrentContext(context)
     gpu.init()
 
-    var unpackBuffer: GLuint
+    var unpackBuffer, boundTexture: GLuint
     glGenBuffers(1, &unpackBuffer)
+    glGenTextures(1, &boundTexture)
     defer
     {
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
         glDeleteBuffers(1, &unpackBuffer)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glDeleteTextures(1, &boundTexture)
     }
 
+    glBindTexture(GL_TEXTURE_2D, boundTexture)
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer)
     glBufferData(GL_PIXEL_UNPACK_BUFFER, 4, null, GL_STREAM_DRAW)
     glPixelStorei(GL_UNPACK_ALIGNMENT, 8)
@@ -56,6 +60,8 @@ using Swag, Core
             height: 3,
             chromaShift: format == .Yuv444 ? 0 : 1,
             fullHeightChroma: format == .Yuv422}
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, boundTexture)
         var texture = gpu.addImage(&planes)
         defer gpu.removeTexture(&texture)
 
@@ -73,13 +79,39 @@ using Swag, Core
 
         Swag.require(gpu.updateTexture(texture, updated.storage()))
 
-        var unpackBinding, alignment, rowLength, skipRows, skipPixels: GLint
+        var textureBinding, unpackBinding, alignment, rowLength, skipRows, skipPixels: GLint
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureBinding)
         glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBinding)
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment)
         glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength)
         glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows)
         glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels)
-        Swag.require(unpackBinding == cast(GLint, unpackBuffer) and
+        Swag.require(textureBinding == cast(GLint, boundTexture) and
+                     unpackBinding == cast(GLint, unpackBuffer) and
+                     alignment == 8 and
+                     rowLength == 32 and
+                     skipRows == 1 and
+                     skipPixels == 2)
+
+        for i in 9_u64
+        {
+            initial[i] = 235
+        }
+
+        for i in 9_u64 until initial.count
+        {
+            initial[i] = 128
+        }
+
+        Swag.require(gpu.updateTexture(texture, &planes))
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureBinding)
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBinding)
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment)
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength)
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skipRows)
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skipPixels)
+        Swag.require(textureBinding == cast(GLint, boundTexture) and
+                     unpackBinding == cast(GLint, unpackBuffer) and
                      alignment == 8 and
                      rowLength == 32 and
                      skipRows == 1 and

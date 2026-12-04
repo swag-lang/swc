@@ -378,6 +378,7 @@ struct Painter
         scratchPlaced:     Array!{PlacedGlyph}       // Quad positions and rasterizations of the run being drawn.
         transientTextures: Array!{Texture}           // Renderer-owned images released after the recorded frame.
         transientTargets:  Array!{*RenderTarget}     // Off-screen targets released after nested alpha replay.
+        updatedFontCaches: Array!{*GlyphCache}       // Glyph caches with an upload command in this recording.
     }
 
     // Recording state: the saved-state stacks, the render-target stack, and the emitted-uniform
@@ -1172,11 +1173,13 @@ impl Painter
 
     private mtd updateFont(fontRef: *Font)
     {
-        if not fontRef.cache.dirty
+        let cache = fontRef.cache
+        if not cache.dirty or .updatedFontCaches.contains(cache)
         {
             return
         }
 
+        .updatedFontCaches.add(cache)
         .newCommand(.UpdateFont).op = .UpdateFont{fontRef}
     }
 
@@ -1249,6 +1252,7 @@ impl Painter
         .scanClipShapes.clear()
         .transientTextures.clear()
         .transientTargets.clear()
+        .updatedFontCaches.clear()
 
         .drawingBegin      = true
         .submissionPending = false
@@ -1297,6 +1301,7 @@ impl Painter
     // Restores default transform, clipping, blending, interpolation, and color masks.
     mtd resetState()
     {
+        let previousColorMask = .curState.colorMask
         with me.curState
         {
             .paintParams  = .Default
@@ -1311,27 +1316,36 @@ impl Painter
         .resetClippingRect()
         .resetTexture0()
         .resetTextureFont()
-        .emitState()
+        .emitState(previousColorMask, true)
     }
 
     // Replaces the current drawing state and emits its renderer-visible changes.
     mtd setState(state: PaintState)
     {
-        let hadClippingRect = .curState.clippingRectOn
+        let hadClippingRect   = .curState.clippingRectOn
+        let previousColorMask = .curState.colorMask
         .curState = state
         if hadClippingRect and not .curState.clippingRectOn
         {
             .newCommand(.ResetClippingRect, true).op = .ResetClippingRect
         }
 
-        .emitState()
+        .emitState(previousColorMask)
     }
 
-    private mtd emitState()
+    private mtd emitState(previousColorMask: ColorMask, forceColorMask = false)
     {
         .emitTransform()
         .setBlendingMode(.curState.blendingMode)
-        .setColorMask(.curState.colorMask)
+        let colorMask = .curState.colorMask
+        if forceColorMask or
+           previousColorMask.r != colorMask.r or
+           previousColorMask.g != colorMask.g or
+           previousColorMask.b != colorMask.b or
+           previousColorMask.a != colorMask.a
+        {
+            .setColorMask(colorMask)
+        }
 
         if .curState.clippingRectOn
         {

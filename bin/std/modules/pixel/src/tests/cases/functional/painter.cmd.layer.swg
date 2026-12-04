@@ -2,6 +2,35 @@
 
 using Swag, Core
 
+// Restoring a state that changed only its transform does not emit a redundant color mask.
+#test
+{
+    var cpu: RenderCpu
+    var painter = Painter.create(&cpu)
+    painter.begin()
+    painter.pushState()
+    painter.translateTransform(3, 5)
+    painter.popState()
+
+    var colorMaskCommands: u64
+    for command in painter.commandBuffer where command.op is .ColorMask
+    {
+        colorMaskCommands += 1
+    }
+
+    Swag.require(colorMaskCommands == 1)
+
+    painter.end()
+    painter.begin()
+    colorMaskCommands = 0
+    for command in painter.commandBuffer where command.op is .ColorMask
+    {
+        colorMaskCommands += 1
+    }
+
+    Swag.require(colorMaskCommands == 1)
+}
+
 // Resizing a retained shadowed layer must match scaling its whole composite, including
 // margins and offsets. Compare images so a misplaced coloured body cannot hide in a shadow.
 #test

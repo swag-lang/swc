@@ -792,8 +792,46 @@ impl Painter
             let uv3 = Math.Vector2{refr.uv.x, refr.uv.y + refr.uv.height}
             let uv4 = Math.Vector2{refr.uv.x + refr.uv.width, refr.uv.y + refr.uv.height}
 
-            discard .pushTriangle(p1, p2, p3, uv1, uv2, uv3, color)
-            discard .pushTriangle(p3, p2, p4, uv3, uv2, uv4, color)
+            let batch = .pushTriangleBatch()
+            batch.count += 6
+            expandBounds(batch, p1)
+            expandBounds(batch, p2)
+            expandBounds(batch, p3)
+            expandBounds(batch, p4)
+
+            // Keep the triangle order used by two pushTriangle calls, but append and bound the
+            // glyph quad as one unit. Text-heavy recordings otherwise repeat batch lookup and
+            // shared-corner bounds work for every glyph.
+            var vertex = .vertexBuffer.emplaceAddress(6)
+            vertex.pos   = p1
+            vertex.uv    = uv1
+            vertex.color = color.argb
+            vertex.cov   = 1
+            vertex       += 1
+            vertex.pos   = p2
+            vertex.uv    = uv2
+            vertex.color = color.argb
+            vertex.cov   = 1
+            vertex       += 1
+            vertex.pos   = p3
+            vertex.uv    = uv3
+            vertex.color = color.argb
+            vertex.cov   = 1
+            vertex       += 1
+            vertex.pos   = p3
+            vertex.uv    = uv3
+            vertex.color = color.argb
+            vertex.cov   = 1
+            vertex       += 1
+            vertex.pos   = p2
+            vertex.uv    = uv2
+            vertex.color = color.argb
+            vertex.cov   = 1
+            vertex       += 1
+            vertex.pos   = p4
+            vertex.uv    = uv4
+            vertex.color = color.argb
+            vertex.cov   = 1
         }
     }
 

@@ -21,7 +21,6 @@ DrawTriangles n=6 bbox=(6.8,42.469)-(23.6,60.469) uv=(0,0)-(0.164,0.176) colors=
 ResetTextureFont
 EndFont
 StartFont
-UpdateFont font#0
 ResetTexture0
 BindTextureFont font#0 atlas=0
 DrawTriangles n=6 bbox=(10,75)-(21,88) uv=(0,0)-(0.172,0.203) colors=[FF000000] cov=solid

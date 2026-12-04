@@ -23,6 +23,29 @@ using Core
     renderer.end()
 }
 
+// Reverse Dual Kawase passes reuse the downsample targets instead of acquiring four more.
+#test
+{
+    var cpu:      RenderCpu
+    let renderer: IRenderer = &cpu
+    renderer.begin({width: 96, height: 64})
+    var painter = Painter.create(renderer)
+    painter.begin()
+    BackdropEffect{algorithm: .DualKawase, radius: 16}.draw(&painter, {0, 0, 96, 64})
+    painter.end()
+
+    var targetReleases: u64
+    for command in painter.commandBuffer where command.op is .ReleaseRenderTarget
+    {
+        targetReleases += 1
+    }
+
+    // Each acquired target is released once: one capture plus four downsample levels.
+    Swag.require(targetReleases == 5)
+    expect renderer.draw(&painter)
+    renderer.end()
+}
+
 // Both backends run this scene, with a translated, clipped material over an opaque ground.
 func renderBackdropScene(renderer: IRenderer, algorithm: BackdropBlur, scale: f32 = 1)->Image
 {

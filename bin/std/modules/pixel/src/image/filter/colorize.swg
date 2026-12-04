@@ -33,6 +33,34 @@ public impl Image
             return
         }
 
+        if clampedStrength == 1
+        {
+            var colorByLightness: [256, 3] u8
+            let blueFirst = .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
+            for i in 256
+            {
+                let color = Color.fromHsl(clampedHue, clampedSaturation, i / 255.0)
+                colorByLightness[i, 0] = blueFirst ? color.b : color.r
+                colorByLightness[i, 1] = color.g
+                colorByLightness[i, 2] = blueFirst ? color.r : color.b
+            }
+
+            var context = cast([*] u8, &colorByLightness[0, 0])
+            .visitPixels(&context)
+            {
+                let colors    = cast(*[*] u8, unwrap userData)[]
+                let lowest    = Math.min(pix[0], pix[1], pix[2])
+                let highest   = Math.max(pix[0], pix[1], pix[2])
+                let lightness = cast(u8, ((cast(s32, highest) + cast(s32, lowest)) / 2))
+                let color     = colors + cast(s32, lightness) * 3
+                pix[0] = color[0]
+                pix[1] = color[1]
+                pix[2] = color[2]
+            }
+
+            return
+        }
+
         // Precompute each lightness in the image's stored channel order.
         var colorByLightness: [256, 3] f32
 

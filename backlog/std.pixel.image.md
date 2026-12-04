@@ -211,6 +211,8 @@ ships; history lives in Git, not here.
   preprojected equivalent byte for byte (CRC64 `4167578383279702343`); 31 SVG/scan tests pass
   in Release and DevMode. resvg also renders both authored and preprojected inputs identically;
   mean alpha difference vs Swag is 0.268/255 across the fixture.
+- Evidence: SVG size parsing rejects a literal width of `1e39` and a required `viewBox` dimension
+  of `1e400`; both `Svg.parseImageSize` and `Svg.Drawing.parse` report the existing system error.
 - Evidence: on `b52ecfca40`, Scope opens the same 1280×813 view in 380.531 ms cold at one
   worker and 281.659 ms at four, against 306.57 and 275.20 ms for resvg 0.50.0. Seven paired
   runs give cold ratios of 1.252 and 0.984; at four workers the two renderers are effectively

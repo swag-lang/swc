@@ -274,3 +274,26 @@ using Swag, Core, Core.Errors
         }
     }
 }
+
+// The first partition retains its exact bytes after repeated DC macroblock modes.
+#test
+{
+    const Cases: [4] {width, height: s32, quality, quantizerByte: u8, partitionBytes: u32} =
+        [{1, 1, 100, 0x00, 7}, {17, 33, 80, 0x32, 10}, {65, 49, 0, 0xFE, 17}, {521, 65, 80, 0x32, 91}]
+    for sample in Cases
+    {
+        let image = Image.create(sample.width, sample.height, .Gray8)
+        Memory.clear(image.pixels.storage(), image.byteCount)
+        let options   = Webp.EncodeOptions{compression: .Lossy, quality: sample.quality}
+        let packet    = expect image.encodeToBytes("control.webp", options)
+        let container = expect Webp.parseContainer(packet.toSlice())
+        let payload   = unwrap container.image.data
+        Swag.require(container.image.kind == Webp.WEBP_FOURCC_VP8 and container.image.size >= 10)
+        let size = Webp.readU24(payload) >> 5
+        Swag.require(size == sample.partitionBytes and 10 + size <= container.image.size)
+        for i in size
+        {
+            Swag.require(payload[10 + i] == (i == 2 ? sample.quantizerByte : 0))
+        }
+    }
+}

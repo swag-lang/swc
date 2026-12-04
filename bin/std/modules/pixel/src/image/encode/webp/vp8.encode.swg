@@ -8,6 +8,44 @@
 
 using Core, Core.Errors
 
+#[Swag.Inline]
+private func vp8BoolSplit(width: u32, probability: u8)->u32 => 1 + (((width - 1) * probability) >> 8)
+
+private struct Vp8ControlStep
+{
+    width, shift: u8
+}
+
+private func makeVp8ControlSteps()->[128] Vp8ControlStep
+{
+    func appendZero(width, totalShift: *u32, probability: u8)
+    {
+        let lower = vp8BoolSplit(width[], probability)
+        let shift = Math.leadingZeros(lower) - 24
+        width[]       = lower << shift
+        totalShift[] += shift
+    }
+
+    var result: #returntype
+    for i in result.count
+    {
+        var width = cast(u32, i) + 128
+        var shift = 0_u32
+        appendZero(&width, &shift, 145)     // Four-by-four luma blocks.
+        for 16
+        {
+            appendZero(&width, &shift, VP8_PRED_PROB[0])     // DC luma predictors.
+        }
+        appendZero(&width, &shift, 142)     // DC chroma predictor.
+        Swag.require(shift < 8)
+        result[i] = {cast(u8, width), cast(u8, shift)}
+    }
+
+    return result
+}
+
+private const Vp8ControlSteps = #run makeVp8ControlSteps()
+
 // Accumulates the lower endpoint of the interval defined by RFC 6386 section 7.2.
 private struct(TrackShortcuts: bool) Vp8BoolWriter
 {
@@ -53,7 +91,7 @@ impl Vp8BoolWriter
     #[Swag.Inline]
     mtd put(bit: bool, probability: u8 = 128)
     {
-        let lowerWidth = 1 + (((.width - 1) * probability) >> 8)
+        let lowerWidth = vp8BoolSplit(.width, probability)
         if bit
         {
             .lower += lowerWidth
@@ -69,6 +107,21 @@ impl Vp8BoolWriter
         .width      <<= shift
         .lower      <<= shift
         .outputBits += cast(s32, shift)
+        if .outputBits >= 0
+        {
+            .writePrefixByte()
+        }
+    }
+
+    #[Swag.Inline]
+    mtd putMacroblockControl()
+    {
+        let step = Vp8ControlSteps[.width - 128]
+
+        // Zero decisions only shift the lower endpoint. This sequence emits at most one byte.
+        .width       = step.width
+        .lower     <<= step.shift
+        .outputBits += cast(s32, step.shift)
         if .outputBits >= 0
         {
             .writePrefixByte()
@@ -780,13 +833,7 @@ func(FastPath: bool, TrackShortcuts: bool) encodeLossyVp8Core(
         decoder.leftMb = {}
         for mbX in decoder.mbWidth
         {
-            control.put(false, 145)     // Four-by-four luma blocks.
-            for 16
-            {
-                control.put(false, VP8_PRED_PROB[0])     // DC luma. Both neighboring modes are DC.
-            }
-
-            control.put(false, 142)     // DC chroma.
+            control.putMacroblockControl()
             tile.load(image, mbX, mbY)
             vp8PrepareYbr(&decoder, mbX, storageRow)
             let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)

@@ -1773,8 +1773,9 @@ namespace
     // first so each result register takes over the next one's readers.
     bool coalesceShortCircuitResults(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, ProgramLayoutCache& layoutCache, RelocationRefCache& relocationCache, const BranchScan* branchScan)
     {
+        // The shared scan gives up on a table dispatch; the local count below names its labels.
         if (branchScan && branchScan->indirectJump)
-            return false;
+            branchScan = nullptr;
         const ProgramLayout& layout = layoutCache.get(storage, operands);
         if (!layout.hasConditionalJump || !layout.hasImmediateCompare)
             return false;
@@ -1794,8 +1795,18 @@ namespace
                     const MicroInstr* inst = storage.ptr(layout.order[ordinal]);
                     if (!inst)
                         continue;
+                    // A table dispatch reaches every label it names, and its table's label is read
+                    // for its address: each counts as a reference, so no such label passes for a join
+                    // entered from its operator alone. A jump that names no table hides its targets.
                     if (inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::LoadLabelAddress)
-                        return std::nullopt;
+                    {
+                        const MicroInstrOperand* instOps = inst->ops(operands);
+                        if (!instOps || inst->numOperands < 2)
+                            return std::nullopt;
+                        for (uint8_t operandIndex = 1; operandIndex < inst->numOperands; ++operandIndex)
+                            ++localLabelReferences->getOrInsert(static_cast<uint32_t>(instOps[operandIndex].valueU64));
+                        continue;
+                    }
                     uint32_t targetId = 0;
                     if (inst->op == MicroInstrOpcode::JumpCond && tryGetJumpTargetLabelId(targetId, *inst, inst->ops(operands)))
                         ++localLabelReferences->getOrInsert(targetId);

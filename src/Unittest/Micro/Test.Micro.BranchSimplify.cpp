@@ -988,6 +988,47 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsShortCircuitExitWhenRhsReadsJoinCopy)
 }
 SWC_TEST_END()
 
+// A table dispatch elsewhere in the function leaves the nested `and` free to share
+// one result register; a table that can jump to the join keeps the join's copy.
+//   0 - the table names a label ahead of the chain: coalesced.
+//   1 - the table also names the join: kept.
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_CoalescesOnlyJoinsTheTableCannotEnter)
+{
+    const MicroReg table = MicroReg::virtualIntReg(20);
+    for (uint32_t variant = 0; variant < 2; ++variant)
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef join       = builder.createLabel();
+        const MicroLabelRef exit       = builder.createLabel();
+        const MicroLabelRef tableLabel = builder.createLabel();
+        const MicroLabelRef start      = builder.createLabel();
+        const MicroLabelRef targets[]  = {start, variant == 1 ? join : start};
+        builder.emitLoadLabelAddress(table, tableLabel);
+        builder.emitJumpReg(table, targets);
+        builder.placeLabel(tableLabel);
+        builder.emitJumpTableData(targets);
+        builder.placeLabel(start);
+        emitNestedShortCircuit(builder, join, exit, false);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        uint32_t outerCopies = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops && ops[0].reg == MicroReg::virtualIntReg(15))
+                ++outerCopies;
+        }
+        if (outerCopies != (variant == 0 ? 0u : 1u))
+            return Result::Error;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpReg) != 1 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpTableData) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A label some jump still targets is never collected.
 SWC_TEST_BEGIN(BranchSimplify_KeepsReferencedLabel)
 {

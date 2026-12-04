@@ -2805,7 +2805,12 @@ private impl Writer
             .appendUnsigned(item.paintResourceIndex)
             definition.clear()
             definition.addBytes(" << /ShadingType 2 /ColorSpace ")
-            definition.addBytes(source.channels == 1 ? "/DeviceGray /Coords [" : "/DeviceRGB /Coords [")
+            switch source.channels
+            {
+            case 1: definition.addBytes("/DeviceGray /Coords [")
+            case 4: definition.addBytes("/DeviceCMYK /Coords [")
+            default: definition.addBytes("/DeviceRGB /Coords [")
+            }
             appendShadingNumbers(&definition, shading.coords)
             definition.addBytes("] /Domain [")
             appendShadingNumbers(&definition, shading.domain)

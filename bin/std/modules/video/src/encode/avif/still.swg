@@ -63,12 +63,13 @@ func imageLevel(width, height: u32)->u32
     return 12
 }
 
-func(Color: bool = false, Sample = u8) sequenceHeader(width, height: u32)->Array!{u8}
+func(Color: bool = false, Depth: u32 = 8) sequenceHeader(width, height: u32)->Array!{u8}
 {
     var header: HeaderBits
     let widthBits  = Math.max(1_u32, bitWidth(width - 1))
     let heightBits = Math.max(1_u32, bitWidth(height - 1))
-    header.write(Color ? 1 : 0, 3)     // High 4:4:4 or Main monochrome.
+    let profile = Color ? 1_u32 : Depth == 12 ? 2_u32 : 0_u32
+    header.write(profile, 3)     // High 4:4:4, Professional 12-bit monochrome, or Main monochrome.
     header.write(1, 1)     // Still picture.
     header.write(1, 1)     // Reduced still picture header.
     header.write(imageLevel(width, height), 5)
@@ -77,7 +78,12 @@ func(Color: bool = false, Sample = u8) sequenceHeader(width, height: u32)->Array
     header.write(width - 1, widthBits)
     header.write(height - 1, heightBits)
     header.write(0, 6)     // 64×64 superblocks, no intra filters, super-resolution, CDEF or restoration.
-    header.write(#sizeof(Sample) == 1 ? 0 : 1, 1)     // Monochrome can use 8 or 10 bits.
+    header.write(cast(u32, Depth > 8), 1)     // High bit depth.
+    if Depth == 12
+    {
+        header.write(1, 1)     // Professional profile uses 12-bit samples.
+    }
+
     #static if not Color
     {
         header.write(1, 1)     // Main profile explicitly signals monochrome.
@@ -147,7 +153,7 @@ struct(Sample) EncodedPaletteBlockFor
 
 alias EncodedPaletteBlock = EncodedPaletteBlockFor!{u8}
 
-struct(Sample) TileWriterFor
+struct(Sample, Depth: u32 = 8) TileWriterFor
 {
     writer:        SymbolWriter
     palettes:      Array!{SamplePalette!{Sample}}
@@ -163,7 +169,7 @@ struct(Sample) TileWriterFor
     compactWeight: u32
 }
 
-alias TileWriter = TileWriterFor!{u8}
+alias TileWriter = TileWriterFor!{u8, 8}
 
 impl TileWriterFor
 {
@@ -187,7 +193,8 @@ impl TileWriterFor
                     #static if #sizeof(Sample) == 2
                     {
                         let words = cast(const [*] u16, .pixels.buffer)
-                        result[row * 8 + col] = cast(u16, (cast(u32, words[offset]) * 1023 + 32767) / 65535)
+                        const Maximum = (1_u32 << Depth) - 1
+                        result[row * 8 + col] = cast(u16, (cast(u32, words[offset]) * Maximum + 32767) / 65535)
                     }
                     else
                     {
@@ -231,7 +238,7 @@ impl TileWriterFor
             left = .palettes[slot - 1]
         }
 
-        .writer.writePalette!{false, Color or #sizeof(Sample) == 2, Sample}(palette, &above, &left)
+        .writer.writePalette!{false, Color or #sizeof(Sample) == 2, Sample, Depth}(palette, &above, &left)
         .palettes[slot] = palette[]
         #static if Color
         {
@@ -268,8 +275,8 @@ impl TileWriterFor
         .readBlock!{Color}(x, y, luma, pairs)
         #static if #sizeof(Sample) == 2
         {
-            block.luma = makePalette!{10, u16}(luma)
-            mapGray10Palette(&block.luma, luma, block.lumaMap)
+            block.luma = makePalette!{Depth, u16}(luma)
+            mapGrayHighPalette!{Depth}(&block.luma, luma, block.lumaMap)
         }
         else
         {
@@ -322,19 +329,19 @@ impl TileWriterFor
     }
 }
 
-func(Color: bool = false, Adaptive: bool = false, Sample = u8) encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
+func(Color: bool = false, Adaptive: bool = false, Sample = u8, Depth: u32 = 8) encodeAv1(width, height: u32, pixels: const [..] u8, bottomUp = false)->Array!{u8} fail
 {
     if not supportsPicture(width, height) or pixels.count != width * height * (Color ? 3 : #sizeof(Sample))
     {
         fail UnsupportedFormatError{"AVIF palette encoding requires a supported single-tile picture and a matching buffer"}
     }
 
-    var tile = TileWriterFor!{Sample}{width: width, height: height, pixels: pixels, bottomUp: bottomUp,
+    var tile = TileWriterFor!{Sample, Depth}{width: width, height: height, pixels: pixels, bottomUp: bottomUp,
                                       paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
-    return finishAv1!{Color, Adaptive, false, Sample}(&tile)
+    return finishAv1!{Color, Adaptive, false, Sample, Depth}(&tile)
 }
 
-func(Color: bool, Adaptive: bool, Compact: bool, Sample = u8) finishAv1(tile: *TileWriterFor!{Sample})->Array!{u8}
+func(Color: bool, Adaptive: bool, Compact: bool, Sample = u8, Depth: u32 = 8) finishAv1(tile: *TileWriterFor!{Sample, Depth})->Array!{u8}
 {
     let width  = tile.width
     let height = tile.height
@@ -358,7 +365,7 @@ func(Color: bool, Adaptive: bool, Compact: bool, Sample = u8) finishAv1(tile: *T
         }
     }
 
-    let sequence = sequenceHeader!{Color, Sample}(width, height)
+    let sequence = sequenceHeader!{Color, Depth}(width, height)
     var frame    = frameHeader!{Color, Adaptive}(width, height)
     let entropy  = tile.writer.finish()
     frame.add(entropy.toSlice())

@@ -34,12 +34,12 @@ private func shadingNumbers(parser: *PdfParser, node: u32, values: [..] f64)->bo
 internal struct LinearShadingFunction
 {
     domain:   [2] f64
-    start:    [3] f64
-    slope:    [3] f64
-    minimum:  [3] f64
-    maximum:  [3] f64
-    last:     [3] f64
-    range:    [6] f64
+    start:    [4] f64
+    slope:    [4] f64
+    minimum:  [4] f64
+    maximum:  [4] f64
+    last:     [4] f64
+    range:    [8] f64
     hasRange: bool
     channels: u64
 }
@@ -65,14 +65,14 @@ private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: 
         return {}
     }
 
-    var last: [3] f64 = [1.0, 1.0, 1.0]
+    var last: [4] f64 = [1.0, 1.0, 1.0, 1.0]
     if (c0 != InvalidNode and not shadingNumbers(parser, parser.resolve(c0), result.start[until channels])) or
        (c1 != InvalidNode and not shadingNumbers(parser, parser.resolve(c1), last[until channels]))
     {
         return {}
     }
 
-    var ranges: [6] f64 = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0]
+    var ranges: [8] f64 = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]
     if range != InvalidNode and not shadingNumbers(parser, parser.resolve(range), ranges[until channels * 2])
     {
         return {}
@@ -103,16 +103,31 @@ private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: 
     return result
 }
 
-private func linearShadingColor(source: const *LinearShadingFunction, value: f64)->Color
+private func linearShadingComponents(source: const *LinearShadingFunction, value: f64)->[4] f64
 {
     let input = Math.clamp(value, source.domain[0], source.domain[1])
-    var result: [3] f64
+    var result: [4] f64
     for channel in source.channels
     {
         result[channel] = Math.clamp(source.start[channel] + input * source.slope[channel], source.minimum[channel], source.maximum[channel])
     }
 
-    return source.channels == 1 ? grayColor(result[0]) : rgbColor(result[0], result[1], result[2])
+    return result
+}
+
+private func linearShadingColor(source: const *LinearShadingFunction, value: f64)->Color
+{
+    let result = linearShadingComponents(source, value)
+    if source.channels == 1
+    {
+        return grayColor(result[0])
+    }
+    else if source.channels == 4
+    {
+        return cmykColor(result[0], result[1], result[2], result[3])
+    }
+
+    return rgbColor(result[0], result[1], result[2])
 }
 
 // A linear PDF function can acquire extra stops when its input or output reaches a clamp.
@@ -121,7 +136,8 @@ private func addLinearShadingStops(brush: *Brush, source: const *LinearShadingFu
     brush.addGradientStop(0, linearShadingColor(source, first))
     if first != last
     {
-        var changes: [8] f64
+        // Ten domain/clamp boundaries can create at most nine intervals and 27 CMYK crossovers.
+        var changes: [37] f64
         changes[0] = source.domain[0]
         changes[1] = source.domain[1]
         var count = 2_u64
@@ -134,6 +150,43 @@ private func addLinearShadingStops(brush: *Brush, source: const *LinearShadingFu
                 {
                     changes[count] = change
                     count += 1
+                }
+            }
+        }
+
+        // CMYK conversion clamps each ink-plus-black sum, adding up to three more linear breaks.
+        for index in 1 until count
+        {
+            let value = changes[index]
+            var at    = index
+            while at and changes[at - 1] > value
+            {
+                changes[at] = changes[at - 1]
+                at -= 1
+            }
+
+            changes[at] = value
+        }
+
+        let boundaryCount = count
+        if source.channels == 4
+        {
+            for index in 1 until boundaryCount
+            {
+                let segmentStart = changes[index - 1]
+                let segmentEnd   = changes[index]
+                let firstCmyk    = linearShadingComponents(source, segmentStart)
+                let lastCmyk     = linearShadingComponents(source, segmentEnd)
+                for channel in 3
+                {
+                    let firstSum = firstCmyk[channel] + firstCmyk[3]
+                    let lastSum  = lastCmyk[channel] + lastCmyk[3]
+                    if (firstSum < 1 and lastSum > 1) or (firstSum > 1 and lastSum < 1)
+                    {
+                        let fraction = (1 - firstSum) / (lastSum - firstSum)
+                        changes[count] = segmentStart + (segmentEnd - segmentStart) * fraction
+                        count += 1
+                    }
                 }
             }
         }
@@ -257,6 +310,10 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
     else if space == "DeviceRGB" and parser.dictRaw(spaces, "DefaultRGB") == InvalidNode
     {
         channels = 3
+    }
+    else if space == "DeviceCMYK" and parser.dictRaw(spaces, "DefaultCMYK") == InvalidNode
+    {
+        channels = 4
     }
     else
     {

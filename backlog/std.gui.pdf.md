@@ -286,11 +286,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.005 — Shading coverage is limited to direct linear axial marks
 
-- The reader paints direct axial shadings in DeviceGray or DeviceRGB with a linear Type 2 function. The
-  current clip, shading bounding box, and endpoint extension delimit the paint. The writer emits the
-  retained function and placement as PDF shading resources.
+- The reader paints direct axial shadings with linear Type 2 functions in DeviceGray, DeviceRGB,
+  or DeviceCMYK. The current clip, shading bounding box, and endpoint extension delimit the paint.
+  The writer emits the retained function and placement as PDF shading resources.
   PDFium renders eight classic and seven binary cross-reference round trips identically at three
   sizes, including affine placement, cropped pages, clips, and constant opacity.
+- The direct CMYK Type 2 path applies all four output ranges and adds gradient stops at each
+  ink-plus-black conversion crossover. Its focused fixture checks eight range clamps and three
+  CMYK-to-RGB breakpoints; save and reload preserve the rendered pixel checksum.
 - Next: evaluate sampled and stitching functions, add radial shadings, and reuse the shading paint in
   patterns selected with `scn`. Support a soft mask on a shading mark in the renderer and writer.
 - Done when: axial and radial shadings paint through the current clip with their supported functions,
@@ -569,6 +572,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   two keyed RGB fixtures save in 0.74 to 0.75 ms, down from 358 to 423 ms, with identical
   PDFium rasters at scales 1 and 0.44. Distinct transform, decode and interpolation
   settings keep separate image objects.
+- A soft-masked RGB JPEG with fractional `/Decode` ranges and explicit `/ColorTransform 0`
+  retains its DCT bytes, soft-mask bytes and `/Matte` through save and reload. The six decode
+  bounds and disabled interpolation also survive, and the reopened decoded pixels match exactly.
+  On a generated 2048-by-1024 color photo with a JPEG soft mask, one-core Release save CPU falls
+  from a 383 ms median to 0.192 ms over 14 warmed writes. The output shrinks from 7.50 to 2.79 MB.
 - Packed BGR rows use the Pixel channel shuffle and fully written sample buffers start
   uninitialized. The large photo takes 313 instead of 343 ms of encode CPU time. The
   progressive RGB control takes 108 instead of 115 ms to save. Twelve PDFs keep the same bytes.
@@ -844,6 +852,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   alpha composition. A retained 2573 by 1561 wide mask loads in 32.28 instead
   of 42.83 ms. The two-bit case takes 11.77 instead of 23.75 ms and the
   four-bit case takes 12.88 instead of 24.94 ms. The compared rasters match.
+- Eight-bit DeviceCMYK color-key bounds compare four pixels per SIMD group, with a scalar tail.
+  A 5-by-2 PDF image fixture checks inclusive per-channel ranges, clipped bounds, impossible
+  ranges and exact alpha values.
+  On a generated 2048-by-1024 Flate image, one-core Release page-load CPU falls from 35.91 to
+  4.53 ms over six repeats. The before and after Swag render CRC-32 values match.
 - Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
   mask scaling, and remaining alpha composition.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
@@ -1212,7 +1225,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 120 PDFs. At 1200 px, 172 pages agree on bitmap dimensions and sampled
   ink presence. Swag is faster on 70 and the median ratio is 1.17. At 2400 px,
   174 pages meet that check, Swag is faster on 65, and the median ratio is 1.14.
-  The CMYK function shading pages expose a coverage gap in the new controls.
+  The expanded corpus includes CMYK function shading pages.
 - Large axis-aligned glyphs use their contours once they exceed 256 device pixels.
   In the solid-text variant of the Mozilla embedded-font page, total CPU falls
   from 262.88 to 3.78 ms at 2400 px and from 1045.55 to 16.27 ms at 4800 px.

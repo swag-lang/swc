@@ -7435,6 +7435,70 @@ SWC_TEST_BEGIN(PostRAPeephole_IndexedAccumulationKeepsContractibleProduct)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_LoopCarriedAccumulationKeepsItsAddition)
+{
+    // A single-block loop computes p = [a] * [b] and accumulates acc += p, the inner loop
+    // of a dot product. Fused, the accumulator would wait for a whole multiply-add each
+    // iteration; separate, the product runs ahead and the recurrence is one addition.
+    // Variants:
+    //   0 - acc += p around the back edge: kept separate.
+    //   1 - acc = p + acc around the back edge: kept separate.
+    //   2 - acc -= p around the back edge: kept separate.
+    //   3 - the product reads the accumulator: fused, the product is on the recurrence.
+    //   4 - the accumulator restarts each iteration: fused.
+    //   5 - no back edge, straight-line code: fused.
+    constexpr MicroReg accumulator = MicroReg::floatReg(0);
+    constexpr MicroReg first       = MicroReg::floatReg(1);
+    constexpr MicroReg second      = MicroReg::floatReg(2);
+    constexpr MicroReg product     = MicroReg::floatReg(3);
+    constexpr MicroReg left        = MicroReg::intReg(8);
+    constexpr MicroReg right       = MicroReg::intReg(9);
+    constexpr MicroReg counter     = MicroReg::intReg(10);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 6; ++variant)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = true;
+            builder.setBackendBuildCfg(config);
+            const auto top = builder.createLabel();
+            builder.emitClearReg(accumulator, bits);
+            builder.placeLabel(top);
+            if (variant == 4)
+                builder.emitClearReg(accumulator, bits);
+            builder.emitLoadRegMem(first, left, 0, bits);
+            builder.emitLoadRegMem(second, right, 0, bits);
+            builder.emitOpBinaryRegRegReg(product, variant == 3 ? accumulator : first, second, MicroOp::FloatMultiply, bits);
+            if (variant == 1)
+                builder.emitOpBinaryRegRegReg(accumulator, product, accumulator, MicroOp::FloatAdd, bits);
+            else
+                builder.emitOpBinaryRegReg(accumulator, product, variant == 2 ? MicroOp::FloatSubtract : MicroOp::FloatAdd, bits);
+            builder.emitOpBinaryRegImm(left, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(right, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+            if (variant != 5)
+                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+            builder.emitLoadMemReg(left, 0, accumulator, bits);
+            builder.emitRet();
+
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+            bool fused = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* ops = inst.ops(builder.operands());
+                if ((inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem) && ops && ops[0].reg == accumulator)
+                    fused = true;
+            }
+            if (fused != (variant >= 3))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
 {
     // fmul a, a, m; load m, [b + 8]; accumulate into m. Variants:

@@ -736,3 +736,24 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: Life's inner loop has no join copy and no constant between a compare and its
   jump, with the C++ edge tests extended to the renamed form.
 - Related: compiler.optimization.121.
+
+### compiler.optimization.142 — Weigh float store selects and trim the loop around them
+
+- Evidence: BranchSimplify turns a float triangle that rewrites the block's own stores into
+  selects, and constant folding moves a negation into a known factor under `noNaN`. With both,
+  bench2 `particles` runs at 46.6 ms (clang -O2 49.9, gcc -O2 66.7). The conversion has no
+  branch-weight input: it always fires once the memory proof holds, which costs about four uops
+  per iteration on a branch that predicts well. The loop still recomputes the 16-byte element
+  index (`lea r11, [r9 + r9]` feeding `[r10 + r11 * 8]`) where clang advances a pointer. It also
+  copies the mask before `andps [rip]`, because FloatThreeOperand refuses the memory form of
+  scalar bitwise operations, which read a whole vector.
+- Measured: a whole-struct vector select (all four fields in one register) ran at 43.6 ms in a
+  C model. It stores `vx` on a path that did not store it, so it is not a legal rewrite. Do not
+  extend the conversion to arms whose locations the block only read.
+- Next: give the conversion a branch-weight input (profile data or a static estimate) and keep
+  branches the weights call predictable. Strength-reduce element indices whose
+  stride is not an encodable scale into a pointer induction variable. Admit the
+  `copy + and/xor [rip]` fold where the mask's upper lanes are dead.
+- Done when: a predictable-branch control loop keeps its branch, the particles loop advances
+  one pointer, and its mask feeds `vandps` directly, with bench, bench2 and bench3 controls flat.
+- Related: compiler.optimization.138.

@@ -264,6 +264,10 @@ fill the escape-coded Huffman tables with values above fifteen; a steady tone re
 `mp3-transient-22050.mp3` uses synthetic attacks at MPEG-2's 22.05 kHz mono rate, encoded at
 160 kbit/s, to exercise short blocks with the lower-rate granule and scalefactor layout. It was
 generated with FFmpeg's libmp3lame encoder; its PCM16 reference is an FFmpeg decode.
+`mp3-mpeg25-gapless-11025.mp3` is a 3,307-frame mono source at 11.025 kHz encoded at 64 kbit/s
+with FFmpeg 7.1.5's libmp3lame encoder. Its Info/LAME metadata records 576 priming frames and
+725 padding frames; after the decoder's 529-frame synthesis delay is accounted for, Swag trims
+1,105 frames at the start and 196 at the end. The matching PCM16 file is FFmpeg's gapless decode.
 
 The matching `.pcm` files are those streams decoded by FFmpeg to interleaved 16-bit samples, which
 is what the tests compare against. Layer III is lossy, so the comparison is a bounded root mean
@@ -281,6 +285,8 @@ square difference rather than an equality.
 - `mp3-transient-44100.mp3` SHA-256: `3346c3b37db162740577ecec40b350e4df34c351789e79fb407b7cd3d8571e12`
 - `mp3-transient-22050.mp3` SHA-256: `ee760b1026dfc2763589fb062b6bf5d38ed2d7bb99b49f9c1553143595ad79ec`
 - `mp3-transient-22050.pcm` SHA-256: `837e4a6d968103474f494486162d9a2916ea9dfd4eb4f49feb4620b5f58f9db8`
+- `mp3-mpeg25-gapless-11025.mp3` SHA-256: `cd37b478074361b084f9501d88472a4bc723240b35e5e552b9e48fc2eeb37909`
+- `mp3-mpeg25-gapless-11025.pcm` SHA-256: `0d580d562640cc9771432c2d375a003b8df6c74d0d715657cfb984ed6efff247`
 - License: same as this repository.
 
 `adpcm-ms-stereo-22050.wav`, `adpcm-ms-mono-8000.wav`, `adpcm-ima-stereo-44100.wav`, and

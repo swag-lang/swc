@@ -1033,6 +1033,30 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     }
 }
 
+// Dense coefficient blocks cover both rounding passes and the final unsigned clamp.
+#test
+{
+    var checksum: Hash.Crc64
+    var rng = 0x6B1F724E_u32
+    for block in 256
+    {
+        var coefficients: [64] s16
+        for index in 64
+        {
+            rng *= #wrap 1664525
+            rng += #wrap 1013904223
+            let coefficient = cast #bit(s16, cast(u16, rng >> 16))
+            coefficients[index] = coefficient >> (block & 7)
+        }
+
+        var samples: [64] u8
+        Jpg.Decoder.idctFull!{false}(coefficients, samples)
+        checksum.update(samples)
+    }
+
+    Swag.require(checksum.value() == 0x2302380fe3db762_u64)
+}
+
 // Separate components remain available in sequential and progressive 4:2:0 JPEGs.
 #test
 {

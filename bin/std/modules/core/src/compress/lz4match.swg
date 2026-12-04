@@ -74,7 +74,7 @@ impl ChainMatchFinder
     #[Swag.Inline]
     mtd probe(source: const [*] u8, at, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
-        const Probes     = 7
+        const Probes     = 6
         const NiceLength = 64
         let links    = .links.storage()
         let current  = source + at

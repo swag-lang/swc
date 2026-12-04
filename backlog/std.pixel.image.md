@@ -193,12 +193,35 @@ ships; history lives in Git, not here.
   The four-window captures are pixel-identical. Warm-cache results are mixed:
   essentially flat at one worker and noisier/slower at four. The matched resvg
   ratios are 1.50× and 1.22× for the candidate, including Scope's extra UI work.
+- Evidence: deferred X projection for axis-aligned nonuniform contours cuts the 5184×3456 SVG's
+  1280×853 cache raster by 14.23% at one worker (177.439 to 150.315 ms) and 25.87% at
+  four workers (98.438 to 74.342 ms), across 22 paired measurements; all 132 raster CRCs
+  match. The first implementation differed by one alpha level after FMA contraction; the
+  retained version preserves the projection rounding and adds regression cases for sample-row
+  boundaries, clipped rows, nonfinite vertices and exact projected crossings. Pixel scan/SVG
+  tests pass 25/25 in Release and DevMode.
 - Evidence: on the current CPU path, Scope opens the same SVG in 405.8 ms cold
   at one worker and 302.7 ms at four, against 273.3 and 279.8 ms for resvg 0.50.0
   on the same viewport and CPU affinity. Seven paired runs give cold ratios of
   1.48× and 1.10×. Warm Scope opens in 197.8 and 161.0 ms; repaints take 66.7
   and 27.0 ms. Four captured RGBA images match exactly, with mean luminance error
   0.8033/255 against resvg. Scope timing includes classification, load and first paint.
+- Evidence: a standalone 32×24 fixture combines translated `viewBox`, anisotropic scaling, both
+  winding rules, off-canvas contours and a tangent on a tile boundary. Tiled Swag matches its
+  preprojected equivalent byte for byte (CRC64 `4167578383279702343`); 31 SVG/scan tests pass
+  in Release and DevMode. resvg also renders both authored and preprojected inputs identically;
+  mean alpha difference vs Swag is 0.268/255 across the fixture.
+- Evidence: on `b52ecfca40`, Scope opens the same 1280×813 view in 380.531 ms cold at one
+  worker and 281.659 ms at four, against 306.57 and 275.20 ms for resvg 0.50.0. Seven paired
+  runs give cold ratios of 1.252 and 0.984; at four workers the two renderers are effectively
+  at parity. Cache raster phases take 146.519 and 84.586 ms, down 17.9% and 22.9% from the
+  preceding head. Four Scope captures are pixel-identical to the prior renderer path; CRC64
+  is `11048181049020156867`, and mean luminance error vs resvg remains 0.8033/255.
+- Evidence: on `39773bdeb8`, seven fresh cold E2E pairs give Scope 397.317/288.017 ms at
+  one/four workers and resvg 277.34/281.46 ms on the same viewport and CPU affinity. The
+  paired ratios are 1.417× and 1.023×. Scope cache PNG writing shows no measurable change
+  after the filter scorer: 21.725/20.142 ms versus 21.386/20.437 ms at one/four workers,
+  within run variation. Four captures keep the same pixel SHA, CRC64 and MAE as before.
 - Evidence: direct bounds updates on flattened points
   reduce the largest-original raster time from 174 to 157 ms on one logical CPU
   and from 124 to 116 ms on four, with unchanged pixels.
@@ -539,6 +562,18 @@ ships; history lives in Git, not here.
   byte; PNG/Adam7/JNG pass 63 tests in Release and DevMode. Peak RSS falls by 64 MiB on
   4097×2731 RGB16, 8 MiB on 2049×1367 RGB8 and 2.62 MiB on Gray8. Full RGB16 decode time
   drops 23–26% and RGB8 photo decode 16–17%; Gray8 timing remains within noise.
+- Evidence: adaptive PNG encoding scores None, Sub, Up, Average and Paeth in one SIMD pass.
+  In 33 paired runs, RGB photo encoding is 1.5–1.6% faster; RGBA8 gradients are 3.0–3.2%
+  faster, RGBA16 gradients 1.5–2.3%, and Adam7 0.3–1.4%. UI results vary by worker count.
+  All 1,712 checked encodes are byte-identical; PNG/Adam7/JNG pass 63 tests in both Release
+  and DevMode. Score regression coverage spans 1–8 bytes per pixel, misaligned samples and
+  scalar/vector tails.
+- Evidence: noninterlaced 16-bit PNG rows are scored in native byte order, then residual bytes are
+  permuted into PNG order while storing None/Sub/Up rows. Nine configurations gain 2.2% on
+  complete encoding at both worker counts (12.1–14.4% on row preparation); stored rows gain
+  6.6–8.9%, repeated Up rows 3.8–5.9%. All 1,116 A/B encodes are byte-identical and the
+  same filter/pixel output is verified. PNG/Adam7/JNG pass 64 tests in Release and DevMode;
+  the regression covers 2/4/6/8 bytes per pixel, signed byte extremes and odd widths.
 - Next: profile current decoding by filter and bit depth, then compare the remaining packed 16-bit
   sample and transparency-key paths against their scalar forms in the same process. Keep Inflate's
   share separate from image conversion so a microkernel gain has an end-to-end

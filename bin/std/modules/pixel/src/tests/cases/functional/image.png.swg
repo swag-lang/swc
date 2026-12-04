@@ -319,6 +319,13 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
             }
 
             Swag.require(Png.filterSumPaeth(&source[1], &previous[2], count, bytesPerPixel) == expectedScore)
+
+            let adaptive = Png.filterAllScores(&source[1], &previous[2], count, bytesPerPixel)
+            Swag.require(adaptive[0] == Png.filterSumIndependent(&source[1], &previous[2], count, false))
+            Swag.require(adaptive[1] == Png.filterSumSub(&source[1], count, bytesPerPixel))
+            Swag.require(adaptive[2] == Png.filterSumIndependent(&source[1], &previous[2], count, true))
+            Swag.require(adaptive[3] == Png.filterSumAverage(&source[1], &previous[2], count, bytesPerPixel))
+            Swag.require(adaptive[4] == expectedScore)
         }
     }
 }
@@ -713,6 +720,56 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
         for i in Capacity
         {
             Swag.require(actual[i] == expected[i])
+        }
+    }
+}
+
+#test
+{
+    // Byte order may permute residuals but cannot change a filter's score.
+    // Test signed-byte extremes and low-byte wrap without a borrow into the high byte.
+    const Capacity = 272
+    var source, previous, encodedSource, encodedPrevious: [Capacity] u8
+    var actual, expected: [Capacity] u8
+    for channelIndex in 4
+    {
+        let pixelBytes = (channelIndex + 1) * 2
+        for width in 33
+        {
+            let count = width * pixelBytes
+            for i in Capacity
+            {
+                source[i]   = cast(u8, ((cast(u32, i) * 37 + cast(u32, width) * 11) & 255))
+                previous[i] = cast(u8, ((cast(u32, i) * 53 + cast(u32, width) * 7) & 255))
+                actual[i]   = 0xA5
+                expected[i] = 0xA5
+            }
+
+            source[1]   = 0
+            source[2]   = 128
+            previous[2] = 1
+            previous[3] = 0
+            for i in count
+            {
+                encodedSource[1 + (i ^ 1)]   = source[1 + i]
+                encodedPrevious[2 + (i ^ 1)] = previous[2 + i]
+            }
+
+            let nativeScores = Png.filterAllScores(&source[1], &previous[2], count, pixelBytes)
+            let encodedScores = Png.filterAllScores(&encodedSource[1], &encodedPrevious[2], count, pixelBytes)
+            Swag.require(nativeScores == encodedScores)
+
+            Png.filterUpRow(&encodedSource[1], &encodedPrevious[2], &expected[3], count)
+            Png.filterUpRow!{true}(&source[1], &previous[2], &actual[3], count)
+            Swag.require(actual == expected)
+            if count
+            {
+                Swag.require(actual[3] == 128 and actual[4] == 255)
+            }
+
+            Png.filterSubRow(&encodedSource[1], &expected[3], count, pixelBytes)
+            Png.filterSubRow!{true}(&source[1], &actual[3], count, pixelBytes)
+            Swag.require(actual == expected)
         }
     }
 }

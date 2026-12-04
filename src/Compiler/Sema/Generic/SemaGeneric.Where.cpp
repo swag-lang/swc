@@ -101,13 +101,14 @@ namespace SemaGeneric
             return context;
         }
 
-        GenericConstraintContext makeStructConstraintContext(Sema& sema, const SymbolStruct& root, std::span<const SemaClone::ParamBinding> bindings, AstNodeRef errorNodeRef, const WhereBindingText& bindingText)
+        GenericConstraintContext makeStructConstraintContext(Sema& sema, const SymbolStruct& root, std::span<const SemaClone::ParamBinding> bindings, SourceCodeRef errorCodeRef, const WhereBindingText& bindingText)
         {
             GenericConstraintContext context;
             context.root         = &root;
             context.bindings     = bindings;
             context.spanWhereRef = genericStructWhereSpan(root);
-            context.mainRef      = errorNodeRef.isValid() ? errorNodeRef : root.declNodeRef();
+            context.mainRef      = root.declNodeRef();
+            context.mainCodeRef  = errorCodeRef;
             context.symbolName   = root.name(sema.ctx());
             context.bindingText  = &bindingText;
 
@@ -283,7 +284,7 @@ namespace SemaGeneric
             return evaluateGenericWhereConstraints(sema, outSatisfied, context, outFailure);
         }
 
-        Result validateGenericStructWhereConstraints(Sema& sema, const SymbolStruct& root, std::span<const GenericParamDesc> params, std::span<const GenericResolvedArg> resolvedArgs, AstNodeRef errorNodeRef)
+        Result validateGenericStructWhereConstraints(Sema& sema, const SymbolStruct& root, std::span<const GenericParamDesc> params, std::span<const GenericResolvedArg> resolvedArgs, SourceCodeRef errorCodeRef)
         {
             if (genericStructWhereSpan(root).isInvalid())
                 return Result::Continue;
@@ -293,7 +294,7 @@ namespace SemaGeneric
             buildResolvedGenericContextBindings(sema, root, source, bindings);
 
             const WhereBindingText         bindingText{params.empty() ? Utf8{} : formatResolvedGenericBindings(sema, source)};
-            const GenericConstraintContext context = makeStructConstraintContext(sema, root, bindings.span(), errorNodeRef, bindingText);
+            const GenericConstraintContext context = makeStructConstraintContext(sema, root, bindings.span(), errorCodeRef, bindingText);
 
             bool satisfied = true;
             return evaluateGenericWhereConstraints(sema, satisfied, context, nullptr);

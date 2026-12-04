@@ -242,12 +242,12 @@ private
         v[3] = cast #bit(Math.Simd.S16x8, Math.Simd.interleaveHigh(high0, high1))
     }
 
-    // Transforms four lines, and leaves their eight results unscaled: the caller owns the rounding
-    // and the width, which is what separates the two passes.
-    func(LowBand: bool) transformHalf(pair04, pair26, pair13, pair57: Math.Simd.S16x8, result: [*] Math.Simd.S32x4)
+    // Add the bias to the even terms shared by all eight results. The caller applies
+    // the shift and saturation for its pass.
+    func(LowBand: bool) transformHalf(pair04, pair26, pair13, pair57: Math.Simd.S16x8, bias: Math.Simd.S32x4, result: [*] Math.Simd.S32x4)
     {
-        let tmp0 = Math.Simd.mulAddPairs(pair04, EvenSum)
-        let tmp1 = LowBand ? tmp0 : Math.Simd.mulAddPairs(pair04, EvenDifference)
+        let tmp0 = Math.Simd.mulAddPairs(pair04, EvenSum) + bias
+        let tmp1 = LowBand ? tmp0 : Math.Simd.mulAddPairs(pair04, EvenDifference) + bias
         let tmp3 = Math.Simd.mulAddPairs(pair26, EvenUpper)
         let tmp2 = Math.Simd.mulAddPairs(pair26, EvenLower)
 
@@ -273,22 +273,22 @@ private
     }
 
     // Runs one pass over the eight lines held in `v`, into the two halves of the result.
-    func transformLines(v: [*] Math.Simd.S16x8, low, high: [*] Math.Simd.S32x4)
+    func transformLines(v: [*] Math.Simd.S16x8, bias: Math.Simd.S32x4, low, high: [*] Math.Simd.S32x4)
     {
-        transformHalf!{false}(pairLow(v[0], v[4]), pairLow(v[2], v[6]), pairLow(v[1], v[3]), pairLow(v[5], v[7]), low)
-        transformHalf!{false}(pairHigh(v[0], v[4]), pairHigh(v[2], v[6]), pairHigh(v[1], v[3]), pairHigh(v[5], v[7]), high)
+        transformHalf!{false}(pairLow(v[0], v[4]), pairLow(v[2], v[6]), pairLow(v[1], v[3]), pairLow(v[5], v[7]), bias, low)
+        transformHalf!{false}(pairHigh(v[0], v[4]), pairHigh(v[2], v[6]), pairHigh(v[1], v[3]), pairHigh(v[5], v[7]), bias, high)
     }
 
-    func(Upper: bool) transformLowBandHalf(v: [*] Math.Simd.S16x8, result: [*] Math.Simd.S32x4)
+    func(Upper: bool) transformLowBandHalf(v: [*] Math.Simd.S16x8, bias: Math.Simd.S32x4, result: [*] Math.Simd.S32x4)
     {
         let zero = Math.Simd.splat(0_s16)
         #static if Upper
         {
-            transformHalf!{true}(pairHigh(v[0], zero), pairHigh(v[2], zero), pairHigh(v[1], v[3]), zero, result)
+            transformHalf!{true}(pairHigh(v[0], zero), pairHigh(v[2], zero), pairHigh(v[1], v[3]), zero, bias, result)
         }
         else
         {
-            transformHalf!{true}(pairLow(v[0], zero), pairLow(v[2], zero), pairLow(v[1], v[3]), zero, result)
+            transformHalf!{true}(pairLow(v[0], zero), pairLow(v[2], zero), pairLow(v[1], v[3]), zero, bias, result)
         }
     }
 }
@@ -343,8 +343,14 @@ impl Decoder
         var high: [8] Math.Simd.S32x4
 
         // The pass over lines keeps the two extra fraction bits the second pass will remove.
-        let linePass  = ConstBits - Pass1Bits
-        let lineRound = Math.Simd.splat(1_s32 << (linePass - 1))
+        let linePass   = ConstBits - Pass1Bits
+        let lineBias   = Math.Simd.splat(1_s32 << (linePass - 1))
+        let columnPass = ConstBits + Pass1Bits + 3
+
+        // The column bias combines rounding and the level shift to unsigned samples.
+        // The sum of absolute weights is at most 61214, so with s16 inputs the
+        // biased sum fits s32 and its shifted result fits s16.
+        let columnBias = Math.Simd.splat((128_s32 << columnPass) + (1_s32 << (columnPass - 1)))
         #static if LowBand
         {
             for i in 4
@@ -352,16 +358,16 @@ impl Decoder
                 v[i] = Math.Simd.load(data + i * 8)
             }
 
-            transformLowBandHalf!{false}(v, low)
+            transformLowBandHalf!{false}(v, lineBias, low)
             let zero = Math.Simd.splat(0_s32)
             for i in 8
             {
-                v[i] = Math.Simd.packSigned((low[i] + lineRound) >> linePass, zero)
+                v[i] = Math.Simd.packSigned(low[i] >> linePass, zero)
             }
 
             transposeFirstFour(v)
-            transformLowBandHalf!{false}(v, low)
-            transformLowBandHalf!{true}(v, high)
+            transformLowBandHalf!{false}(v, columnBias, low)
+            transformLowBandHalf!{true}(v, columnBias, high)
         }
         else
         {
@@ -370,28 +376,24 @@ impl Decoder
                 v[i] = Math.Simd.load(data + i * 8)
             }
 
-            transformLines(v, low, high)
+            transformLines(v, lineBias, low, high)
             for i in 8
             {
-                v[i] = Math.Simd.packSigned((low[i] + lineRound) >> linePass, (high[i] + lineRound) >> linePass)
+                v[i] = Math.Simd.packSigned(low[i] >> linePass, high[i] >> linePass)
             }
 
             transpose(v)
-            transformLines(v, low, high)
+            transformLines(v, columnBias, low, high)
         }
 
-        // The pass over columns leaves eight-bit samples: the level shift of the format, then the
-        // saturating narrowing that is exactly its clamp.
-        let columnPass  = ConstBits + Pass1Bits + 3
-        let columnRound = Math.Simd.splat(1_s32 << (columnPass - 1))
-        let levelShift  = Math.Simd.splat(128_s16)
+        // Saturating narrowing clamps the column results to eight-bit samples.
         for pair in 4
         {
             let first  = pair * 2
             let second = first + 1
-            let row0   = Math.Simd.packSigned((low[first] + columnRound) >> columnPass, (high[first] + columnRound) >> columnPass)
-            let row1   = Math.Simd.packSigned((low[second] + columnRound) >> columnPass, (high[second] + columnRound) >> columnPass)
-            Math.Simd.store(buf + pair * 16, Math.Simd.packUnsigned(row0 + levelShift, row1 + levelShift))
+            let row0   = Math.Simd.packSigned(low[first] >> columnPass, high[first] >> columnPass)
+            let row1   = Math.Simd.packSigned(low[second] >> columnPass, high[second] >> columnPass)
+            Math.Simd.store(buf + pair * 16, Math.Simd.packUnsigned(row0, row1))
         }
     }
 

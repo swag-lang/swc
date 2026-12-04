@@ -59,6 +59,26 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
     Swag.require(offset == output.count)
 }
 
+func assertBlake3OutputPrefix(output: const [..] u8, expected: const [..] string)
+{
+    var offset = 0_u64
+    for hex in expected
+    {
+        if offset == output.count
+        {
+            return
+        }
+
+        let block = blake3HexBytes(hex)
+        let count = Math.min(block.count, output.count - offset)
+        let end   = offset + count
+        Swag.require(Crypto.constantTimeEqual(output[offset until end], block[until count]))
+        offset = end
+    }
+
+    Swag.require(offset == output.count)
+}
+
 #test
 {
     // Official BLAKE3 vectors cover empty input and the 64-byte block boundary.
@@ -227,6 +247,75 @@ func assertBlake3Output(output: const [..] u8, expected: const [..] string)
         expect hash.finalize(actual)
         let reference = blake3HexBytes(fixture.expected)
         Swag.require(Crypto.constantTimeEqual(actual, reference.toSlice()))
+    }
+}
+
+#test
+{
+    // Published input, key, and context exercise keyed and derived root batches through their tails.
+    let input   = blake3Pattern(8193)
+    let key     = "whats the Elvish word for friend"
+    let context = "BLAKE3 2019-12-27 16:29:52 test vectors context"
+    const KeyedXof = [
+        "954a2a75420c8d6547e3ba5b98d963e6fa6491addc8c023189cc519821b4a1f5f03228648fd983aef045c2fa8290934b0866b615f585149587dda22990399653",
+        "28835a2b18f1d63b7e300fc76ff260b571839fe44876a4eae66cbac8c67694411ed7e09df51068a22c6e67d6d3dd2cca8ff12e3275384006c80f4db68023f24e",
+        "ebba57787123d21bec7744d19baffa203f7d805f6f74c53abc05252471e2727daa064277f163e8fdb54a48352cd83a8b786819247e045819f0ed29f196502fee",
+        "3872ec5dd62f05aa3074d1abb00caa9f2692fbab118d376782e24d72070e6036ae111229582aed9063df06c91be717051dcb5f3f8ec155b3dc834bb829430a64",
+        "b56ec8c8d4962aefe5cc1ea8b9bef1f0db4eba5d8b9112f9e22a078d0a30fe2b55e05c897295a0eb79e93f0b7111d8b589b87b811bd509b686bf8bd1e1d34eac",
+        "8c84ddc8f19b7064b8f0377b4510adff18fdaf3c9e99b389015af6e45d74e47a9b0398d200183d43f20d52e0213c647a7deaaaa4ffff89c26ee38f2e67f50d57",
+        "0c38d50fe70e439444d850d08d6d4fcf8adc9da2642ccf656f945dc4beacfde7496edde1c72ac14e006b9f8e06ac7a56ee3293e000843d16b7fa42032bda77a3",
+        "0d9f1ae2626450b68096ccd46b2dec52a43930a6736efcac863301d9e174a42799d68ba9c9c90ea9cd9e3eab6fed422bbd75ef2fc139bd70821b1b0ef7c60c55",
+        "f582154b0d3d49817fe1b989bbc3244a129c64e2a311fe73f4dda15932c6303e665ac0dc3a6a9395b052436fc092e69a6b12eec76410d578f02b2bdc39bf3b79",
+        "617bc07849ec7c0754fa07c2834cbf7c5cdfed49d7c75193dd5a8bb0d2cc5a97c537cf7673c6a75f79c96c4d68ae5e68a005b7c068e8a3421aa231a2a558b6aa",
+        "dd376ebdc5a062e93c5ec440f0bba09789ad2351ed31fafb75629fa9c1caffef8f513a68330e2f9dd274c73c4f0ea88ead4f7cefffad9ef499e9f067d2619975",
+        "2b3bfae27cda7edebeb9c3212e6a9916e7d1a2f2d173fce6427629e5bf614dd15fa0f234148079ffd5d1a0db4fd99d69f0462ec2254524ea509cdd9cd09e15eb",
+        "c1"
+    ]
+
+    const DerivedXof = [
+        "af1e0346e389b17c23200270a64aa4e1ead98c61695d917de7d5b00491c9b0f12f20a01d6d622edf3de026a4db4e4526225debb93c1237934d71c7340bb59161",
+        "58cbdafe9ac3225476b6ab57a12357db3abbad7a26c6e66290e44034fb08a20a8d0ec264f309994d2810c49cfba6989d7abb095897459f5425adb48aba07c5fb",
+        "3c83c02495e21485841242be413715a26bfab20f9027302be67e8b19cd873cd0f03a52e598a33510e0804e40d39ae96b94bca402108ab71e3fc01b135eb56a11",
+        "c6903f5ef9e3a6dba15688cbed4db462b158d8be4af54dfad9b8b36cea5768e5b89c03ae0269c90b2c39de4c8786bd2e96fbe0a4a08f8c389e4f6ce6dc204e6c",
+        "3ddbd08d4a1674f6f5724a7d18f8adb517cc89f4610298f798f733b7c4781a3ebf6e6d6cfc7ffe05a055ab150f2fa4228082cc85f9361b0e623f482149caa7d3",
+        "95a646e82d7ebe92f29057c24d0bf01a3cb1d88fa82f6b0380d2b0248acfc7ca5928eb97d9f6c0a2c28abec59c75bbb77494d7a7612f9eb6e467f22589ed0026",
+        "06ea5149c1b9268463b6b1f0d174193193282d69795d43cb82781cdb6b83dd3a5fda955bbb0ba08af2ddba58d20af0ee5d1ee5f7f2ef87ec1bb9b34e9776310e",
+        "0b54ba375d22f9af7a63ac2a46c89a46a1a4ac55920b44b7962e5703394bde05a22963690d38dfd7eedcb90168f19347c4ba29c7257bdc5d9d290f02c6a72df9",
+        "d6c1adf669cd084a0a91db239525e018340bca6d571487e13303a7e53678e0b4a361dec9742fae16e4c5782692d087d07338d8cd6a81ee3b14ddd17bc44d6289",
+        "a1cc966d25f39c9a901406d81bf82c762213dfa09c422821684a4c62d691c8b532f75906eda6231755ff2b206dbc7173185353141b4dff971c9775fbd49f257b",
+        "7bba93f7741ecc22bf54b623b13f8f47c2c0254e3b431f412081913508bc68b01fbe4454e5853a8e64100ccf25b4ad9aaa617f0dd7050ea267dc6a5a0b039c4b",
+        "29a1042394de0c5d4bc94f16d06a616d39273fe58243362f109ccb66f178699138220d8c7aa5752b60ae7cbf55564d67ba35a20f3c0f0ab450fa20c369b2c343",
+        "df"
+    ]
+
+    for length in [512_u64, 513, 769]
+    {
+        var keyedStorage: [771] u8
+        keyedStorage[0] = 0xA5
+        keyedStorage[length + 1] = 0x5A
+        let keyedOutput = keyedStorage[1 until length + 1]
+        expect Hash.Blake3.computeKeyed(key, input.toSlice(), keyedOutput)
+        assertBlake3OutputPrefix(keyedOutput, KeyedXof)
+        Swag.require(keyedStorage[0] == 0xA5 and keyedStorage[length + 1] == 0x5A)
+
+        var streamStorage: [771] u8
+        streamStorage[0] = 0xA5
+        streamStorage[length + 1] = 0x5A
+        let streamOutput = streamStorage[1 until length + 1]
+        var hash = expect Hash.Blake3.createKeyed(key)
+        hash.update(input.toSlice()[until 4096])
+        hash.update(input.toSlice()[4096 to])
+        expect hash.finalize(streamOutput)
+        assertBlake3OutputPrefix(streamOutput, KeyedXof)
+        Swag.require(streamStorage[0] == 0xA5 and streamStorage[length + 1] == 0x5A)
+
+        var derivedStorage: [771] u8
+        derivedStorage[0] = 0xA5
+        derivedStorage[length + 1] = 0x5A
+        let derivedOutput = derivedStorage[1 until length + 1]
+        expect Hash.Blake3.deriveKey(context, input.toSlice(), derivedOutput)
+        assertBlake3OutputPrefix(derivedOutput, DerivedXof)
+        Swag.require(derivedStorage[0] == 0xA5 and derivedStorage[length + 1] == 0x5A)
     }
 }
 

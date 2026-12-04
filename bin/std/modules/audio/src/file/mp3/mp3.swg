@@ -56,6 +56,7 @@ private struct EncoderInfo
 {
     isHeaderFrame: bool     // The first frame carries the tag and decodes to silence.
     delayFrames:   u64      // Priming the encoder added and a player drops.
+    paddingFrames: u64      // LAME's padding field, including the decoder synthesis delay.
 }
 
 // Reads the Xing or Info tag a first frame may carry, clause-free and encoder-specific.
@@ -94,10 +95,13 @@ private func readEncoderInfo(frame: const [..] u8, header: const *FrameHeader)->
 
     let encoderDelay = (cast(u64, frame[extensionOffset + 0x15]) << 4) |
                        (cast(u64, frame[extensionOffset + 0x16]) >> 4)
+    let encoderPadding = ((cast(u64, frame[extensionOffset + 0x16]) & 0x0F) << 8) |
+                         cast(u64, frame[extensionOffset + 0x17])
     if encoderDelay
     {
         result.delayFrames = encoderDelay + DecoderDelay
     }
+    result.paddingFrames = encoderPadding
 
     return result
 }
@@ -269,7 +273,24 @@ internal func openFile(path: string)->SoundFile fail
         trimFrames = 0
     }
 
-    let options = PacketStreamOptions{leadingTrimFrames: trimFrames}
+    // LAME's end padding includes the decoder's 529-sample synthesis delay. Remove that
+    // baseline before exposing the padding that belongs to the audio stream.
+    var paddingFrames = encoderInfo.paddingFrames
+    if paddingFrames > DecoderDelay
+    {
+        paddingFrames -= DecoderDelay
+    }
+    else
+    {
+        paddingFrames = 0
+    }
+    if paddingFrames >= totalFrames - trimFrames
+    {
+        paddingFrames = 0
+    }
+
+    let options = PacketStreamOptions{leadingTrimFrames: trimFrames,
+                                      trailingTrimFrames: paddingFrames}
     source.close()
     var config: Array!{u8}
     return try SoundFile.openPacketStream(path,

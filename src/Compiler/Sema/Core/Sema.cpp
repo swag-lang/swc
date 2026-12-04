@@ -681,6 +681,11 @@ AstNodeRef Sema::ownerDeclNodeRef(SourceViewRef srcViewRef, const AstNode* decl,
     if (declRef.isValid() || !decl)
         return declRef;
 
+    // An expansion clones a declaration into the Ast it expands in, and the clone keeps the
+    // source view of the text it came from. Prefer the tree that really holds the node.
+    if (const AstNodeRef localRef = nodePayloadContext_->ast().tryFindNodeRef(decl); localRef.isValid())
+        return localRef;
+
     const SourceFile* sourceFile = ownerSourceFile(srcViewRef);
     if (!sourceFile)
         return AstNodeRef::invalid();
@@ -692,6 +697,11 @@ Sema* Sema::tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef
 {
     NodePayload* payloadContext = owningNodePayloadContext(srcViewRef);
     if (!payloadContext || payloadContext == nodePayloadContext_)
+        return nullptr;
+
+    // A declaration cloned by an expansion into this tree is read through this tree, not
+    // through the file its source view names.
+    if (decl && nodePayloadContext_->ast().tryFindNodeRef(decl).isValid())
         return nullptr;
 
     declRef = ownerDeclNodeRef(srcViewRef, decl, declRef);

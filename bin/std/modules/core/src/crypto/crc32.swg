@@ -565,9 +565,60 @@ private
         return foldClassicClmul(crcReg, buffer, length)
     }
 
+    alias Crc32Lanes = #simd [4] u64
+
+    #[Swag.Inline]
+    func scaleWideBlock(value, powers: Crc32Lanes)->Crc32Lanes
+        => Swag.vecCarrylessMul(value, powers, 0x00) ^ Swag.vecCarrylessMul(value, powers, 0x11)
+
+    func buildWideLanePowers(first, second: u64)->Crc32Lanes
+    {
+        var powers: [4] u64
+        for distance, lane in [first, second]
+        {
+            if distance
+            {
+                let bits = distance * 8
+                powers[2 * lane]     = reflectedFoldPower(bits + 63)
+                powers[2 * lane + 1] = reflectedFoldPower(bits - 1)
+            }
+        }
+        return cast(Crc32Lanes, powers)
+    }
+
+    func foldDoubleClmul(crcReg: u32, bytes: const [*] u8, length: u64)->u32
+    {
+        const Powers = #run buildWideLanePowers(64, 64)
+        const Early  = #run buildWideLanePowers(48, 32)
+        const Late   = #run buildWideLanePowers(16, 0)
+        let input = cast(const [*] Crc32Lanes, bytes)
+        let seed  = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
+        var first  = input[0] ^ seed
+        var second = input[1]
+        var offset = 64_u64
+        while length - offset >= 64
+        {
+            let next = cast(const [*] Crc32Lanes, bytes + offset)
+            first   = scaleWideBlock(first, Powers) ^ next[0]
+            second  = scaleWideBlock(second, Powers) ^ next[1]
+            offset += 64
+        }
+
+        let merged = scaleWideBlock(first, Early) ^ scaleWideBlock(second, Late)
+        let halves = cast #bit([2] Math.Simd.U64x2, merged)
+        let tail   = cast #bit([2] Math.Simd.U64x2, second)
+        return finishClmul(halves[0] ^ halves[1] ^ tail[1], bytes + offset, length - offset)
+    }
+
     #[Swag.NoInline]
     func foldMediumClmul(crcReg: u32, buffer: const [*] u8, length: u64)->u32
-        => foldClassicClmul(crcReg, buffer, length)
+    {
+        if length >= 384 and Swag.hasCpuFeature(.WideCarrylessMultiply)
+        {
+            return foldDoubleClmul(crcReg, buffer, length)
+        }
+        return foldClassicClmul(crcReg, buffer, length)
+    }
 
     #[Swag.Inline]
     func foldClassicClmul(crcReg: u32, buffer: const [*] u8, length: u64)->u32

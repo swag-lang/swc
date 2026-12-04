@@ -62,6 +62,12 @@ using Swag, Core, Core.Errors, Pixel
     gray.metadata.add(ImageMetadata{signature: 1})
     discard catch gray.encodeToBytes("metadata.avif") as error
     Swag.require(error.value() is UnsupportedFormatError)
+
+    let high = Image.create(8, 8, .Gray16)
+    discard catch high.encodeToBytes("depth.avif", Avif.EncodeOptions{grayBitDepth: 11}) as error
+    Swag.require(error.value() is UnsupportedFormatError)
+    discard catch gray.encodeToBytes("depth.avif", Avif.EncodeOptions{grayBitDepth: 12}) as error
+    Swag.require(error.value() is UnsupportedFormatError)
 }
 
 #test
@@ -88,6 +94,36 @@ using Swag, Core, Core.Errors, Pixel
     {
         let expected: [4] u8 = [0x81, 0, 0x5C, 0]
         Swag.require(Slice.equals(file[property.data until property.end], expected))
+        return
+    }
+
+    Swag.require(false)
+}
+
+#test
+{
+    Avif.registerImageEncoder()
+    Avif.registerImageDecoder()
+    var image = Image.create(23, 17, .Gray16)
+    let words = cast([*] u16, image.pixels.storage())
+    const Codes = [0_u32, 5, 129, 513, 701, 963, 2047, 4095]
+    for index in 23 * 17
+    {
+        words[index] = cast(u16, (Codes[index % Codes.count] * 65535 + 2047) / 4095)
+    }
+
+    let file    = expect image.encodeToBytes("gray12.avif", Avif.EncodeOptions{grayBitDepth: 12})
+    let decoded = expect Image.decode("gray12.avif", file.toSlice())
+    Swag.require(decoded.width == image.width and
+                 decoded.height == image.height and
+                 decoded.pixelFormat == .Gray16)
+    Swag.require(Slice.equals(image.pixels.toSlice(), decoded.pixels.toSlice()))
+
+    let container = expect Heif.openContainer(file.toSlice())
+    for property in container.properties where property.kind == Heif.boxType("av1C")
+    {
+        const Expected: [4] u8 = [0x81, 0x40, 0x7C, 0]
+        Swag.require(Slice.equals(file[property.data until property.end], Expected))
         return
     }
 

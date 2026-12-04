@@ -323,32 +323,6 @@ outcomes owned by `core` together.
   encode/decode throughput for compact, nested, large-binary, and evolving-schema corpora.
 - Related: std.core.038, app.capture, app.scope.binary
 
-### std.core.058 — Short float parsing stays a fifth slower than `std::from_chars` on exponents
-
-- Evidence: `Atod.parse` reads a token of at most nineteen digits and a three-digit exponent in
-  one pass, stopping where the general reader stops. Parsing 1M random doubles one token at a
-  time in Release, both parsers reading the same text, takes 31.5 ms (469 instructions per token,
-  harness included) on the shortest `'g'` text of `Dtoa` (`1.3475146317234123e+09`) against
-  26.2 ms (398) for libstdc++ `std::from_chars`, and 31.4 ms (393) against 28.9 ms (385) on the
-  `std::to_chars` text (`1347514631.7234123`). The SWAR constants are still reloaded with
-  `movabs` inside the digit loops: every integer register is live across them, so none is
-  left to carry a constant. Each loop entry executes its alignment padding
-  (compiler.optimization.147).
-- Next: compare `eiselLemire64` and the result copies through hidden return pointers with
-  fast_float instruction by instruction. A four-digit step after the eight-digit chunks, or
-  converting the digits that end a run from one chunk by a trailing-zero count, saved
-  instructions but no time: the next position then waits on the count.
-  Clinger's fast path now takes every mantissa up to 2^53 (it stopped at 2^52, sending a
-  quarter of the tokens to `eiselLemire64`) and every exponent from 0 to 22 whatever the
-  mantissa: the exponent form went from 31.7 to 28.9 ms against 28.4 ms (2 to 5% across
-  runs, 470 to 440 instructions a token), the `to_chars` form from 31.2 to 29.8 ms against
-  29.0 ms (3%), which meets the target below.
-  What remains is generated code (the reloaded SWAR constants and executed loop padding), so
-  retire this entry once the compiler entries own it.
-- Done when: the exponent-form benchmark is within 15% of `std::from_chars`, with the
-  `text/parse.swg` rounding tests unchanged.
-- Related: compiler.optimization.147.
-
 ### std.core.059 — Improve bulk SHA-384/512 HMAC throughput
 
 - Evidence: a Release retime built from `f2512940fb` measured HMAC-SHA-384 and HMAC-SHA-512 against

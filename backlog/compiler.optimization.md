@@ -879,7 +879,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: a fallible wrapper such as `func parse(s) fail => try .parse(s, format)` tests the
   error after the call through an out-of-line runtime function. It reads the context key, then
   calls a getter that spills `xmm6` to `xmm15` around `pthread_getspecific`: 64 instructions per
-  call on Linux, almost a tenth of the `Atod.parse` benchmark before std.core.058 moved the
+  call on Linux, almost a tenth of the `Atod.parse` benchmark before std core moved the
   short reader ahead of its `try`.
 - Next: keep the context pointer or the error flag where a `try` can test it with one load, or
   call the getter through the System V convention so that it saves no vector registers.

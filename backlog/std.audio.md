@@ -223,7 +223,11 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   Follow-up CPU4 paired campaigns added a fused Dolby stride-five path: generated
   E-AC-3 5.0 decode improves 8.86% in 11/11 blocks; AC-3 5.0 improves 6.14% in
   7/11 blocks. Both candidates stay within 1 PCM16 LSB and now beat FFmpeg 9.1
-  on those fixtures. A seven-bit DTS Huffman prefix improves generated 5.1 by
+  on those fixtures. A Dolby signed-mantissa pair read now shares an aligned
+  word load: AC-3 44.1 kHz stereo improves 2.0% in 7/11 blocks, and paired
+  AC-3 48 kHz stereo cohorts improve 1.86% across 15/22 blocks. PCM is bit-exact;
+  the 5.1 AC-3 and 5.1 E-AC-3 changes are small and stay ahead of FFmpeg 9.1.
+  A seven-bit DTS Huffman prefix improves generated 5.1 by
   6.04% in 10/11 blocks and 5.0 at 24 kHz by 6.76% in 9/11, with bit-identical
   PCM; stereo is neutral. DTS 5.0 remains 28.4% slower than FFmpeg. The PCM
   destination API now converts directly into the caller's buffer: 11x7 paired

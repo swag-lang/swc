@@ -513,7 +513,7 @@ private func sameStrokeStyle(first, second: const *PathStrokeStyle)->bool
            Slice.equals(first.dashPattern.toSlice(), second.dashPattern.toSlice())
 }
 
-private func appendPathGeometry(result: *String, page: const *Page, outline: const *LinePathList, transform: Transform2)
+private func appendPathGeometry(result: *String, page: const *Page, outline: const *LinePathList, transform: Transform2, omitClosingLine = false)
 {
     for path in outline.toSlice()
     {
@@ -546,8 +546,19 @@ private func appendPathGeometry(result: *String, page: const *Page, outline: con
         let start        = path.startPoint
         let encodedStart = encodedPoint(page, transform, start)
         appendPdfPoint(result, encodedStart, " m\n")
+        var elements = path.elements.toSlice()
+        if omitClosingLine and path.isClosed and elements.count > 1
+        {
+            // The PDF close operator already draws the final line to the start.
+            let last = &elements[elements.count - 1]
+            if last.type == .Line and last.position == start
+            {
+                elements = elements[0 until elements.count - 1]
+            }
+        }
+
         var current = start
-        for element in path.elements
+        for element in elements
         {
             switch element.type
             {
@@ -591,8 +602,8 @@ private func appendPathGeometry(result: *String, page: const *Page, outline: con
 
 private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
 {
-    appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform())
     let fill = item.hasFill and not item.hasAxialShading
+    appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform(), omitClosingLine: fill and not item.hasStroke)
     if fill
     {
         appendColor(result, item.fillColor, false)

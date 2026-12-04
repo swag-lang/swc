@@ -104,6 +104,22 @@ coupling and rematrixing, complementing the multichannel fixture.
 - SHA-256: `4b5cfef8680e681e82745a30abe5166fbfc316908b504f13b8e487da8e78ef4c`
 - License: same as this repository.
 
+`eac3-mixed-blocks-48000.eac3` contains five contiguous mono frames at 48 kHz with 6, 1, 2, 3,
+and 6 audio blocks (1,536, 256, 512, 768, and 1,536 samples). The 4,608-frame source is
+synthetic: sample `n` is `round(9,000*sin(2*pi*523.25*n/48,000))`. FFmpeg 7.1.5 encoded each
+contiguous slice as one E-AC-3 frame, using 192 kbit/s for six blocks, 4 Mbit/s for one block,
+2.5 Mbit/s for two blocks, and 1.5 Mbit/s for three blocks; the five encoded frames were
+concatenated. On the 1-, 2-, and 3-block frames, the informational-metadata flag is set and its
+optional metadata fields, including the source-rate flag, are zero-filled. The original
+converter-sync bit is retained, and two bytes of frame padding make room without changing the
+coded audio. This makes the short frames independently parseable while the test follows one
+decoder through all packet boundaries. The PCM16 reference is the continuous decode from FFmpeg
+9.1. It contains no third-party recording.
+
+- `eac3-mixed-blocks-48000.eac3` SHA-256: `99b7be7ae0d822afb3531f38e9d2091335c11cbc01a3256d80266003408fea4d`
+- `eac3-mixed-blocks-48000.pcm` SHA-256: `f77f7a96fa9d4de6c05f1a74c9680f3ac6f7630f0ae241be25af8c7511eec835`
+- License: same as this repository.
+
 `eac3-mono-32000.eac3` contains three independent mono frames encoded by FFmpeg 7.1.5
 at 96 kbit/s, with a synthetic mix of 337 Hz and 1,219 Hz sine waves at amplitudes
 0.16 and 0.05, plus a 2,993 Hz cosine at amplitude 0.03. The `.pcm` reference is

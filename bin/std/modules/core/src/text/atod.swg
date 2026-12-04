@@ -1003,6 +1003,27 @@ private func shortScientific(s: const [..] u8, numberFormat: NumberFormatInfo)->
             break
         }
 
+        // From a digit, eight digits at once, as long as the mantissa has room for them.
+        if digits <= 11 and position + 8 <= s.count
+        {
+            var chunk = cast(const *u64, &s[position])[]
+            if not (((chunk + 0x4646464646464646) | (chunk - 0x3030303030303030)) & 0x8080808080808080)
+            {
+                chunk    -= 0x3030303030303030
+                chunk    = chunk * 10 + (chunk >> 8)
+                chunk    = (((chunk & 0x000000FF000000FF) * 0x000F424000000064) + (((chunk >> 16) & 0x000000FF000000FF) * 0x0000271000000001)) >> 32
+                mantissa = mantissa * 100_000_000 + (chunk & 0xFFFFFFFF)
+                digits   += 8
+                position += 8
+                if pointSeen
+                {
+                    exponent -= 8
+                }
+
+                continue
+            }
+        }
+
         if digits == 19
         {
             return unmatched

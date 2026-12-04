@@ -162,46 +162,48 @@ func findSubslice(values, subslice: const [..] u8)->u64
         return Swag.U64.Max
     }
 
-    let valueData      = values.buffer
-    let subData        = subslice.buffer
-    let lastStart      = valueCount - subCount
-    let candidateCount = lastStart + 1
-    const VectorSize = #sizeof(Simd.U8x16)
-    let needle = Simd.splat(subData[0])
-    var offset = 0_u64
-
-    // Filter candidate starts by their first byte before comparing the complete subslice.
-    while offset <= lastStart
+    let valueData = values.buffer
+    let subData   = subslice.buffer
+    if subCount == 1
     {
-        let relative = findByte(valueData + offset, candidateCount - offset, subData[0])
-        if relative == Swag.U64.Max
-        {
-            return Swag.U64.Max
-        }
+        return findByte(valueData, valueCount, subData[0])
+    }
 
-        offset += relative
-        if candidateCount - offset >= VectorSize
+    // A start is a candidate only when both its first and its last byte match. Testing the
+    // pair rejects most starts that share the first byte alone, which in text is frequent.
+    const VectorSize = #sizeof(Simd.U8x16)
+    let lastByte       = subCount - 1
+    let candidateCount = valueCount - lastByte
+    let firstNeedle    = Simd.splat(subData[0])
+    let lastNeedle     = Simd.splat(subData[lastByte])
+    var offset         = 0_u64
+    while candidateCount - offset >= VectorSize
+    {
+        let firstMatches = Simd.load(valueData + offset) == firstNeedle
+        let lastMatches  = Simd.load(valueData + offset + lastByte) == lastNeedle
+        let mask         = Simd.bitmask(firstMatches & lastMatches)
+        if mask
         {
-            let mask   = Simd.bitmask(Simd.load(valueData + offset) == needle)
             let result = verifyByteCandidates(valueData, subData, subCount, offset, mask)
             if result != Swag.U64.Max
             {
                 return result
             }
-
-            offset += VectorSize
-            continue
         }
 
-        while offset <= lastStart
+        offset += VectorSize
+    }
+
+    while offset < candidateCount
+    {
+        if valueData[offset] == subData[0] and
+           valueData[offset + lastByte] == subData[lastByte] and
+           Memory.compare(valueData + offset, subData, subCount) == 0
         {
-            if valueData[offset] == subData[0] and Memory.compare(valueData + offset, subData, subCount) == 0
-            {
-                return offset
-            }
-
-            offset += 1
+            return offset
         }
+
+        offset += 1
     }
 
     return Swag.U64.Max

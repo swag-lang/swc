@@ -193,3 +193,80 @@ using Swag
 
     Swag.require(Slice.equals(values[1 until 95], same[1 until 95]))
 }
+
+// Candidate starts are filtered by their first and last bytes before the full comparison:
+// decoys that share both and differ in between, needles whose first and last bytes are equal,
+// and every needle length up to past a vector are compared with a direct search.
+#test
+{
+    func directSearch(values, needle: const [..] u8)->u64
+    {
+        if needle.count > values.count
+        {
+            return Swag.U64.Max
+        }
+
+        for start in values.count - needle.count + 1
+        {
+            if Memory.compare(values.buffer + start, needle.buffer, needle.count) == 0
+            {
+                return start
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
+    var values: [80] u8
+    var needle: [20] u8
+    for length in 1_u64 to 20
+    {
+        for i in length
+        {
+            needle[i] = cast(u8, 'a'_u8 + i % 3)
+        }
+
+        let pattern = needle[until length]
+        for position in 0_u64 to 80 - length
+        {
+            for &value in values
+            {
+                value[] = 'a'_u8
+            }
+
+            // A decoy every seven bytes matches the first and last bytes only.
+            if length > 2
+            {
+                var decoy = 0_u64
+                while decoy + length <= values.count
+                {
+                    for i in length
+                    {
+                        values[decoy + i] = needle[i]
+                    }
+
+                    values[decoy + length / 2] = 'z'_u8
+                    decoy += 7
+                }
+            }
+
+            for i in length
+            {
+                values[position + i] = needle[i]
+            }
+
+            Swag.require(Slice.findSubslice(values, pattern) == directSearch(values, pattern))
+        }
+    }
+
+    let twins: [3] u8 = ['x', 'y', 'x']
+    var text:  [40] u8
+    for &value in text
+    {
+        value[] = 'x'_u8
+    }
+
+    Swag.require(Slice.findSubslice(text, twins) == Swag.U64.Max)
+    text[37] = 'y'_u8
+    Swag.require(Slice.findSubslice(text, twins) == 36)
+}

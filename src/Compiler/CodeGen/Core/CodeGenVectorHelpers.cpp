@@ -469,6 +469,18 @@ MicroReg CodeGenVectorHelpers::emitCompare(CodeGen& codeGen, TokenId tokId, Micr
         return tokId == TokenId::SymEqualEqual ? eqReg : bitwiseNot(codeGen, eqReg, vectorBits);
     }
 
+    // An or-equal compare is an equality with the lane bound: `l >= r` exactly where
+    // `max(l, r) == l`. Two instructions for 8-, 16- and 32-bit lanes, signed or unsigned,
+    // where the strict compare needs a complement, and an unsigned one a sign bias as well.
+    // The range tests of text scanners (`c >= 'a' and c <= 'z'`) are made of these.
+    if ((tokId == TokenId::SymGreaterEqual || tokId == TokenId::SymLessEqual) && laneBits <= 32 && vectorBits == MicroOpBits::B128)
+    {
+        const MicroReg boundReg  = emitMinMax(codeGen, leftReg, rightReg, laneType, tokId == TokenId::SymLessEqual);
+        const MicroReg resultReg = codeGen.nextVirtualFloatRegister();
+        builder.emitOpBinaryRegRegReg(resultReg, boundReg, leftReg, eqOp, vectorBits);
+        return resultReg;
+    }
+
     // Unsigned lanes have no greater-than: bias both sides by the lane sign
     // bit and compare signed.
     MicroReg lhs = leftReg;

@@ -292,9 +292,10 @@ impl LossyCoder
         var regions: Array!{LossyRegionResult}
         if not key
         {
+            var motionWorkspace: LossyMotionWorkspace
             for region in (.lumaStride() + LossyRegionWidth - 1) / LossyRegionWidth
             {
-                regions.add(.regionMotion(firstRow, lastRow, region))
+                regions.add(.regionMotion(firstRow, lastRow, region, &motionWorkspace))
             }
         }
 
@@ -1598,6 +1599,14 @@ struct LossyRegionResult
     fullyUnchanged: bool
 }
 
+struct LossyMotionWorkspace
+{
+    profile:       Array!{s32}
+    before:        Array!{s32}
+    columns:       Array!{u16}
+    columnsBefore: Array!{u16}
+}
+
 // Returns the bit count of a signed Exp-Golomb code.
 #[Swag.Inline]
 func lossySignedBits(value: s32)->s32
@@ -1747,7 +1756,7 @@ impl LossyCoder
     // Estimates the translation of one region of a slice since the previous picture, in whole
     // samples, from the sums of its rows and then of its columns. The estimate is only a
     // candidate: the search measures it like any other, so a wrong one costs one comparison.
-    mtd const regionMotion(firstRow, lastRow: u32, region: u64)->LossyRegionResult
+    mtd const regionMotion(firstRow, lastRow: u32, region: u64, workspace: *LossyMotionWorkspace)->LossyRegionResult
     {
         if not .hasPrior
         {
@@ -1826,13 +1835,12 @@ impl LossyCoder
             }
         }
 
-        var profile: Array!{s32}
-        var before:  Array!{s32}
-        profile.resize(cast(u64, rows * cellsX))
-        before.resize(cast(u64, (rows + 2 * range) * cellsX))
+        workspace.profile.resize(cast(u64, rows * cellsX))
+        workspace.before.resize(cast(u64, (rows + 2 * range) * cellsX))
+        Memory.clear(workspace.before.storage(), workspace.before.count * #sizeof(s32))
         for row in rows
         {
-            rowCells(current, stride, left, top + row, width, profile.storage() + cast(u64, row * cellsX))
+            rowCells(current, stride, left, top + row, width, workspace.profile.storage() + cast(u64, row * cellsX))
         }
 
         for row in rows + 2 * range
@@ -1840,7 +1848,7 @@ impl LossyCoder
             let y = top - range + row
             if y >= 0 and y < height
             {
-                rowCells(prior, stride, left, y, width, before.storage() + cast(u64, row * cellsX))
+                rowCells(prior, stride, left, y, width, workspace.before.storage() + cast(u64, row * cellsX))
             }
         }
 
@@ -1862,8 +1870,8 @@ impl LossyCoder
                     continue
                 }
 
-                let here   = profile.storage() + cast(u64, row * cellsX)
-                let there  = before.storage() + cast(u64, (row + range + shift) * cellsX)
+                let here   = workspace.profile.storage() + cast(u64, row * cellsX)
+                let there  = workspace.before.storage() + cast(u64, (row + range + shift) * cellsX)
                 let groups = cast(u64, cellsX) / 4
                 for group in groups
                 {
@@ -1917,10 +1925,10 @@ impl LossyCoder
         let beforeRight = Math.min(total, left + width + range)
         let beforeStart = beforeLeft - left + range
         let beforeCount = cast(u64, beforeRight - beforeLeft)
-        var columns:       Array!{u16}
-        var columnsBefore: Array!{u16}
-        columns.resize(cast(u64, width * cellsY))
-        columnsBefore.resize(cast(u64, beforeWidth * cellsY))
+        workspace.columns.resize(cast(u64, width * cellsY))
+        workspace.columnsBefore.resize(cast(u64, beforeWidth * cellsY))
+        Memory.clear(workspace.columns.storage(), workspace.columns.count * #sizeof(u16))
+        Memory.clear(workspace.columnsBefore.storage(), workspace.columnsBefore.count * #sizeof(u16))
         for sample in rows / 4
         {
             // One row in four tells the columns apart as well as all of them.
@@ -1934,8 +1942,8 @@ impl LossyCoder
             let cell       = row / Cell
             let line       = current + cast(u64, top + row) * stride + cast(u64, left)
             let lineBefore = prior + cast(u64, y) * stride + cast(u64, beforeLeft)
-            addColumns(columns.storage() + cast(u64, cell * width), line, cast(u64, width))
-            addColumns(columnsBefore.storage() + cast(u64, cell * beforeWidth + beforeStart), lineBefore, beforeCount)
+            addColumns(workspace.columns.storage() + cast(u64, cell * width), line, cast(u64, width))
+            addColumns(workspace.columnsBefore.storage() + cast(u64, cell * beforeWidth + beforeStart), lineBefore, beforeCount)
         }
 
         var bestX = 0_s64
@@ -1960,8 +1968,8 @@ impl LossyCoder
             let groups = (valid - 1) / 4
             for cell in cellsY
             {
-                let here  = columns.storage() + cast(u64, cell * width + first * 2)
-                let there = columnsBefore.storage() + cast(u64, cell * beforeWidth + first * 2 + range + shift)
+                let here  = workspace.columns.storage() + cast(u64, cell * width + first * 2)
+                let there = workspace.columnsBefore.storage() + cast(u64, cell * beforeWidth + first * 2 + range + shift)
                 for group in groups
                 {
                     // Select every other column from each eight-word load, keeping four sums.

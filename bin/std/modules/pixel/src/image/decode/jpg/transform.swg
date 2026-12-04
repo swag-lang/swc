@@ -149,16 +149,16 @@ private
 
     func(Rgb: bool) storeColor(destination: [*] u8, luma: const [*] u8, bias: ChromaBias) => storeColorSamples!{Rgb}(destination, Math.Simd.load(luma), bias)
 
-    func(Rgb: bool) storeColorPair(firstRow, secondRow: [*] u8, luma: const [*] u8, bias: ChromaBias)
+    func(Rgb: bool) storeColorPair(firstRow, secondRow: [*] u8, luma: const [*] u8, red, green, blue: Math.Simd.S16x8)
     {
         using Math.Simd
         let y0    = cast #bit(S16x8, widenLow(load(luma)))
         let y1    = cast #bit(S16x8, widenLow(load(luma + 8)))
-        let first = Rgb ? bias.rc : bias.bc
-        let last  = Rgb ? bias.bc : bias.rc
+        let first = Rgb ? red : blue
+        let last  = Rgb ? blue : red
         let ends  = packUnsigned(y0 + last, y1 + last)
-        storeTriplets(firstRow, packUnsigned(y0 + first, y0 + bias.gc), ends)
-        storeTriplets!{true}(secondRow, packUnsigned(y1 + first, y1 + bias.gc), ends)
+        storeTriplets(firstRow, packUnsigned(y0 + first, y0 + green), ends)
+        storeTriplets!{true}(secondRow, packUnsigned(y1 + first, y1 + green), ends)
     }
 }
 
@@ -671,10 +671,13 @@ impl Decoder
     {
         // The same eight chroma corrections feed sixteen pixels in both luma rows.
         let bias  = chromaBias8(c, c + 64)
-        let left  = duplicateBias!{false}(bias)
-        let right = duplicateBias!{true}(bias)
-        storeColorPair!{Rgb}(d0, d1, y, left)
-        storeColorPair!{Rgb}(d0 + 24, d1 + 24, y + 64, right)
+        let red   = bias.rc
+        let green = bias.gc
+        let blue  = bias.bc
+        storeColorPair!{Rgb}(d0, d1, y,
+                            pairLow(red, red), pairLow(green, green), pairLow(blue, blue))
+        storeColorPair!{Rgb}(d0 + 24, d1 + 24, y + 64,
+                            pairHigh(red, red), pairHigh(green, green), pairHigh(blue, blue))
     }
 
     mtd(Rgb: bool) convertH2V2(output0, output1: [*] u8, clipTail: bool)

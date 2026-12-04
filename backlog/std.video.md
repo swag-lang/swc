@@ -739,6 +739,11 @@ ms with a maximum per-sample difference of one level.
   a 30-second full-desktop Swag Capture file decoded 901 pictures without missed slots.
   The earlier scratch attempt exchanged local arrays; this version accesses encoder-owned
   arrays directly, and the measured gain is confined to this workload.
+  Reusing `regionMotion`'s four profile arrays across regions within each slice preserves
+  output on 300 4K QP 25 frames with four slices. Five Release A/B/A triplets measured paired
+  median changes of −4.48% wall and −4.22% CPU; B was faster in four of five wall pairs and
+  all five CPU pairs. All 15 packet/MP4 CRCs and decoded Y/U/V plane hashes matched; A/A
+  median absolute deviations were 2.22% wall and 0.47% CPU.
   Film content was the worst case of that quantized path: a 245-second Swag Capture recording of
   a film playing in a 2664×1078 area at QP 18 came to 1.47 GB, about 48 Mbit/s, and fourteen
   steps of quantization only halved the stream: the cost was in prediction, not in residual

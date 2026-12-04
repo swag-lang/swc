@@ -56,6 +56,17 @@ additional source material.
 - SHA-256: `8e49755616815440387693f74fbd354fba0561ba97312ee7519426527a4d5757`
 - License: same as this repository.
 
+`dts-stereo-44100.dts` is a half-second 44.1 kHz stereo DTS Core stream generated for this
+repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its input is synthetic PCM16:
+left is a 440 Hz sine at amplitude 12,000 and right is a 660 Hz sine at amplitude 9,000.
+The stream contains 44 Core packets (22,528 decoded frames), no third-party recording. Its
+`.pcm` reference is the full interleaved PCM16 decode from FFmpeg 9.1; Swag's decode differs
+by at most one LSB.
+
+- `dts-stereo-44100.dts` SHA-256: `0ddfb1d6c233eafb0241d00b22bea48376d6d9d2f55ae1466e3f03a7fb651fab`
+- `dts-stereo-44100.pcm` SHA-256: `0df83d1cfbce6b38fcd483265a226470cfccf10f846b2adf7ef4726bdd1e8965`
+- License: same as this repository.
+
 `aac-lc-5.1-48000.aac`, `ac3-5.1-48000.ac3`, and `eac3-5.1-48000.eac3` are half-second 48 kHz
 5.1 streams generated for this repository with FFmpeg
 `N-126262-g1019f8f036-20260824`. Their six synthetic inputs are 300, 400, 500, 600, 700, and
@@ -102,6 +113,22 @@ build from synthetic 440 Hz left and 660 Hz right sine waves. Its encoder output
 coupling and rematrixing, complementing the multichannel fixture.
 
 - SHA-256: `4b5cfef8680e681e82745a30abe5166fbfc316908b504f13b8e487da8e78ef4c`
+- License: same as this repository.
+
+`eac3-mixed-blocks-48000.eac3` contains five contiguous mono frames at 48 kHz with 6, 1, 2, 3,
+and 6 audio blocks (1,536, 256, 512, 768, and 1,536 samples). The 4,608-frame source is
+synthetic: sample `n` is `round(9,000*sin(2*pi*523.25*n/48,000))`. FFmpeg 7.1.5 encoded each
+contiguous slice as one E-AC-3 frame, using 192 kbit/s for six blocks, 4 Mbit/s for one block,
+2.5 Mbit/s for two blocks, and 1.5 Mbit/s for three blocks; the five encoded frames were
+concatenated. On the 1-, 2-, and 3-block frames, the informational-metadata flag is set and its
+optional metadata fields, including the source-rate flag, are zero-filled. The original
+converter-sync bit is retained, and two bytes of frame padding make room without changing the
+coded audio. This makes the short frames independently parseable while the test follows one
+decoder through all packet boundaries. The PCM16 reference is the continuous decode from FFmpeg
+9.1. It contains no third-party recording.
+
+- `eac3-mixed-blocks-48000.eac3` SHA-256: `99b7be7ae0d822afb3531f38e9d2091335c11cbc01a3256d80266003408fea4d`
+- `eac3-mixed-blocks-48000.pcm` SHA-256: `f77f7a96fa9d4de6c05f1a74c9680f3ac6f7630f0ae241be25af8c7511eec835`
 - License: same as this repository.
 
 `eac3-mono-32000.eac3` contains three independent mono frames encoded by FFmpeg 7.1.5

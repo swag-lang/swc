@@ -413,8 +413,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   public PDF.js `jbig2_symbol_offset.pdf` image. All 1,848 native samples match PDFium,
   including the final partial byte of every packed row. The focused test rejects eight
   unsupported dictionary or placement flag variants and keeps the remaining pixel budget intact.
-- Next: add Huffman coding, refinements, halftones, template 1 and 3 dictionaries, and
-  right-corner or transposed text placement.
+- Local MMR pattern dictionaries and immediate MMR halftones with OR composition on white
+  decode the public `bitmap-halftone-10bpp-mmr.pdf`. The 625-pattern atlas and ten Gray-code
+  planes match all 159,600 decoded samples in PDFium and MuPDF. The page takes 1.81 ms
+  against PDFium at 3.51 ms at 1200 px, and 6.19 against 16.14 ms at 2400 px.
+  The original and skewed grid examples retain their complete JBIG2 streams on save.
+- Next: add Huffman coding, refinements, arithmetic halftones and other halftone composition
+  modes, template 1 and 3 dictionaries, and right-corner or transposed text placement.
 - Done when: those procedures and regions with multiple dictionaries match independent
   samples in public PDFs.
 - Related: std.gui.pdf.002, std.gui.pdf.015
@@ -621,6 +626,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   percent. The decompressed operators match and PDFium renders all five outputs
   pixel-identically at scale 0.2. Mixed `pdfbox-survey.pdf` keeps level 4 and its
   output size (126,868 bytes) is unchanged.
+- Filled, unstroked paths omit an explicit final line to the contour start when
+  `h` supplies the same closing edge. On the operators and polygons PDFs this
+  removes 6,357 and 12,000 lines, reduces output size by 7.45 and 8.07 percent,
+  and reduces encode CPU by 9.04 and 9.67 percent (13 paired Release runs x3).
+  Decompressed streams otherwise match; Swag and PDFium rasters stay pixel-exact.
+  Map, hairline and graphics-state controls remain exact with 0.28-1.5 percent
+  CPU variation.
 - The writer emits single-digit font resource names directly. Save CPU falls from 23.29
   to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
   All eight timed documents retain their complete PDF bytes.

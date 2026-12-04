@@ -92,15 +92,15 @@ private impl ImageView
             return {width: .displayWidth, height: .displayHeight}
         }
 
+        if .hasDrawing()
+        {
+            return {width: cast(s32, Math.max(Math.round(.drawing.width), 1.0_f32)), height: cast(s32, Math.max(Math.round(.drawing.height), 1.0_f32))}
+        }
+
         let source = .currentImage()
         if source.isValid()
         {
             return {width: source.width, height: source.height}
-        }
-
-        if .hasDrawing()
-        {
-            return {width: cast(s32, Math.max(Math.round(.drawing.width), 1.0_f32)), height: cast(s32, Math.max(Math.round(.drawing.height), 1.0_f32))}
         }
 
         return {width: .planarWidth, height: .planarHeight}
@@ -249,6 +249,30 @@ private impl ImageView
         defer painter.popClippingRect()
         painter.fillRect(.contentRect(), Brush.createHatch(.CheckBoardLarge, .themeColors().colorPicker_BackAlpha))
 
+        // A bounded raster is prepared with the drawing on its loader worker. At scales where
+        // that raster still has enough samples, reusing its texture makes refresh, pan, and wheel
+        // zoom a texture transform instead of replaying every SVG element. Above its native
+        // sample scale, keep the vector path so the picture remains sharp when inspected closely.
+        let cacheScale = .drawingCacheScale()
+        // A modest upsample keeps wheel zoom on the fast texture path while the view moves
+        // between cache levels; beyond that, switch to the authored contours for sharp detail.
+        if .uploadedTexture.isValid() and scale <= cacheScale * 1.5
+        {
+            let source = .sourceRect()
+            if .rotationQuarterTurns or .isMirrored
+            {
+                let base = painter.transform()
+                painter.setTransform(.transformedPaint(base, Math.Point{source.horzCenter(), source.vertCenter()}))
+                painter.drawTexture(source, .uploadedTexture, .themeColors().imageRect_Fg)
+                painter.setTransform(base)
+            }
+            else
+            {
+                painter.drawTexture(source, .uploadedTexture, .themeColors().imageRect_Fg)
+            }
+            return
+        }
+
         let base = painter.transform()
         if .rotationQuarterTurns or .isMirrored
         {
@@ -257,6 +281,17 @@ private impl ImageView
 
         .drawing.paint(painter, content.x, content.y, scale)
         painter.setTransform(base)
+    }
+
+    mtd const drawingCacheScale()->f32
+    {
+        if not .image.isValid() or .drawing.width <= 0 or .drawing.height <= 0
+        {
+            return 0
+        }
+
+        return Math.min(cast(f32, .image.width) / .drawing.width,
+                        cast(f32, .image.height) / .drawing.height)
     }
 
     mtd applyTransform(quarterTurns: u32, mirrored: bool)
@@ -484,10 +519,13 @@ impl ImageView
     // ```swag
     // view.setDrawing(try Svg.Drawing.parse(source))
     // ```
-    mtd setDrawing(drawing: Svg.Drawing)
+    mtd setDrawing(drawing: Svg.Drawing, displayCache: Image = {})
     {
+        let uploaded = displayCache.isValid() ? .app().renderer.addImage(displayCache) : Texture{}
         .clear()
         .drawing = drawing
+        .image = displayCache
+        .uploadedTexture = uploaded
         .zoomToFit()
     }
 

@@ -181,6 +181,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   The optional `StreamEncoder.createRateLimited` enforces the AAC payload ceiling over
   each coded prefix. The regular and adaptive outputs are byte-identical across the measured
   inputs. At about 126 kb/s on FileSamples, FDK waveform SNR is 1.90 dB higher.
+  A finer 1/16-octave rate-price search stays under the 128 kb/s cap and improves
+  SNR by 0.008 dB on a 44.1 kHz FileSamples input and 0.304 dB on a synthetic 48 kHz
+  stereo input. It adds 2.8-4.5% encode time; FDK still leads SNR on both inputs.
   Tests cover irregular input chunks and packet boundaries. The decoded AAC stream has 1024
   priming frames; the MP4 presentation edit reports the exact audible final frame count to
   `Video.Reader`, while FFmpeg currently ignores edits in fragmented MP4 and exposes at most

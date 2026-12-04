@@ -77,6 +77,8 @@ func convert16Samples(source: const [*] u8, destination: [*] u8, sampleCount: u6
 }
 
 // Expand each gray sample with an alpha derived from its full 16-bit key.
+// The source may occupy the upper half of the destination. Each step loads
+// its gray samples before writing their expanded output.
 func convertGray16Transparency(source: const [*] u8, destination: [*] u8, sampleCount: u64, key: u16)
 {
     var src       = source
@@ -483,9 +485,8 @@ impl Decoder
         }
     }
 
-    mtd convert16(result: *Image)
+    mtd convert16(result: *Image, src: const [*] u8)
     {
-        let src = cast(const [*] u8, .safeDstPixels())
         let dst = result.pixels.storage()
 
         switch cast(u8, .header.colorType)
@@ -504,14 +505,8 @@ impl Decoder
         }
     }
 
-    mtd convert(result: *Image)
+    mtd convert8(result: *Image)
     {
-        if .header.bitDepth == 16
-        {
-            .convert16(result)
-            return
-        }
-
         // Paletted, no transparency
         if .inChannels == 1 and .seenPLTE and not .seenTRSN
         {

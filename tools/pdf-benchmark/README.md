@@ -65,7 +65,7 @@ driver's source directory with a single entry point. The `compare` raster mode i
 
 ## Corpus
 
-The manifest has pinned URLs and SHA-256 digests for 140 public PDFs. The three FileSamples
+The manifest has pinned URLs and SHA-256 digests for 141 public PDFs. The three FileSamples
 PDFs are optional. Add their directory with `prepare --filesamples /absolute/path`.
 The manifest also recognizes six optional generated controls. Recreate the two JPEG
 2000 PDFs with `python3 tools/pdf-benchmark/prepare_jpx_fixtures.py /absolute/path`,

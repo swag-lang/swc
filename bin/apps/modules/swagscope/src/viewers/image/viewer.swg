@@ -40,6 +40,8 @@ func viewerPlugin()->Viewer.Plugin
 // narrower side insets leave more of the information band to the file details at small widths.
 private const InfoWidth              = Viewer.ZoomButtonWidth + 2 * 6.0
 private const SvgRasterLimit         = 2048.0
+private const ViewerDisplayCacheSide = 2048
+private const SvgDisplayRenderer     = "svg-scanfill-v2"
 private const ImageItemSelectorWidth = 272.0
 private const ImageItemSelectorLimit = 128
 private const ImageThumbnailWidth    = 32
@@ -101,6 +103,7 @@ private func imageItemDescription(info: const *ImageFrameInfo, index, count: s32
 struct ViewerContent
 {
     image:       Image
+    drawingCache: Image
     movie:       Movie
     drawing:     Svg.Drawing     // Vector document, for a format that has no pixels of its own.
     facts:       ViewerFacts
@@ -297,7 +300,27 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     result.information.add(.Format, String.toUpper(extension.toString()[Math.min(extension.count, 1) to]))
     if isSvgExtension(extension)
     {
-        result.drawing      = try loadViewerDrawing(fileName)
+        var options: Svg.ParseOptions
+        options.preferScanFills = true
+        result.drawing      = try loadViewerDrawing(fileName, options)
+        let largest         = Math.max(result.drawing.width, result.drawing.height, 1)
+        let scale           = Math.min(cast(f32, ViewerDisplayCacheSide) / largest, 1)
+        let width           = Math.max(cast(s32, Math.round(result.drawing.width * scale)), 1)
+        let height          = Math.max(cast(s32, Math.round(result.drawing.height * scale)), 1)
+        let cachePath = catch ViewerDisplayCache.key(fileName,
+                                                    "image",
+                                                    extension.toString(),
+                                                    Format.toString("display-%×%", width, height),
+                                                    SvgDisplayRenderer) orelse ""
+        result.drawingCache = ViewerDisplayCache.read(cachePath)
+        if not result.drawingCache.isValid()
+        {
+            result.drawingCache = result.drawing.rasterize(width, height, 1)
+            if cachePath.count and not Swag.isCancelled()
+            {
+                catch ViewerDisplayCache.write(cachePath, &result.drawingCache, fileName)
+            }
+        }
         result.facts.width  = formatViewBoxExtent(result.drawing.width)
         result.facts.height = formatViewBoxExtent(result.drawing.height)
         result.facts.vector = true
@@ -1353,7 +1376,7 @@ private impl IWnd for Panel
         }
         else if content.drawing.width > 0 and content.drawing.height > 0
         {
-            .imageView.setDrawing(#move content.drawing)
+            .imageView.setDrawing(#move content.drawing, #move content.drawingCache)
         }
         else
         {

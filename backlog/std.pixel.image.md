@@ -576,6 +576,11 @@ ships; history lives in Git, not here.
   6.6–8.9%, repeated Up rows 3.8–5.9%. All 1,116 A/B encodes are byte-identical and the
   same filter/pixel output is verified. PNG/Adam7/JNG pass 64 tests in Release and DevMode;
   the regression covers 2/4/6/8 bytes per pixel, signed byte extremes and odd widths.
+- Evidence: Adam7 scatters four pixels per iteration for one-byte pixels. Across seven affected
+  fixtures (1-bit grayscale, palette and Gray8), decoding is 10.0% faster at one worker and
+  9.7% at four; PNG+Adam7/JNG pass 65 tests in Release and DevMode. All 1,996 checked
+  decodes match byte for byte and five fixtures match independent oracles. Multibyte and
+  non-Adam7 controls remain within measurement noise.
 - Next: profile current decoding by filter and bit depth, then compare the remaining packed 16-bit
   sample and transparency-key paths against their scalar forms in the same process. Keep Inflate's
   share separate from image conversion so a microkernel gain has an end-to-end

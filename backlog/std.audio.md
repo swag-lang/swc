@@ -234,7 +234,11 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   the 256 KiB window. The MP3 reader now applies Xing/LAME end padding: an
   MPEG-2.5 11.025 kHz fixture presents exactly 3,307 PCM frames after 1,105
   leading and 196 trailing frames of trim. Opus coverage now includes mono
-  CELT and checks explicit rejection of a valid 5.1 family-1 mapping.
+  CELT and checks explicit rejection of a valid 5.1 family-1 mapping. FLAC
+  encoding now deinterleaves six-channel PCM in SIMD batches: the 5.1 fixture's
+  paired median falls 2.3% (18,477 to 18,043 us), with byte-identical FLAC and
+  PCM. Smaller median gains appear on stereo and noise fixtures. Swag remains
+  ahead of FFmpeg 7.1.5 and libFLAC on all three measured fixtures.
 - Next: compare AAC decode and remaining WAV workloads on current FileSamples
   inputs against FFmpeg/libsndfile; expand compressed-layout coverage where
   Swag still trails FFmpeg.

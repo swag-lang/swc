@@ -310,6 +310,7 @@
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.ConstForward.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.CopyForward.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.FloatThreeOperand.cpp"/>
+        <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.IntegerWidth.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.Common.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.Flags.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.Trivial.cpp"/>

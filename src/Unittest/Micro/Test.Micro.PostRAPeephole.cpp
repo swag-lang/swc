@@ -9836,6 +9836,245 @@ SWC_TEST_BEGIN(PostRAPeephole_PartitionsDelayedSpillReloadEdges)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // The pipeline repeats the pass until nothing changes. A copy claimed by
+    // another rewrite in one sweep is only reconsidered in the next.
+    Result runPostRaPeepholeSweeps(TaskContext& ctx, MicroBuilder& builder)
+    {
+        X64Encoder encoder(ctx);
+        for (uint32_t sweep = 0; sweep < 4; ++sweep)
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        return Result::Continue;
+    }
+
+    bool hasNarrowCopy(const MicroBuilder& builder, MicroReg dst)
+    {
+        const MicroOperandStorage& operands = builder.operands();
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(operands);
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops && ops[0].reg == dst &&
+                (ops[2].opBits == MicroOpBits::B8 || ops[2].opBits == MicroOpBits::B16))
+                return true;
+        }
+        return false;
+    }
+
+    enum class NarrowCopyReader : uint8_t
+    {
+        NarrowStore,
+        WideStore,
+        WideStoreOnOneBranch,
+        DwordAdd,
+        Multiply,
+        NarrowStoreThroughCopy,
+        NarrowStoreInLoop,
+    };
+}
+
+// A byte or word copy becomes a zero-extending move only when no reader sees
+// the destination's bits above the copied width before a complete definition.
+SWC_TEST_BEGIN(PostRAPeephole_NarrowCopyZeroExtendsOnlyUnobservedUpperBits)
+{
+    const MicroReg     base   = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg dst    = MicroReg::intReg(8);
+    constexpr MicroReg src    = MicroReg::intReg(9);
+    constexpr MicroReg select = MicroReg::intReg(10);
+    constexpr MicroReg other  = MicroReg::intReg(11);
+    for (const NarrowCopyReader reader : {NarrowCopyReader::NarrowStore, NarrowCopyReader::WideStore, NarrowCopyReader::WideStoreOnOneBranch,
+                                          NarrowCopyReader::DwordAdd, NarrowCopyReader::Multiply, NarrowCopyReader::NarrowStoreThroughCopy,
+                                          NarrowCopyReader::NarrowStoreInLoop})
+    {
+        for (const MicroOpBits bits : {MicroOpBits::B8, MicroOpBits::B16})
+        {
+            for (const uint64_t branch : {0ull, 1ull})
+            {
+                std::array<uint64_t, 4> reference{};
+                for (const bool optimize : {false, true})
+                {
+                    MicroBuilder        builder(ctx);
+                    const MicroLabelRef wide = builder.createLabel();
+                    const MicroLabelRef done = builder.createLabel();
+                    const MicroLabelRef loop = builder.createLabel();
+                    builder.emitLoadRegImm(dst, ApInt(0x1122334455667788ull, 64), MicroOpBits::B64);
+                    builder.emitLoadRegMem(src, base, 0, MicroOpBits::B64);
+                    builder.emitLoadRegMem(select, base, 8, MicroOpBits::B64);
+                    if (reader == NarrowCopyReader::NarrowStoreInLoop)
+                    {
+                        // The destination's byte reaches the next iteration only
+                        // through the narrow store, as in a cellular automaton step.
+                        builder.emitLoadRegImm(other, ApInt(3, 64), MicroOpBits::B64);
+                        builder.placeLabel(loop);
+                        builder.emitOpBinaryRegReg(src, select, MicroOp::Add, MicroOpBits::B64);
+                    }
+                    builder.emitLoadRegReg(dst, src, bits);
+                    switch (reader)
+                    {
+                        case NarrowCopyReader::NarrowStore:
+                            builder.emitLoadMemReg(base, 16, dst, bits);
+                            builder.emitOpBinaryRegReg(dst, select, MicroOp::Add, bits);
+                            builder.emitLoadMemReg(base, 24, dst, bits);
+                            break;
+                        case NarrowCopyReader::WideStore:
+                            builder.emitLoadMemReg(base, 16, dst, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::WideStoreOnOneBranch:
+                            builder.emitCmpRegImm(select, ApInt(0, 64), MicroOpBits::B64);
+                            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, wide);
+                            builder.emitLoadMemReg(base, 16, dst, bits);
+                            builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+                            builder.placeLabel(wide);
+                            builder.emitLoadMemReg(base, 16, dst, MicroOpBits::B64);
+                            builder.placeLabel(done);
+                            break;
+                        case NarrowCopyReader::DwordAdd:
+                            builder.emitOpBinaryRegImm(dst, ApInt(1, 64), MicroOp::Add, MicroOpBits::B32);
+                            builder.emitLoadMemReg(base, 16, dst, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::Multiply:
+                            builder.emitLoadRegImm(other, ApInt(3, 64), MicroOpBits::B64);
+                            builder.emitOpBinaryRegReg(other, dst, MicroOp::MultiplySigned, MicroOpBits::B64);
+                            builder.emitLoadMemReg(base, 16, other, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::NarrowStoreThroughCopy:
+                            builder.emitLoadRegReg(other, dst, MicroOpBits::B64);
+                            builder.emitLoadMemReg(base, 16, other, bits);
+                            builder.emitLoadMemReg(base, 24, select, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::NarrowStoreInLoop:
+                            builder.emitLoadMemReg(base, 16, dst, bits);
+                            builder.emitOpBinaryRegImm(other, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+                            builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loop);
+                            break;
+                    }
+                    builder.emitRet();
+
+                    std::array<uint64_t, 4> values = {0xF0E1D2C3B4A59687ull, branch, 0x5555555555555555ull, 0x5555555555555555ull};
+                    if (optimize)
+                        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+                    SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), false));
+                    if (!optimize)
+                    {
+                        reference = values;
+                        continue;
+                    }
+                    if (values != reference)
+                        return Result::Error;
+
+                    const bool observed = reader == NarrowCopyReader::WideStore || reader == NarrowCopyReader::WideStoreOnOneBranch ||
+                                          reader == NarrowCopyReader::DwordAdd || reader == NarrowCopyReader::Multiply;
+                    if (hasNarrowCopy(builder, dst) != observed)
+                        return Result::Error;
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// SETcc right before a branch on the same flags has a known byte on each
+// edge. It becomes a constant move only when one edge never reads the
+// register and the other reads no more than that byte.
+SWC_TEST_BEGIN(PostRAPeephole_BranchedConditionBecomesConstantOnlyWhenOneEdgeIsDead)
+{
+    const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg value = MicroReg::intReg(8);
+    constexpr MicroReg input = MicroReg::intReg(9);
+    for (uint32_t kind = 0; kind < 4; ++kind)
+    {
+        for (const bool invert : {false, true})
+        {
+            for (const uint64_t sample : {3ull, 5ull})
+            {
+                std::array<uint64_t, 3> reference{};
+                for (const bool optimize : {false, true})
+                {
+                    MicroBuilder        builder(ctx);
+                    const MicroLabelRef taken = builder.createLabel();
+                    const MicroLabelRef done  = builder.createLabel();
+                    builder.emitLoadRegImm(value, ApInt(0x1122334455667788ull, 64), MicroOpBits::B64);
+                    builder.emitLoadRegMem(input, base, 0, MicroOpBits::B64);
+                    builder.emitCmpRegImm(input, ApInt(3, 64), MicroOpBits::B64);
+                    builder.emitSetCondReg(value, MicroCond::Equal);
+                    builder.emitJumpToLabel(invert ? MicroCond::NotEqual : MicroCond::Equal, MicroOpBits::B32, taken);
+                    // Fallthrough edge: kinds 0 and 1 redefine the register first.
+                    if (kind == 0 || kind == 1)
+                        builder.emitLoadRegImm(value, ApInt(0x99, 64), MicroOpBits::B64);
+                    builder.emitLoadMemReg(base, 8, value, kind == 2 ? MicroOpBits::B64 : MicroOpBits::B8);
+                    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+                    // Taken edge: kind 3 redefines the register first.
+                    builder.placeLabel(taken);
+                    if (kind == 3)
+                        builder.emitLoadRegImm(value, ApInt(0x77, 64), MicroOpBits::B64);
+                    builder.emitLoadMemReg(base, 16, value, kind == 1 ? MicroOpBits::B64 : MicroOpBits::B8);
+                    builder.placeLabel(done);
+                    builder.emitRet();
+
+                    if (optimize)
+                        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+                    std::array<uint64_t, 3> values = {sample, 0x5555555555555555ull, 0x5555555555555555ull};
+                    SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), false));
+                    if (!optimize)
+                    {
+                        reference = values;
+                        continue;
+                    }
+                    if (values != reference)
+                        return Result::Error;
+
+                    // Kinds 0 and 3 read only the byte on one edge and nothing on
+                    // the other. Kind 1 reads the kept upper bits, kind 2 both edges.
+                    const bool rewritten = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SetCondReg) == 0;
+                    if (rewritten != (kind == 0 || kind == 3))
+                        return Result::Error;
+                    // The constant moves above the compare, which stays next to its jump.
+                    if (rewritten && Backend::Unittest::firstOpcodePosition(builder, MicroInstrOpcode::CmpRegImm) + 1 !=
+                                         Backend::Unittest::firstOpcodePosition(builder, MicroInstrOpcode::JumpCond))
+                        return Result::Error;
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A return keeps every bit of the return register and of the registers the
+// caller preserves, so a narrow copy into one of them stays a merge.
+SWC_TEST_BEGIN(PostRAPeephole_NarrowCopyKeepsRegistersLiveAcrossReturn)
+{
+    const CallConv&       conv = CallConv::get(CallConvKind::Swag);
+    SmallVector<MicroReg> kept;
+    kept.push_back(conv.intReturn);
+    for (const MicroReg reg : conv.intPersistentRegs)
+        if (reg != conv.stackPointer && reg != conv.framePointer)
+            kept.push_back(reg);
+
+    for (const MicroReg dst : kept)
+    {
+        const MicroReg src = dst == MicroReg::intReg(9) ? MicroReg::intReg(10) : MicroReg::intReg(9);
+        MicroBuilder   builder(ctx);
+        builder.emitLoadRegReg(dst, src, MicroOpBits::B8);
+        builder.emitRet();
+        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+        if (!hasNarrowCopy(builder, dst))
+            return Result::Error;
+    }
+
+    // A transient register is dead at the return: its upper bits are free.
+    MicroBuilder builder(ctx);
+    builder.emitLoadRegReg(MicroReg::intReg(10), MicroReg::intReg(9), MicroOpBits::B8);
+    builder.emitLoadRegReg(conv.intReturn, MicroReg::intReg(10), MicroOpBits::B8);
+    builder.emitRet();
+    SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+    if (hasNarrowCopy(builder, MicroReg::intReg(10)) || !hasNarrowCopy(builder, conv.intReturn))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

@@ -921,3 +921,37 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   loop has no `vmovq` in `objdump -d`, and bench3 `vec3` with nbody, bench2 and the other
   bench3 cases flat or better.
 - Related: compiler.optimization.107, compiler.optimization.144.
+
+### compiler.optimization.150 — Carry struct lanes of the next element in `LoopLoadForward`
+
+- Evidence: bench3 `benchVec3` reads `pts[i]` and `pts[i + 1]` (24-byte `Vec3` of `f64`) in a
+  store-free single-block loop. gcc carries the three lanes of `pts[i + 1]` into the next trip;
+  Swag loads 8 values per trip (3 of `pts[i + 1]`, 2 of `pts[i]`, and `pts[i].y` three
+  times) where 3 suffice. Before `loop-load-forward` the lanes are
+  `%a = &[%24 + %20 * 0x18 + d]` then `load_reg_mem [%a]`; `pts[i].x` and `pts[i].z` are loaded
+  into integer registers and copied to float ones, while `pts[i + 1]` lanes load straight into
+  float registers. Reproducers over `for i in p.count - 1 { s += p[i].x * p[i + 1].x }`:
+  an 8-byte element forwards; a 24-byte one does not (scale `0x18`); a 16-byte one does not
+  (its index becomes `&[%13 + %13 + 0x2]` with scale 8); `p[i + 1].x * p[i].x` on an 8-byte
+  element does not (load order); in `p[i].x * p[i + 1].x + p[i].x` the second `p[i].x` load is
+  neither forwarded nor shared with the first.
+- Failing preconditions, in `src/Backend/Micro/Passes/Pass.LoopLoadForward.cpp`:
+  `describeAccess` accepts only scales 1, 2, 4 and 8 (line 187), so every `Vec3` lane is
+  rejected first. Behind it, `findForwards` needs the producer later in the body than the
+  consumer (line 296), which `pts[i].x` and `pts[i].z` fail because `cross` reads
+  `pts[i + 1].x` and `.z` first; needs both values in one register class (line 299), which
+  the integer loads of `pts[i].x` and `.z` fail; and needs the index defined by an immediate
+  step (lines 270-278), which the doubled index of a 16-byte element fails. Only `pts[i].y`
+  would forward once the scale is accepted.
+- Next: accept any constant scale for the `LoadAddrAmcRegMem` plus `LoadRegMem` form, with
+  `stride = step * scale`, and emit the preheader load as an address and a plain load when the
+  scale is not encodable, since legalize only splits the scale of an address instruction.
+  Accept a producer before the consumer by placing the consumer's copy from the carried
+  register before the producer's copy, when the consumer's destination has one definition and
+  no use in the body before the load. Bridge integer and float values of one width with a
+  cross-class copy. Then find why value numbering leaves the repeated `pts[i].y` loads of a
+  store-free body unshared.
+- Done when: `benchVec3` loads each lane of `pts[i + 1]` once per trip and nothing of
+  `pts[i]`, with C++ tests for a 24-byte stride, a producer before its consumer, and a
+  cross-class pair, and bench, bench2 and bench3 flat elsewhere.
+- Related: compiler.optimization.149.

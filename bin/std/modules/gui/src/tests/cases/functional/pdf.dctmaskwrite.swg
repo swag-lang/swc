@@ -64,3 +64,57 @@ using Core, Pixel, Pdf
         Swag.require(Slice.equals(item.imageValue()!.pixels.toSlice(), original.pixels.toSlice()))
     }
 }
+
+// Fractional device ranges remain on a retained JPEG with its soft mask and matte.
+#test
+{
+    const Width  = 48
+    const Height = 32
+    var colors: [Width * Height * 3] u8
+    for i in Width * Height
+    {
+        colors[3 * i]     = cast(u8, 24 + i % Width * 3)
+        colors[3 * i + 1] = cast(u8, 52 + i / Width * 5)
+        colors[3 * i + 2] = cast(u8, 166 - i / Width * 3)
+    }
+
+    let photo = Image.create(Width, Height, .RGB8, colors)
+    let jpeg  = (expect photo.encode(".jpg")).toArray()
+    let alpha = expect File.readAllBytes(guiTestDataPath("pdf-device-gray.jpg"))
+    var objects: Array!{u8}
+    const Mask = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode"
+    let maskProperties = Format.toString("% /Width % /Height % /Matte [0.2 0.5 0.8]", Mask, Width, Height)
+    addStreamObject(&objects, 6, maskProperties.toString(), alpha.toSlice())
+
+    const Base      = "/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode"
+    const Transform = "/DecodeParms << /ColorTransform 0 >>"
+    const Ranges    = "/Decode [0.08 0.91 0.14 0.86 0.21 0.79]"
+    let image = Format.toString(
+        "% /Width % /Height % % % /Interpolate false /SMask 6 0 R",
+        Base, Width, Height, Transform, Ranges)
+    addStreamObject(&objects, 5, image.toString(), jpeg.toSlice())
+
+    let content = cast(const [..] u8, "q 48 0 0 32 0 0 cm /Image Do Q")
+    let input   = singlePagePdf("/XObject << /Image 5 0 R >>", content, objects.toSlice())
+    let source  = expect Document.decode(input.toSlice())
+    let original  = source.pages[0].items[0]
+    let sourceEncoded = original.image.encoded()
+    Swag.require(sourceEncoded.filter == .Dct and sourceEncoded.jpegColorTransform == 0)
+    Swag.require(Slice.equals(sourceEncoded.decodeBounds.toSlice(), [0.08, 0.91, 0.14, 0.86, 0.21, 0.79]))
+    Swag.require(Slice.equals(sourceEncoded.bytes.toSlice(), jpeg.toSlice()))
+    let pixels = unwrap original.imageValue()
+
+    let saved    = expect source.encode()
+    let reopened = expect Document.decode(saved.toSlice())
+    let item     = reopened.pages[0].items[0]
+    let encoded  = item.image.encoded()
+    let mask     = unwrap encoded.softMask()
+    Swag.require(encoded.filter == .Dct and encoded.channels == 3 and encoded.decodePresent)
+    Swag.require(encoded.jpegColorTransform == 0 and encoded.interpolatePresent and not encoded.interpolate)
+    Swag.require(Slice.equals(encoded.decodeBounds.toSlice(), [0.08, 0.91, 0.14, 0.86, 0.21, 0.79]))
+    Swag.require(Slice.equals(encoded.bytes.toSlice(), jpeg.toSlice()))
+    Swag.require(mask.width == Width and mask.height == Height)
+    Swag.require(mask.matte.channels == 3 and Slice.equals(mask.matte.values, [0.2, 0.5, 0.8]))
+    Swag.require(Slice.equals(mask.bytes.toSlice(), alpha.toSlice()))
+    Swag.require(Slice.equals(item.imageValue()!.pixels.toSlice(), pixels.pixels.toSlice()))
+}

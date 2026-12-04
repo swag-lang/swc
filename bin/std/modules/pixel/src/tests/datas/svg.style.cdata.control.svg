@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="16">
+  <defs>
+    <linearGradient id="tint">
+      <stop offset="0" stop-color="#00ff00"/>
+      <stop offset="1" stop-color="#00ff00"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .selector { fill: #ff0000; }
+    .paint { fill: url(#tint); }
+    .value { fill: #0000ff; }
+  </style >
+  <rect x="0" width="16" height="16" class="selector"/>
+  <rect x="16" width="16" height="16" class="paint"/>
+  <rect x="32" width="16" height="16" class="value"/>
+</svg>

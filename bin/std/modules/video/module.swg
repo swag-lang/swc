@@ -222,7 +222,8 @@ raw or as one Deflate or zlib stream.
 
 [[Video.Avif.registerImageEncoder]] enables native AVIF output for untagged Gray8,
 Gray16 and RGB8 still pictures with up to 4096 pixels per side and 8,912,896 pixels
-in total. Gray8 and Gray16 use AV1 Main monochrome key images at 8 and 10 bits.
+in total. Gray8 uses 8-bit AV1 Main monochrome. Gray16 defaults to 10-bit Main;
+[[Video.Avif.EncodeOptions.grayBitDepth]] can select 12-bit Professional monochrome.
 RGB8 uses AV1 High 4:4:4 with an identity matrix and full-range SDR sRGB samples.
 Blocks with up to eight distinct coded values are preserved exactly. Other blocks
 are quantized to local palettes. In RGB8, the optional compact mode in

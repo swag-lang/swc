@@ -227,8 +227,9 @@ namespace
         // Imported methods need the receiver binding created while walking their declaration
         // scope. Replaying only the function body cannot currently reconstruct that binding.
         const bool delayImported = file->isImportedApi() && !sym.isMethod();
+        // Source provenance is not attached to SourceFile in the workspace dependency pipeline.
+        // Keep this prototype opt-in and limit it to non-runtime files.
         const bool delayDependency = !file->isRuntime() && std::getenv("SWC_LAZY_DEPS") &&
-                                     (file->sourceOwner() || std::getenv("SWC_LAZY_ALL")) &&
                                      (!declImpl || std::getenv("SWC_LAZY_METHODS")) &&
                                      lazyDebugFilter(file->genericPathString().view());
         if (!delayImported && !file->isRuntime() && !delayDependency)

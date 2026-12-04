@@ -505,6 +505,65 @@ private func colorKeyRgb8(destination: [*] u8, source: const [*] u8, count: u64,
     }
 }
 
+private func colorKeyCmyk8(destination: [*] u8, source: const [*] u8, count: u64, bounds: const [..] s64)
+{
+    using Math.Simd
+    var lower, upper: [4] u8
+    for channel in 4
+    {
+        let low  = bounds[channel * 2]
+        let high = bounds[channel * 2 + 1]
+        if low > 255 or high < 0 or low > high
+        {
+            Memory.set(destination, 255, count)
+            return
+        }
+
+        lower[channel] = cast(u8, Math.max(low, 0))
+        upper[channel] = cast(u8, Math.min(high, 255))
+    }
+
+    const Alpha = cast(U8x16, [0_u8, 4, 8, 12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+    let low = cast(U8x16, [
+        lower[0], lower[1], lower[2], lower[3], lower[0], lower[1], lower[2], lower[3],
+        lower[0], lower[1], lower[2], lower[3], lower[0], lower[1], lower[2], lower[3]])
+    let high = cast(U8x16, [
+        upper[0], upper[1], upper[2], upper[3], upper[0], upper[1], upper[2], upper[3],
+        upper[0], upper[1], upper[2], upper[3], upper[0], upper[1], upper[2], upper[3]])
+    var src      = source
+    var dst      = destination
+    var left     = count
+    while left >= 4
+    {
+        let samples = load(src)
+        let outside = subSaturating(low, samples) | subSaturating(samples, high)
+        let opaque  = cast #bit(U32x4, outside) != splat(0_u32)
+        storeLow4(dst, shuffle(cast #bit(U8x16, opaque), Alpha))
+        src  += 16
+        dst  += 4
+        left -= 4
+    }
+
+    while left
+    {
+        var matches = true
+        for channel in 4
+        {
+            let sample = src[channel]
+            if sample < lower[channel] or sample > upper[channel]
+            {
+                matches = false
+                break
+            }
+        }
+
+        dst[] = matches ? 0 : 255
+        src   += 4
+        dst   += 1
+        left  -= 1
+    }
+}
+
 private func colorKeyRgb16(destination: [*] u8, source: const [*] u8, count: u64, bounds: const [..] s64)
 {
     using Math.Simd
@@ -2394,6 +2453,12 @@ private func applyColorKeyMask(parser: *PdfParser, nodeId: u32, plane: *SamplePl
     if depth == 16 and space.kind == .Rgb and space.components == 3
     {
         colorKeyRgb16(plane.alpha.storage(), bytes.buffer, plane.alpha.count, bounds.toSlice())
+        return
+    }
+
+    if depth == 8 and space.kind == .Cmyk and space.components == 4
+    {
+        colorKeyCmyk8(plane.alpha.storage(), bytes.buffer, plane.alpha.count, bounds.toSlice())
         return
     }
 
@@ -4424,12 +4489,31 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
 
         var retainedMask: EncodedSoftMask
         var pairChannels: u8
+        var fractionalDecode: DeviceDecodeRanges
+        var canRetainFractionalDecode = false
         var primaryIntent = InvalidNode
+        let jpegChannels = jpegColor == "DeviceGray" ? 1_u8 : (jpegColor == "DeviceRGB" ? 3_u8 : 0_u8)
+        if parser.retainEncodedStreams and
+           jpegChannels and
+           decodeId != InvalidNode and
+           not canReuseDecode and
+           (parameters == InvalidNode or retainedTransform >= 0)
+        {
+            let ranges = readDeviceDecodeRanges(parser, decodeId, jpegChannels)
+            if parser.nodes[decodeId].kind == .Array and
+               parser.nodes[decodeId].values.count == cast(u64, jpegChannels) * 2 and
+               not ranges.identity and
+               not ranges.canonical
+            {
+                fractionalDecode            = ranges
+                canRetainFractionalDecode = true
+            }
+        }
         if parser.retainEncodedStreams and
            not stencil and
            explicitMask == InvalidNode and
            (jpegColor == "DeviceRGB" or jpegColor == "DeviceGray" or colorName == "DeviceCMYK") and
-           (decodeId == InvalidNode or canReuseDecode) and
+           (decodeId == InvalidNode or canReuseDecode or canRetainFractionalDecode) and
            (parameters == InvalidNode or retainedTransform >= 0) and
            simpleJpegFilter(parser, nodeId) and
            sameJpegDeclaration(parser, nodeId, &decoded)
@@ -4466,7 +4550,19 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
 
                 if retainedMask.bytes.count and retainSoftMaskMatte(parser, maskId, pairChannels, composed.width, composed.height, &retainedMask)
                 {
-                    var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, pairChannels, invertedSamples, retainedTransform, preserveOptional: true)
+                    let retainedInverted = canRetainFractionalDecode ? 0_u8 : invertedSamples
+                    var encoded = #move retainedJpegDescriptor(
+                        parser, nodeId, decodeId, pairChannels, retainedInverted, retainedTransform,
+                        preserveOptional: true)
+                    if canRetainFractionalDecode
+                    {
+                        for channel in pairChannels
+                        {
+                            encoded.decodeBounds.add(fractionalDecode.minimum[channel])
+                            encoded.decodeBounds.add(fractionalDecode.maximum[channel])
+                        }
+                    }
+
                     retainedMask.imageIntent = String.from(parser.name(primaryIntent))
                     encoded.retainMask(#move retainedMask)
                     encoded.bytes = #move owned

@@ -229,7 +229,10 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   the 5.1 AC-3 and 5.1 E-AC-3 changes are small and stay ahead of FFmpeg 9.1.
   A seven-bit DTS Huffman prefix improves generated 5.1 by
   6.04% in 10/11 blocks and 5.0 at 24 kHz by 6.76% in 9/11, with bit-identical
-  PCM; stereo is neutral. DTS 5.0 remains 28.4% slower than FFmpeg. The PCM
+  PCM; stereo is neutral. Inlining the Huffman reader then reduces DTS 5.0 at
+  24 kHz from 17,491 to 12,804 us (26.96%, 11/11 blocks), 6.53% faster than
+  FFmpeg's 13,699 us. DTS 5.1 improves 2.53% to 24,244 us but remains 15.85%
+  slower than FFmpeg; both outputs are bit-identical. The PCM
   destination API now converts directly into the caller's buffer: 11x7 paired
   decode time on generated sample3 WAVs falls 73.0% for PCM24 (612 to 165 us),
   16.1% for PCM32 (256 to 214 us), and 5.0% for Float64 (1126 to 1070 us),

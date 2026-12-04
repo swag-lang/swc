@@ -2213,9 +2213,77 @@ private func addMarkerVertex(vertices: *Array!{MarkerVertex}?, point, inDir, pre
 
 private func readPathNumber(data: string, pos: *u64, valid: *bool)->f32
 {
+    func readFraction(data: string, pos: *u64, start, point: u64, whole: s32, negative: bool)->f32
+    {
+        let limit   = data.count
+        var cursor  = point + 1
+        let end     = cursor + Math.min(3_u64, limit - cursor)
+        var value   = whole
+        var divisor = 1_s32
+        while cursor < end and Latin1.isDigit(data[cursor])
+        {
+            value   = value * 10 + cast(s32, data[cursor] - '0')
+            divisor *= 10
+            cursor  += 1
+        }
+
+        // Longer fractions and exponents need the general reader's complete token.
+        if cursor < limit and (Latin1.isDigit(data[cursor]) or (data[cursor] | ' ') == 'e')
+        {
+            pos[] = start
+            return readNumber(data, pos)
+        }
+
+        pos[] = cursor
+        let number = cast(f32, cast(f64, value) / cast(f64, divisor))
+        return negative ? -number : number
+    }
+
     if not valid[]
     {
         return 0
+    }
+
+    // Most path coordinates are short integers with at most one separator.
+    // Five available bytes cover one separator, a sign, two digits, and a suffix.
+    var cursor = pos[]
+    let limit  = data.count
+    if cursor < limit and limit - cursor >= 5
+    {
+        let separator = data[cursor]
+        if separator == ' ' or separator == ','
+        {
+            cursor += 1
+        }
+
+        let start    = cursor
+        let sign     = data[cursor]
+        let negative = sign == '-'
+        if negative or sign == '+'
+        {
+            cursor += 1
+        }
+
+        let first = data[cursor]
+        if Latin1.isDigit(first)
+        {
+            let second         = data[cursor + 1]
+            let hasSecondDigit = Latin1.isDigit(second)
+            let next           = cursor + (hasSecondDigit ? 2_u64 : 1_u64)
+            let suffix         = data[next]
+            if not Latin1.isDigit(suffix) and (suffix | ' ') != 'e'
+            {
+                let digit = cast(s32, first - '0')
+                let value = hasSecondDigit ? digit * 10 + cast(s32, second - '0') : digit
+                if suffix == '.'
+                {
+                    return readFraction(data, pos, start, next, value, negative)
+                }
+
+                pos[] = next
+                return negative ? -cast(f32, value) : cast(f32, value)
+            }
+        }
     }
 
     let start = skipNumberSeparators(data, pos[])

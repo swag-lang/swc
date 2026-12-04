@@ -413,8 +413,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   public PDF.js `jbig2_symbol_offset.pdf` image. All 1,848 native samples match PDFium,
   including the final partial byte of every packed row. The focused test rejects eight
   unsupported dictionary or placement flag variants and keeps the remaining pixel budget intact.
-- Next: add Huffman coding, refinements, halftones, template 1 and 3 dictionaries, and
-  right-corner or transposed text placement.
+- Local MMR pattern dictionaries and immediate MMR halftones with OR composition on white
+  decode the public `bitmap-halftone-10bpp-mmr.pdf`. The 625-pattern atlas and ten Gray-code
+  planes match all 159,600 decoded samples in PDFium and MuPDF. The page takes 1.81 ms
+  against PDFium at 3.51 ms at 1200 px, and 6.19 against 16.14 ms at 2400 px.
+  The original and skewed grid examples retain their complete JBIG2 streams on save.
+- Next: add Huffman coding, refinements, arithmetic halftones and other halftone composition
+  modes, template 1 and 3 dictionaries, and right-corner or transposed text placement.
 - Done when: those procedures and regions with multiple dictionaries match independent
   samples in public PDFs.
 - Related: std.gui.pdf.002, std.gui.pdf.015

@@ -994,6 +994,16 @@
     "sha256": "32b70aeb63ca60f60c25c2d797b8f5af16043d66dce1bcb0b0f08a78acee95ed"
   },
   {
+    "file": "bitmap-halftone-10bpp-mmr.pdf",
+    "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-halftone-10bpp-mmr.pdf",
+    "source": "Mozilla PDF.js",
+    "workload": "JBIG2 MMR pattern dictionary and ten gray-code planes",
+    "pages": [
+      1
+    ],
+    "sha256": "c164623c7745aa431f59fa4a088e5adf3ff640687469576c64c5b044102ddae0"
+  },
+  {
     "file": "bitmap-tpgdon.pdf",
     "url": "https://raw.githubusercontent.com/mozilla/pdf.js/ac7d3717e478133747f47819816c743b296a2e9c/test/pdfs/bitmap-tpgdon.pdf",
     "source": "Mozilla PDF.js",

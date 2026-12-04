@@ -7463,6 +7463,103 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_FusedProductKeepsTheReloadedFactorAccumulationInPlace)
+{
+    // fmul p, m, p; load m, [b + 8]; accumulate into p, the last `vz[j] += dz * m[i] * mag`
+    // of an n-body pair once the allocator reloads the accumulator into the dying factor.
+    // Variants:
+    //   0 - p = m + p: fused into p, with neither the load nor a move left.
+    //   1 - p = m - p: fused as a product subtracted from the load.
+    //   2 - the product reads p first: fused.
+    //   3 - m is read after the accumulation: kept.
+    //   4 - p is stored whole, sixteen bytes: its upper lanes are observed, kept.
+    //   5 - the build does not allow fused multiply-add: kept.
+    //   6 - p = p - m: no fused form, kept.
+    constexpr MicroReg product = MicroReg::floatReg(0);
+    constexpr MicroReg factor  = MicroReg::floatReg(1);
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 7; ++variant)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = variant != 5;
+            builder.setBackendBuildCfg(config);
+            if (variant == 2)
+                builder.emitOpBinaryRegRegReg(product, product, factor, MicroOp::FloatMultiply, bits);
+            else
+                builder.emitOpBinaryRegRegReg(product, factor, product, MicroOp::FloatMultiply, bits);
+            builder.emitLoadRegMem(factor, base, 8, bits);
+            if (variant == 1)
+                builder.emitOpBinaryRegRegReg(product, factor, product, MicroOp::FloatSubtract, bits);
+            else if (variant == 6)
+                builder.emitOpBinaryRegRegReg(product, product, factor, MicroOp::FloatSubtract, bits);
+            else
+                builder.emitOpBinaryRegRegReg(product, factor, product, MicroOp::FloatAdd, bits);
+            builder.emitLoadMemReg(base, 16, product, variant == 4 ? MicroOpBits::B128 : bits);
+            if (variant == 3)
+                builder.emitLoadMemReg(base, 32, factor, bits);
+            builder.emitClearReg(product, MicroOpBits::B128);
+            builder.emitClearReg(factor, MicroOpBits::B128);
+            builder.emitRet();
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            const bool        fused     = variant <= 2;
+            const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegMem);
+            if (fused != (fusedInst != nullptr))
+                return Result::Error;
+            if (!fused)
+                continue;
+            const auto* ops = fusedInst->ops(builder.operands());
+            if (ops[0].reg != product || ops[1].reg != factor || ops[2].reg != base || ops[3].opBits != bits || ops[5].valueU64 != 8 ||
+                ops[4].microOp != (variant == 1 ? MicroOp::FloatProductSubtractFrom : MicroOp::FloatProductAdd))
+                return Result::Error;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 0)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_PackedUnaryEndsTheProductOfItsDestination)
+{
+    // t = a * a; s = s + t; t = sqrtpd(s), the `dz * dz` term of an n-body distance whose
+    // register a packed square root takes over. The packed unary defines every lane of t,
+    // so the product dies at the accumulation and contracts into it.
+    constexpr MicroReg term   = MicroReg::floatReg(4);
+    constexpr MicroReg sum    = MicroReg::floatReg(2);
+    constexpr MicroReg factor = MicroReg::floatReg(9);
+    constexpr MicroReg base   = MicroReg::intReg(8);
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.math.fma = true;
+    builder.setBackendBuildCfg(config);
+    builder.emitOpBinaryRegRegReg(term, factor, factor, MicroOp::FloatMultiply, MicroOpBits::B64);
+    builder.emitOpBinaryRegRegReg(sum, sum, term, MicroOp::FloatAdd, MicroOpBits::B64);
+    builder.emitVecUnaryRegReg(term, sum, MicroOp::VecSqrtF64, MicroOpBits::B128);
+    builder.emitLoadMemReg(base, 0, term, MicroOpBits::B128);
+    builder.emitLoadMemReg(base, 16, sum, MicroOpBits::B64);
+    builder.emitRet();
+    X64Encoder encoder(ctx);
+    SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+    const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegReg);
+    if (!fusedInst)
+        return Result::Error;
+    const auto* ops = fusedInst->ops(builder.operands());
+    if (ops[0].reg != sum || ops[1].reg != factor || ops[2].reg != factor || ops[4].microOp != MicroOp::FloatAddProduct ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesItsOwnRegisterAccumulation)
 {
     // fmul p, a, b; load a, [m]; accumulate into a, the `vy[j] += dy * m[i] * mag` of an

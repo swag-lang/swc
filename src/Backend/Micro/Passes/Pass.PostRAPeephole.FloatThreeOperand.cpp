@@ -300,6 +300,14 @@ namespace PostRaPeephole
                 demand.read(ops[2].reg, 15);
                 return;
             }
+            if (inst.op == MicroInstrOpcode::VecUnaryRegReg && ops[0].reg.isFloat() && ops[2].opBits == MicroOpBits::B128)
+            {
+                // A packed unary (square root, absolute value, widening) is VEX encoded: it
+                // defines every lane of its destination from its source alone.
+                demand.clear(ops[0].reg);
+                demand.read(ops[1].reg, 15);
+                return;
+            }
             if (inst.op == MicroInstrOpcode::OpTernaryRegRegRegImm && ops[0].reg.isFloat() && ops[3].opBits == MicroOpBits::B128 &&
                 (ops[4].microOp == MicroOp::VecCmpF32 || ops[4].microOp == MicroOp::VecCmpF64))
             {
@@ -788,6 +796,13 @@ namespace PostRaPeephole
         //     fmul  a, a, m          vfmadd213  a, m, [b + o]
         //     load  m, [b + o]   ->  mov        m, a
         //     fadd  m, a
+        //
+        // When the accumulation already writes the product register, the result needs no
+        // move, and the reloaded factor disappears with it when nothing reads it later.
+        //
+        //     fmul  a, m, a
+        //     load  m, [b + o]   ->  vfmadd213  a, m, [b + o]
+        //     fadd  a, m, a
         bool tryFuseProductIntoReloadedFactor(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
             if (accumulateIndex < blockBegin + 2)
@@ -817,7 +832,7 @@ namespace PostRaPeephole
                 return false;
 
             MicroOp fusedOp;
-            if (accumulate.dst != factor)
+            if (accumulate.dst != factor && accumulate.dst != product)
                 return false;
             if (accumulate.left == factor && accumulate.right == product)
                 fusedOp = accumulate.op == MicroOp::FloatAdd ? MicroOp::FloatProductAdd : MicroOp::FloatProductSubtractFrom;
@@ -826,9 +841,13 @@ namespace PostRaPeephole
             else
                 return false;
 
-            // The product register now ends holding the result, and the move gives the
-            // accumulator the product register's upper lanes instead of the load's zeros.
-            if (demand.lanes[product.index()] || (demand.lanes[factor.index()] & ~FloatLaneDemand::mask(accumulate.bits)))
+            // The product register now ends holding the result. Handing it to the factor gives
+            // the accumulator the product register's upper lanes instead of the load's zeros;
+            // keeping it in place leaves the factor without the reloaded value.
+            const bool    intoProduct = accumulate.dst == product;
+            const uint8_t upperLanes  = ~FloatLaneDemand::mask(accumulate.bits);
+            if (intoProduct ? (demand.lanes[factor.index()] || (demand.lanes[product.index()] & upperLanes))
+                            : (demand.lanes[product.index()] || (demand.lanes[factor.index()] & upperLanes)))
                 return false;
 
             MicroInstrOperand fused[6] = {};
@@ -843,7 +862,7 @@ namespace PostRaPeephole
             copy[1].reg                = product;
             copy[2].opBits             = MicroOpBits::B128;
             if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
-                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy))
+                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -853,7 +872,10 @@ namespace PostRaPeephole
             transferFloatLaneDemand(demand, ctx, multiplyRef);
             ctx.emitErase(multiplyRef);
             ctx.emitRewrite(loadRef, MicroInstrOpcode::OpTernaryRegRegMem, fused, true);
-            ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
+            if (intoProduct)
+                ctx.emitErase(accumulateRef);
+            else
+                ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
             return true;
         }
 

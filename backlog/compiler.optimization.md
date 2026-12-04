@@ -1171,3 +1171,35 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
   linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
+
+### compiler.optimization.157 — Trim the call loop and exit path of bench3 `strcmp`
+
+- Evidence: bench3 `strcmp` (50 000 words of 24 bytes, 200 passes, about 10 M calls of a
+  `#[Swag.NoInline]` byte compare) runs 104.8-105.0 ms with Swag against gcc -O2 98.1-98.5 and
+  clang -O2 96.0-96.4 (min of 15 and of 21, interleaved, `chrt -f 50`, two rounds on the shared
+  4-core host). Clang's lead over Swag (about 9%) and over gcc (about 2.5%) held in both rounds.
+- Evidence: the compare loop is not the difference. Swag's `compareBytes` inner loop is gcc's
+  instruction for instruction (`movzx r9d, [rdx + rax]; cmp [rcx + rax], r9b; jne; add rax, 1;
+  cmp rax, r8; jb`), and the function starts at 0 mod 64 with the loop head at 7 mod 64 in one
+  line. Clang loads both bytes and compares registers (`movzx; movzx; cmp cl, r8b; jne; inc; cmp;
+  jne`, head at 0 mod 16): an unlaminated indexed `cmp mem, reg` is avoided, and that form is
+  the plausible source of clang's 2.5 ms lead over gcc.
+- Evidence: the remaining 6.5 ms between Swag and gcc sit around the call. Swag's caller loop
+  is 11 instructions per call against gcc 10 and clang 9: it steps two pointers (`add r15, rsi;
+  add r14, rsi`) and a counter, copies the counter through `r11` (`lea r11, [rax + 1]` ...
+  `mov rax, r11`), and sign-extends the result (`inc eax; movsxd rax, eax`) where clang proves
+  `r + 1` non-negative and adds it directly, and gcc steps one pointer
+  (`mov rdi, rsi; add rsi, rdx`). Swag's mismatch exit is three dependent instructions
+  (`setae al; movzx eax, al; lea eax, [rax + rax - 1]`) where gcc and clang use two
+  (`sbb eax, eax; or eax, 1`). With one mispredicted exit per call (the mismatch position is
+  random), the work right after the call and the return is on the refill path of every call.
+- Next: apportion the 6.5 ms before changing the compiler. Patch the linked bench3 (or an
+  assembly copy of the C reference) three ways: Swag's caller with gcc's `sbb/or` exit, Swag's
+  caller with one stepped pointer and no counter copy, and both; measure min of 21 interleaved
+  under `chrt -f 50` against gcc. Then fix the paying one: the `a[i] < b[i] ? -1 : 1` lowering to
+  `sbb/or` in the select/compare lowering, or the strength-reduced induction pointers sharing one
+  base (`words.buffer + i * len` and `+ (i + 1) * len` differ by `len`) with the copy coalesced.
+  Separately, try clang's two-load compare form for byte compares in loops against gcc's.
+- Done when: `strcmp` is within noise of gcc -O2 over several shifted builds per side (layout
+  effects per compiler.optimization.121), with the chosen lowering covered by a focused test.
+- Related: compiler.optimization.121, compiler.optimization.156.

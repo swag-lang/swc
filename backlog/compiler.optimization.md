@@ -720,3 +720,19 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the murmur3 block loop loads its multiplier once outside the loop, without extra
   spills in SHA-512 or other loops with many constants.
 - Related: compiler.codegen.007.
+
+### compiler.optimization.141 — Retarget the register a branch-joined byte flag is built in
+
+- Evidence: after the post-RA width rewrite, Life's cell update is `cmp $3,%bl; mov $1,%r13d;
+  je` then `cmp $2,%bl; mov $0,%ebx; jne`, a guarded `setne %bl`, and a `movzbl %bl,%r13d` join.
+  gcc builds the result in one register (`mov $1,%r13d; cmp $3,%bl; je; xor %r13d,%r13d; cmp
+  $2,%bl; jne; ... setne %r13b`). Moving the second constant above its compare is refused
+  because the compare reads `rbx`, and the join copy stays because the allocator gave the two
+  arms different registers. A hand-written loop of the gcc shape runs 77.7 ms against 83.5 ms
+  for the current shape; Life itself measures 76.5 to 79.5 ms against gcc 77 and clang 80.
+- Next: let the width rewrite (or a join-coalescing step) rename the guarded arm's byte
+  result to the join destination when that register is free on the arm, so the constant moves
+  above the compare and the `movzx` join disappears.
+- Done when: Life's inner loop has no join copy and no constant between a compare and its
+  jump, with the C++ edge tests extended to the renamed form.
+- Related: compiler.optimization.121.

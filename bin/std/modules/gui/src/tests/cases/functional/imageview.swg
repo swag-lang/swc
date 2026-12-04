@@ -267,7 +267,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 853.0_f32 / 3456, 0.000001))
     let fitted = view.contentRect()
     Swag.require(Math.isEqualEpsilon(fitted.x, 0.25, 0.001) and Math.isEqualEpsilon(fitted.height, 853, 0.001))
-    let fitImage = host.render(&host.root)
+    let fitImage  = host.render(&host.root)
     let fittedInk = fitImage.pixelColor(640, 426)
     Swag.require(fittedInk.r > fittedInk.b)
 
@@ -275,7 +275,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     let magnified = view.contentRect()
     Swag.require(Math.isEqualEpsilon(magnified.width, 3240, 0.001) and Math.isEqualEpsilon(magnified.height, 2160, 0.001))
     let zoomImage = host.render(&host.root)
-    let zoomInk = zoomImage.pixelColor(640, 426)
+    let zoomInk   = zoomImage.pixelColor(640, 426)
     Swag.require(zoomInk.b > zoomInk.r)
 }
 
@@ -474,4 +474,47 @@ private func edgeSpread(image: *Image, row: s32)->s32
     }
 
     Swag.require(not view.pixelAt(Math.Point{2, 2}).inside)
+}
+
+// The picture never leaves the view: smaller than it, it moves inside it; larger, it keeps
+// covering it. A fitted picture still moves along the axis it leaves room on.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    let view  = ImageView.create(&host.root, {0, 0, 300, 200})
+    var image = Image.create(40, 20, .RGB8)
+    image.fill(Argb.White)
+    view.setImage(image)
+    let client = view.paddedClientRect()
+
+    // Fitted, the picture fills the width and leaves room above and below.
+    Swag.require(view.panRange().y > 0)
+    view.setPanOffset({500, 500})
+    var shown = view.contentRect()
+    Swag.require(Math.isEqualEpsilon(shown.x, client.x, 0.01) and Math.isEqualEpsilon(shown.bottom(), client.bottom(), 0.01))
+    Swag.require(view.isFitted)
+
+    // Smaller than the view, it stops at the edge it is pushed against.
+    view.setZoom(1)
+    view.setPanOffset({-500, -500})
+    shown = view.contentRect()
+    Swag.require(Math.isEqualEpsilon(shown.x, client.x, 0.01) and Math.isEqualEpsilon(shown.y, client.y, 0.01))
+
+    // Larger than the view, it keeps covering it.
+    view.setZoom(20)
+    view.setPanOffset({5000, -5000})
+    shown = view.contentRect()
+    Swag.require(Math.isEqualEpsilon(shown.x, client.x, 0.01) and Math.isEqualEpsilon(shown.bottom(), client.bottom(), 0.01))
+
+    // Zooming out from a corner brings it back into the view.
+    let corner = Math.Point{client.right() - 1, client.bottom() - 1}
+    for 40
+    {
+        host.mouseWheel(view.localToSurface(corner), -1)
+    }
+
+    shown = view.contentRect()
+    Swag.require(shown.x >= client.x - 0.01 and shown.right() <= client.right() + 0.01)
+    Swag.require(shown.y >= client.y - 0.01 and shown.bottom() <= client.bottom() + 0.01)
 }

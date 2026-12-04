@@ -482,13 +482,19 @@ impl IWnd for ViewerWindow
             }
         }
 
-        // Commands use registered shortcuts, after the focused control has had the key.
-        let plain = evt.modifiers == .None
-        switch evt.key
+        // A viewer's own shortcuts work wherever the keyboard is in the window: a key no control
+        // above took is offered to the viewer. The arrows give it the keyboard as they browse;
+        // any other key leaves the focus where it is, on a field or a panel the reader chose.
+        // A key the viewer declines bubbles back here and is not offered twice.
+        // A field keeps every other key that reaches here: what it does not type is not a command.
+        let browse = evt.modifiers == .None and (evt.key == .Left or evt.key == .Right)
+        if not browse and .focusedWindow() is EditBox
         {
-        case .Left, .Right where plain: evt.accepted = not .forwardingViewerKey and .forwardKeyToViewer(evt)
-        default: evt.accepted = false
+            evt.accepted = false
+            return
         }
+
+        evt.accepted = not .forwardingViewerKey and .forwardKeyToViewer(evt, takeFocus: browse)
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)

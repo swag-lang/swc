@@ -165,9 +165,6 @@ They still require independent review before the format is declared stable.
   known fields and generic readers retain unknown fields; typed readers preserve unknown fields
   when configured for lossless relay, or may skip them otherwise. Incompatible changes require a
   new type ID or an explicit application migration.
-- Map key identity is complete encoded node bytes (wire identity), not semantic Value equality.
-  A legacy kind-9 key and its kind-14 form can therefore be distinct keys despite decoding to
-  equal Values.
 - CRC-32C is corruption detection, not authentication. Decoders MUST verify the complete root
   payload CRC before exposing values or triggering application-visible side effects.
 - Readers MUST use overflow-safe bounds checks before allocation, honor all stated size/count/

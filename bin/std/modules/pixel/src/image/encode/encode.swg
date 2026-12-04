@@ -200,6 +200,7 @@ public impl Image
     Image.registerEncoder!{Xpm.Encoder}()
     Image.registerEncoder!{Xbm.Encoder}()
     Image.registerEncoder!{Ras.Encoder}()
+    Image.registerEncoder!{Hdr.Encoder}()
     Image.registerEncoder!{Jp2.Encoder}()
     Image.registerEncoder!{Jp2.CodestreamEncoder}()
     Image.registerEncoder!{Jxr.Encoder}()

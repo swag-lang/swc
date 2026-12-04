@@ -147,3 +147,84 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     catch { decoded = try Image.decode("limit.hdr", onePixel.toSlice(), {decodePixels: false, maxDecodedBytes: 11}) } as bytesLimited
     Swag.require(bytesLimited.value() is UnsupportedFormatError)
 }
+
+// Small images use raw RGBE; rows are serialized top-down from bottom-up Pixel storage.
+#test
+{
+    var source = Image.create(2, 2, .RGBF32)
+    let pixels = cast([*] f32, source.pixels.storage())
+    const Values: [12] f32 = [0, 0, 0, 0.5, 0.25, 0.125,
+                               1, 0.5, 0.25, 2, 1, 0.5]
+    for i in Values.count
+    {
+        pixels[i] = Values[i]
+    }
+
+    const ExpectedHeader = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"
+    const ExpectedPixels: [16] u8 = [128, 64, 32, 129, 128, 64, 32, 130,
+                                    0, 0, 0, 0, 128, 64, 32, 128]
+    Swag.require(Image.canSave("out.hdr") and Image.canSave("out.rgbe"))
+    let encoded = expect source.encodeToBytes("out.hdr")
+    Swag.require(encoded.count == cast(u64, ExpectedHeader.count) + ExpectedPixels.count)
+    Swag.require(Slice.equals(encoded[0 until ExpectedHeader.count], cast(const [..] u8, ExpectedHeader)))
+    Swag.require(Slice.equals(encoded[ExpectedHeader.count until encoded.count], ExpectedPixels))
+
+    let decoded = expect Image.decode("out.hdr", encoded.toSlice())
+    Swag.require(decoded.width == 2 and decoded.height == 2 and decoded.pixelFormat == .RGBF32)
+    let roundtrip = cast(const [*] f32, decoded.pixels.storage())
+    for i in Values.count
+    {
+        Swag.require(Math.abs(roundtrip[i] - Values[i]) <= 0.01_f32)
+    }
+}
+
+// Wider scanlines use planar RLE; GrayF32 is replicated into RGB.
+#test
+{
+    let source = Image.create(8, 1, .GrayF32)
+    let gray = cast([*] f32, source.pixels.storage())
+    for i in 8
+    {
+        gray[i] = 1
+    }
+
+    const ExpectedHeader = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 8\n"
+    const ExpectedPixels: [12] u8 = [2, 2, 0, 8, 136, 128, 136, 128, 136, 128, 136, 129]
+    let encoded = expect source.encodeToBytes("gray.rgbe")
+    Swag.require(Slice.equals(encoded[0 until ExpectedHeader.count], cast(const [..] u8, ExpectedHeader)))
+    Swag.require(Slice.equals(encoded[ExpectedHeader.count until encoded.count], ExpectedPixels))
+    let decoded = expect Image.decode("gray.rgbe", encoded.toSlice())
+    Swag.require(decoded.pixelFormat == .RGBF32 and decoded.width == 8 and decoded.height == 1)
+    let rgb = cast(const [*] f32, decoded.pixels.storage())
+    for i in 8
+    {
+        Swag.require(Math.abs(rgb[i * 3] - 1) <= 0.01_f32)
+        Swag.require(Math.abs(rgb[i * 3 + 1] - 1) <= 0.01_f32)
+        Swag.require(Math.abs(rgb[i * 3 + 2] - 1) <= 0.01_f32)
+    }
+}
+
+// RGBE has no representation for signed or non-finite components, so reject them explicitly.
+#test
+{
+    func rejected(value: f32)
+    {
+        var image = Image.create(1, 1, .RGBF32)
+        let pixels = cast([*] f32, image.pixels.storage())
+        pixels[0] = value
+        pixels[1] = 0
+        pixels[2] = 0
+        var issue: Swag.Error
+        discard catch image.encodeToBytes("invalid.hdr") as issue
+        Swag.require(issue.value() is UnsupportedFormatError)
+    }
+
+    rejected(-1)
+    rejected(cast #bit (f32, 0x7FC00000_u32))
+    rejected(cast #bit (f32, 0x7F800000_u32))
+
+    let alpha = Image.create(1, 1, .RGBAF32)
+    var issue: Swag.Error
+    discard catch alpha.encodeToBytes("alpha.hdr") as issue
+    Swag.require(issue.value() is UnsupportedFormatError)
+}

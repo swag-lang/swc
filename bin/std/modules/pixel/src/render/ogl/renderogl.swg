@@ -670,6 +670,11 @@ private impl RenderOgl
             glBlendFuncSeparate(GL_ZERO, GL_SRC_ALPHA, GL_ZERO, GL_SRC_ALPHA)
             glBlendEquation(GL_FUNC_ADD)
 
+        case .Premultiplied:
+            glEnable(GL_BLEND)
+            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+            glBlendEquation(GL_FUNC_ADD)
+
         case .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight,
              .SoftLight, .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity:
             Swag.assert(.advancedBlending != AdvancedBlendingNone, "OpenGL renderer does not support advanced blending modes on this context")

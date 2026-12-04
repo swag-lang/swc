@@ -723,6 +723,10 @@ public:
     Result waitSemaCompleted(const TypeInfo* type, AstNodeRef nodeRef);
     Result waitTypeInfoGeneration(std::atomic<uint64_t>& owner, uint64_t generation, AstNodeRef nodeRef);
 
+    // A candidate that a compiler condition excludes after lookup ends its wait at once. The
+    // node then resolves its name again; a second wait on that symbol is a stale reference.
+    bool canRetryExcludedWait(const Symbol* symbol) const { return std::ranges::find(excludedWaitRetries_, symbol) == excludedWaitRetries_.end(); }
+
     // Records why this job cannot go on and hands the worker back to the scheduler.
     Result parkOnSymbol(TaskStateKind kind, const Symbol* blockingSymbol, AstNodeRef nodeRef, const SourceCodeRef& codeRef);
 
@@ -838,6 +842,7 @@ private:
     // Only a function body records scope depths; the map exists once one is recorded.
     std::optional<std::unordered_map<const SymbolVariable*, uint32_t>> variableScopeDepths_;
     std::vector<EscapeBranchState>                                     escapeBranchStack_;
+    std::vector<const Symbol*>                                         excludedWaitRetries_;
 
     AstVisit visit_;
 

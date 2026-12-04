@@ -1263,8 +1263,13 @@ namespace
 
     bool shouldAbortWait(Sema& sema, const Symbol* blockingSymbol = nullptr)
     {
+        // A failed dependency has reported its own error. A candidate excluded by a compiler
+        // condition has not: another job can exclude it between lookup and this wait.
         if (blockingSymbol != nullptr && blockingSymbol->isIgnored())
-            return true;
+        {
+            if (!blockingSymbol->isExcludedByCondition() || !sema.canRetryExcludedWait(blockingSymbol))
+                return true;
+        }
 
         const Symbol* currentSymbol = sema.waiterSymbol();
         return currentSymbol != nullptr && currentSymbol->isIgnored();
@@ -1408,6 +1413,10 @@ Result Sema::parkOnSymbol(TaskStateKind kind, const Symbol* blockingSymbol, AstN
     if (shouldAbortWait(*this, blockingSymbol))
         return Result::Error;
 
+    // The scheduler resumes this wait at once (see Symbol::isWaitSatisfied).
+    if (blockingSymbol != nullptr && blockingSymbol->isExcludedByCondition())
+        excludedWaitRetries_.push_back(blockingSymbol);
+
     const AstNodeRef waitNodeRef = fallbackWaitNodeRef(*this, nodeRef);
     TaskState&       wait        = ctx().state();
     wait.kind                    = kind;
@@ -1458,6 +1467,8 @@ Result Sema::waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRe
 
     if (shouldAbortWait(*this, symbol))
         return Result::Error;
+    if (symbol->isExcludedByCondition())
+        return parkOnSymbol(TaskStateKind::SemaWaitSymSemaCompleted, symbol, curNodeRef(), codeRef);
 
     if (const auto* function = symbol->safeCast<SymbolFunction>())
     {

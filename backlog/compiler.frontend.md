@@ -112,48 +112,21 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 ### compiler.frontend.008 — Read every node reference through the syntax tree that owns it
 
 - Evidence: a node reference is an offset local to one Ast, and `Ast::node` does not check
-  ownership, so a reference read through another file's tree silently names an unrelated node
-  (commit 99598d64 fixed one such read for explicit generic arguments).
-  Three paths remain, found by reading; none is observable with today's compilers (release
-  and DevMode pass every reproducer below):
-  - A generic type parameter deduced only from a float default (`func(T) f(x: T = 1.5)`,
-    called as `f()` from another file) records the default's clone as `diagRef`: the clone is
-    made in the declaration's tree (`deduceGenericFunctionArgs`,
-    [SemaGeneric.Deduce.cpp](../src/Compiler/Sema/Generic/SemaGeneric.Deduce.cpp), defaults
-    loop). Since 99598d64, `materializeGenericArgs` hands `finalizeResolvedGenericType` the
-    caller's Sema, which reads that `diagRef` in the caller's tree and may `setConstant` an
-    unrelated caller node. Before 99598d64 the default case was right and the deduced-argument
-    case was wrong: a `GenericResolvedArg` does not record which tree its `diagRef` belongs to.
-  - `Sema::tryCreateDeclSema` ([Sema.cpp](../src/Compiler/Sema/Core/Sema.cpp)) picks the tree
-    from the symbol's source view, which every generic, `where` and deduction path reaches
-    through `tryCreateSemaForGenericDecl`, `tryCreateSemaForSymbolDecl` and
-    `SemaDeclHelpers::tryCreateForSymbol`. `resolveFunctionDecl`
-    ([SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) documents why that is wrong
-    for a declaration cloned by an expansion: the clone keeps its source location but lives in
-    the tree it was expanded into. A generic declared inside a macro or mixin body would read
-    its declaration at a foreign offset. A generic local function in a macro declared in one
-    file and expanded from another did exactly that (`pageIndex < pages->size()` in DevMode,
-    `std::system_error` in release, or a wrong-arity `sema_err_too_many_arguments`): the
-    expansion clones `twice` into the caller's tree, its symbol keeps the macro file's source
-    view, and `tryCreateDeclSema` created a Sema over the macro file's tree for it. Now
-    `tryCreateDeclSema` and `ownerDeclNodeRef` keep the current tree when it holds the
-    declaration pointer (`jit/compiler/macro_generic_local_cross_file_*.swg`). A clone read
-    from a third file, whose tree neither holds the node nor is named by the source view, still
-    takes the source view's tree.
-  - `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
-    guesses the owner by bounds and prefers the clone source. In two large trees most
-    references are in bounds in both, so a caller-tree reference cloned with a foreign
-    `sourceAst` would clone a source node. Every caller in `SemaClone.cpp` and `SemaInline.cpp`
-    is safe only while it passes source-tree references; the one caller-tree reference
-    (`binding->exprRef` under `resolveBindingExprWithParentBindings`) is dead code today.
-    `cloneIdentifier` already finds its node by pointer (`tryFindNodeRef`), which is exact.
-- Next: store the owning `Ast*` beside `GenericResolvedArg::diagRef` and read it through that
-  tree, with a regression pair in `errors/sema` or `sema` like
-  `sema_err_generic_cross_file_args_*` (a float default deducing `T`). Then make
-  `tryCreateDeclSema` find the tree that holds the declaration pointer from any file (the
-  symbol's `declNodePayloadContext`, as `resolveFunctionDecl` does), and have
-  `resolveValidNodeAst` callers pass the owning tree instead of guessing it from bounds.
-- Done when: generic instantiation, deduction and cloning read each reference through the
-  tree that owns it, no tree is chosen from a source view or from bounds, and the
-  cross-file default fixture passes.
+  ownership, so a reference read through another file's tree silently names an unrelated node.
+  Declaration Semas now find the tree that holds the declaration pointer (this tree, the
+  symbol's `declNodePayloadContext`, then its source view; `Sema::ownerDeclNodePayloadContext`),
+  and a `GenericResolvedArg` names the tree of its `diagRef`. One guess remains, found by
+  reading and not observable with today's compilers:
+  `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
+  guesses the owner by bounds and prefers the clone source. In two large trees most
+  references are in bounds in both, so a caller-tree reference cloned with a foreign
+  `sourceAst` would clone a source node. Every caller in `SemaClone.cpp` and `SemaInline.cpp`
+  is safe only while it passes source-tree references; the one caller-tree reference
+  (`binding->exprRef` under `resolveBindingExprWithParentBindings`) is dead code today.
+  `cloneIdentifier` already finds its node by pointer (`tryFindNodeRef`), which is exact.
+- Next: have the `resolveValidNodeAst` callers pass the owning tree with each reference (or
+  find it by pointer, as `cloneIdentifier` does) and delete the bounds guess.
+- Done when: cloning reads each reference through the tree that owns it and no tree is chosen
+  from bounds.
+- Related: compiler.frontend.004, compiler.frontend.010.
 - Related: compiler.frontend.004.

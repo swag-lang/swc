@@ -319,9 +319,7 @@ namespace
 
     std::unique_ptr<Sema> makeLazyBodySema(Sema& sema, const SymbolFunction& calledFn, AstNodeRef declRef)
     {
-        auto payloadContext = const_cast<NodePayload*>(calledFn.declNodePayloadContext());
-        if (!payloadContext)
-            payloadContext = sema.owningNodePayloadContext(calledFn.srcViewRef());
+        NodePayload* payloadContext = sema.ownerDeclNodePayloadContext(calledFn.srcViewRef(), calledFn.decl(), calledFn.declNodePayloadContext());
 
         std::unique_ptr<Sema> child;
         if (!payloadContext || payloadContext == &sema.currentNodePayloadContext())
@@ -332,7 +330,7 @@ namespace
         {
             if (declRef.isInvalid() && calledFn.decl())
             {
-                declRef = sema.ownerDeclNodeRef(calledFn.srcViewRef(), calledFn.decl(), declRef);
+                declRef = sema.ownerDeclNodeRef(calledFn.srcViewRef(), calledFn.decl(), declRef, payloadContext);
             }
             SWC_ASSERT(declRef.isValid());
             child = std::make_unique<Sema>(sema.ctx(), sema, *payloadContext, declRef);

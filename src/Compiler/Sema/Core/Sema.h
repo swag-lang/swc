@@ -355,8 +355,9 @@ public:
     const NodePayload& currentNodePayloadContext() const { return nodePayloadContext(); }
     const SourceFile*  ownerSourceFile(SourceViewRef srcViewRef) const;
     NodePayload*       owningNodePayloadContext(SourceViewRef srcViewRef) const;
-    AstNodeRef         ownerDeclNodeRef(SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef = AstNodeRef::invalid()) const;
-    Sema*              tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef = AstNodeRef::invalid());
+    NodePayload*       ownerDeclNodePayloadContext(SourceViewRef srcViewRef, const AstNode* decl, const NodePayload* declPayloadContext = nullptr) const;
+    AstNodeRef         ownerDeclNodeRef(SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef = AstNodeRef::invalid(), const NodePayload* declPayloadContext = nullptr) const;
+    Sema*              tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef = AstNodeRef::invalid(), const NodePayload* declPayloadContext = nullptr);
     bool               usesOwningNodePayloadContext(SourceViewRef srcViewRef) const;
 
     Ast&              ast();

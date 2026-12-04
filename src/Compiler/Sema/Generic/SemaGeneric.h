@@ -9,6 +9,7 @@
 
 SWC_BEGIN_NAMESPACE();
 
+class Ast;
 class Sema;
 class Symbol;
 class SymbolMap;
@@ -48,6 +49,7 @@ namespace SemaGeneric
     {
         AstNodeRef exprRef = AstNodeRef::invalid();
         AstNodeRef diagRef = AstNodeRef::invalid();
+        const Ast* diagAst = nullptr; // The tree 'diagRef' indexes: the caller's, or the declaration's for a default
 
         TypeRef     typeRef = TypeRef::invalid();
         ConstantRef cstRef  = ConstantRef::invalid();

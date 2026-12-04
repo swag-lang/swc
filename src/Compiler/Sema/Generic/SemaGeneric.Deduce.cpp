@@ -328,6 +328,17 @@ namespace
         return true;
     }
 
+    // A deduction records the node it came from, which is a call argument in the caller's tree
+    // or a default cloned in the declaration's tree. Name that tree beside each new record.
+    void setDeducedDiagAst(std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, const Ast& ast)
+    {
+        for (SemaGeneric::GenericResolvedArg& arg : resolvedArgs)
+        {
+            if (arg.diagRef.isValid() && !arg.diagAst)
+                arg.diagAst = &ast;
+        }
+    }
+
     struct GenericCallArgMapping
     {
         SmallVector<SemaGeneric::GenericCallArgEntry> paramArgs;
@@ -1554,6 +1565,7 @@ namespace SemaGeneric
             }
 
             const Result paramResult = deduceFromTypePattern(*declSema, genericParams, ioResolvedArgs.span(), patternRef, argTypeRef, valueArgRef, entry.callArgIndex, outFailure, DeductionMode::Normal);
+            setDeducedDiagAst(ioResolvedArgs.span(), sema.ast());
             if (paramResult == Result::Pause)
                 return Result::Pause;
             if (paramResult == Result::Error)
@@ -1582,6 +1594,7 @@ namespace SemaGeneric
                         return Result::Continue;
 
                     const Result variadicResult = deduceFromTypePattern(*declSema, genericParams, ioResolvedArgs.span(), patternRef, argTypeRef, valueArgRef, entry.callArgIndex, outFailure, DeductionMode::Normal);
+                    setDeducedDiagAst(ioResolvedArgs.span(), sema.ast());
                     if (variadicResult == Result::Pause)
                         return Result::Pause;
                     if (variadicResult == Result::Error)
@@ -1619,6 +1632,7 @@ namespace SemaGeneric
                 continue;
 
             const Result defaultResult = deduceFromTypePattern(*declSema, genericParams, ioResolvedArgs.span(), params[i].typeRef, defaultTypeRef, defaultRef, UINT32_MAX, outFailure, DeductionMode::MissingOnly);
+            setDeducedDiagAst(ioResolvedArgs.span(), declSema->ast());
             if (defaultResult == Result::Pause)
                 return Result::Pause;
             if (defaultResult == Result::Error)

@@ -181,8 +181,11 @@ namespace SemaGeneric
             return genericArgNodes[std::min(paramIndex, genericArgNodes.size() - 1)];
         }
 
-        Result finalizeResolvedGenericType(Sema& sema, GenericResolvedArg& ioArg)
+        // 'declSema' analyzes the declaration and 'nodeSema' owns the call; the diagnostic node is
+        // read through whichever owns its tree.
+        Result finalizeResolvedGenericType(Sema& declSema, Sema& nodeSema, GenericResolvedArg& ioArg)
         {
+            Sema& sema = &declSema.ast() == ioArg.diagAst ? declSema : nodeSema;
             if (!ioArg.typeRef.isValid())
                 return Result::Continue;
 
@@ -194,7 +197,7 @@ namespace SemaGeneric
                 return Result::Continue;
 
             TypeRef concreteTypeRef = sema.typeMgr().typeF64();
-            if (ioArg.diagRef.isValid())
+            if (ioArg.diagRef.isValid() && ioArg.diagAst == &sema.ast())
             {
                 const SemaNodeView diagView = sema.viewNodeTypeConstant(ioArg.diagRef);
                 if (diagView.cstRef().isValid())
@@ -214,9 +217,9 @@ namespace SemaGeneric
             return Result::Continue;
         }
 
-        // 'sema' analyzes the declaration. 'nodeSema' owns the argument nodes, the fallback node
-        // and each deduced argument's diagnostic node; it is the caller's Sema when the
-        // declaration lives in another Ast.
+        // 'sema' analyzes the declaration. 'nodeSema' owns the argument nodes and the fallback
+        // node; it is the caller's Sema when the declaration lives in another Ast. A deduced
+        // argument names the tree of its own diagnostic node.
         Result materializeGenericArgs(Sema& sema, Sema& nodeSema, const Symbol& root, std::span<const GenericParamDesc> params, std::span<GenericResolvedArg> ioResolvedArgs, std::span<const AstNodeRef> genericArgNodes, AstNodeRef fallbackNodeRef)
         {
             for (size_t i = 0; i < params.size(); ++i)
@@ -238,7 +241,7 @@ namespace SemaGeneric
                     return Result::Continue;
 
                 if (params[i].kind == GenericParamKind::Type)
-                    SWC_RESULT(finalizeResolvedGenericType(nodeSema, ioResolvedArgs[i]));
+                    SWC_RESULT(finalizeResolvedGenericType(sema, nodeSema, ioResolvedArgs[i]));
                 else
                     SWC_RESULT(finalizeResolvedGenericValue(sema, nodeSema, root, params, ioResolvedArgs, i, genericErrorNodeRef(genericArgNodes, i, fallbackNodeRef)));
             }

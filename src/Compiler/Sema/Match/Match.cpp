@@ -448,11 +448,11 @@ namespace
             return sema.waitDeclared(&sym, codeRef);
 
         std::unique_ptr<Sema> declSemaHolder;
-        Sema*                 declSema = sema.tryCreateDeclSema(declSemaHolder, sym.srcViewRef(), sym.decl(), sym.declNodeRef());
+        Sema*                 declSema = sema.tryCreateDeclSema(declSemaHolder, sym.srcViewRef(), sym.decl(), sym.declNodeRef(), sym.declNodePayloadContext());
         if (!declSema)
             declSema = &sema;
 
-        const AstNodeRef declRef = declSema->ownerDeclNodeRef(sym.srcViewRef(), sym.decl(), sym.declNodeRef());
+        const AstNodeRef declRef = declSema->ownerDeclNodeRef(sym.srcViewRef(), sym.decl(), sym.declNodeRef(), sym.declNodePayloadContext());
         if (declRef.isInvalid())
             return sema.waitDeclared(&sym, codeRef);
 

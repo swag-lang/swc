@@ -676,36 +676,51 @@ SemaInlinePayload* Sema::inlinePayload(const SymbolFunction& function)
     return static_cast<SemaInlinePayload*>(payloadContext->getInlinePayload(declRef));
 }
 
-AstNodeRef Sema::ownerDeclNodeRef(SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef) const
+NodePayload* Sema::ownerDeclNodePayloadContext(SourceViewRef srcViewRef, const AstNode* decl, const NodePayload* declPayloadContext) const
+{
+    if (!decl)
+        return declPayloadContext ? const_cast<NodePayload*>(declPayloadContext) : owningNodePayloadContext(srcViewRef);
+
+    // A node reference is an index into one tree, so find the tree that really holds the
+    // declaration. Its source view does not answer that: an expansion clones a declaration into
+    // the tree it expands in, and the clone keeps the source view of the text it came from. The
+    // clone is in this tree when it is read from the expansion, in the symbol's declaration tree
+    // when it is read from anywhere else.
+    if (nodePayloadContext_->storeOf(decl))
+        return nodePayloadContext_;
+    if (declPayloadContext && declPayloadContext->storeOf(decl))
+        return const_cast<NodePayload*>(declPayloadContext);
+
+    NodePayload* writtenPayloadContext = owningNodePayloadContext(srcViewRef);
+    if (writtenPayloadContext && writtenPayloadContext->storeOf(decl))
+        return writtenPayloadContext;
+
+    // A symbol's declaration always lives in one of these trees.
+    SWC_ASSERT(false);
+    return nullptr;
+}
+
+AstNodeRef Sema::ownerDeclNodeRef(SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef, const NodePayload* declPayloadContext) const
 {
     if (declRef.isValid() || !decl)
         return declRef;
 
-    // An expansion clones a declaration into the Ast it expands in, and the clone keeps the
-    // source view of the text it came from. Prefer the tree that really holds the node.
-    if (const AstNodeRef localRef = nodePayloadContext_->ast().tryFindNodeRef(decl); localRef.isValid())
-        return localRef;
-
-    const SourceFile* sourceFile = ownerSourceFile(srcViewRef);
-    if (!sourceFile)
+    const NodePayload* payloadContext = ownerDeclNodePayloadContext(srcViewRef, decl, declPayloadContext);
+    if (!payloadContext)
         return AstNodeRef::invalid();
 
-    return decl->nodeRef(sourceFile->ast());
+    return decl->nodeRef(payloadContext->ast());
 }
 
-Sema* Sema::tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef)
+Sema* Sema::tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef, const NodePayload* declPayloadContext)
 {
-    NodePayload* payloadContext = owningNodePayloadContext(srcViewRef);
+    NodePayload* payloadContext = ownerDeclNodePayloadContext(srcViewRef, decl, declPayloadContext);
     if (!payloadContext || payloadContext == nodePayloadContext_)
         return nullptr;
 
-    // A declaration cloned by an expansion into this tree is read through this tree, not
-    // through the file its source view names.
-    if (decl && nodePayloadContext_->ast().tryFindNodeRef(decl).isValid())
-        return nullptr;
-
-    declRef = ownerDeclNodeRef(srcViewRef, decl, declRef);
+    declRef = ownerDeclNodeRef(srcViewRef, decl, declRef, payloadContext);
     SWC_ASSERT(declRef.isValid());
+    SWC_ASSERT(!decl || &payloadContext->ast().node(declRef) == decl);
     outOwnedSema = std::make_unique<Sema>(ctx(), *this, *payloadContext, declRef);
     return outOwnedSema.get();
 }

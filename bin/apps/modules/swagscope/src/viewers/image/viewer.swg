@@ -166,10 +166,11 @@ func loadViewerImage(fileName: string)->Image fail
     }
 
     let drawing = try loadViewerDrawing(fileName, {preferScanFills: true})
-    let largest = Math.max(drawing.width, drawing.height)
+    let size    = drawing.naturalSize()
+    let largest = Math.max(size.x, size.y)
     let scale   = largest > SvgRasterLimit ? SvgRasterLimit / largest : 1
-    let width   = cast(s32, Math.max(Math.round(drawing.width * scale), 1))
-    let height  = cast(s32, Math.max(Math.round(drawing.height * scale), 1))
+    let width   = cast(s32, Math.max(Math.round(size.x * scale), 1))
+    let height  = cast(s32, Math.max(Math.round(size.y * scale), 1))
     return drawing.rasterize(width, height, 1)
 }
 
@@ -235,10 +236,11 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     }
 
     let drawing = try loadViewerDrawing(fileName, {preferScanFills: true})
-    let largest = Math.max(drawing.width, drawing.height, 1)
+    let size    = drawing.naturalSize()
+    let largest = Math.max(size.x, size.y, 1)
     let scale   = Math.min(cast(f32, maxSide) / largest, 1)
-    let width   = cast(s32, Math.max(Math.round(drawing.width * scale), 1))
-    let height  = cast(s32, Math.max(Math.round(drawing.height * scale), 1))
+    let width   = cast(s32, Math.max(Math.round(size.x * scale), 1))
+    let height  = cast(s32, Math.max(Math.round(size.y * scale), 1))
     return drawing.rasterize(width, height, 2)
 }
 

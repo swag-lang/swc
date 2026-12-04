@@ -551,6 +551,7 @@ struct Panel
         nextButton:      *IconButton
         imageView:       *ImageView
         zoomLabel:       *IconButton
+        probeLabel:      *Label
         optionsButton:   *IconButton
         transformButton: *IconButton
         playModeButton:  *Viewer.PlaybackButton
@@ -581,6 +582,9 @@ struct Panel
     thumbnailTask:              Swag.Task!{Image}     // At most one visible-first decode at a time.
     probed:                     Math.Point            // Pixel of the stored picture the pointer last read.
     hasProbe:                   bool                  // Whether the pointer has read a pixel of the picture shown.
+    probeShown:                 bool                  // Whether the probe slot shows a reading, or fades towards one.
+    probeWidth:                 s32                   // Widest content the pointer reads, in its own pixels; zero before any.
+    probeHeight:                s32                   // Tallest content the pointer reads, in its own pixels.
 }
 
 impl Panel
@@ -1270,6 +1274,7 @@ private impl IWnd for Panel
             if not .facts.width.isEmpty()
             {
                 .details = .facts.text()
+                .fitProbeSlot()
                 .services.showDetails(me, .shownDetails())
             }
         }
@@ -1327,6 +1332,7 @@ private impl IWnd for Panel
             return
         }
 
+        .measureProbeExtent(&content)
         if content.movie.isValid()
         {
             if .services.reportFinished
@@ -1369,6 +1375,7 @@ private impl IWnd for Panel
         .information = #move content.information
         .refreshZoom()
         .applyLayout()
+        .fitProbeSlot()
         .services.showDetails(me, .shownDetails())
         .services.loadingChanged(me)
 
@@ -1594,6 +1601,8 @@ private impl Panel
         result.createCommandBar(services.playback)
         result.createFrameControls()
         result.createZoomControl()
+        result.probeLabel = host.createYieldingReading("scope.image.probe")
+        result.probeLabel.setPresentationOpacity(0)
         result.createImageView()
         result.actions.hookOnEvent = func|view = result|(_, evt)->bool
         {
@@ -1787,19 +1796,130 @@ private impl Panel
         return result
     }
 
-    // Shows the reading of the point under the pointer after the summary, or the summary alone.
+    // Returns the widest reading the pointer can give over the content shown: its last pixel and,
+    // for a bitmap, a color and, when it has alpha, an opacity. The line is set in a fixed-width
+    // face, so the longest reading is also the widest.
+    mtd widestProbeText()->String
+    {
+        var result  = Format.toString(texts().ui_ProbePixel, Math.max(.probeWidth - 1, 0), Math.max(.probeHeight - 1, 0))
+        let picture = .imageView.picture()
+        if picture
+        {
+            result += " · #000000"
+            if picture.pixelFormat.hasAlpha()
+            {
+                result += Format.toString(" · %", Format.toString(texts().ui_ProbeAlpha, "99%"))
+            }
+        }
+
+        return result
+    }
+
+    // Reserves the probe slot for the content shown, as wide as its widest reading: the slot keeps
+    // that width whether the pointer is over the picture or not, so the summary and the zoom never
+    // move under the reader's eye. A reading of the content shown before is dropped at once: it no
+    // longer describes what is under the pointer.
+    mtd fitProbeSlot()
+    {
+        .probeShown = false
+        .fadeProbe(0, 0)
+
+        var width: f32
+        if .probeWidth > 0 and .probeHeight > 0
+        {
+            .probeLabel.setText(.widestProbeText())
+            width = Math.ceil(.probeLabel.itf.measureContent({}).x)
+            .probeLabel.setText("")
+        }
+
+        .probeLabel.preferredSize.x = width
+        .probeLabel.position.width  = width
+    }
+
+    // Records the extent of what `content` brings, its largest item when it is a set, in the units
+    // the pointer reads it in.
+    mtd measureProbeExtent(content: const *ViewerContent)
+    {
+        .probeWidth  = content.image.width
+        .probeHeight = content.image.height
+        if content.movie.isValid()
+        {
+            .probeWidth  = Math.max(.probeWidth, content.movie.frame.width)
+            .probeHeight = Math.max(.probeHeight, content.movie.frame.height)
+            for index in content.movie.frameCount
+            {
+                let info = content.movie.frameInfo(cast(s32, index))
+                if info
+                {
+                    .probeWidth  = Math.max(.probeWidth, info.width)
+                    .probeHeight = Math.max(.probeHeight, info.height)
+                }
+            }
+        }
+        else if content.drawing.width > 0 and content.drawing.height > 0
+        {
+            .probeWidth  = cast(s32, Math.max(Math.round(content.drawing.width), 1))
+            .probeHeight = cast(s32, Math.max(Math.round(content.drawing.height), 1))
+        }
+    }
+
+    // Shows the reading of the point under the pointer in its slot, or lets the slot fall silent.
     //
-    // The pointer sends many moves over one pixel, or beside the picture. The host sets a summary
-    // it already shows aside, so each move reports what it reads.
+    // The pointer sends many moves over one pixel: only the words change while a reading shows,
+    // and the slot fades in once as the pointer reaches the picture and out once as it leaves.
     mtd showProbe(local: Math.Point)
     {
         let probe = .probeText(local)
-        let shown = .shownDetails()
-        .services.showDetails(me, probe.isEmpty() ? shown : Format.toString("% · %", shown, probe))
+        if probe.isEmpty()
+        {
+            .hideProbe()
+            return
+        }
+
+        .probeLabel.setText(probe)
+        if .probeShown
+        {
+            return
+        }
+
+        .probeShown = true
+        .fadeProbe(1, .themeMetrics().motion_QuickSeconds)
+    }
+
+    // Lets the probe slot fall silent; it keeps its width, and its words fade out.
+    mtd hideProbe()
+    {
+        if not .probeShown
+        {
+            return
+        }
+
+        .probeShown = false
+        .fadeProbe(0, .themeMetrics().motion_LeaveSeconds)
+    }
+
+    // Fades the words of the probe slot towards `opacity`, at once when motion is reduced.
+    mtd fadeProbe(opacity: f32, seconds: f32)
+    {
+        let label = .probeLabel
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(seconds)
+        options.easing   = .EaseOut
+        discard .app().animator.animateF32(label, AnimationChannel.from("Scope.Image.Probe.Opacity"), label.presentationOpacity, opacity, func(wnd, value)
+        {
+            wnd.setPresentationOpacity(value)
+        }, options, func|view = me|(result)
+        {
+            // A reading that has faded out says nothing more.
+            if result == .Completed and not view.probeShown
+            {
+                view.probeLabel.setText("")
+            }
+        })
     }
 
     // Creates the picture view and keeps the zoom readout and the frame transport in step with it.
-    // The pointer over the picture reads the pixel it stands on into the summary.
+    // The pointer over the picture reads the pixel it stands on into the probe slot.
     mtd createImageView()
     {
         with .imageView = ImageView.create(me)
@@ -1814,7 +1934,7 @@ private impl Panel
                     }
                     else if mouse.kind == .Leave
                     {
-                        view.services.showDetails(view, view.shownDetails())
+                        view.hideProbe()
                     }
                 }
 

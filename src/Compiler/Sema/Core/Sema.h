@@ -23,7 +23,6 @@ struct CastRequest;
 enum class TaskStateKind : uint8_t;
 class SymbolNamespace;
 class SymbolFunction;
-extern std::atomic<int> g_dbgLazy[8];
 class SymbolVariable;
 class SymbolImpl;
 class SymbolInterface;
@@ -737,7 +736,7 @@ public:
 
     // Enqueues the analysis of each deferred body in 'functions' that nothing completed yet, for
     // a consumer that reads it without a calling analysis. Returns whether a job was enqueued.
-    static bool scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions, int dbgSource = 0);
+    static bool scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions);
 
 private:
     friend struct SemaNodeView;

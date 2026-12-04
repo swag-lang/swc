@@ -33,6 +33,9 @@ impl Tracked
     {
         .value += 20
     }
+
+    #[Swag.Inline]
+    mtd const opCount()->u64 => cast(u64, .value)
 }
 
 // The source is dead after the move: its reset and scope drop are elided.
@@ -147,4 +150,88 @@ impl Tracked
     // Drops: d1 target (6), d2 target (7), scope: d2 (5+20), d1 (3+20). src: elided.
     Swag.require(DropCount == 4)
     Swag.require(DropTrace == 6072523)
+}
+
+// '#relocate' abandons the bits of its source. A local that is provably dead after the
+// relocation skips its scope drop; counting it first only borrows it.
+#test
+{
+    resetHooks()
+    scope
+    {
+        var buffer: [2] Tracked = [Tracked{1}, Tracked{2}]
+        var value:  Tracked
+        value     = #relocate buffer[1]
+        g_sink    = cast(s32, value.count)
+        buffer[1] = #relocate value
+    }
+    // Drops: the buffer at scope exit, 1 and 2+20+20. 'value': elided.
+    Swag.require(g_sink == 22)
+    Swag.require(DropCount == 2)
+    Swag.require(DropTrace == 142)
+}
+
+// The initialization form ends the source's lifetime the same way.
+#test
+{
+    resetHooks()
+    scope
+    {
+        var src = Tracked{4}
+        g_sink = cast(s32, src.count)
+        var dst = #relocate src
+    }
+    Swag.require(g_sink == 4)
+    Swag.require(DropCount == 1)
+    Swag.require(DropTrace == 24)
+}
+
+// A relocated local whose lifetime goes on is reset to its defaults, so a reassignment
+// drops the default, and the local is dropped once more with its new value.
+#test
+{
+    resetHooks()
+    scope
+    {
+        var src = Tracked{3}
+        var dst: Tracked
+        dst = #relocate src
+        src = Tracked{7}
+    }
+    // Drops: the reset 'src' as assignment target (5), then 'dst' (3+20) and 'src' (7+20).
+    Swag.require(DropCount == 3)
+    Swag.require(DropTrace == 52327)
+}
+
+// The same holds for a reassignment through a pointer taken after the relocation.
+#test
+{
+    resetHooks()
+    scope
+    {
+        var src = Tracked{3}
+        var dst: Tracked
+        dst = #relocate src
+        let ptr = &src
+        ptr[] = Tracked{8}
+    }
+    Swag.require(DropCount == 3)
+    Swag.require(DropTrace == 52328)
+}
+
+// A relocation inside a branch cannot end the lifetime: the source is reset, then dropped.
+#test
+{
+    resetHooks()
+    scope
+    {
+        var src = Tracked{6}
+        var dst: Tracked
+        if g_cond
+        {
+            dst = #relocate src
+        }
+    }
+    Swag.require(DropCount == 2)
+    Swag.require(DropTrace == 2605)
 }

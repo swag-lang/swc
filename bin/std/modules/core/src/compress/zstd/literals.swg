@@ -16,7 +16,7 @@ impl HuffmanTable
     const PairLog       = 11_u32
     const PairCount     = 1_u32 << PairLog
     const PairMask      = PairCount - 1
-    const PairThreshold = 8192_u64
+    const PairThreshold = 2048_u64
 
     mtd read(source: const [..] u8)->u64 fail
     {

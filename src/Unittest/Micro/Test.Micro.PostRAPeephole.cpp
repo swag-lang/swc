@@ -10324,6 +10324,85 @@ SWC_TEST_BEGIN(PostRAPeephole_BranchedConditionBecomesConstantOnlyWhenOneEdgeIsD
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_JoinedByteIsBuiltInJoinRegister)
+{
+    // Life's cell update after the width rewrite: one arm leaves a constant
+    // in `flag`, which its own compare reads, the other a `setne flag`, and
+    // the join copies the byte into `value`.
+    const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg value = MicroReg::intReg(8);
+    constexpr MicroReg flag  = MicroReg::intReg(9);
+    for (uint32_t kind = 0; kind < 5; ++kind)
+    {
+        for (const uint64_t count : {2ull, 3ull, 5ull})
+        {
+            for (const uint64_t cell : {0ull, 7ull})
+            {
+                std::array<uint64_t, 4> reference{};
+                for (const bool optimize : {false, true})
+                {
+                    MicroBuilder        builder(ctx);
+                    const MicroLabelRef join  = builder.createLabel();
+                    const MicroLabelRef store = builder.createLabel();
+                    builder.emitLoadRegImm(value, ApInt(0x1122334455667788ull, 64), MicroOpBits::B64);
+                    builder.emitLoadRegMem(flag, base, 0, MicroOpBits::B64);
+                    builder.emitLoadRegImm(value, ApInt(1, 64), MicroOpBits::B32);
+                    builder.emitCmpRegImm(flag, ApInt(3, 8), MicroOpBits::B8);
+                    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, store);
+                    builder.emitCmpRegImm(flag, ApInt(2, 8), MicroOpBits::B8);
+                    // Kind 4 builds the constant with a byte that does not fit.
+                    builder.emitLoadRegImm(flag, ApInt(kind == 4 ? 0x100 : 0, 64), MicroOpBits::B32);
+                    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, join);
+                    // Kind 3 reads `value` on the other edge of the guarded arm.
+                    if (kind == 3)
+                        builder.emitLoadMemReg(base, 24, value, MicroOpBits::B64);
+                    // As in Life, the arm reloads the byte register before its compare.
+                    builder.emitLoadRegMem(flag, base, 8, MicroOpBits::B64);
+                    builder.emitCmpRegImm(flag, ApInt(0, 8), MicroOpBits::B8);
+                    builder.emitSetCondReg(flag, MicroCond::NotEqual);
+                    builder.placeLabel(join);
+                    builder.emitLoadZeroExtendRegReg(value, flag, MicroOpBits::B32, MicroOpBits::B8);
+                    builder.placeLabel(store);
+                    // Kind 1 reads every bit of the joined value, kind 2 the byte register after the join.
+                    builder.emitLoadMemReg(base, 16, value, kind == 1 ? MicroOpBits::B64 : MicroOpBits::B8);
+                    if (kind == 2)
+                        builder.emitLoadMemReg(base, 24, flag, MicroOpBits::B8);
+                    builder.emitRet();
+
+                    if (optimize)
+                        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+                    std::array<uint64_t, 4> values = {count, cell, 0x5555555555555555ull, 0x5555555555555555ull};
+                    SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), false));
+                    if (!optimize)
+                    {
+                        reference = values;
+                        continue;
+                    }
+                    const bool renamed = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg) == 0;
+                    if (values != reference || renamed != (kind == 0))
+                    {
+                        Logger::print(ctx, std::format("joined byte kind={} count={} cell={} renamed={} same={}\n", kind, count, cell, renamed, values == reference));
+                        return Result::Error;
+                    }
+                    if (!renamed)
+                        continue;
+                    // Each constant now sits above its compare, which stays next to its jump.
+                    const MicroInstr* previous = nullptr;
+                    for (const MicroInstr& inst : builder.instructions().view())
+                    {
+                        if (inst.op == MicroInstrOpcode::JumpCond && inst.ops(builder.operands())[0].cpuCond != MicroCond::Unconditional &&
+                            (!previous || !MicroInstr::isCompareOrTest(previous->op)))
+                            return Result::Error;
+                        previous = &inst;
+                    }
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_MaterializedConditionPreservesCompareRelocation)
 {
     MicroBuilder       builder(ctx);

@@ -256,6 +256,98 @@ func assertReference422(name: string, workers: u32)
     Swag.require(Memory.compare(image.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
 }
 
+func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize: u32)
+{
+    var sample: Array!{u8}
+    sample.resize(entry.size)
+    expect source.seek(entry.offset)
+    expect source.readExact(sample.toSlice())
+
+    var offset = 0_u64
+    var hasSps = false
+    var hasPps = false
+    var hasIdr = false
+    while offset < sample.count
+    {
+        Swag.require(offset + cast(u64, lengthSize) <= sample.count)
+        var nalSize = 0_u64
+        for lengthSize
+        {
+            nalSize = (nalSize << 8) | cast(u64, sample[offset])
+            offset += 1
+        }
+
+        Swag.require(nalSize and nalSize <= sample.count - offset)
+        let nalType = sample[offset] & 31
+        if nalType == 7
+        {
+            hasSps = true
+        }
+        else if nalType == 8
+        {
+            hasPps = true
+        }
+        else if nalType == 5
+        {
+            hasIdr = true
+        }
+
+        offset += nalSize
+    }
+
+    Swag.require(hasSps and hasPps and hasIdr)
+}
+
+// MP4 `avc3` samples may carry SPS and PPS NAL units in-band as well as in `avcC`.
+#test
+{
+    let path  = videoFixturePath("ffmpeg-h264-avc3.mp4")
+    let bytes = expect File.readAllBytes(path)
+    Swag.require(Slice.findSubslice(bytes.toSlice(), "avc3") < bytes.count)
+
+    var source = expect ByteSource.openFile(path)
+    var decoder: Mp4.Decoder
+    let idecoder: IDecoder = &decoder
+    discard expect idecoder.open(&source)
+    Swag.require(decoder.video.avc.frames.count == 8)
+    Swag.require(decoder.video.avc.decoders[0].nalLengthSize == 4)
+    for sampleIndex in [0_u64, 4]
+    {
+        assertAvc3ParameterSets(&source,
+                                decoder.video.avc.frames[sampleIndex],
+                                decoder.video.avc.decoders[0].nalLengthSize)
+    }
+
+    var reader = expect Reader.open(path)
+    Swag.require(reader.width() == 64 and reader.height() == 48 and reader.frameCount() == 8)
+    let rate = reader.frameRate()
+    Swag.require(rate.numerator() == 25 * rate.denominator() and reader.hasPlanarFrames())
+
+    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", "ffmpeg-h264-avc3.yuv")
+    let reference     = expect File.readAllBytes(referencePath.toString())
+    const LumaSize   = 64_u64 * 48
+    const ChromaSize = 32_u64 * 24
+    const FrameSize  = LumaSize + ChromaSize * 2
+    Swag.require(reference.count == 8 * FrameSize)
+
+    var picture: PlanarFrame
+    for index in [0_u64, 1, 2, 3, 4, 5, 6, 7, 7, 0, 4, 2]
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) <= 0.000000001)
+        expect reader.decodeFramePlanesInto(&picture, index)
+        Swag.require(picture.isValid() and picture.chromaShift == 1 and not picture.fullHeightChroma)
+        Swag.require(picture.strideLuma == 64 and picture.strideChroma == 32 and picture.chromaHeight() == 24)
+
+        let expected = reference.storage() + index * FrameSize
+        Swag.require(picture.luma.count == LumaSize and
+                     picture.chromaB.count == ChromaSize and
+                     picture.chromaR.count == ChromaSize)
+        Swag.require(Memory.compare(picture.luma.storage(), expected, LumaSize) == 0)
+        Swag.require(Memory.compare(picture.chromaB.storage(), expected + LumaSize, ChromaSize) == 0)
+        Swag.require(Memory.compare(picture.chromaR.storage(), expected + LumaSize + ChromaSize, ChromaSize) == 0)
+    }
+}
+
 // A low quantizer with a positive chroma offset leaves luma below the level where the loop
 // filter starts and the colour planes above it. Every plane reads its own thresholds: luma
 // declining an edge says nothing about the planes beside it.

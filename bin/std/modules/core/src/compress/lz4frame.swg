@@ -116,7 +116,7 @@ private func(Compact: bool) encodeBlock(block: const [..] u8)->Array!{u8} fail
     else
     {
         #assert(EncodeBlockSize == (1_u64 << 18))
-        return try Lz4.encode!{LzBlockMatchFinder!{18}}(block)
+        return try Lz4.encode!{LzBlockMatchFinder!{18, true}}(block)
     }
 }
 

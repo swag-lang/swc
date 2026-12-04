@@ -923,6 +923,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   SIMD comparison against the native 16-bit color key takes the combined case from
   17.58 to 12.28 ms of load. At 1200 px it takes 17.60 ms end to end against
   PDFium at 36.80 ms. Eight paired bitmaps keep their checksums.
+- CMYK16 color-key coverage now checks inclusive bounds, single-channel misses, original samples
+  before a nontrivial `/Decode` array, and save/reopen pixels. A fused conversion-and-key pass
+  was measured on a generated 8-megapixel image: three interleaved one-core series measured
+  303.74 ms before and 303.54 ms after, with identical raster CRCs. The difference is within
+  run-to-run noise, so the extra pass was discarded.
 - Gray color keys compare packed native 1-, 2-, 4- and 16-bit samples. The one-bit
   key fixture loads in 20.23 instead of 63.24 ms of CPU time. A packed lookup
   also applies fractional Gray decode ranges through four bits. The two-bit
@@ -1358,6 +1363,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   1200 by 900 BGRA surface. The Swag triangle route takes 67.37 ms, the scanline
   route 15.18 ms, and AGG 10.09 ms. The stroke workload takes 18.60 ms in Swag
   including 4.29 ms of recording, and 14.68 ms in AGG including stroke preparation.
+- PaintType 2 tiling patterns now cover bounded PaintType 1-shaped cells containing one or two
+  filled rectangles, with inherited DeviceGray or DeviceRGB `scn` colors. `pdf.tiling.swg`
+  checks the Gray tint, two separated RGB bands across two tiles, exact rendered pixels, save and
+  reopen, and rejection of cells with three rectangles. The public PDF.js
+  `tiling_patterns_variations.pdf` now decodes its two-band `P5` pattern; at 1200 px and six
+  interleaved samples, dimensions and sampled ink match PDFium. Swag takes 3.87 ms total against
+  2.58 ms for PDFium on this small page; this campaign expands format coverage, not throughput.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

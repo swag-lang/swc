@@ -151,7 +151,11 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   pads the last block and drains the transform. `Aac.SilenceEncoder` covers source gaps.
   The module and FFmpeg decode non-silent AAC inside fragmented MP4. The software encoder uses an
   FFT-backed MDCT. Native Release encodes ten seconds of 48 kHz stereo PCM16 in about 9 ms on
-  the generated fixture. Its output is byte-identical to the previous encoder.
+  the generated fixture. A stereo SIMD window path fuses PCM16 deinterleave, exact integer-to-float
+  conversion and window multiplication; it preserves byte-identical AAC and reduces 11x7 native
+  encode medians by 9.2% on FileSamples 44.1 kHz stereo (5.946 to 5.364 ms), 9.75% on 48 kHz
+  stereo (6.295 to 5.746 ms), and 13.15% on a tonal 48 kHz input (1.430 to 1.244 ms). It wins
+  69/77, 70/77 and 72/77 paired samples respectively without CPU throttling.
   Bounded spectral gains per band now retain a 12 kHz component 43.5 dB below a 440 Hz tone
   in the same channel: FFmpeg decodes amplitude 160.47 for an input of 160, instead of 0.01
   before the change. Consecutive AAC sections with the same codebook now share their syntax.
@@ -240,7 +244,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   fixtures. A 2 MiB read window is used only for PCM24; other conversions keep
   the 256 KiB window. The MP3 reader now applies Xing/LAME end padding: an
   MPEG-2.5 11.025 kHz fixture presents exactly 3,307 PCM frames after 1,105
-  leading and 196 trailing frames of trim. Opus coverage now includes mono
+  leading and 196 trailing frames of trim. MP3 coverage also includes a 22.05 kHz
+  MPEG-2 joint-stereo fixture with distinct channels and an FFmpeg PCM reference.
+  Opus coverage now includes mono
   CELT and checks explicit rejection of a valid 5.1 family-1 mapping. FLAC
   encoding now deinterleaves six-channel PCM in SIMD batches: the 5.1 fixture's
   paired median falls 2.3% (18,477 to 18,043 us), with byte-identical FLAC and

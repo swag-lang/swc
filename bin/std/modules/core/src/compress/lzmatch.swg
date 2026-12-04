@@ -1,9 +1,9 @@
 #global namespace Compress
 #global internal
 
-alias LzMatchFinder = LzBlockMatchFinder!{32}
+alias LzMatchFinder = LzBlockMatchFinder!{32, true}
 
-struct(PositionBits: u32) LzBlockMatchFinder
+struct(PositionBits: u32, UnrollMatchLength: bool = false) LzBlockMatchFinder
 {
     positions: Array!{u32}
     shift:     u32
@@ -50,15 +50,23 @@ impl LzBlockMatchFinder
                distance <= Swag.U16.Max and
                cast(const [*] u32, source + previous)[0] == word
             {
-                let length = matchLength(source + at, source + previous, matchEnd - at)
-                let end    = at + length
+                var matchBytes: u64
+                #static if UnrollMatchLength
+                {
+                    matchBytes = matchLengthUnrolled(source + at, source + previous, matchEnd - at)
+                }
+                else
+                {
+                    matchBytes = matchLength(source + at, source + previous, matchEnd - at)
+                }
+                let end    = at + matchBytes
                 if end <= lastStart
                 {
                     let preceding = cast(const [*] u32, source + end - 1)[0]
                     positions[.hash(preceding)] = (preceding & TagMask) | cast(u32, end - 1)
                 }
 
-                return {at: cast(u32, at), distance: cast(u32, distance), length: cast(u32, length)}
+                return {at: cast(u32, at), distance: cast(u32, distance), length: cast(u32, matchBytes)}
             }
 
             // Probe sparsely through long literal runs, resuming at full density after a match.
@@ -73,6 +81,46 @@ impl LzBlockMatchFinder
 func matchLength(current, previous: const [*] u8, limit: u64)->u64
 {
     var length = 4_u64
+    while limit - length >= 8
+    {
+        let different = cast(const [*] u64, current + length)[0] ^ cast(const [*] u64, previous + length)[0]
+        if different
+        {
+            return length + (Math.trailingZeros(Math.littleEndianToNative(different)) >> 3)
+        }
+
+        length += 8
+    }
+
+    while length < limit and current[length] == previous[length]
+    {
+        length += 1
+    }
+
+    return length
+}
+
+#[Swag.Inline]
+func matchLengthUnrolled(current, previous: const [*] u8, limit: u64)->u64
+{
+    var length = 4_u64
+    while limit - length >= 16
+    {
+        let first = cast(const [*] u64, current + length)[0] ^ cast(const [*] u64, previous + length)[0]
+        if first
+        {
+            return length + (Math.trailingZeros(Math.littleEndianToNative(first)) >> 3)
+        }
+
+        let second = cast(const [*] u64, current + length + 8)[0] ^ cast(const [*] u64, previous + length + 8)[0]
+        if second
+        {
+            return length + 8 + (Math.trailingZeros(Math.littleEndianToNative(second)) >> 3)
+        }
+
+        length += 16
+    }
+
     while limit - length >= 8
     {
         let different = cast(const [*] u64, current + length)[0] ^ cast(const [*] u64, previous + length)[0]
@@ -126,7 +174,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
         return
     }
 
-    if distance >= 16 and length >= 16 and (not BulkLongMatches or length < 512)
+    if distance >= 16 and length >= 16 and (not BulkLongMatches or length < 256)
     {
         var copied = 0_u64
         while length - copied >= 16
@@ -144,7 +192,7 @@ func(BulkLongMatches: bool = false) copyLzMatch(output: [*] u8, distance, length
     }
 
     // Long matches amortize the bulk copies that double the decoded prefix.
-    if distance >= 8 and length >= 8 and (not BulkLongMatches or length < 512)
+    if distance >= 8 and length >= 8 and (not BulkLongMatches or length < 256)
     {
         var copied = 0_u64
         while length - copied >= 8

@@ -1039,27 +1039,43 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     assertGifPixelAt(bgraDecoded, 0, 0, 0_u8, 0_u8, 0_u8, 0_u8)
 }
 
-// Encode images with more than 256 colors by falling back to deterministic quantization.
+// Quantization keeps the full bitstream and binary transparency at the threshold.
 #test
 {
-    var src = Image.create(17, 17, .RGB8)
-    var pix = src.pixels.storage()
-    for i in src.width * src.height
+    const Width  = 17
+    const Height = 17
+    for withAlpha in [false, true]
     {
-        let x = i % src.width
-        let y = i / src.width
-        pix[0] = cast(u8, (x * 15))
-        pix[1] = cast(u8, (y * 15))
-        pix[2] = cast(u8, ((x * 13 + y * 7) & 0xFF))
-        pix    += 3
-    }
+        var source = Image.create(Width, Height, withAlpha ? .BGRA8 : .RGB8)
+        var pixel  = source.pixels.storage()
+        for i in Width * Height
+        {
+            let x = i % Width
+            let y = i / Width
+            let red  = cast(u8, x * 15)
+            let blue = cast(u8, ((x * 13 + y * 7) & 255))
+            pixel[0] = withAlpha ? blue : red
+            pixel[1] = cast(u8, y * 15)
+            pixel[2] = withAlpha ? red : blue
+            if withAlpha
+            {
+                pixel[3] = i == 0 ? 127_u8 : i == 1 ? 128_u8 : 255_u8
+            }
 
-    var cb = expect src.encode("memory.gif")
-    cb.makeLinear()
-    let img = expect Image.decode("quantized.gif", nnBytes(cb.toSlice()), {})
-    Swag.require(img.width == 17)
-    Swag.require(img.height == 17)
-    Swag.require(img.pixelFormat == .RGB8)
+            pixel += source.bytesPerPixel
+        }
+
+        let packet = expect source.encodeToBytes("quantized.gif")
+        let crc    = withAlpha ? 9041207523676804643_u64 : 11538067785505807645_u64
+        Swag.require(Hash.Crc64.compute(packet.toSlice()) == crc)
+        let decoded = expect Image.decode("quantized.gif", packet.toSlice())
+        Swag.require(decoded.width == Width and decoded.height == Height)
+        Swag.require(decoded.pixelFormat == (withAlpha ? .RGBA8 : .RGB8))
+        if withAlpha
+        {
+            Swag.require(decoded.pixels[3] == 0 and decoded.pixels[7] == 255)
+        }
+    }
 }
 
 // An adaptive palette preserves common screen colours and bounds the error of varied pixels.

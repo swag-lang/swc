@@ -1200,6 +1200,26 @@ struct TagBin2TypedCompressedRootType
 
 #test
 {
+    // Unknown fields arrive in arbitrary application order. The writer emits their IDs
+    // canonically, with bounded O(n log n) sorting rather than insertion-sort behavior.
+    var source = TagBin2TypedOldReader{count: 8}
+    for index in 2048
+    {
+        var unknown: Serialization.UnknownField
+        unknown.id = cast(u32, 2049 - index)
+        unknown.value = Serialization.Value.fromU64(index)
+        source.unknown.add(#move unknown)
+    }
+
+    let bytes = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2TypedOldReader))
+    var decoded: TagBin2TypedOldReader
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2TypedOldReader))
+    Swag.require(decoded.unknown.count == 2048)
+    Swag.require(decoded.unknown[0].id == 2 and decoded.unknown[2047].id == 2049)
+}
+
+#test
+{
     var bytes: Array!{u8}
     bytes.resize(Serialization.TagBin2.MaxValueBytes + 1)
     let source = TagBin2TypedLargeBlob{bytes: bytes}

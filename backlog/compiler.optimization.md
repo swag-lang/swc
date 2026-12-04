@@ -1177,8 +1177,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   image was produced by a compiler that requested no 64-byte function: no fix is needed in the
   image writers. Not checked: per-function counts for bench and bench2 (the image has no
   symbol table to map functions to requests).
-- Next: measure `life` against gcc on a build from the current compiler, over several
-  shifted builds per side as compiler.optimization.121 requires, and add a test that a
+- Evidence: the 0 mod 64 placement does not close the gap. bench3 built at 16:45 UTC with the
+  campaign release binary, and the 16:43 image with benchLife at 0 mod 64, run `life` in
+  80.2-81.7 ms against gcc -O2 76.4-76.9 and clang 79.5-80.6 (min of 15, interleaved,
+  `chrt -f 50`, seven rounds, host load 7-8): 5-6% behind gcc and 1-2% behind clang, the
+  same gap as the 0x30 mod 64 image. No shifted builds were measured.
+- Next: measure `life` over several shifted builds per side as compiler.optimization.121
+  requires, to tell line phase from code; if a phase-neutral gap remains, compare the inner
+  loops again (the `next.buffer` reload is compiler.optimization.110). Add a test that a
   line-fitted function lands at 0 mod 64 in a linked Linux image.
 - Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
   linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.

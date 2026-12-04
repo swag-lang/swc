@@ -234,6 +234,12 @@ ms with a maximum per-sample difference of one level.
   uses 11.87 ms CPU and 7.90 ms elapsed; FFmpeg uses 15.93 ms CPU and 5.17 ms
   elapsed. Swag's lower monochrome CPU cost does not translate to lower elapsed
   time at four workers, so investigate parallel scheduling separately.
+- Experiment: a first-row-only 4×4 inverse DCT fast path preserves every sample
+  on the 42-frame 3840×2076 Main10 fixture against FFmpeg 9.1. Across 27
+  one-worker A/B/A triplets, the paired median improves by 0.26% with 14 wins;
+  the identical-baseline control shifts by 0.56% median, with a −2.86% to
+  +3.22% interquartile range. The candidate does not separate from A/A noise
+  and stays out of production.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

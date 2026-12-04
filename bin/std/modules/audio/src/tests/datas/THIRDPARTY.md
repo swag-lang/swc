@@ -459,3 +459,15 @@ recordings are used.
 - `vorbis-quad-48000.ogg` SHA-256: `6b26d5fe4dd5a6267cace5f0052c372a64e1e05a90ec52e7a8e8584d1a5d773e`
 - `vorbis-quad-48000.pcm` SHA-256: `2dfa36b99b6dc1262245266f04dcac157fe4a6bc49212e8f261052f2364d0bed`
 - License: same as this repository; synthetic source, no third-party recording.
+
+## Vorbis five-channel order mapping
+
+`vorbis-5ch-remap-48000.ogg` contains 16,003 synthetic 48 kHz 5.0 frames with distinct FL, FR,
+FC, BL, and BR tones plus seeded noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it
+at quality 6; FFmpeg's native Vorbis decoder created the S16 reference with the 5.0 layout intact.
+The test verifies the `0x0037` WAVE speaker mask, channel order, and all samples. No third-party
+recordings are used.
+
+- `vorbis-5ch-remap-48000.ogg` SHA-256: `50838e6541c1c084b81afb5675ff33447ff60e50c82b0b11bf90c7b3fa92a628`
+- `vorbis-5ch-remap-48000.pcm` SHA-256: `83ab2b38299e473a7afb4fc6a7cddce782b51982917b38082ac98919e8c709f1`
+- License: same as this repository; synthetic source, no third-party recording.

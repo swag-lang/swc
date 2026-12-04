@@ -64,6 +64,16 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     vorbisAssertCloseTo("vorbis-5.1-48000", 48_000, 6)
 }
 
+// Five distinct tones check FL, FC, FR, BL, BR Vorbis order against WAVE FL, FR, FC, BL, BR.
+#test
+{
+    const Name = "vorbis-5ch-remap-48000"
+    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.ogg", Name).toString()))
+    Swag.require(sound.numChannels() == 5 and sound.speakerChannelMask() == 0x0037)
+    Swag.require(sound.sampleFrameCount() == 16_003)
+    vorbisAssertCloseTo(Name, 48_000, 5)
+}
+
 // Four distinct tones validate the dedicated Vorbis quad interleave and WAVE speaker order.
 #test
 {

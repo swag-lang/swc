@@ -52,6 +52,9 @@ impl Vector3
 
     // '#relocate' is the raw relocation used by container internals: the target is treated
     // as uninitialized (no drop) and the source is abandoned (no reinitialization). Use with care.
+    // A local source is never dropped on its abandoned bits: when its lifetime provably ends at
+    // the relocation, its scope drop is skipped; otherwise it is reset to its defaults, like a
+    // '#move' source, before its later drop.
     a = #relocate b
 }
 
@@ -225,8 +228,9 @@ predate the move. Reassigning the source or taking a fresh pointer can reinitial
 
 The separate '.Lifecycle' runtime safety guard, enabled by default in 'devmode', poisons
 abandoned or dropped storage with '0xDD' bytes to expose stale reads the proof misses.
-Poisoning does not detect writes through stale pointers. A '#move' of a type with 'opDrop'
-resets the source to its defaults instead, which is defined behavior.
+Poisoning does not detect writes through stale pointers. A '#move' of a type with 'opDrop',
+and a '#relocate' out of such a local whose lifetime goes on, reset the source to its defaults
+instead, which is defined behavior.
 */
 
 /**

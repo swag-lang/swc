@@ -7,15 +7,24 @@ All AI instructions for modifying this repository live in `.agents/skills/`.
 Work in the main local checkout on `master` by default. Do not create a task branch or worktree
 unless the user explicitly asks for one. Preserve unrelated uncommitted changes, and stage only
 the task's files when committing. When the checkout is on another branch, return to `master`
-without discarding or relocating those changes; ask the user if that cannot be done safely.
+without losing those changes; ask the user if that cannot be done safely unless the user has
+explicitly asked to push or publish the task. That instruction authorizes preservation and
+synchronization needed to push; do not ask separately whether to merge or sync. If the remote
+advances after a local task commit, merge fetched `origin/master` into local `master` and keep both
+histories.
 
 At the start of every new or resumed repository session, before inspecting or changing project
 files, refresh `origin/master`, switch the main checkout to the local `master` branch (create it
 tracking `origin/master` if it does not exist), and fast-forward it to `origin/master`. Verify that
 `HEAD` and `origin/master` have the same commit before proceeding. Treat an environment-provided
 `work` branch as noncanonical: never use it as the project baseline. Do not reset, rebase, stash,
-or delete branches to force synchronization. If fetching, switching, or fast-forwarding cannot be
-done safely, preserve all changes and ask the user before doing repository work.
+or delete branches to force synchronization. If local changes block a requested push, preserve the
+task diff outside the checkout, restore only those changed paths to the current `HEAD`, fast-forward
+`master`, and reapply the diff, resolving conflicts while preserving upstream changes. If local
+`master` and `origin/master` have diverged because the remote advanced after a local task commit,
+merge `origin/master` into local `master`; do not rewrite either history. For an explicit push
+request, do this without another approval prompt. If the task did not authorize a push and the
+update cannot be done safely, preserve all changes and ask the user before repository work.
 
 ## Start Here
 

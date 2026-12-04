@@ -2414,6 +2414,7 @@ AstNodeRef AstIntrinsicCallExpr::semaClone(Sema& sema, const CloneContext& clone
 AstNodeRef AstNamedArgument::semaClone(Sema& sema, const CloneContext& cloneContext) const
 {
     auto [newRef, newPtr] = sema.ast().makeNode<AstNodeId::NamedArgument>(tokRef());
+    newPtr->flags()       = flags();
     newPtr->nodeArgRef    = SemaClone::cloneAst(sema, nodeArgRef, cloneContextAsInline(cloneContext));
     return newRef;
 }

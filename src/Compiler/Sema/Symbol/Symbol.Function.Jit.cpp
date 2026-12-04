@@ -458,7 +458,14 @@ Result SymbolFunction::emitLowered(TaskContext& ctx, NativeBackendBuilder* nativ
             ABICall::retainSystemVReturnRegs(builder, normalizedRet.systemVStorageType());
         }
         else
+        {
             builder.setRetUsesAbiRegs(!normalizedRet.isFloat, normalizedRet.isFloat);
+            // A scalar float result leaves the upper lanes of its register unspecified.
+            if (normalizedRet.isFloat && normalizedRet.numBits == 32)
+                builder.setFloatReturnLaneMask(1);
+            else if (normalizedRet.isFloat && normalizedRet.numBits == 64)
+                builder.setFloatReturnLaneMask(3);
+        }
     }
 
     // The static sanitizer runs the checks whose sanity guard is on for this function:

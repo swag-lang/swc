@@ -1311,6 +1311,7 @@ Result MicroBuilder::runPasses(const MicroPassManager& passes, Encoder* encoder,
     context.usesIntReturnRegOnRet   = usesIntReturnRegOnRet_;
     context.usesFloatReturnRegOnRet = usesFloatReturnRegOnRet_;
     context.extraReturnRegsOnRet    = extraReturnRegsOnRet_;
+    context.floatReturnLaneMask     = floatReturnLaneMask_;
 #if SWC_HAS_VALIDATE_MICRO
     if (!context.validateMicro && ctx_)
         context.validateMicro = ctx_->cmdLine().validateMicro;
@@ -1373,6 +1374,7 @@ void MicroBuilder::setRetUsesAbiRegs(const bool usesIntReturnReg, const bool use
     usesIntReturnRegOnRet_   = usesIntReturnReg;
     usesFloatReturnRegOnRet_ = usesFloatReturnReg;
     extraReturnRegsOnRet_    = extraReturnRegs;
+    floatReturnLaneMask_     = 15;
 }
 
 // The function is named only when a listing or a report asks: formatting the scoped name and
@@ -1411,6 +1413,7 @@ void MicroBuilder::releaseMemory()
     usesIntReturnRegOnRet_           = true;
     usesFloatReturnRegOnRet_         = true;
     extraReturnRegsOnRet_            = 0;
+    floatReturnLaneMask_             = 15;
     printPassOptions_                = std::vector<Utf8>{};
     labels_                          = std::vector<MicroInstrRef>{};
     relocations_                     = std::vector<MicroRelocation>{};

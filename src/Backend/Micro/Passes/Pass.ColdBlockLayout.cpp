@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.ColdBlockLayout.h"
+#include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
@@ -33,6 +34,14 @@
 // the report is gone that jump targets the next instruction and is dropped.
 // A report that already ends with a jump of its own, or with the trap behind
 // a report that never returns, keeps it and needs none added.
+//
+// A loop's early return has the first shape without a report: the body jumps
+// over a straight line that ends in `ret`. It runs once per call at most, so it
+// leaves the loop for the end like a report, and the iteration that continues
+// falls through instead of taking a jump - one taken branch per trip fewer, as
+// a block placement that keeps loop bodies contiguous lays out a search loop.
+// Only a leaf exit moves: one that touches neither the stack nor a call, so no
+// epilogue changes place.
 
 SWC_BEGIN_NAMESPACE();
 
@@ -83,13 +92,32 @@ namespace
     // one of the calls and ends either by falling into a label or with a jump of
     // its own. `skipTarget` is the label a guard jumps to; the block then has to
     // end exactly there.
-    bool matchColdBlock(ColdBlock& outBlock, const MicroPassContext& context, const FlatKeySet& coldCalls, MicroInstrRef firstRef, const uint32_t* skipTarget)
+    // An instruction a moved early return may hold: nothing that reads or
+    // writes the stack, so the frame the exit leaves through stays where the
+    // unwind information describes it.
+    bool isLeafExitInstruction(const MicroInstr& inst, const MicroInstrOperand* ops, const MicroReg stackPointer)
+    {
+        if (inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop || MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::IsCallInstruction))
+            return false;
+        for (uint32_t i = 0; ops && i < inst.numOperands; ++i)
+        {
+            if (ops[i].reg == stackPointer)
+                return false;
+        }
+        return true;
+    }
+
+    // `exitStackPointer` is valid when the block may instead be a leaf early
+    // return: no report, ending in `ret` right before the skip target.
+    bool matchColdBlock(ColdBlock& outBlock, const MicroPassContext& context, const FlatKeySet& coldCalls, MicroInstrRef firstRef, const uint32_t* skipTarget, const MicroReg exitStackPointer = MicroReg::invalid())
     {
         const MicroStorage&        storage  = *context.instructions;
         const MicroOperandStorage& operands = *context.operands;
 
         bool          hasColdCall = false;
         bool          jumpsAway   = false;
+        bool          returns     = false;
+        bool          leafExit    = exitStackPointer.isValid();
         MicroInstrRef lastRef     = MicroInstrRef::invalid();
         for (MicroStorage::ConstIterator it{&storage, firstRef}; it.current.isValid(); ++it)
         {
@@ -108,7 +136,7 @@ namespace
                     continue;
                 }
 
-                if (!hasColdCall || !tryGetLabelId(labelId, *inst, ops) || (skipTarget && labelId != *skipTarget))
+                if (!(hasColdCall || (leafExit && returns)) || !tryGetLabelId(labelId, *inst, ops) || (skipTarget && labelId != *skipTarget))
                     return false;
                 outBlock.firstRef = firstRef;
                 outBlock.lastRef  = lastRef;
@@ -120,6 +148,14 @@ namespace
             // A jump of its own may only close the block, and nothing else may leave it.
             if (jumpsAway || inst->op == MicroInstrOpcode::JumpTableData || inst->op == MicroInstrOpcode::LoadLabelAddress)
                 return false;
+            leafExit = leafExit && isLeafExitInstruction(*inst, ops, exitStackPointer);
+            if (inst->op == MicroInstrOpcode::Ret && leafExit && !hasColdCall)
+            {
+                jumpsAway = true;
+                returns   = true;
+                lastRef   = ref;
+                continue;
+            }
             // The trap behind a report that never returns closes the block like a jump of its own.
             jumpsAway = isUnconditionalLabelJump(*inst, ops) || (inst->op == MicroInstrOpcode::Trap && hasColdCall);
             if (MicroInstrInfo::isTerminatorInstruction(*inst) && !jumpsAway)
@@ -149,11 +185,32 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
     // Generated value-borrow calls are the fallback of an inline extent test. They return
     // normally and use the same cold-block return edge as a report does.
     const FlatKeySet coldCalls = collectColdCallRefs(*context.builder);
-    if (coldCalls.empty())
-        return Result::Continue;
 
     MicroStorage&        storage  = *context.instructions;
     MicroOperandStorage& operands = *context.operands;
+
+    // The spans of the loops, as [header, back edge] ordinals: an early return
+    // moves only from inside one.
+    SmallVector<std::pair<uint32_t, uint32_t>> loops;
+    {
+        FlatKeyMap<uint32_t, uint32_t> labelOrdinals;
+        uint32_t                       ordinal = 0;
+        for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it, ++ordinal)
+        {
+            const MicroInstrOperand* ops     = it->ops(operands);
+            uint32_t                 labelId = 0;
+            if (it->op == MicroInstrOpcode::Label && tryGetLabelId(labelId, *it, ops))
+                labelOrdinals.getOrInsert(labelId) = ordinal;
+            else if (tryGetJumpTargetLabelId(labelId, *it, ops))
+            {
+                if (const uint32_t* header = labelOrdinals.find(labelId))
+                    loops.push_back({*header, ordinal});
+            }
+        }
+    }
+    if (coldCalls.empty() && loops.empty())
+        return Result::Continue;
+    const MicroReg stackPointer = CallConv::get(context.callConvKind).stackPointer;
 
     // The blocks land behind the last instruction, which must not run into them.
     const MicroInstr* tail = storage.ptr(storage.lastInstructionRef());
@@ -167,6 +224,7 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
     const auto             view        = storage.view();
     auto                   it          = view.begin();
     const auto             endIt       = view.end();
+    uint32_t               ordinal     = 0;
     while (it != endIt)
     {
         const MicroInstrRef      ref  = it.current;
@@ -181,9 +239,10 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
             MicroCond inverted = MicroCond::Unconditional;
             if (MicroPassHelpers::invertCondition(inverted, ops[0].cpuCond))
             {
-                auto nextIt = it;
+                auto       nextIt = it;
+                const bool inLoop = std::ranges::any_of(loops, [ordinal](const auto& loop) { return loop.first < ordinal && ordinal < loop.second; });
                 ++nextIt;
-                matched        = matchColdBlock(block, context, coldCalls, nextIt.current, &targetId);
+                matched        = matchColdBlock(block, context, coldCalls, nextIt.current, &targetId, inLoop ? stackPointer : MicroReg::invalid());
                 block.skipped  = true;
                 block.guardRef = ref;
             }
@@ -202,13 +261,16 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
         {
             previousRef = ref;
             ++it;
+            ++ordinal;
             continue;
         }
 
         blocks.push_back(block);
         previousRef = block.lastRef;
-        it          = MicroStorage::Iterator{&storage, block.lastRef};
+        for (it = MicroStorage::Iterator{&storage, ref}; it.current != block.lastRef; ++it)
+            ++ordinal;
         ++it;
+        ++ordinal;
     }
 
     if (blocks.empty())

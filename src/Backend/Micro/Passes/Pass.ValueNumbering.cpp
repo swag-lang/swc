@@ -1038,11 +1038,14 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
                 continue;
 
             // Replacing a flag-defining compute with a copy removes its flags
-            // definition outright, so the strict straight-line criterion
-            // applies: the flags must be redefined before any control-flow
-            // boundary, including a label that may join another flag chain.
+            // definition outright, so no reader may observe them: redefined
+            // before any control-flow boundary, or, past one, dead on every
+            // path the control flow graph follows. `byte - '0'` tested and then
+            // accumulated by a digit loop reaches the back edge before the
+            // next compare.
             if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(*inst, ops) &&
-                !MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(storage, operands, instRef))
+                !MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(storage, operands, instRef) &&
+                !MicroPassHelpers::areCpuFlagsDeadAfter(storage, operands, instRef, context.builder))
                 break;
 
             // Same result: a plain copy of it. A plain load of bytes an earlier

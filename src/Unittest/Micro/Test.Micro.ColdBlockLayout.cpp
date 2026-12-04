@@ -185,6 +185,100 @@ SWC_TEST_BEGIN(ColdBlockLayout_KeepsOwnJumpAndRejectsUnsafeShapes)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // head: add; cmp; jne skip; [exit...]; ret; skip: add; cmp; jb head; ret
+    // `inLoop` false drops the back edge; `popInExit` makes the exit restore a
+    // register from the stack.
+    struct EarlyReturnRefs
+    {
+        MicroInstrRef guard;
+        MicroInstrRef exitRet;
+        MicroInstrRef backEdge;
+    };
+
+    EarlyReturnRefs emitEarlyReturnLoop(MicroBuilder& builder, bool inLoop, bool popInExit)
+    {
+        constexpr MicroReg  value = MicroReg::intReg(0);
+        constexpr MicroReg  count = MicroReg::intReg(1);
+        EarlyReturnRefs     refs;
+        const MicroLabelRef head = builder.createLabel();
+        const MicroLabelRef skip = builder.createLabel();
+        builder.placeLabel(head);
+        builder.emitCmpRegImm(value, ApInt(7, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skip);
+        refs.guard = builder.instructions().lastInstructionRef();
+        builder.emitLoadRegImm(value, ApInt(1, 64), MicroOpBits::B64);
+        if (popInExit)
+            builder.emitPop(count);
+        builder.emitRet();
+        refs.exitRet = builder.instructions().lastInstructionRef();
+        builder.placeLabel(skip);
+        builder.emitOpBinaryRegImm(value, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(value, count, MicroOpBits::B64);
+        if (inLoop)
+        {
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, head);
+            refs.backEdge = builder.instructions().lastInstructionRef();
+        }
+        builder.emitClearReg(value, MicroOpBits::B64);
+        builder.emitRet();
+        return refs;
+    }
+}
+
+// A loop's leaf early return leaves for the end: the guard takes the inverted
+// jump to it and the iteration that continues falls through.
+SWC_TEST_BEGIN(ColdBlockLayout_MovesLoopEarlyReturnBehindReturn)
+{
+    MicroBuilder          builder(ctx);
+    const EarlyReturnRefs refs = emitEarlyReturnLoop(builder, true, false);
+
+    MicroPassContext passContext;
+    SWC_RESULT(runColdBlockLayoutPass(builder, passContext));
+
+    const auto order = listing(builder);
+    if (positionOf(order, refs.exitRet) != order.size() - 1 || positionOf(order, refs.backEdge) > positionOf(order, refs.exitRet))
+        return Result::Error;
+    const auto guard = builder.instructions().ptr(refs.guard)->ops(builder.operands());
+    if (guard[0].cpuCond != MicroCond::NotEqual || !passContext.coldTailRef.isValid())
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Outside a loop the early return runs where it is: nothing moves.
+SWC_TEST_BEGIN(ColdBlockLayout_StraightLineEarlyReturnStays)
+{
+    MicroBuilder          builder(ctx);
+    const EarlyReturnRefs refs   = emitEarlyReturnLoop(builder, false, false);
+    const auto            before = listing(builder);
+
+    MicroPassContext passContext;
+    SWC_RESULT(runColdBlockLayoutPass(builder, passContext));
+
+    if (listing(builder) != before || passContext.coldTailRef.isValid())
+        return Result::Error;
+    const auto guard = builder.instructions().ptr(refs.guard)->ops(builder.operands());
+    return guard[0].cpuCond == MicroCond::Equal ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// An exit through the epilogue keeps its place, as the unwind information
+// describes it.
+SWC_TEST_BEGIN(ColdBlockLayout_EarlyReturnThroughEpilogueStays)
+{
+    MicroBuilder builder(ctx);
+    emitEarlyReturnLoop(builder, true, true);
+    const auto before = listing(builder);
+
+    MicroPassContext passContext;
+    SWC_RESULT(runColdBlockLayoutPass(builder, passContext));
+
+    return listing(builder) == before && !passContext.coldTailRef.isValid() ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

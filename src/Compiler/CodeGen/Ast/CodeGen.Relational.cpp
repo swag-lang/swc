@@ -1074,6 +1074,42 @@ namespace
         return Result::Continue;
     }
 
+    // `(x <=> y) op 0` orders x and y exactly as `x op y` does when they are
+    // integers: the sign is -1, 0 or 1 by the same order. Returns the three-way
+    // node whose operands the relation can compare directly, so no sign is
+    // built and tested; its own code is left unread. A float three-way gives 0
+    // for an unordered pair, which `x == y` does not, so it keeps its sign.
+    const AstRelationalExpr* threeWayComparedWithZero(CodeGen& codeGen, const AstRelationalExpr& node, TokenId tokId)
+    {
+        if (tokId != TokenId::SymLess && tokId != TokenId::SymLessEqual && tokId != TokenId::SymGreater && tokId != TokenId::SymGreaterEqual &&
+            tokId != TokenId::SymEqualEqual && tokId != TokenId::SymBangEqual)
+            return nullptr;
+
+        const SemaNodeView zeroView = codeGen.viewConstant(node.nodeRightRef);
+        if (!zeroView.hasConstant() || !zeroView.cst()->isInt() || !zeroView.cst()->getInt().isZero())
+            return nullptr;
+
+        AstNodeRef threeWayRef = node.nodeLeftRef;
+        while (threeWayRef.isValid() && codeGen.node(threeWayRef).is(AstNodeId::ParenExpr))
+            threeWayRef = codeGen.node(threeWayRef).cast<AstParenExpr>().nodeExprRef;
+        if (threeWayRef.isInvalid())
+            return nullptr;
+        const auto* threeWay = codeGen.node(threeWayRef).safeCast<AstRelationalExpr>();
+        if (!threeWay || codeGen.token(threeWay->codeRef()).id != TokenId::SymLessEqualGreater)
+            return nullptr;
+        const auto* specOp = codeGen.sema().semaPayload<RelationalSpecOpPayload>(threeWayRef);
+        if (specOp && specOp->calledFn != nullptr)
+            return nullptr;
+
+        for (const AstNodeRef operandRef : {threeWay->nodeLeftRef, threeWay->nodeRightRef})
+        {
+            const TypeInfo* type = codeGen.viewType(operandRef).type();
+            if (!type || !type->unwrapAliasEnumTypeOrSelf(codeGen.ctx()).isIntLike())
+                return nullptr;
+        }
+        return threeWay;
+    }
+
     // Element-wise simd compare: the result is a mask vector, not a bool.
     Result emitRelationalVector(CodeGen& codeGen, TypeRef resultTypeRef, const AstRelationalExpr& node, TokenId tokId)
     {
@@ -1117,6 +1153,8 @@ Result AstRelationalExpr::codeGenPostNode(CodeGen& codeGen) const
         return emitThreeWayCompare(codeGen, resultTypeRef, *this);
 
     SWC_INTERNAL_CHECK(Token::isOpRelational(tok.id));
+    if (const AstRelationalExpr* threeWay = threeWayComparedWithZero(codeGen, *this, tok.id))
+        return emitRelationalBool(codeGen, resultTypeRef, *threeWay, tok.id);
     return emitRelationalBool(codeGen, resultTypeRef, *this, tok.id);
 }
 

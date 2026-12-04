@@ -621,7 +621,13 @@ struct AstUnnamedArgument : AstNodeT<AstNodeId::UnnamedArgument>
     AstNodeRef semaClone(Sema& sema, const CloneContext& cloneContext) const;
 };
 
-struct AstNamedArgument : AstNodeT<AstNodeId::NamedArgument>
+enum class AstNamedArgumentFlagsE : AstNode::ParserFlags
+{
+    Zero      = 0,
+    Shorthand = 1 << 0, // A bare 'x' in braces, spelled 'x: x'; it keeps that meaning once its value is replaced.
+};
+
+struct AstNamedArgument : AstNodeT<AstNodeId::NamedArgument, AstNamedArgumentFlagsE>
 {
     AstNodeRef nodeArgRef;
 

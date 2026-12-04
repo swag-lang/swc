@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
+#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
@@ -161,11 +162,18 @@ namespace PostRaPeephole
             if (inst.op == MicroInstrOpcode::Ret && !ctx.isClaimed(ref) && ctx.passContext)
             {
                 // Only return values and callee-saved registers survive a return.
-                // Keep every lane of those values, including a vector return.
+                // A scalar result exposes its own width; every other value, including
+                // a vector or a second System V result register, keeps all lanes.
                 demand.lanes.fill(0);
                 const auto& conv = CallConv::get(ctx.passContext->callConvKind);
                 if (ctx.passContext->usesFloatReturnRegOnRet)
-                    demand.read(conv.floatReturn, 15);
+                    demand.read(conv.floatReturn, ctx.passContext->floatReturnLaneMask);
+                for (uint32_t index = 0; index < demand.lanes.size(); ++index)
+                {
+                    const MicroReg reg = MicroReg::floatReg(index);
+                    if (ctx.passContext->extraReturnRegsOnRet & MicroPassHelpers::MicroPhysLiveness::maskOf(reg))
+                        demand.read(reg, 15);
+                }
                 for (const MicroReg reg : conv.floatPersistentRegs)
                     demand.read(reg, 15);
                 return;
@@ -230,9 +238,17 @@ namespace PostRaPeephole
                 demand.clear(ops[0].reg);
                 return;
             }
-            if (inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::StoreVecMemReg)
+            if (inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::StoreVolatileMemReg ||
+                inst.op == MicroInstrOpcode::StoreVecMemReg)
             {
                 demand.read(ops[1].reg, FloatLaneDemand::mask(ops[2].opBits));
+                return;
+            }
+            if (inst.op == MicroInstrOpcode::LoadAmcMemReg)
+            {
+                // An indexed store reads only the stored width of its value;
+                // its base and index are general registers.
+                demand.read(ops[2].reg, FloatLaneDemand::mask(ops[4].opBits));
                 return;
             }
             if (inst.op == MicroInstrOpcode::CmpRegReg)
@@ -361,6 +377,13 @@ namespace PostRaPeephole
                         demand.read(ops[1].reg, mask);
                     return;
                 }
+            }
+
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg.isFloat() && ops[2].microOp == MicroOp::FloatRound)
+            {
+                // Scalar rounding rewrites the low lane in place and retains the others.
+                demand.read(ops[0].reg, FloatLaneDemand::mask(ops[1].opBits));
+                return;
             }
 
             // Unknown partial writes cannot kill an upper-lane demand.
@@ -823,6 +846,101 @@ namespace PostRaPeephole
             ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
             return true;
         }
+
+        // A product with a register of its own can lose its accumulation the same way: the
+        // allocator loads the accumulator into a factor that dies at the product. The product
+        // register is free before the product, so it takes the load and the whole operation,
+        // and a move hands the result over. Any load form works, an indexed one included,
+        // because the fused form reads only registers.
+        //
+        //     fmul  p, a, b          load        p, [m]
+        //     load  a, [m]       ->  vfmadd231   p, a, b
+        //     fadd  a, p             mov         a, p
+        bool tryFuseProductIntoItsOwnRegister(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
+        {
+            if (accumulateIndex < blockBegin + 2)
+                return false;
+            const MicroInstrRef accumulateRef = refs[accumulateIndex];
+            const MicroInstrRef loadRef       = refs[accumulateIndex - 1];
+            const MicroInstrRef multiplyRef   = refs[accumulateIndex - 2];
+            if (ctx.isClaimed(accumulateRef) || ctx.isClaimed(loadRef) || ctx.isClaimed(multiplyRef))
+                return false;
+
+            FloatBinary accumulate;
+            FloatBinary multiply;
+            if (!floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) ||
+                !floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) ||
+                accumulate.bits == MicroOpBits::B128 || multiply.op != MicroOp::FloatMultiply || multiply.bits != accumulate.bits)
+                return false;
+            const MicroReg product = multiply.dst;
+            if (product == multiply.left || product == multiply.right)
+                return false;
+
+            // [reg, base, opBits, offset] or [reg, base, index, dstBits, srcBits, scale, disp]
+            const MicroInstr*        load    = ctx.storage->ptr(loadRef);
+            const MicroInstrOperand* loadOps = load->ops(*ctx.operands);
+            if (load->op == MicroInstrOpcode::LoadRegMem)
+            {
+                if (loadOps[2].opBits != accumulate.bits || !loadOps[1].reg.isAnyInt())
+                    return false;
+            }
+            else if (load->op == MicroInstrOpcode::LoadAmcRegMem)
+            {
+                if (loadOps[3].opBits != accumulate.bits || loadOps[4].opBits != accumulate.bits || !loadOps[1].reg.isAnyInt() || !loadOps[2].reg.isAnyInt())
+                    return false;
+            }
+            else
+                return false;
+            const MicroReg factor = loadOps[0].reg;
+            if (!factor.isFloat() || factor == product || (factor != multiply.left && factor != multiply.right))
+                return false;
+
+            MicroOp fusedOp;
+            if (accumulate.dst != factor)
+                return false;
+            if (accumulate.left == factor && accumulate.right == product)
+                fusedOp = accumulate.op == MicroOp::FloatAdd ? MicroOp::FloatAddProduct : MicroOp::FloatSubtractProduct;
+            else if (accumulate.op == MicroOp::FloatAdd && accumulate.left == product && accumulate.right == factor)
+                fusedOp = MicroOp::FloatAddProduct;
+            else
+                return false;
+
+            // The product register must die, and the move gives the accumulator the zeroed upper
+            // lanes of the load whatever the addition would have kept.
+            if (demand.lanes[product.index()] || (demand.lanes[factor.index()] & ~FloatLaneDemand::mask(accumulate.bits)))
+                return false;
+
+            MicroInstrOperand moved[7] = {};
+            const uint32_t    numLoad  = load->op == MicroInstrOpcode::LoadRegMem ? 4 : 7;
+            for (uint32_t k = 0; k < numLoad; ++k)
+                moved[k] = loadOps[k];
+            moved[0].reg              = product;
+            MicroInstrOperand fused[5] = {};
+            fused[0].reg               = product;
+            fused[1].reg               = multiply.left;
+            fused[2].reg               = multiply.right;
+            fused[3].opBits            = accumulate.bits;
+            fused[4].microOp           = fusedOp;
+            MicroInstrOperand copy[3]  = {};
+            copy[0].reg                = factor;
+            copy[1].reg                = product;
+            copy[2].opBits             = MicroOpBits::B128;
+            if (!encoderAcceptsAsIs(ctx, load->op, std::span{moved, numLoad}) ||
+                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
+                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy))
+                return false;
+            if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
+                return false;
+
+            transferFloatLaneDemand(demand, ctx, accumulateRef);
+            transferFloatLaneDemand(demand, ctx, loadRef);
+            transferFloatLaneDemand(demand, ctx, multiplyRef);
+            const MicroInstrOpcode loadOp = load->op;
+            ctx.emitRewrite(multiplyRef, loadOp, std::span{moved, numLoad}, true);
+            ctx.emitRewrite(loadRef, MicroInstrOpcode::OpTernaryRegRegReg, fused, true);
+            ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
+            return true;
+        }
     }
 
     // MOVSS/MOVSD retain the old destination's upper lanes. A complete copy
@@ -901,6 +1019,11 @@ namespace PostRaPeephole
                     tryFuseFloatProduct(ctx, demand, refs[multiplyIndex], ref))
                     continue;
                 if (allowFusion && tryFuseProductIntoReloadedFactor(ctx, demand, refs, block.begin, i))
+                {
+                    i -= 2;
+                    continue;
+                }
+                if (allowFusion && tryFuseProductIntoItsOwnRegister(ctx, demand, refs, block.begin, i))
                 {
                     i -= 2;
                     continue;
@@ -1279,8 +1402,34 @@ namespace PostRaPeephole
         return true;
     }
 
+    static bool mayContractFollowingAccumulation(Context& ctx, MicroInstrRef productRef);
+
+    // Whether `addend`, read by the accumulation after `loadRef`, is a product that
+    // accumulation can contract with: folding the load into the addition would leave
+    // the fused form, which has no indexed memory operand, nothing to accumulate into.
+    bool isContractibleProduct(Context& ctx, const MicroInstrRef loadRef, const MicroReg addend)
+    {
+        MicroInstrRef ref = ctx.previousRef(loadRef);
+        for (uint32_t step = 0; step < MicroOptimizationLimits::PostRAPeepholeFloatThreeOperand::K_MAX_PRODUCT_GAP && ref.isValid(); ++step)
+        {
+            const MicroInstr* inst = ctx.instruction(ref);
+            if (!inst || inst->op == MicroInstrOpcode::Label)
+                return false;
+            const auto flags = MicroInstr::info(inst->op).flags;
+            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                return false;
+            const auto useDef = inst->collectUseDef(*ctx.operands, ctx.encoder);
+            if (std::ranges::find(useDef.defs, addend) != useDef.defs.end())
+                return mayContractFollowingAccumulation(ctx, ref);
+            ref = ctx.previousRef(ref);
+        }
+        return false;
+    }
+
     // Add a scalar to an indexed accumulator in place. The stored result can
-    // use the other addend as its destination when both values die here.
+    // use the other addend as its destination when both values die here. A
+    // product that can contract with the addition keeps the accumulator in a
+    // register for the fused form instead.
     bool tryFoldIndexedFloatAccumulation(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         if (loadInst.op != MicroInstrOpcode::LoadAmcRegMem || loadInst.numOperands < 8)
@@ -1315,6 +1464,8 @@ namespace PostRaPeephole
         const MicroReg addend     = addOps[1].reg;
         const MicroReg loaded     = loadOps[0].reg;
         const uint32_t storeIndex = ctx.instructionIndex + 2;
+        if (isContractibleProduct(ctx, loadRef, addend))
+            return false;
         if ((!regIsDeadAfter(ctx, storeRef, addend) && !ctx.isRegDeadAfter(addend, storeIndex)) ||
             (!regIsDeadAfter(ctx, storeRef, loaded) && !ctx.isRegDeadAfter(loaded, storeIndex)) ||
             !ctx.claimAll({loadRef, addRef, storeRef}))
@@ -1592,6 +1743,14 @@ namespace PostRaPeephole
             // Keep that product in registers until its accumulation is settled.
             if ((op == MicroOp::FloatMultiply || op == MicroOp::VecMulF32 || op == MicroOp::VecMulF64) && mayContractFollowingAccumulation(ctx, opRef))
                 return false;
+            // The accumulation of such a product keeps its loaded addend in a register too:
+            // the fused form reads the accumulator from a register.
+            if (!fused && !packed && (op == MicroOp::FloatAdd || op == MicroOp::FloatSubtract))
+            {
+                const MicroReg addend = consumerOps[leftIndex].reg == loaded ? consumerOps[rightIndex].reg : consumerOps[leftIndex].reg;
+                if (addend != loaded && isContractibleProduct(ctx, loadRef, addend))
+                    return false;
+            }
             const bool commute        = !fused && consumerOps[leftIndex].reg == loaded;
             const bool integerCommute = isPackedIntegerAddMicroOp(op) || op == MicroOp::VecAnd || op == MicroOp::VecOr || op == MicroOp::VecXor;
             if (commute && !integerCommute && ((op != MicroOp::FloatAdd && op != MicroOp::FloatMultiply && op != MicroOp::VecAddF32 && op != MicroOp::VecAddF64 && op != MicroOp::VecMulF32 && op != MicroOp::VecMulF64) || !ctx.builder || !ctx.builder->backendBuildCfg().math.noNaN || !areFloatUpperLanesDeadAfter(ctx, opRef, consumerOps[0].reg, opBits)))

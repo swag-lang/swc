@@ -499,15 +499,19 @@ namespace
             //     rooted = &[base + fixed]   // or base - fixed, in the preheader
             //     value  = [rooted + induction]
             //
+            // A scaled read, `[base + inner * 8]` for the row of a matrix,
+            // roots `&[base + fixed * 8]` the same way and keeps its scale on
+            // the induction. Only a sum, not a difference, scales into a lea.
+            //
             // x86 cannot encode the first form without the per-iteration LEA.
             // Doing this here, rather than in the instruction combiner, is
             // essential for nested loops: only this loop's definition set can
             // distinguish an outer induction value from the inner induction.
             //
-            // A comparison of two indexed bytes reads its second operand
-            // between the sum and the compare that consumes it. That one read
-            // may sit there: it redefines neither part of the sum, so the
-            // compare still sees the induction and the fixed part it was made of.
+            // Other instructions may sit between the sum and its reader, such
+            // as the read of the value an indexed compare consumes, provided
+            // control flows straight from one to the other and none of them
+            // redefines a part of the sum or the reader's base.
             for (const uint32_t i : bodyIndices)
             {
                 const MicroInstrRef ref  = instrRefs[i];
@@ -519,7 +523,10 @@ namespace
                 if (!MicroPassHelpers::amcLayoutFor(outerLayout, inst->op))
                     continue;
                 const MicroInstrOperand* instOps = inst->ops(operands);
-                if (!instOps || instOps[outerLayout.mulIdx].valueU64 != 1)
+                if (!instOps)
+                    continue;
+                const uint64_t scale = instOps[outerLayout.mulIdx].valueU64;
+                if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
                     continue;
 
                 const MicroReg nestedReg = instOps[outerLayout.indexIdx].reg;
@@ -568,9 +575,31 @@ namespace
                 else
                     continue;
 
+                // The reader must see the very parts the sum was made of: a
+                // sum that reuses one of its parts as destination, or a part
+                // redefined on the way to the reader, leaves the reader a
+                // different value than the rewritten address would compute.
+                if (innerBase == nestedReg || innerIndex == nestedReg)
+                    continue;
+                bool straightLine = true;
+                for (uint32_t at = lastSlot; at < i && straightLine; ++at)
+                {
+                    const auto& successors   = cfg.successors(at);
+                    const auto& predecessors = cfg.predecessors(at + 1);
+                    straightLine             = inBody[at + 1] && successors.size() == 1 && successors[0] == at + 1 &&
+                                   predecessors.size() == 1 && predecessors[0] == at;
+                    if (straightLine && at != lastSlot)
+                    {
+                        for (const MicroReg def : useDefs[at]->defs)
+                            straightLine &= def != innerBase && def != innerIndex && def != outerBase;
+                    }
+                }
+                if (!straightLine)
+                    continue;
+
                 const bool baseVaries  = defsInLoop.contains(innerBase.packed);
                 const bool indexVaries = defsInLoop.contains(innerIndex.packed);
-                if (baseVaries == indexVaries || (subtractFixed && (!baseVaries || !preheaderFlagsDead)))
+                if (baseVaries == indexVaries || (subtractFixed && (scale != 1 || !baseVaries || !preheaderFlagsDead)))
                     continue;
                 if (subtractFixed)
                 {
@@ -594,19 +623,6 @@ namespace
                         continue;
                 }
 
-                // Between the sum and its reader, only the read of the value the
-                // reader compares against.
-                if (copyArithmetic && lastSlot + 1 != i)
-                {
-                    const MicroInstr* gap = lastSlot + 2 == i && inBody[lastSlot + 1] ? storage.ptr(instrRefs[lastSlot + 1]) : nullptr;
-                    if (!gap || !opcodeReadsMemory(gap->op) || (inst->op != MicroInstrOpcode::CmpAmcReg && inst->op != MicroInstrOpcode::CmpRegAmc))
-                        continue;
-                    const MicroInstrUseDef& gapUseDef = *useDefs[lastSlot + 1];
-                    if (gapUseDef.defs.size() != 1 || gapUseDef.defs[0] == innerBase || gapUseDef.defs[0] == innerIndex ||
-                        std::ranges::find(useDefs[i]->uses, gapUseDef.defs[0]) == useDefs[i]->uses.end())
-                        continue;
-                }
-
                 const MicroReg induction = baseVaries ? innerBase : innerIndex;
                 const MicroReg fixed     = baseVaries ? innerIndex : innerBase;
                 if (!fixed.isVirtualInt())
@@ -621,7 +637,11 @@ namespace
                         continue;
                 }
 
-                const int64_t add = static_cast<int64_t>(instOps[outerLayout.addIdx].valueU64) + innerAdd;
+                const int64_t scaledInnerAdd = innerAdd * static_cast<int64_t>(scale);
+                if (innerAdd != static_cast<int64_t>(static_cast<int32_t>(innerAdd)) ||
+                    scaledInnerAdd != static_cast<int64_t>(static_cast<int32_t>(scaledInnerAdd)))
+                    continue;
+                const int64_t add = static_cast<int64_t>(instOps[outerLayout.addIdx].valueU64) + scaledInnerAdd;
                 if (add != static_cast<int64_t>(static_cast<int32_t>(add)))
                     continue;
 
@@ -632,7 +652,11 @@ namespace
                 rewritten.append(instOps, inst->numOperands);
                 rewritten[outerLayout.baseIdx].reg     = rooted;
                 rewritten[outerLayout.indexIdx].reg    = induction;
-                rewritten[outerLayout.addIdx].valueU64 = subtractFixed ? static_cast<uint64_t>(add) : 0;
+                // The constant stays in the reader's displacement. Neighbouring
+                // reads, `grid[p - w - 1]`, `grid[p - w]` and `grid[p - w + 1]`,
+                // then root the same address, which value numbering merges
+                // into one register for the loop instead of one per read.
+                rewritten[outerLayout.addIdx].valueU64 = static_cast<uint64_t>(add);
 
                 MicroInstrOperand rootedOps[8] = {};
                 rootedOps[0].reg               = rooted;
@@ -640,8 +664,8 @@ namespace
                 rootedOps[2].reg               = fixed;
                 rootedOps[3].opBits            = MicroOpBits::B64;
                 rootedOps[4].opBits            = MicroOpBits::B64;
-                rootedOps[5].valueU64          = 1;
-                rootedOps[6].valueU64          = static_cast<uint64_t>(add);
+                rootedOps[5].valueU64          = scale;
+                rootedOps[6].valueU64          = 0;
                 if (subtractFixed)
                 {
                     MicroInstrOperand copy[3];

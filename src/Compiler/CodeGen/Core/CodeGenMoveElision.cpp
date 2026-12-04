@@ -71,6 +71,10 @@ namespace
                 case AstNodeId::ArrayLiteral:
                     return false;
 
+                // A count is an integer: 'opCount' borrows its receiver only for the call.
+                case AstNodeId::CountOfExpr:
+                    return false;
+
                 // Value operators and conditions: fine on a scalar member, but applied to
                 // the struct itself they can resolve to a user operator taking its address.
                 case AstNodeId::BinaryExpr:

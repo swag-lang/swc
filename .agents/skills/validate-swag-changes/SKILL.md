@@ -12,8 +12,14 @@ full campaigns provide periodic breadth; change validation provides precise evid
 Before selecting or running any validation, confirm the checkout is on `master` and that its tip
 matches freshly fetched `origin/master`, following
 [Start Every Session From The Current Master](../modify-swag-codebase/SKILL.md#start-every-session-from-the-current-master).
-Never validate a task from an environment-provided `work` branch or stale checkout. If fetching or
-fast-forwarding is unsafe, stop before running validation and preserve local changes.
+Never validate a task from an environment-provided `work` branch or stale checkout. If local task
+changes block fast-forwarding for a task the user explicitly asked to push, preserve their diff
+outside the checkout, fast-forward `master`, reapply and resolve it as described in
+[modify-swag-codebase](../modify-swag-codebase/SKILL.md), then validate the resulting current
+checkout. If the remote advances after a local task commit, merge `origin/master` into local
+`master`, preserving both histories, then validate. Do not ask separately whether to sync or merge.
+For other tasks, stop validation and preserve local changes if synchronization cannot be done
+safely.
 
 Follow the external scratch-directory rule in
 [modify-swag-codebase](../modify-swag-codebase/SKILL.md) for every campaign: logs, temporary

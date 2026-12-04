@@ -7032,6 +7032,9 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SCmt">// '#relocate' is the raw relocation used by container internals: the target is treated</span>
     <span class="SCmt">// as uninitialized (no drop) and the source is abandoned (no reinitialization). Use with care.</span>
+    <span class="SCmt">// A local source is never dropped on its abandoned bits: when its lifetime provably ends at</span>
+    <span class="SCmt">// the relocation, its scope drop is skipped; otherwise it is reset to its defaults, like a</span>
+    <span class="SCmt">// '#move' source, before its later drop.</span>
     a = <span class="SItr">#relocate</span> b
 }</span></div>
 <h3 id="_006_009_custom_copy_and_move_swg_Explicit_Copy_Expressions">Explicit Copy Expressions</h3>
@@ -7121,7 +7124,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_006_009_custom_copy_and_move_swg_Lifecycle_Safety">Lifecycle Safety</h3>
 <p>Reading a value abandoned by <span class="code-inline">#relocate</span> — or by <span class="code-inline">#move</span> when the type has no <span class="code-inline">opDrop</span>, which leaves the source unreset — reads stale bits. The <span class="code-inline">.Lifecycle</span> sanity check rejects proven reads from moved-from locals and writes through pointers into them that predate the move. Reassigning the source or taking a fresh pointer can reinitialize it; <span class="code-inline">opPostMove</span> can repair self-pointers in the destination.</p>
-<p>The separate <span class="code-inline">.Lifecycle</span> runtime safety guard, enabled by default in <span class="code-inline">devmode</span>, poisons abandoned or dropped storage with <span class="code-inline">0xDD</span> bytes to expose stale reads the proof misses. Poisoning does not detect writes through stale pointers. A <span class="code-inline">#move</span> of a type with <span class="code-inline">opDrop</span> resets the source to its defaults instead, which is defined behavior.</p>
+<p>The separate <span class="code-inline">.Lifecycle</span> runtime safety guard, enabled by default in <span class="code-inline">devmode</span>, poisons abandoned or dropped storage with <span class="code-inline">0xDD</span> bytes to expose stale reads the proof misses. Poisoning does not detect writes through stale pointers. A <span class="code-inline">#move</span> of a type with <span class="code-inline">opDrop</span>, and a <span class="code-inline">#relocate</span> out of such a local whose lifetime goes on, reset the source to its defaults instead, which is defined behavior.</p>
 <h3 id="_006_009_custom_copy_and_move_swg_Move_Semantics_in_Functions">Move Semantics in Functions</h3>
 <p>Move semantics can be expressed in function parameters by prefixing the parameter type with <span class="code-inline">#move</span>. At the call site, prefix the argument with <span class="code-inline">#move</span> to hand the value over instead of copying it.</p>
 <p>A <span class="code-inline">#move</span> parameter also accepts a plain (copyable) value: the compiler then materializes a temporary copy at the call site and moves from that temporary. A single <span class="code-inline">#move</span> function therefore serves both call styles — including through lambdas, function pointers and interface methods — at the price of one extra copy on the copy path. This works for structs, for plain scalar values (integers, floats, bool, rune, enums), and for untyped literals alike.</p>

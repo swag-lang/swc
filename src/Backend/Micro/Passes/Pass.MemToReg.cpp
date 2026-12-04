@@ -1508,13 +1508,16 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 
         if (isFloat)
         {
-            // A float slot reached by an integer immediate — a store, an
-            // in-place operation or a compare — can't be turned into a float
-            // register form safely, since the immediate has no float encoding.
+            // A float slot reached by an integer immediate in an in-place operation or a compare
+            // can't be turned into a float register form, since the operation has no float
+            // immediate encoding. A plain store of the bits can: it becomes a register load of
+            // the same bits, which is how a zero-initialized float field of a local starts.
             bool hasImm = false;
             for (const SlotAccess& acc : slot.accesses)
             {
                 const MicroInstr* inst = storage.ptr(acc.ref);
+                if (inst && inst->op == MicroInstrOpcode::LoadMemImm && (bits == MicroOpBits::B32 || bits == MicroOpBits::B64))
+                    continue;
                 if (inst && carriesImmediateSlotWrite(inst->op))
                 {
                     hasImm = true;

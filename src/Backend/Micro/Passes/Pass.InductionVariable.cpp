@@ -31,6 +31,12 @@
 //     t = base + acc             ->  mov t, p            add p, delta
 //     t = &[base + acc + disp]   ->  mov t, p
 //
+// A product of the induction plus a constant, `(i + c) * stride`, read
+// before the step, is a family of its own whose accumulator starts at
+// `(i + c) * stride`. The induction may also be stepped by a copy of such a
+// sum, `j = &[i + c] ... i = j`, the shape value numbering leaves when the
+// body reads `i + c` itself; its step is then the copy.
+//
 // The second family carries a pointer: it applies when every use of the
 // induction is such a sum, so the induction itself dies with them and the
 // loop carries the pointer in its place; the accumulator of the first family
@@ -94,6 +100,7 @@ namespace
         MicroOp       stepOp  = MicroOp::Add;
         MicroReg      stepReg = MicroReg::invalid(); // invalid when the step is an immediate
         uint64_t      stepImm = 0;                   // the magnitude, positive
+        bool          copyStep = false;              // stepped by `i = j` where `j = &[i + c]`
     };
 
     enum class Shape : uint8_t
@@ -115,6 +122,7 @@ namespace
         MicroReg      otherReg           = MicroReg::invalid(); // the invariant stride or base; invalid for an immediate stride
         uint64_t      otherImm           = 0;                   // the immediate stride, or the sum's displacement
         uint64_t      scale              = 1;                   // what a sum multiplies the induction by
+        uint64_t      offset             = 0;                   // a product's constant added to the induction
         MicroOp       mulOp              = MicroOp::MultiplySigned;
         MicroInstrRef copyOfInductionRef = MicroInstrRef::invalid(); // a sum's copy of the induction, erased with the sum
     };
@@ -128,12 +136,38 @@ namespace
         MicroReg otherReg    = MicroReg::invalid();
         uint64_t otherImm    = 0;
         uint64_t scale       = 1;
+        uint64_t offset      = 0;
     };
 
     bool sameFamily(const Carrier& carrier, const Candidate& candidate)
     {
         return carrier.inductionIx == candidate.inductionIx && carrier.isSum == candidate.isSum &&
-               carrier.otherReg == candidate.otherReg && carrier.otherImm == candidate.otherImm && carrier.scale == candidate.scale;
+               carrier.otherReg == candidate.otherReg && carrier.otherImm == candidate.otherImm && carrier.scale == candidate.scale &&
+               carrier.offset == candidate.offset;
+    }
+
+    // The instruction defining `reg` at `defRef`, found by walking back from
+    // `fromRef` within one straight line: no label, jump or terminator lies
+    // between, and neither does `avoidRef`.
+    bool isStraightLineBefore(const MicroStorage& storage, const MicroInstrRef defRef, const MicroInstrRef fromRef, const MicroInstrRef avoidRef)
+    {
+        constexpr uint32_t K_MAX_DISTANCE = 64;
+        MicroInstrRef      ref            = storage.findPreviousInstructionRef(fromRef);
+        for (uint32_t distance = 0; ref.isValid() && distance < K_MAX_DISTANCE; ++distance)
+        {
+            if (ref == defRef)
+                return true;
+            if (ref == avoidRef)
+                return false;
+            const MicroInstr* inst = storage.ptr(ref);
+            if (!inst || inst->op == MicroInstrOpcode::Label)
+                return false;
+            const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
+            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                return false;
+            ref = storage.findPreviousInstructionRef(ref);
+        }
+        return false;
     }
 
     MicroInstrOperand regOperand(const MicroReg reg)
@@ -378,6 +412,29 @@ namespace
                     induction.stepOp  = stepOps[3].microOp;
                     induction.stepReg = stepOps[1].reg;
                 }
+                else if (stepInst->op == MicroInstrOpcode::LoadRegReg)
+                {
+                    // ops: [0] dst, [1] src, [2] opBits. The source is the
+                    // induction plus a constant, computed once in the loop
+                    // on the same straight line before the copy.
+                    if (stepOps[2].opBits != MicroOpBits::B64)
+                        return K_INVALID;
+                    const RegOccurrences* sumIt = scan.defs.find(stepOps[1].reg.packed);
+                    if (!stepOps[1].reg.isVirtualInt() || !sumIt || sumIt->count != 1)
+                        return K_INVALID;
+                    const MicroInstr*        sumInst = storage.ptr(sumIt->firstRef);
+                    const MicroInstrOperand* sumOps  = sumInst ? sumInst->ops(operands) : nullptr;
+                    // ops: [0] dst, [1] base, [2] opBits, [3] offset
+                    if (!sumOps || sumInst->op != MicroInstrOpcode::LoadAddrRegMem || sumOps[1].reg != reg || sumOps[2].opBits != MicroOpBits::B64)
+                        return K_INVALID;
+                    const auto offset = static_cast<int64_t>(sumOps[3].valueU64);
+                    if (offset == 0 || !fitsSigned32(offset) || !isStraightLineBefore(storage, sumIt->firstRef, stepRef, MicroInstrRef::invalid()))
+                        return K_INVALID;
+                    induction.bits     = MicroOpBits::B64;
+                    induction.stepOp   = offset > 0 ? MicroOp::Add : MicroOp::Subtract;
+                    induction.stepImm  = static_cast<uint64_t>(offset > 0 ? offset : -offset);
+                    induction.copyStep = true;
+                }
                 else
                     return K_INVALID;
 
@@ -427,6 +484,28 @@ namespace
                     return reg;
                 outCopyRef = prevCopyRef;
                 return copyOps[1].reg;
+            };
+
+            // A register defined once in the loop as `&[i + c]`, where `i` is
+            // an induction, on the straight line before `ref` with no step of
+            // `i` between: there it holds the induction plus `c`.
+            auto offsetInductionOf = [&](const MicroInstrRef ref, const MicroReg reg, uint64_t& outOffset) -> uint32_t {
+                const RegOccurrences* defIt = reg.isVirtualInt() ? scan.defs.find(reg.packed) : nullptr;
+                if (!defIt || defIt->count != 1)
+                    return K_INVALID;
+                const MicroInstr*        defInst = storage.ptr(defIt->firstRef);
+                const MicroInstrOperand* defOps  = defInst ? defInst->ops(operands) : nullptr;
+                // ops: [0] dst, [1] base, [2] opBits, [3] offset
+                if (!defOps || defInst->op != MicroInstrOpcode::LoadAddrRegMem || defOps[2].opBits != MicroOpBits::B64)
+                    return K_INVALID;
+                const auto offset = static_cast<int64_t>(defOps[3].valueU64);
+                if (offset == 0 || !fitsSigned32(offset))
+                    return K_INVALID;
+                const uint32_t inductionIx = inductionIndexOf(defOps[1].reg);
+                if (inductionIx == K_INVALID || !isStraightLineBefore(storage, defIt->firstRef, ref, inductions[inductionIx].stepRef))
+                    return K_INVALID;
+                outOffset = defOps[3].valueU64;
+                return inductionIx;
             };
 
             // Whether the one use of `reg` is a sum with an invariant that the
@@ -517,6 +596,8 @@ namespace
                             candidate.inductionIx = inductionIndexOf(ops[1].reg);
                             candidate.otherReg    = opOps[1].reg;
                             candidate.mulOp       = opOps[3].microOp;
+                            if (candidate.inductionIx == K_INVALID)
+                                candidate.inductionIx = offsetInductionOf(ref, ops[1].reg, candidate.offset);
                             if (candidate.inductionIx == K_INVALID || !isInvariantReg(candidate.otherReg) || candidate.otherReg == ops[1].reg)
                                 continue;
                             if (inductions[candidate.inductionIx].stepReg.isValid())
@@ -665,8 +746,12 @@ namespace
                     ++sumsPerInduction.getOrInsert(candidate.inductionIx);
                 for (const Candidate& candidate : sums)
                 {
-                    const Induction&      induction = inductions[candidate.inductionIx];
-                    const RegOccurrences* useIt     = uses.find(induction.reg.packed);
+                    // A copy-stepped induction stays read by the sum it is
+                    // copied from, so carrying it would not let it die.
+                    const Induction& induction = inductions[candidate.inductionIx];
+                    if (induction.copyStep)
+                        continue;
+                    const RegOccurrences* useIt = uses.find(induction.reg.packed);
                     const uint32_t        useCount  = useIt ? useIt->count : 0;
                     // The step reads the induction once itself.
                     if (useCount == *sumsPerInduction.find(candidate.inductionIx) + 1)
@@ -710,6 +795,7 @@ namespace
                     carrier.otherReg    = candidate.otherReg;
                     carrier.otherImm    = candidate.otherImm;
                     carrier.scale       = candidate.scale;
+                    carrier.offset      = candidate.offset;
 
                     const MicroInstrRef afterStepRef = storage.findNextInstructionRef(induction.stepRef);
                     if (candidate.isSum && candidate.scale != 1)
@@ -779,8 +865,10 @@ namespace
                         SWC_ASSERT(nextVirtualIntRegIndex < MicroReg::K_MAX_INDEX);
                         carrier.reg = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
 
-                        // Preheader: acc = induction * stride.
+                        // Preheader: acc = (induction + offset) * stride.
                         insertCopy(storage, operands, headerRef, carrier.reg, induction.reg, induction.bits);
+                        if (candidate.offset != 0)
+                            insertOpRegImm(storage, operands, headerRef, carrier.reg, MicroOp::Add, candidate.offset, induction.bits);
                         if (candidate.otherReg.isValid())
                             insertOpRegReg(storage, operands, headerRef, carrier.reg, candidate.otherReg, candidate.mulOp, induction.bits);
                         else

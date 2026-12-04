@@ -31,6 +31,10 @@ namespace
         MicroLabelRef bodyLabel = MicroLabelRef::invalid();
         MicroLabelRef postLabel = MicroLabelRef::invalid();
         MicroLabelRef doneLabel = MicroLabelRef::invalid();
+
+        // The post statement, from its label to its jump back to the test.
+        MicroInstrRef postFirstRef = MicroInstrRef::invalid();
+        MicroInstrRef postLastRef  = MicroInstrRef::invalid();
     };
 
     struct ForStmtCodeGenPayload
@@ -320,6 +324,7 @@ Result AstForCStyleStmt::codeGenPreNodeChild(CodeGen& codeGen, const AstNodeRef&
     if (childRef == postStmtRef)
     {
         builder.placeLabel(loopState->postLabel);
+        codeGen.safeNodePayload<ForCStyleStmtCodeGenPayload>(codeGen.curNodeRef())->postFirstRef = builder.instructions().lastInstructionRef();
 
         CodeGenFrame frame = codeGen.frame();
         CodeGenLoopFrame::push(codeGen, frame, loopState->loopLabel, loopState->doneLabel);
@@ -368,6 +373,7 @@ Result AstForCStyleStmt::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeRef
             builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, loopState->loopLabel);
         }
 
+        codeGen.safeNodePayload<ForCStyleStmtCodeGenPayload>(codeGen.curNodeRef())->postLastRef = builder.instructions().lastInstructionRef();
         codeGen.popFrame();
         return Result::Continue;
     }
@@ -404,7 +410,13 @@ Result AstForCStyleStmt::codeGenPostNode(CodeGen& codeGen)
     ForCStyleStmtCodeGenPayload* loopState = codeGen.safeNodePayload<ForCStyleStmtCodeGenPayload>(codeGen.curNodeRef());
     SWC_ASSERT(loopState != nullptr);
 
+    // The children are emitted in source order: test, post statement, body. Place
+    // the post statement behind the body, where it executes, so the body falls
+    // into it and the loop takes one jump back to its test per iteration.
     MicroBuilder& builder = codeGen.builder();
+    if (loopState->postFirstRef.isValid() && loopState->postLastRef.isValid())
+        builder.instructions().moveRangeToEnd(loopState->postFirstRef, loopState->postLastRef);
+
     builder.placeLabel(loopState->doneLabel);
     *loopState = {};
     return Result::Continue;

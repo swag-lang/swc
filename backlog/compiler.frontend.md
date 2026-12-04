@@ -108,3 +108,16 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
 - Related: compiler.frontend.006, compiler.query.001, compiler.query.003.
+
+### compiler.frontend.008 — A core Sema job intermittently fails without a diagnostic
+
+- Evidence: one Linux release `all` campaign failed `workspace-sandbox_consumer` with
+  `cmd_err_job_failed_silently` (job 'Sema' returned an error without a diagnostic) while
+  compiling module `core`; the same stage passed three standalone runs in a row with the
+  same compiler, so the failure looks timing dependent rather than tied to the sources.
+- Next: rerun the workspace stage in a loop with `--num-cores` variations until it fails,
+  then record which Sema job returned the error and which wait or cancellation path skipped
+  its diagnostic.
+- Done when: the failing path either reports its diagnostic or no longer fails, and a
+  repeated run of that stage stays green.
+- Related: compiler.frontend.007.

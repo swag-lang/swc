@@ -396,7 +396,7 @@ func semaTest005()
 {
     const V = #run dropRelocateInfo()
     #assert(V.dst == 23)
-    #assert(V.src == 3)
+    #assert(V.src == 5)     // read later, the relocated local is reset before its scope drop
     #assert(V.drops == 1)
     #assert(V.dropTrace == 8)
     #assert(V.postCopy == 0)
@@ -407,7 +407,7 @@ func semaTest006()
 {
     const V = #run relocateInfo()
     #assert(V.dst == 23)
-    #assert(V.src == 3)
+    #assert(V.src == 5)     // read later, the relocated local is reset before its scope drop
     #assert(V.drops == 0)
     #assert(V.dropTrace == 0)
     #assert(V.postCopy == 0)

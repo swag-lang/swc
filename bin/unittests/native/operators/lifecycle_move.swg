@@ -419,7 +419,7 @@ func returnMoveInfo()->LifecycleInfo
 {
     let v = dropRelocateInfo()
     Swag.require(v.dst == 23)
-    Swag.require(v.src == 3)
+    Swag.require(v.src == 5)     // read later, the relocated local is reset before its scope drop
     Swag.require(v.drops == 1)
     Swag.require(v.dropTrace == 8)
     Swag.require(v.postCopy == 0)
@@ -430,7 +430,7 @@ func returnMoveInfo()->LifecycleInfo
 {
     let v = relocateInfo()
     Swag.require(v.dst == 23)
-    Swag.require(v.src == 3)
+    Swag.require(v.src == 5)     // read later, the relocated local is reset before its scope drop
     Swag.require(v.drops == 0)
     Swag.require(v.dropTrace == 0)
     Swag.require(v.postCopy == 0)

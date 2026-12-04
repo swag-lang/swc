@@ -117,6 +117,70 @@ SWC_TEST_BEGIN(MicroLoopUnroll_VectorizesFilteredSumAndPreservesScalarPath)
 }
 SWC_TEST_END()
 
+// `c[j] = c[j] + s * b[j]` over doubles gains a two-register vector loop in
+// front of the original loop, which stays as the short-row, overlap and
+// remainder path. A second run leaves the scalar loop alone. Vectorization
+// off, a scalar temporary read after the loop, a store to another slot than
+// the one loaded, and a counter that does not start at zero all keep the
+// scalar loop as it is.
+SWC_TEST_BEGIN(LoopUnroll_IndexedStreamVectorizesAndKeepsScalarLoop)
+{
+    constexpr MicroReg baseB   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg baseC   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg count   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg scalar  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg product = MicroReg::virtualFloatReg(2);
+    constexpr MicroReg element = MicroReg::virtualFloatReg(3);
+    constexpr MicroReg target  = MicroReg::virtualFloatReg(4);
+
+    for (uint32_t control = 0; control < 5; ++control)
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = control != 1;
+        builder.setBackendBuildCfg(config);
+
+        const auto& conv   = CallConv::get(CallConvKind::Swag);
+        const auto  header = builder.createLabel();
+        const auto  exit   = builder.createLabel();
+        builder.emitLoadRegReg(baseB, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(baseC, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[2], MicroOpBits::B64);
+        builder.emitLoadRegReg(scalar, conv.floatArgRegs[0], MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.emitLoadRegImm(index, ApInt(control == 4 ? 1 : 0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadRegReg(product, scalar, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(element, MicroOpBits::B64, baseB, index, 8, 0, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(product, element, MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(target, MicroOpBits::B64, baseC, index, 8, 0, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(target, product, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitLoadAmcMemReg(baseC, index, 8, control == 3 ? 8 : 0, MicroOpBits::B64, target, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        if (control == 2)
+            builder.emitLoadRegReg(conv.floatReturn, target, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+        const bool     vectorized = control == 0;
+        const uint32_t loads      = vectorized ? 4 : 0;
+        const uint32_t stores     = vectorized ? 2 : 0;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadVecRegMem) != loads ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::StoreVecMemReg) != stores ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != 2 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcMemReg) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(LoopUnroll_NewlineScanVectorizesExactShapeAndKeepsScalarFallback)
 {
     const auto build = [](MicroBuilder& builder, const MicroCond boundCond, const MicroCond byteCond,
@@ -1121,6 +1185,116 @@ SWC_TEST_BEGIN(LoopUnroll_ConstantCountdown_FlattensWithItsPointerSteps)
             Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrRegMem) != 4)
             return Result::Error;
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A loop tested at the top whose counter starts at a constant below its bound
+// runs at least once, so it is rotated into the counted form and flattened. A
+// counter from a register, a zero-trip start, an uneven distance, or a body
+// that reads the stepped copy keeps the loop.
+SWC_TEST_BEGIN(LoopUnroll_ConstantCountUp_FlattensTopTestedLoop)
+{
+    for (uint32_t variant = 0; variant < 6; ++variant)
+    {
+        constexpr MicroReg  counter   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  temporary = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  sum       = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  other     = MicroReg::virtualIntReg(4);
+        const bool          stepCopy  = variant == 1 || variant == 2;
+        const uint64_t      start     = variant == 4 ? 5 : 1;
+        const uint64_t      step      = variant == 5 ? 3 : 1;
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef header = builder.createLabel();
+        const MicroLabelRef exit   = builder.createLabel();
+        builder.emitLoadRegImm(sum, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegReg(other, MicroReg::intReg(2), MicroOpBits::B64);
+        if (variant == 3)
+            builder.emitLoadRegReg(counter, MicroReg::intReg(1), MicroOpBits::B64);
+        else
+            builder.emitLoadRegImm(counter, ApInt(start, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitCmpRegImm(counter, ApInt(5, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, exit);
+        builder.emitOpBinaryRegReg(sum, variant == 2 ? temporary : other, MicroOp::Add, MicroOpBits::B64);
+        if (stepCopy)
+        {
+            builder.emitLoadAddressRegMem(temporary, counter, step, MicroOpBits::B64);
+            builder.emitLoadRegReg(counter, temporary, MicroOpBits::B64);
+        }
+        else
+            builder.emitOpBinaryRegImm(counter, ApInt(step, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        builder.emitLoadRegReg(MicroReg::intReg(0), stepCopy ? temporary : sum, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        const bool     flattened = variant <= 1;
+        const uint32_t jumps     = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpCond);
+        const uint32_t bodies    = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg);
+        if (jumps != (flattened ? 0u : 2u) || bodies != (flattened ? 4u : 1u))
+            return Result::Error;
+        if (variant != 1)
+            continue;
+
+        // The stepped copy still holds the final counter on the way out.
+        bool copied = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops[0].reg == temporary && ops[1].reg == counter)
+                copied = true;
+        }
+        if (!copied)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `for i in N { for var j = i + 1; j < N; j += 1 {...} }`: the inner loop is
+// tested at the top, so the last copy of the outer body runs no trip. The nest
+// flattens whole: every copy keeps exactly the trips of its start.
+SWC_TEST_BEGIN(LoopUnroll_TopTestedTriangularNest_CopiesOuterLoop)
+{
+    constexpr MicroReg  outer = MicroReg::virtualIntReg(1);
+    constexpr MicroReg  start = MicroReg::virtualIntReg(2);
+    constexpr MicroReg  inner = MicroReg::virtualIntReg(3);
+    constexpr MicroReg  sum   = MicroReg::virtualIntReg(4);
+    MicroBuilder        builder(ctx);
+    const MicroLabelRef outerHeader = builder.createLabel();
+    const MicroLabelRef innerHeader = builder.createLabel();
+    const MicroLabelRef innerExit   = builder.createLabel();
+    builder.emitLoadRegImm(sum, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(outer, ApInt(0, 64), MicroOpBits::B64);
+    builder.placeLabel(outerHeader);
+    builder.emitLoadAddressRegMem(start, outer, 1, MicroOpBits::B64);
+    builder.emitLoadRegReg(inner, start, MicroOpBits::B64);
+    builder.placeLabel(innerHeader);
+    builder.emitCmpRegImm(inner, ApInt(4, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, innerExit);
+    for (uint32_t i = 0; i < 24; ++i)
+        builder.emitOpBinaryRegReg(sum, inner, MicroOp::Add, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(inner, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, innerHeader);
+    builder.placeLabel(innerExit);
+    builder.emitOpBinaryRegImm(outer, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegImm(outer, ApInt(4, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, outerHeader);
+    builder.emitLoadRegReg(MicroReg::intReg(0), sum, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+    // Four copies of the outer body, each with its own top-tested inner loop:
+    // copied whole, the outer body is over the branched budget; flattened, it
+    // is not.
+    const uint32_t bodies = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg);
+    const uint32_t jumps  = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpCond);
+    if (bodies != 96 || jumps != 8)
+        return Result::Error;
     return Result::Continue;
 }
 SWC_TEST_END()

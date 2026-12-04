@@ -2025,6 +2025,22 @@ private impl RenderCpu
             t = u <= 1.0 ? u : 2.0 - u
         }
 
+        if p.gradientStopCount == 2
+        {
+            if t <= stops[0].offset
+            {
+                return stops[0].color
+            }
+
+            if t >= stops[1].offset
+            {
+                return stops[1].color
+            }
+
+            let u = (t - stops[0].offset) / (stops[1].offset - stops[0].offset)
+            return lerpColor(stops[0].color, stops[1].color, u)
+        }
+
         if t <= stops[0].offset
         {
             return stops[0].color
@@ -5218,8 +5234,203 @@ private impl RenderCpu
         }
     }
 
-    // Copies or blends a rectangle with one source texel per destination pixel.
-    // SVG coverage tiles and window presentation both use this mapping.
+    mtd tryDrawHorizontalGradientRect(batch: *RasterBatch)->bool
+    {
+        if batch.count != 6 or .program != CpuProgram_Default and .program != CpuProgram_Simple
+        {
+            return false
+        }
+
+        if .contentScale != 1 or
+           not batch.transform.isTranslationOnly() or
+           .blendingMode != .Alpha or
+           not .colorMask.r or
+           not .colorMask.g or
+           not .colorMask.b or
+           .colorMask.a or
+           .stencilOn or
+           .stencilWrite or
+           .overlapMode or
+           .alphaResolve
+        {
+            return false
+        }
+
+        let target = batch.image
+        let paint  = batch.paint
+        let horizontalGradient = paint and paint.gradientEnd.y == paint.gradientStart.y
+        let verticalGradient   = paint and paint.gradientEnd.x == paint.gradientStart.x
+        if not target or
+           target.pixelFormat != .BGRA8 or
+           not paint or
+           paint.type != .LinearGradient or
+           paint.gradientStopCount != 2 or
+           horizontalGradient == verticalGradient
+        {
+            return false
+        }
+
+        let vertices    = batch.painter!.vertexBuffer.storage() + batch.start
+        let topLeft     = Vector2{paint.boundRect.x, paint.boundRect.y}
+        let topRight    = Vector2{paint.boundRect.z, paint.boundRect.y}
+        let bottomRight = Vector2{paint.boundRect.z, paint.boundRect.w}
+        let bottomLeft  = Vector2{paint.boundRect.x, paint.boundRect.w}
+        if vertices[0].pos != topLeft or
+           vertices[1].pos != topRight or
+           vertices[2].pos != bottomRight or
+           vertices[3].pos != topLeft or
+           vertices[4].pos != bottomRight or
+           vertices[5].pos != bottomLeft
+        {
+            return false
+        }
+
+        let white = Color.fromArgb(Argb.White).argb
+        for vertex in Swag.makeSlice(vertices, 6)
+        {
+            if vertex.color != white or vertex.cov != 1
+            {
+                return false
+            }
+        }
+
+        let deviceTopLeft     = batch.transform.transformPoint(topLeft)
+        let deviceBottomRight = batch.transform.transformPoint(bottomRight)
+        let dstX              = cast(s32, deviceTopLeft.x)
+        let dstY              = cast(s32, deviceTopLeft.y)
+        let dstRight          = cast(s32, deviceBottomRight.x)
+        let dstBottom         = cast(s32, deviceBottomRight.y)
+        if cast(f32, dstX) != deviceTopLeft.x or
+           cast(f32, dstY) != deviceTopLeft.y or
+           cast(f32, dstRight) != deviceBottomRight.x or
+           cast(f32, dstBottom) != deviceBottomRight.y
+        {
+            return false
+        }
+
+        let left   = Math.max(dstX, batch.clipMinX)
+        let right  = Math.min(dstRight, batch.clipMaxX + 1)
+        let top    = Math.max(dstY, batch.clipMinY)
+        let bottom = Math.min(dstBottom, batch.clipMaxY + 1)
+        if left >= right or top >= bottom
+        {
+            return true
+        }
+
+        const ExpandAlpha = cast(Math.Simd.U8x16, [3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15])
+        let translationX = deviceTopLeft.x - topLeft.x
+        let translationY = deviceTopLeft.y - topLeft.y
+        if horizontalGradient
+        {
+            let rowBytes = cast(u64, right - left) * 4
+            var localRow: [512] u8
+            var ownedRow: Array!{u8}
+            var gradientRow: [..] u8 = []
+            if rowBytes <= localRow.count
+            {
+                gradientRow = localRow[until rowBytes]
+            }
+            else
+            {
+                ownedRow.resize(rowBytes)
+                gradientRow = ownedRow.toSlice()
+            }
+
+            for column in right - left
+            {
+                let paintX = cast(f32, left + column) + 0.5 - translationX
+                let color  = .sampleGradient(batch, {paintX, paint.gradientStart.y})
+                let pixel  = gradientRow.buffer + cast(u64, column) * 4
+                pixel[0] = color.b
+                pixel[1] = color.g
+                pixel[2] = color.r
+                pixel[3] = color.a
+            }
+
+            for y in top until bottom
+            {
+                let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
+                let targetRow = target.pixels.storage() + dstOffset
+                var column    = 0_s32
+                while right - left - column >= 4
+                {
+                    let sourcePixel = gradientRow.buffer + cast(u64, column) * 4
+                    let source      = Math.Simd.load(sourcePixel)
+                    let alpha       = Math.Simd.shuffle(source, ExpandAlpha)
+                    let pixel       = targetRow + column * 4
+                    Math.Simd.store(pixel, blendAlphaBgra8x4(source, Math.Simd.load(pixel), alpha))
+                    if let matte = .whiteMatte
+                    {
+                        let mattePixel = matte + dstOffset + column * 4
+                        Math.Simd.store(mattePixel, blendAlphaBgra8x4(source, Math.Simd.load(mattePixel), alpha))
+                    }
+
+                    column += 4
+                }
+
+                for column in column until right - left
+                {
+                    let sourcePixel = gradientRow.buffer + cast(u64, column) * 4
+                    let alpha = sourcePixel[3]
+                    if alpha == 0
+                    {
+                        continue
+                    }
+
+                    let color = Color.fromArgb(alpha, sourcePixel[2], sourcePixel[1], sourcePixel[0])
+                    blendAlphaBgra8(targetRow + column * 4, color)
+                    if let matte = .whiteMatte
+                    {
+                        blendAlphaBgra8(matte + dstOffset + column * 4, color)
+                    }
+                }
+            }
+
+            return true
+        }
+
+        for y in top until bottom
+        {
+            let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
+            let targetRow = target.pixels.storage() + dstOffset
+            let paintY    = cast(f32, y) + 0.5 - translationY
+            let color     = .sampleGradient(batch, {paint.gradientStart.x, paintY})
+            if color.a == 0
+            {
+                continue
+            }
+
+            let source = cast #bit(Math.Simd.U8x16, Math.Simd.splat(color.argb))
+            let alpha  = Math.Simd.splat(color.a)
+            var column = 0_s32
+            while right - left - column >= 4
+            {
+                let pixel = targetRow + column * 4
+                Math.Simd.store(pixel, blendAlphaBgra8x4(source, Math.Simd.load(pixel), alpha))
+                if let matte = .whiteMatte
+                {
+                    let mattePixel = matte + dstOffset + column * 4
+                    Math.Simd.store(mattePixel, blendAlphaBgra8x4(source, Math.Simd.load(mattePixel), alpha))
+                }
+
+                column += 4
+            }
+
+            for column in column until right - left
+            {
+                blendAlphaBgra8(targetRow + column * 4, color)
+                if let matte = .whiteMatte
+                {
+                    blendAlphaBgra8(matte + dstOffset + column * 4, color)
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Copies or blends an aligned texture rectangle with direct or nearest-pixel mapping.
+    // SVG coverage tiles and window presentation use these mappings.
     mtd tryDrawTextureRect(batch: *RasterBatch)->bool
     {
         if batch.count != 6 or .program != CpuProgram_Default and .program != CpuProgram_Simple
@@ -5328,13 +5539,15 @@ private impl RenderCpu
         let sourceHeight     = srcBottom - srcY
         let sizeMismatch     = sourceWidth != width or sourceHeight != height
         let scaledCopy       = copy and sizeMismatch
+        let scaledBlend      = blend and sizeMismatch
+        let scaledSample     = scaledCopy or scaledBlend
         let sourceScaleX     = cast(f32, sourceWidth) / cast(f32, width)
         let sourceScaleY     = cast(f32, sourceHeight) / cast(f32, height)
         if width <= 0 or
            height <= 0 or
            sourceWidth <= 0 or
            sourceHeight <= 0 or
-           (not copy and sizeMismatch)
+           (not copy and sizeMismatch and not scaledBlend)
         {
             return false
         }
@@ -5364,7 +5577,7 @@ private impl RenderCpu
         var localColumns:  [128] s32
         var ownedColumns:  Array!{s32}
         var sourceColumns: [..] s32 = []
-        if scaledCopy
+        if scaledSample
         {
             let columnCount = cast(u64, right - left)
             if columnCount <= localColumns.count
@@ -5386,8 +5599,8 @@ private impl RenderCpu
 
         for y in top until bottom
         {
-            let sourceY   = scaledCopy ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
-            let sourceX   = scaledCopy ? 0 : srcX + left - dstX
+            let sourceY   = scaledSample ? Math.clamp(nearestTexel(cast(f32, srcY) + (cast(f32, y - dstY) + 0.5) * sourceScaleY), srcY, srcBottom - 1) : srcY + y - dstY
+            let sourceX   = scaledSample ? 0 : srcX + left - dstX
             let sourceRow = source.pixels.storage() + cast(u64, (source.height - sourceY - 1)) * cast(u64, source.rowStride) + cast(u64, sourceX) * sourceBytes
             let dstOffset = cast(u64, target.height - y - 1) * cast(u64, target.rowStride) + cast(u64, left) * 4
             let targetRow = target.pixels.storage() + dstOffset
@@ -5395,6 +5608,54 @@ private impl RenderCpu
             {
                 if scaledCopy
                 {
+                    #static if not Core.BIG_ENDIAN
+                    {
+                        if source.pixelFormat == .BGRA8 or rgba
+                        {
+                            var column = 0_s32
+                            while right - left - column >= 4
+                            {
+                                let indices = cast(Math.Simd.U32x4, [
+                                    cast(u32, sourceColumns[cast(u64, column)]),
+                                    cast(u32, sourceColumns[cast(u64, column + 1)]),
+                                    cast(u32, sourceColumns[cast(u64, column + 2)]),
+                                    cast(u32, sourceColumns[cast(u64, column + 3)])])
+                                let gathered = Math.Simd.gather(cast(const [*] s32, sourceRow), indices)
+                                var pixels   = cast #bit(Math.Simd.U8x16, gathered)
+                                if rgba
+                                {
+                                    const SwapRedBlue = cast(Math.Simd.U8x16, [2_u8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15])
+                                    pixels = Math.Simd.shuffle(pixels, SwapRedBlue)
+                                }
+
+                                Math.Simd.store(targetRow + column * 4, pixels)
+                                column += 4
+                            }
+
+                            for column in column until right - left
+                            {
+                                let sourcePixel = sourceRow + cast(u64, sourceColumns[cast(u64, column)]) * 4
+                                let targetPixel = targetRow + column * 4
+                                if rgba
+                                {
+                                    targetPixel[0] = sourcePixel[2]
+                                    targetPixel[1] = sourcePixel[1]
+                                    targetPixel[2] = sourcePixel[0]
+                                }
+                                else
+                                {
+                                    targetPixel[0] = sourcePixel[0]
+                                    targetPixel[1] = sourcePixel[1]
+                                    targetPixel[2] = sourcePixel[2]
+                                }
+
+                                targetPixel[3] = sourcePixel[3]
+                            }
+
+                            continue
+                        }
+                    }
+
                     for column in right - left
                     {
                         let sourceColumn = sourceColumns[cast(u64, column)]
@@ -5502,7 +5763,63 @@ private impl RenderCpu
 
             let sourceBlue = rgba ? 2 : 0
             let sourceRed  = rgba ? 0 : 2
-            var x          = 0_s32
+            if scaledBlend
+            {
+                var column = 0_s32
+                while right - left - column >= 4
+                {
+                    var colors: [16] u8
+                    var alphas: [16] u8
+                    for lane in 4
+                    {
+                        let sourceColumn = sourceColumns[cast(u64, column) + lane]
+                        let sourcePixel  = sourceRow + cast(u64, sourceColumn) * 4
+                        let offset       = lane * 4
+                        let alpha        = sourcePixel[3]
+                        colors[offset]     = sourcePixel[sourceBlue]
+                        colors[offset + 1] = sourcePixel[1]
+                        colors[offset + 2] = sourcePixel[sourceRed]
+                        colors[offset + 3] = alpha
+                        alphas[offset]     = alpha
+                        alphas[offset + 1] = alpha
+                        alphas[offset + 2] = alpha
+                        alphas[offset + 3] = alpha
+                    }
+
+                    let sourcePixels = Math.Simd.load(cast(const [*] u8, &colors[0]))
+                    let weights      = Math.Simd.load(cast(const [*] u8, &alphas[0]))
+                    let targetPixel  = targetRow + column * 4
+                    Math.Simd.store(targetPixel, blendAlphaBgra8x4(sourcePixels, Math.Simd.load(targetPixel), weights))
+                    if let matte = .whiteMatte
+                    {
+                        let mattePixel = matte + dstOffset + column * 4
+                        Math.Simd.store(mattePixel, blendAlphaBgra8x4(sourcePixels, Math.Simd.load(mattePixel), weights))
+                    }
+
+                    column += 4
+                }
+
+                for column in column until right - left
+                {
+                    let sourcePixel = sourceRow + cast(u64, sourceColumns[cast(u64, column)]) * 4
+                    let alpha = sourcePixel[3]
+                    if alpha == 0
+                    {
+                        continue
+                    }
+
+                    let color = Color.fromArgb(alpha, sourcePixel[sourceRed], sourcePixel[1], sourcePixel[sourceBlue])
+                    blendAlphaBgra8(targetRow + column * 4, color)
+                    if let matte = .whiteMatte
+                    {
+                        blendAlphaBgra8(matte + dstOffset + column * 4, color)
+                    }
+                }
+
+                continue
+            }
+
+            var x = 0_s32
             while right - left - x >= 4
             {
                 let src     = cast #bit(Math.Simd.U32x4, Math.Simd.load(sourceRow + x * 4))
@@ -6838,6 +7155,7 @@ private impl RenderCpu
         var batch: RasterBatch
         .setupBatch(&batch, image, painter, triangles, transform)
         if .tryDrawSolidRect(&batch, bounds) or
+           .tryDrawHorizontalGradientRect(&batch) or
            .tryDrawTextureRect(&batch) or
            .tryResolveTextureRect(&batch)
         {

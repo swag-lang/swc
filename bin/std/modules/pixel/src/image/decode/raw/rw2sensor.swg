@@ -268,7 +268,12 @@ private func(Format: u32, KeepRows: bool) developPanasonicPredictiveReduced(byte
         }
     }
 
-    let samples = mosaic.toSlice()
+    return try developPanasonicSampleGrid(mosaic.toSlice(), source, options, width, height)
+}
+
+private func developPanasonicSampleGrid(samples: const [..] u16, source: const *DngSensorPreview,
+                                         options: DecodeOptions, width, height: u32)->Image fail
+{
     let words   = Swag.makeSlice(cast(const [*] u8, samples.buffer), samples.count * 2)
     let layout  = DngSensorPreview{width: width, height: height, rawWidth: width * 2, rawHeight: height * 2,
                                    activeWidth: width * 2, activeHeight: height * 2, bits: 16, compression: 1,
@@ -443,6 +448,17 @@ private func developPanasonicC8Preview(bytes: const [..] u8, fields: const *DngS
     {
         var sensorOptions = options
         sensorOptions.maxPixels = 0
+        if rasterSide
+        {
+            let step = Math.max(layout.width, layout.height) / rasterSide
+            if step > 1
+            {
+                let grid = PanasonicC8SampleGrid{layout.cropX, layout.cropY, layout.width, layout.height, step}
+                let compact = try loadPanasonicC8Sensor(bytes, fields, orientation, sensorOptions, null, &grid)
+                image = try developPanasonicSampleGrid(compact.samples.toSlice(), &layout, options, grid.widthOut(), grid.heightOut())
+                return {image: #move image, orientation: layout.orientation, encodedBytes: encoded, format: .Developed}
+            }
+        }
         let mosaic = try loadPanasonicC8Sensor(bytes, fields, orientation, sensorOptions)
         let values = mosaic.samples.toSlice()
         let words  = Swag.makeSlice(cast(const [*] u8, values.buffer), values.count * 2)

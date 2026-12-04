@@ -321,7 +321,42 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     }
 }
 
-// BI_BITFIELDS rejects an RGB555 mask set and a stream-format chunk that cuts off its masks.
+// BI_BITFIELDS RGB555 uses the explicit 5:5:5 masks and the same row conversion as BI_RGB.
+#test
+{
+    const Width      = 17_s32
+    const Height     = 9_s32
+    const FrameCount = 3_u64
+    const FrameBytes = cast(u64, Width * Height * 3)
+    const Ranks      = [2_u64, 0, 1]
+
+    let reference = expect File.readAllBytes(
+        videoFixturePath("synthetic-rgb555-bitfields-odd-bottom-up.rgb").toString())
+    Swag.require(reference.count == FrameBytes * FrameCount)
+
+    var reader = expect Reader.open(videoFixturePath("synthetic-rgb555-bitfields-odd-bottom-up.avi"))
+    Swag.require(reader.width() == Width and reader.height() == Height)
+    Swag.require(reader.frameCount() == FrameCount)
+    Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
+
+    for rank in Ranks
+    {
+        let frame = expect reader.decodeFrame(rank)
+        Swag.require(frame.width == Width and frame.height == Height and frame.pixelFormat == .RGB8)
+        Swag.require(frame.pixels.count == FrameBytes)
+        Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
+
+        let frameBase = rank * FrameBytes
+        for channel, position in frame.pixels
+        {
+            let expected   = cast(s32, reference[frameBase + position])
+            let difference = Math.abs(cast(s32, channel) - expected)
+            Swag.require(difference <= 4)
+        }
+    }
+}
+
+// BI_BITFIELDS rejects BGR555 masks and a stream-format chunk that cuts off its masks.
 #test
 {
     const BitmapHeaderBytes = 40_u64
@@ -331,15 +366,17 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     Swag.require(format < bytes.count and format + 8 + BitmapHeaderBytes + 12 <= bytes.count)
     let masks = format + 8 + BitmapHeaderBytes
 
-    // A valid RGB555 bitfield set is outside the RGB565-only contract.
-    aviWriteU32(bytes.toSlice(), masks, 0x7C00)
+    // Valid BGR555 masks fall outside both supported RGB layouts.
+    aviWriteU32(bytes.toSlice(), masks, 0x001F)
     aviWriteU32(bytes.toSlice(), masks + 4, 0x03E0)
+    aviWriteU32(bytes.toSlice(), masks + 8, 0x7C00)
     var wrongMasks: Swag.Error
     discard catch Reader.openMemory("rgb555-bitfields.avi", bytes.toSlice()) as wrongMasks
     Swag.require(wrongMasks.value() is UnsupportedFormatError)
 
     aviWriteU32(bytes.toSlice(), masks, 0xF800)
     aviWriteU32(bytes.toSlice(), masks + 4, 0x07E0)
+    aviWriteU32(bytes.toSlice(), masks + 8, 0x001F)
     let formatSize = aviReadU32(bytes.toSlice(), format + 4)
     Swag.require(formatSize == 52_u32)
     aviWriteU32(bytes.toSlice(), format + 4, formatSize - 4)

@@ -375,6 +375,38 @@ impl Vp8SourceMacroblock
         cast([*] u32, &.cr[cy][x >> 1])[0] = cast #bit(U32x4, bytes)[1]
     }
 
+    #[Swag.Inline]
+    mtd(Alpha: bool) loadGrayRow(source: const [*] u8, row: s32)
+    {
+        using Math.Simd
+
+        #[Swag.Inline]
+        func studioLuma(gray: U16x8)->S16x8
+        {
+            // High half of the product divides the rounded BT.601 numerator by 255 exactly.
+            let rounded = gray * splat(219_u16) + splat(128_u16)
+            let luma    = splat(16_u16) + mulHigh(rounded, splat(257_u16))
+            return cast #bit(S16x8, luma)
+        }
+
+        var low, high: U16x8
+        #static if Alpha
+        {
+            let words = cast(const [*] u16, source)
+            let mask  = splat(0xFF_u16)
+            low  = load(words) & mask
+            high = load(words + 8) & mask
+        }
+        else
+        {
+            let gray = load(source)
+            low  = widenLow(gray)
+            high = widenHigh(gray)
+        }
+
+        store(&.y[row][0], packUnsigned(studioLuma(low), studioLuma(high)))
+    }
+
     mtd(Channels: s32, Bgr: bool) loadPixels(rgb: const [*] u8, width, height, rowStride, mbX, mbY: s32)
     {
         // BT.601 uses luma weights 299, 587, and 114 on a scale of 1000.
@@ -408,14 +440,20 @@ impl Vp8SourceMacroblock
             let sourceY1 = Math.min(firstY + y + 1, height - 1)
             let row0     = rgb + (height - 1 - sourceY0) * rowStride
             let row1     = rgb + (height - 1 - sourceY1) * rowStride
-            #static if Channels >= 3
+            if firstX <= width - 16
             {
-                if firstX <= width - 16
+                #static if Channels < 3
+                {
+                    .loadGrayRow!{Channels == 2}(row0 + Channels * firstX, y)
+                    .loadGrayRow!{Channels == 2}(row1 + Channels * firstX, y + 1)
+                }
+                else
                 {
                     .loadColorPair!{Channels, Bgr}(row0 + Channels * firstX, row1 + Channels * firstX, 0, cy)
                     .loadColorPair!{Channels, Bgr}(row0 + Channels * (firstX + 8), row1 + Channels * (firstX + 8), 8, cy)
-                    continue
                 }
+
+                continue
             }
 
             for cx in 8

@@ -232,3 +232,45 @@ using Swag, Core, Core.Errors
         Swag.require(encodedGray[index] == encodedRgb[index])
     }
 }
+
+// All gray values match the RGB path in complete macroblocks and at odd edges.
+#test
+{
+    const Sizes: [2] {width: s32, height: s32} = [{16, 16}, {17, 19}]
+    for size in Sizes
+    {
+        for alpha in [false, true]
+        {
+            var gray  = Image.create(size.width, size.height, alpha ? .GrayAlpha8 : .Gray8)
+            var color = Image.create(size.width, size.height, alpha ? .RGBA8 : .RGB8)
+            let grayChannels  = gray.bytesPerPixel
+            let colorChannels = color.bytesPerPixel
+            for i in cast(u64, size.width * size.height)
+            {
+                let value    = cast #wrap(u8, i)
+                let grayAt   = i * grayChannels
+                let colorAt  = i * colorChannels
+                gray.pixels[grayAt] = value
+                for channel in 3
+                {
+                    color.pixels[colorAt + channel] = value
+                }
+
+                if alpha
+                {
+                    let opacity = cast #wrap(u8, 73 * i + 11)
+                    gray.pixels[grayAt + 1] = opacity
+                    color.pixels[colorAt + 3] = opacity
+                }
+            }
+
+            for quality in [0_u8, 80_u8, 100_u8]
+            {
+                let options  = Webp.EncodeOptions{compression: .Lossy, quality: quality}
+                let actual   = expect gray.encodeToBytes("gray.webp", options)
+                let expected = expect color.encodeToBytes("gray.webp", options)
+                Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
+            }
+        }
+    }
+}

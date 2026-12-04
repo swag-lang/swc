@@ -1157,3 +1157,33 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   induction variable of constant stride, and `murmur` shows fewer than 45 instructions a hash
   under cachegrind.
 - Related: compiler.optimization.140.
+
+### compiler.optimization.156 — Place the Life step's inner loop on the lines `Pass.Emit` planned
+
+- Evidence: with the join-register fix (0f02f7a329), bench3 `life` runs 79.1-79.8 ms against
+  gcc -O2 75.9-76.8 and clang 79.5-79.8 (min of 15, interleaved, `chrt -f 50`, four rounds on a
+  host at load 9-11). Cachegrind, net of a run that selects no case: Swag 697.9 M instructions
+  (937.1 M - 239.2 M), gcc 686.3 M (847.0 M - 160.7 M), a 1.7% gap for a 3-4.5% time gap over
+  32.3 M cell updates. The inner loops differ by two instructions: Swag reloads `next.buffer`
+  from the frame and adds `p` to it each cell (`mov rax, [rsp + 0x18]; add rax, r15`) where gcc
+  steps a store pointer, and Swag indexes all eight neighbour loads off one counter, as clang
+  does, where gcc uses three pointers. The reload is compiler.optimization.110.
+- Evidence: neither difference is the gap. The bench's C++ recompiled locally with gcc 13.3 -O2
+  emits the same inner loop with its head at 8 mod 64, and runs 78.2-81.2 ms, with Swag. The
+  same assembly with one extra frame load per cell (`cmp qword ptr [rsp], 0`) ran 76.7-76.9 ms
+  against 78.2-78.6, and with only the head moved to 0 mod 64 (`.p2align 6`) 76.5-79.0, with
+  the shipped gcc binary (its head at 0 mod 64, 70 bytes in two lines). The time follows the
+  loop's line placement, not its instructions.
+- Evidence: Swag's loop is 94 bytes, at offset 0xc0 in benchLife, so `fitInnerLoopsInFetchLines`
+  sees two lines and pins nothing beyond its 64-byte function alignment. In the linked bench3
+  the function starts at 0x41d3b0, 0x30 mod 64 (`.text` at 0x419340 with alignment 32), and the
+  loop spans 0x41d470-0x41d4ce: three lines. The line rule assumes a 64-byte start that the
+  final ELF image does not give this function.
+- Next: find where the 64-byte `codeAlignment` from `Pass.Emit` is lost on the Linux path
+  (machine-code cache reuse, `NativeImageBuilder` text offsets, or the ELF object/image writer
+  section alignment, `ImageWriter.ELF.cpp`), then rebuild bench3 and check that benchLife starts
+  at 0 mod 64 and the inner loop touches two lines. Measure `life` against gcc over several
+  shifted builds per side, as compiler.optimization.121 requires for layout effects.
+- Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
+  linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
+- Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.

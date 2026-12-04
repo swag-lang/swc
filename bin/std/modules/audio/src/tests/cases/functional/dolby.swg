@@ -652,6 +652,58 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
     requireDolbyPcmRms(samples.toSlice(), "eac3-mono-32000.pcm", 0.012)
 }
 
+// E-AC-3 sync frames may carry one, two, three, or six audio blocks. Exercise every
+// duration in one continuous decode so the overlap from each frame reaches its successor.
+#test
+{
+    const BlockCounts: [5] u32 = [6, 1, 2, 3, 6]
+    const SamplesPerBlock = 256
+    let path = audioGetTestDataPath("eac3-mixed-blocks-48000.eac3")
+    let sound = expect SoundFile.load(path.toString(), preloadData: false)
+    Swag.require(sound.sampleEncoding() == .Eac3 and sound.sampleRateHz() == 48_000 and sound.numChannels() == 1)
+    Swag.require(sound.packetCount() == BlockCounts.count)
+
+    var expectedFrames = 0_u64
+    for index in BlockCounts.count
+    {
+        let packet = expect sound.packet(index)
+        let packetFrames = cast(u64, BlockCounts[index]) * SamplesPerBlock
+        Swag.require(packet.sampleFrameCount == packetFrames)
+        expectedFrames += packetFrames
+    }
+
+    Swag.require(expectedFrames == 18 * SamplesPerBlock and sound.sampleFrameCount() == expectedFrames)
+    var decoded: Array!{s16}
+    expect sound.decodePcm16(func|&decoded|(part: const [..] s16)->bool
+    {
+        decoded.add(part)
+        return true
+    })
+    Swag.require(decoded.count == expectedFrames)
+    requireDolbyPcmRms(decoded.toSlice(), "eac3-mixed-blocks-48000.pcm", 0.02)
+
+    // Check neighborhoods on both sides of each duration change against the continuous
+    // FFmpeg decode; a frame-count-only check would miss a lost or stale IMDCT overlap.
+    let reference = expect File.readAllBytes(audioGetTestDataPath("eac3-mixed-blocks-48000.pcm").toString())
+    Swag.require(reference.count == expectedFrames * #sizeof(s16))
+    let wanted = cast(const [*] s16, reference.storage())
+    var boundary = cast(u64, BlockCounts[0]) * SamplesPerBlock
+    for index in 1 until BlockCounts.count
+    {
+        let first = boundary - 64
+        let end = boundary + 64
+        var energy = 0.0_f64
+        for sample in first until end
+        {
+            let difference = cast(f64, decoded[sample]) - cast(f64, wanted[sample])
+            energy += difference * difference
+        }
+
+        Swag.require(Math.sqrt(energy / 128.0) < 0.02 * 32_768.0)
+        boundary += cast(u64, BlockCounts[index]) * SamplesPerBlock
+    }
+}
+
 // Reduced-rate E-AC-3 uses six blocks per frame and selects the rate through fscod2.
 #test
 {

@@ -86,6 +86,7 @@ private:
     LabelInfo&       labelInfo(MicroLabelRef labelRef);
     const LabelInfo* findLabelInfo(MicroLabelRef labelRef) const;
     bool             findRelocationIndex(uint32_t& outIndex, MicroInstrRef instructionRef) const;
+    static bool      usesUpperVectorState(const MicroPassContext& context);
     bool             isShortJump(MicroInstrRef instructionRef) const;
     void             nextFunctionStamp();
     void             nextLayoutStamp();
@@ -106,6 +107,7 @@ private:
     uint32_t                      prevInstrEnd_     = 0;
     FusionKind                    prevFusion_       = FusionKind::None;
     bool                          alignLoopHeaders_ = false;
+    bool                          cleanUpperState_  = false;
     uint32_t                      lineFitStamp_     = 0;
 };
 

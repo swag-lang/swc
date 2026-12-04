@@ -1844,6 +1844,14 @@ void X64Encoder::encodeRet()
     emitCpuOp(store_, 0xC3);
 }
 
+void X64Encoder::encodeVZeroUpper()
+{
+    // VEX.128.0F.WIG 77: clears bits 255:128 of every vector register.
+    store_.pushU8(0xC5);
+    store_.pushU8(0xF8);
+    store_.pushU8(0x77);
+}
+
 // ============================================================================
 
 void X64Encoder::encodeLoadRegReg(MicroReg regDst, MicroReg regSrc, MicroOpBits opBits)

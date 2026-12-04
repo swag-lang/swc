@@ -164,6 +164,29 @@ private func sampleDocument()->Document
     Swag.require(loaded.pages.count == 1 and loaded.pages[0].items.count == 3)
 }
 
+// The streaming writer must retain every generated page number in its page tree, even when the
+// page list grows beyond several allocator capacities.
+#[Swag.TestTag("pdf.generated-pages")]
+#test
+{
+    const Count = 5_000_u64
+    let fileName = Testing.tempFilePath("pdf-generated-pages-", ".pdf")
+    defer discard catch File.delete(fileName)
+
+    var file = expect File.openWrite(fileName)
+    expect Pdf.writeGeneratedDocument(&file, Count, func||(index)->Page fail
+    {
+        return Page.create(100 + cast(f32, index & 1), 120)
+    })
+    expect file.flush()
+    file.close()
+
+    var reader = expect Reader.open(fileName)
+    Swag.require(reader.pageCount() == Count)
+    Swag.require((expect reader.loadPage(0)).width == 100)
+    Swag.require((expect reader.loadPage(Count - 1)).width == 101)
+}
+
 // The file entry points use a mapped input and produce the same editable model.
 #test
 {

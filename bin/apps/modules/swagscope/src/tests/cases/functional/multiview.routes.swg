@@ -182,10 +182,11 @@ using Core, Gui, Audio
     Swag.require(not workspace.activeDocument().cellCaption.isVisible())
     Swag.require(not workspace.activeDocument().cellCaption.close.isVisible())
     let tabs   = workspace.tabs
-    let button = tabs.closeRect(tabs.items[workspace.active])
+    let tab    = tabs.itemOf(workspace.active)
+    let button = tabs.closeRect(tabs.items[tab].rect)
     var close  = tabs.localToSurface(button.center())
     host.surface.surfaceToScreen(&close)
-    Swag.require(tabs.showsClose(workspace.active))
+    Swag.require(tabs.showsClose(tab))
     var above = tabs.localToSurface(Math.Point{button.horzCenter(), 1})
     host.surface.surfaceToScreen(&above)
     host.click(above)
@@ -415,27 +416,19 @@ using Core, Gui, Audio
     Swag.require(scene.layout == .Single and not scene.linked and not scene.compared)
     Swag.require(original.position == workspace.clientRect())
 
-    // A single view centres its name in the strip with the cross right after it, both on one
-    // chip, and nothing closes from the foot any more.
-    let caption = original.cellCaption
-    Swag.require(closeFile.isVisible() and caption.parent == original and caption.framed)
-    let frame    = &host.surfaceWnd
-    let room     = frame.localToSurface(frame.captionRoomRect())
-    let strip    = room.center()
-    let middleX  = frame.localToSurface(frame.clientRect().center()).x
-    let filename = caption.title.surfaceRect()
-    let close    = closeFile.surfaceRect()
-    let chip     = caption.surfaceRect()
-    Swag.require(filename.width > 0 and close.x >= filename.right())
-    Swag.require(close.x - filename.right() <= ViewerFileCaption.CloseGap)
-    Swag.require(Math.abs(close.vertCenter() - strip.y) <= 1 and Math.abs(chip.vertCenter() - strip.y) <= 1)
-    Swag.require(Math.abs(chip.horzCenter() - middleX) <= 1)
-    Swag.require(chip.contains(filename.center()) and chip.right() >= close.right())
-    Swag.require(close.bottom() <= room.bottom())
-    Swag.require(frame.windowAt(close.horzCenter(), close.vertCenter()) == closeFile)
-    host.clickWnd(closeFile)
+    // One file left is one tab like any other: its name and cross centred in the strip, and
+    // nothing closes from the foot any more.
+    let tabs = workspace.tabs
+    Swag.require(not closeFile.isVisible() and tabs.isVisible() and tabs.items.count == 1)
+    let tab     = tabs.items[0].rect
+    let middleX = host.surfaceWnd.localToSurface(host.surfaceWnd.clientRect().center()).x
+    Swag.require(Math.abs(tabs.localToSurface(tab.center()).x - middleX) <= 1)
+    Swag.require(tabs.showsClose(0))
+    var cross = tabs.localToSurface(tabs.closeRect(tab).center())
+    host.surface.surfaceToScreen(&cross)
+    host.click(cross)
     Swag.require(workspace.scenes.isEmpty() and workspace.primary.home.isLocallyVisible())
-    Swag.require(not closeFile.isVisible())
+    Swag.require(not tabs.isVisible())
 }
 
 // Shared caption actions follow the selected file, and screen and media settings belong to the window.
@@ -600,15 +593,15 @@ using Core, Gui, Audio
     openViews(&host, workspace)
     host.paint(&host.surfaceWnd)
     let tabs     = workspace.tabs
-    var otherTab = tabs.localToSurface(tabs.items[0].center())
+    var otherTab = tabs.localToSurface(tabs.items[0].rect.center())
     host.surface.surfaceToScreen(&otherTab)
     host.click(otherTab)
     openViews(&host, workspace)
     Swag.require(workspace.scene() == scene and workspace.activeDocument() != right)
-    var lastTab = tabs.localToSurface(tabs.items[1].center())
+    var lastTab = tabs.localToSurface(tabs.items[1].rect.center())
     host.surface.surfaceToScreen(&lastTab)
     host.click(lastTab, .Middle)
-    Swag.require(workspace.scenes.count == 1 and not tabs.isLocallyVisible())
+    Swag.require(workspace.scenes.count == 1 and tabs.isLocallyVisible() and tabs.items.count == 1)
 }
 
 // Scene shortcuts follow the user's bindings. The lens retains the input while it is open.

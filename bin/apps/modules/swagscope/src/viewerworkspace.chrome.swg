@@ -2,22 +2,42 @@
 
 using Core, Gui, Pixel
 
+// A scene in the strip: its tab, or the chip that lists the scenes left out.
+struct SceneTabItem
+{
+    rect:  Math.Rectangle
+    scene: u64 = Swag.U64.Max     // The scene the tab opens; `Swag.U64.Max` for the chip of the rest.
+}
+
+// The scenes of a workspace, set in the strip between the commands and the actions.
+//
+// The active scene is a raised chip with its name in label ink and its cross, the same chip a
+// window on its own names its file with. The others are bare names in faint ink; a cross shows
+// on the one under the pointer. Scenes that no longer fit go into a last chip, `+N`, or `k / n`
+// when only the active one is left, which lists them.
 struct SceneTabs
 {
     using wnd:      Wnd
     late workspace: *ViewerWorkspace
-    items:          Array!{Math.Rectangle}
+    items:          Array!{SceneTabItem}
+    hidden:         Array!{u64}
+    moreText:       String
+    pickIds:        Array!{String}
     hovered:        u64 = Swag.U64.Max
+    closeHot:       bool
 }
 
 impl SceneTabs
 {
-    const Gap             = 6.0
-    const HorizontalInset = 8.0
-    const VerticalInset   = 5.0
-    const CloseSize       = 14.0
-    const CloseGap        = 3.0
-    const ItemChromeWidth = 2 * HorizontalInset + CloseSize + CloseGap
+    const Gap        = 2.0      // Air between two tabs.
+    const Leading    = 10.0     // Air before a name, and after it on a tab without its cross.
+    const CloseSize  = ViewerFileCaption.CloseSize
+    const CloseGap   = ViewerFileCaption.CloseGap
+    const GlyphSize  = 12.0     // The grid glyph before the name of a scene of several views.
+    const GlyphGap   = 6.0
+    const LabelLimit = 180.0     // Widest name an inactive tab shows.
+    const MinWidth   = 84.0      // Narrowest an inactive tab gets before the rest go in the chip.
+    const PickPrefix = "scope.scene.tabs.pick"
 
     func create(workspace: *ViewerWorkspace)->*SceneTabs
     {
@@ -25,63 +45,245 @@ impl SceneTabs
         result.workspace       = workspace
         result.backgroundStyle = .Transparent
         result.focusPolicy     = .Click
+        result.wndFlags.add(.TopMost)
         result.hide()
         return result
+    }
+
+    mtd font()->*Font => .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
+
+    // The air after the cross equals the air above and under it.
+    mtd closeTrailing()->f32 => (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5
+
+    mtd hasGlyph(scene: u64)->bool
+    {
+        let value = unwrap .workspace.scenes[scene]
+        return value.views.count > 2 or (value.views.isEmpty() and value.layout != .Single)
+    }
+
+    mtd label(scene: u64)->String => .workspace.sceneName(unwrap .workspace.scenes[scene])
+
+    private mtd moreLabel()->String
+    {
+        if .items.count > 1
+        {
+            return Format.toString("+%", .hidden.count)
+        }
+
+        return Format.toString("% / %", .workspace.active + 1, .workspace.scenes.count)
+    }
+
+    // Width a tab wants for its name, glyph and cross. Every tab keeps the room of its cross, shown
+    // or not, so that neither the pointer nor the choice of a tab moves anything in the strip.
+    private mtd naturalWidth(scene: u64, font: *Font, active: bool)->f32
+    {
+        let text  = Math.ceil(Painter.measureStringSnapped(.label(scene), font, deviceScale: .deviceScale()))
+        let glyph = .hasGlyph(scene) ? GlyphSize + GlyphGap : 0
+        let name  = active ? text : Math.min(text, LabelLimit)
+        return Leading + glyph + name + CloseGap + CloseSize + .closeTrailing()
+    }
+
+    private mtd moreWidth(label: string, font: *Font)->f32
+    {
+        return Leading + Math.ceil(Painter.measureStringSnapped(label, font, deviceScale: .deviceScale())) + GlyphGap + GlyphSize + Leading
     }
 
     mtd layoutTabs()
     {
         let caption = unwrap .surface?.wnd
-        let margin  = .themeMetrics().floating_Inset
-        let room    = Math.Rectangle{margin, caption.stripInset(), Math.max(caption.clientRect().width - 2 * margin, 0), .workspace.tabStripHeight()}
-        .show(room.height > 0 and room.width > 0)
+        let room    = caption.captionContentRect()
+        let count   = .workspace.scenes.count
+        .items.clear()
+        .hidden.clear()
+        .show(.workspace.showsSceneTabs() and room.width > 0 and room.height > 0 and count > 0)
         if not .isLocallyVisible()
         {
             .hovered = Swag.U64.Max
             return
         }
 
-        .setPosition(room, computeLayout: false)
-
-        let font       = .theme().createDefaultFont(12)
-        let scale      = .deviceScale()
-        let labelLimit = Math.clamp(room.width - ItemChromeWidth, 0, 220)
-        .items.clear()
-        var width: f32
-        for scene in .workspace.scenes
+        let font   = .font()
+        let active = Math.min(.workspace.active, count - 1)
+        var widths: Array!{f32}
+        var total:  f32
+        for i in count
         {
-            let name      = .workspace.sceneName(unwrap scene)
-            let textWidth = Math.ceil(Painter.measureStringSnapped(name, font, deviceScale: scale))
-            let span      = Math.min(textWidth, labelLimit) + ItemChromeWidth
-            .items.add({y: VerticalInset, width: span, height: room.height - 2 * VerticalInset})
+            widths.add(.naturalWidth(i, font, i == active))
+            total += widths[i]
+        }
+
+        total += Gap * cast(f32, count - 1)
+        widths[active] = Math.min(widths[active], room.width)
+
+        // Too wide: the inactive tabs close up together, down to their narrowest.
+        if total > room.width and count > 1
+        {
+            var inactive = total - widths[active] - Gap * cast(f32, count - 1)
+            let free     = room.width - widths[active] - Gap * cast(f32, count - 1)
+            var cap      = Math.max(free / cast(f32, count - 1), MinWidth)
+            for 4
+            {
+                // Tabs already narrower than the share give the rest of it to the others.
+                var narrow: f32
+                var wide:   u64
+                for i in count where i != active
+                {
+                    if widths[i] <= cap
+                    {
+                        narrow += widths[i]
+                    }
+                    else
+                    {
+                        wide += 1
+                    }
+                }
+
+                if wide == 0
+                {
+                    break
+                }
+
+                cap = Math.max((free - narrow) / cast(f32, wide), MinWidth)
+            }
+
+            inactive = 0
+            for i in count where i != active
+            {
+                widths[i] = Math.min(widths[i], cap)
+                inactive  += widths[i]
+            }
+
+            total = widths[active] + inactive + Gap * cast(f32, count - 1)
+        }
+
+        // Still too wide: keep the active tab and its nearest neighbours, and list the rest in a
+        // last chip.
+        var shown: Array!{bool}
+        for count
+        {
+            shown.add(true)
+        }
+
+        if total > room.width
+        {
+            for i in count
+            {
+                shown[i] = i == active
+            }
+
+            let probe     = .moreWidth(Format.toString("+%", count), font)
+            var used      = widths[active] + Gap + probe
+            var step: u64 = 1
+            while step < count
+            {
+                var added = false
+                for side in 2
+                {
+                    let index = side == 0 ? active + step : active - step
+                    if (side == 1 and step > active) or index >= count
+                    {
+                        continue
+                    }
+
+                    if used + widths[index] + Gap <= room.width
+                    {
+                        shown[index] = true
+                        used         += widths[index] + Gap
+                        added        = true
+                    }
+                }
+
+                if not added
+                {
+                    break
+                }
+
+                step += 1
+            }
+        }
+
+        var width: f32
+        for i in count
+        {
+            if shown[i]
+            {
+                .items.add({rect: {0, 0, widths[i], ViewerWorkspace.ViewTitleHeight}, scene: i})
+                width += widths[i] + Gap
+            }
+            else
+            {
+                .hidden.add(i)
+            }
+        }
+
+        if .hidden.count
+        {
+            .moreText = .moreLabel()
+            let span = Math.min(.moreWidth(.moreText, font), Math.max(room.width - width, 0))
+            .items.add({rect: {0, 0, span, ViewerWorkspace.ViewTitleHeight}})
             width += span + Gap
         }
 
-        width -= Gap
-        var left = (room.width - width) * 0.5
-        if left < 0
-        {
-            let selected = .workspace.active
-            var before: f32
-            for i in selected
-            {
-                before += .items[i].width + Gap
-            }
-
-            left = Math.clamp(room.width * 0.5 - before - .items[selected].width * 0.5, room.width - width, 0)
-        }
-
+        width = Math.max(width - Gap, 0)
+        var x = 0.0
         for &item in .items
         {
-            item.x = Math.round(left)
-            left   += item.width + Gap
+            item.rect.x = x
+            x += item.rect.width + Gap
+        }
+
+        // Centred on the window, as the title and a single file's chip are, within the room left.
+        let left = Math.clamp(caption.clientRect().horzCenter() - width * 0.5, room.x, Math.max(room.x, room.right() - width))
+        let top  = room.vertCenter() - ViewerWorkspace.ViewTitleHeight * 0.5
+        .setPosition({Math.round(left), Math.round(top), width, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
+        if .hovered >= .items.count
+        {
+            .hovered = Swag.U64.Max
         }
 
         .invalidate()
     }
 
+    // Returns the index in `items` of the tab of `scene`, or `Swag.U64.Max` when it is listed in
+    // the chip.
+    mtd itemOf(scene: u64)->u64
+    {
+        for item, index in .items where item.scene == scene
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
     mtd closeRect(item: Math.Rectangle)->Math.Rectangle =>
-    {item.right() - HorizontalInset - CloseSize, item.vertCenter() - CloseSize * 0.5, CloseSize, CloseSize}
+    {item.right() - .closeTrailing() - CloseSize, item.vertCenter() - CloseSize * 0.5, CloseSize, CloseSize}
+
+    // Lists the scenes the strip has no room for, and opens the one chosen.
+    // Lists the scenes the strip has no room for, and opens the one chosen.
+    private mtd showHiddenMenu(position: Math.Point)
+    {
+        // The menu keeps the identifiers it is given; they live here until it closes.
+        .pickIds.clear()
+        for scene in .hidden
+        {
+            .pickIds.add(Format.toString("%.%", PickPrefix, scene))
+        }
+
+        let menu = MenuCtrl.createPopup(me, owner: .workspace.activeDocument())
+        for scene, index in .hidden
+        {
+            let icon = .hasGlyph(scene) ? .theme().icon(.Grid, GlyphSize) : Icon{}
+            discard menu.addItem(.label(scene), .pickIds[index], icon: icon)
+        }
+
+        let chosen = menu.doModal(position, autoDestroy: true, dispatchCommand: false) orelse ""
+        for scene, index in .hidden where chosen == .pickIds[index]
+        {
+            .workspace.selectScene(scene)
+            break
+        }
+    }
 
     private mtd showTabMenu(index: u64, position: Math.Point)
     {
@@ -144,11 +346,21 @@ impl SceneTabs
         }
     }
 
-    mtd showsClose(index: u64)->bool => index == .workspace.active or index == .hovered
+    // Reports whether the tab at `index` in `items` shows its cross: the active one always, any
+    // other under the pointer.
+    mtd showsClose(index: u64)->bool
+    {
+        if index >= .items.count or .items[index].scene == Swag.U64.Max
+        {
+            return false
+        }
+
+        return .items[index].scene == .workspace.active or index == .hovered
+    }
 
     mtd hit(position: Math.Point)->u64
     {
-        for item, index in .items where item.contains(position)
+        for item, index in .items where item.rect.contains(position)
         {
             return index
         }
@@ -162,29 +374,55 @@ impl IWnd for SceneTabs
     mtd impl onPaint(evt: *PaintEvent)
     {
         let painter = evt.paintContext.painter
-        let font    = .theme().createDefaultFont(12)
+        let font    = .font()
         let colors  = .themeColors()
-        let radius  = .themeMetrics().corner_Control
-        let room    = .clientRect()
+        let corner  = .themeMetrics().corner_Chip
+        let scale   = .deviceScale()
+        painter.setAntialiased(true)
         for item, index in .items
         {
-            let active  = index == .workspace.active
+            let rect    = item.rect
+            let more    = item.scene == Swag.U64.Max
+            let active  = not more and item.scene == .workspace.active
             let hovered = index == .hovered
             if active or hovered
             {
-                painter.fillRoundRect(item, radius, radius, active ? colors.tabItem_ButtonSelected : colors.tabItem_ButtonHot)
+                painter.fillRoundRect(rect, corner, corner, colors.raised)
             }
 
-            let name  = .workspace.sceneName(unwrap .workspace.scenes[index])
-            let text  = Painter.elideString(name, font, item.width - ItemChromeWidth, .deviceScale())
-            let edge  = Math.min(item.right(), room.width - item.x)
-            let color = active ? colors.tabItem_SelectedText : hovered ? colors.tabItem_HotText : colors.tabItem_Text
-            painter.drawString(item.x + HorizontalInset, font.opticalLineTop(item.vertCenter()), text, font, color.withAlphaF32(Math.clamp(edge / ItemChromeWidth, 0, 1)))
+            let ink   = active or hovered ? colors.text : colors.faintText
+            var x     = rect.x + Leading
+            var right = more ? rect.right() - Leading : .closeRect(rect).x - CloseGap
             if .showsClose(index)
             {
-                let close = .closeRect(item)
-                .theme().icon(.WndClose, CloseSize).paint(painter, close.x, close.y, colors.softText)
+                let close = .closeRect(rect)
+                if hovered and .closeHot
+                {
+                    painter.fillRoundRect(close, corner, corner, colors.pressed)
+                }
+
+                let icon = .theme().icon(.WndClose, .themeMetrics().chevron_Size)
+                icon.paint(painter, Math.round(close.horzCenter() - icon.sizeX * 0.5), Math.round(close.vertCenter() - icon.sizeY * 0.5), colors.softText)
             }
+
+            if more
+            {
+                let chevron = .theme().icon(.ChevronDown, GlyphSize)
+                right -= GlyphSize
+                chevron.paint(painter, Math.round(right + GlyphGap), Math.round(rect.vertCenter() - chevron.sizeY * 0.5), ink)
+                painter.drawString(x, font.opticalLineTop(rect.vertCenter()), Painter.elideString(.moreText, font, right - x, scale), font, ink)
+                continue
+            }
+
+            if .hasGlyph(item.scene)
+            {
+                let glyph = .theme().icon(.Grid, GlyphSize)
+                glyph.paint(painter, Math.round(x), Math.round(rect.vertCenter() - glyph.sizeY * 0.5), ink)
+                x += GlyphSize + GlyphGap
+            }
+
+            let text = Painter.elideString(.label(item.scene), font, Math.max(right - x, 0), scale)
+            painter.drawString(x, font.opticalLineTop(rect.vertCenter()), text, font, ink)
         }
     }
 
@@ -203,25 +441,47 @@ impl IWnd for SceneTabs
             evt.accepted = index < .items.count
 
         case .Move, .Enter, .Leave:
-            .hovered = evt.kind == .Leave ? Swag.U64.Max : index
-            .invalidate()
+            let hovered  = evt.kind == .Leave ? Swag.U64.Max : index
+            let closeHot = hovered < .items.count and
+                           .showsClose(hovered) and
+                           .closeRect(.items[hovered].rect).contains(point)
+            if hovered != .hovered or closeHot != .closeHot
+            {
+                .hovered  = hovered
+                .closeHot = closeHot
+                .invalidate()
+            }
 
         case .Pressed where index < .items.count:
-            let item  = .items[index]
-            var close = .closeRect(item)
-            close.inflate(.themeMetrics().wnd_CaptionButtonMargin)
+            let item = .items[index]
+            if item.scene == Swag.U64.Max
+            {
+                return
+            }
+
+            let close = .closeRect(item.rect)
             if evt.button == .Middle or evt.button == .Left and .showsClose(index) and close.contains(point)
             {
-                .workspace.closeScene(index)
+                .workspace.closeScene(item.scene)
+            }
+            else if evt.button == .Left and item.scene == .workspace.active
+            {
+                // The active tab stands for its whole scene, as the strip around it does.
+                .workspace.releaseCellFocus()
             }
             else if evt.button == .Left
             {
-                .workspace.selectScene(index)
+                .workspace.selectScene(item.scene)
             }
             else if evt.button == .Right
             {
-                .showTabMenu(index, evt.surfacePos)
+                .showTabMenu(item.scene, evt.surfacePos)
             }
+
+        // The chip lists the rest once the press is over, so the release does not close it.
+        case .Released where evt.button == .Left and index < .items.count and .items[index].scene == Swag.U64.Max:
+            let rect = .items[index].rect
+            .showHiddenMenu(.localToSurface(Math.Point{rect.x, rect.bottom()}))
 
         default:
             evt.accepted = false

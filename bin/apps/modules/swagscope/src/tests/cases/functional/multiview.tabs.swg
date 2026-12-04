@@ -122,7 +122,7 @@ using Core, Gui, Pixel
     Swag.require(workspace.scene()!.manual and Path.fileName(workspace.activeDocument().currentFile) == "viewer.md")
 
     let tabs  = workspace.tabs
-    var point = tabs.localToSurface(tabs.items[0].center())
+    var point = tabs.localToSurface(tabs.items[0].rect.center())
     host.surface.surfaceToScreen(&point)
     host.clickPopupMenuItemWhenShown(TabCommands.CloseOthers)
     host.click(point, .Right)
@@ -150,13 +150,13 @@ using Core, Gui, Pixel
 
     let tabs  = workspace.tabs
     let name  = workspace.sceneName(scene)
-    let font  = tabs.theme().createDefaultFont(12)
-    let item  = tabs.items[0]
-    let width = item.width - SceneTabs.ItemChromeWidth
+    let font  = tabs.font()
+    let item  = tabs.items[0].rect
+    let width = item.width - SceneTabs.Leading - SceneTabs.CloseGap - SceneTabs.CloseSize - tabs.closeTrailing()
     Swag.require(name == "design")
     Swag.require(width == Math.ceil(Painter.measureStringSnapped(name, font, deviceScale: tabs.deviceScale())))
     Swag.require(Painter.elideString(name, font, width, tabs.deviceScale()) == name)
-    Swag.require(Math.abs(item.horzCenter() - tabs.clientRect().horzCenter()) <= 0.5)
+    Swag.require(Math.abs(tabs.localToSurface(item.center()).x - host.surfaceWnd.clientRect().horzCenter()) <= 0.5)
 
     let button = workspace.mediaTransport
     Swag.require(button.isVisible() and scene.layout == .Single)
@@ -239,7 +239,7 @@ using Core, Gui, Pixel
     }
 
     let tabs  = workspace.tabs
-    var point = tabs.localToSurface(tabs.items[0].center())
+    var point = tabs.localToSurface(tabs.items[0].rect.center())
     host.surface.surfaceToScreen(&point)
     host.click(point, .Right)
     host.app.sigFrame.clear()
@@ -248,7 +248,7 @@ using Core, Gui, Pixel
 
     workspace.selectScene(0)
     openViews(&host, workspace)
-    point = tabs.localToSurface(tabs.items[1].center())
+    point = tabs.localToSurface(tabs.items[1].rect.center())
     host.surface.surfaceToScreen(&point)
     host.clickPopupMenuItemWhenShown(ViewerCommands.CopyLocation)
     host.click(point, .Right)
@@ -329,4 +329,68 @@ using Core, Gui, Pixel
     host.clickWnd(explorer.documentPanel)
     Swag.require(up.isVisible() and up.presentationOpacity == 1 and not choices.isVisible())
     Swag.require(layout.presentationRect().x == start and newTab.presentationRect().x == startNewTab)
+}
+
+// The tabs share the strip with the commands and the actions and never leave it. Past what fits,
+// the inactive tabs close up, then the rest go into a last chip that lists them; a narrow window
+// keeps the active tab and its place among the others.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, width: 900)
+    defer host.shutdown()
+    let names = ["sample.cpp", "comprehensive.txt", "viewer.png", "viewer.srt", "title.png", "sample.svg",
+                 "viewer.txt", "viewer.odt", "viewer.ods", "viewer.docx", "viewer.wav", "viewer.epub"]
+    for name in names
+    {
+        workspace.openDocument(scopeTestDataPath(name), newTab: true)
+        openViews(&host, workspace)
+    }
+
+    Swag.require(workspace.scenes.count == names.count and workspace.active == names.count - 1)
+    let tabs  = workspace.tabs
+    let frame = &host.surfaceWnd
+    let room  = frame.captionContentRect()
+    let rect  = tabs.surfaceRect()
+    Swag.require(tabs.isLocallyVisible() and frame.titleHidden)
+    Swag.require(rect.x >= room.x and rect.right() <= room.right() + 0.5 and rect.bottom() <= frame.stripInset())
+    Swag.require(tabs.hidden.count > 0 and tabs.itemOf(workspace.active) < tabs.items.count)
+    Swag.require(tabs.items.back().scene == Swag.U64.Max)
+    Swag.require(tabs.moreText == Format.toString("+%", tabs.hidden.count))
+    Swag.require(tabs.items.count + tabs.hidden.count == names.count + 1)
+    for item in tabs.items where item.scene != workspace.active and item.scene != Swag.U64.Max
+    {
+        let label = tabs.label(item.scene)
+        let fits  = Painter.elideString(label, tabs.font(), item.rect.width - SceneTabs.Leading - SceneTabs.CloseGap - SceneTabs.CloseSize - tabs.closeTrailing(), tabs.deviceScale()) == label
+        Swag.require(item.rect.width >= SceneTabs.MinWidth - 0.5 or fits)
+    }
+
+    // The chip lists the scenes left out and opens the one chosen.
+    let target = tabs.hidden[0]
+    var point  = tabs.localToSurface(tabs.items.back().rect.center())
+    host.surface.surfaceToScreen(&point)
+    Swag.require(target == 0)
+    host.clickPopupMenuItemWhenShown("scope.scene.tabs.pick.0")
+    host.click(point)
+    Swag.require(host.autoHandled and workspace.active == target)
+    Swag.require(tabs.itemOf(target) < tabs.items.count)
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, width: 520)
+    defer host.shutdown()
+    for name in ["comprehensive.txt", "viewer.srt", "sample.cpp", "viewer.txt", "sample.svg"]
+    {
+        workspace.openDocument(scopeTestDataPath(name), newTab: true)
+        openViews(&host, workspace)
+    }
+
+    // Only the active tab and its place among the others are left in a narrow window.
+    workspace.selectScene(2)
+    openViews(&host, workspace)
+    let tabs = workspace.tabs
+    Swag.require(tabs.isLocallyVisible() and tabs.items.count == 2 and tabs.items[0].scene == 2)
+    Swag.require(tabs.moreText == "3 / 5")
 }

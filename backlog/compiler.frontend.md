@@ -108,3 +108,108 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
 - Related: compiler.frontend.006, compiler.query.001, compiler.query.003.
+
+### compiler.frontend.008 — Read every node reference through the syntax tree that owns it
+
+- Evidence: a node reference is an offset local to one Ast, and `Ast::node` does not check
+  ownership, so a reference read through another file's tree silently names an unrelated node
+  (commit 99598d64 fixed one such read for explicit generic arguments).
+  Three paths remain, found by reading; none is observable with today's compilers (release
+  and DevMode pass every reproducer below):
+  - A generic type parameter deduced only from a float default (`func(T) f(x: T = 1.5)`,
+    called as `f()` from another file) records the default's clone as `diagRef`: the clone is
+    made in the declaration's tree (`deduceGenericFunctionArgs`,
+    [SemaGeneric.Deduce.cpp](../src/Compiler/Sema/Generic/SemaGeneric.Deduce.cpp), defaults
+    loop). Since 99598d64, `materializeGenericArgs` hands `finalizeResolvedGenericType` the
+    caller's Sema, which reads that `diagRef` in the caller's tree and may `setConstant` an
+    unrelated caller node. Before 99598d64 the default case was right and the deduced-argument
+    case was wrong: a `GenericResolvedArg` does not record which tree its `diagRef` belongs to.
+  - `Sema::tryCreateDeclSema` ([Sema.cpp](../src/Compiler/Sema/Core/Sema.cpp)) picks the tree
+    from the symbol's source view, which every generic, `where` and deduction path reaches
+    through `tryCreateSemaForGenericDecl`, `tryCreateSemaForSymbolDecl` and
+    `SemaDeclHelpers::tryCreateForSymbol`. `resolveFunctionDecl`
+    ([SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) documents why that is wrong
+    for a declaration cloned by an expansion: the clone keeps its source location but lives in
+    the tree it was expanded into. A generic declared inside a macro or mixin body would read
+    its declaration at a foreign offset; compiler.frontend.009 currently hides this path.
+  - `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
+    guesses the owner by bounds and prefers the clone source. In two large trees most
+    references are in bounds in both, so a caller-tree reference cloned with a foreign
+    `sourceAst` would clone a source node. Every caller in `SemaClone.cpp` and `SemaInline.cpp`
+    is safe only while it passes source-tree references; the one caller-tree reference
+    (`binding->exprRef` under `resolveBindingExprWithParentBindings`) is dead code today.
+    `cloneIdentifier` already finds its node by pointer (`tryFindNodeRef`), which is exact.
+- Next: store the owning `Ast*` beside `GenericResolvedArg::diagRef` and read it through that
+  tree, with a regression pair in `errors/sema` or `sema` like
+  `sema_err_generic_cross_file_args_*` (a float default deducing `T`). Then make
+  `tryCreateDeclSema` choose the tree that holds the declaration pointer, as
+  `resolveFunctionDecl` does, and have `resolveValidNodeAst` callers pass the owning tree
+  instead of guessing it from bounds.
+- Done when: generic instantiation, deduction and cloning read each reference through the
+  tree that owns it, no tree is chosen from a source view or from bounds, and the
+  cross-file default fixture passes.
+- Related: compiler.frontend.004, compiler.frontend.009.
+
+### compiler.frontend.009 — A generic function declared in a macro or mixin body hangs the compiler
+
+- Evidence: this file, compiled alone with `swc test -d`, prints nothing and never finishes
+  (release and DevMode, killed after 20-40 s, also with `-j 1`). The same body with
+  `#[Swag.Mixin]` hangs; a non-generic local function and an `#[Swag.Inline]` callee pass.
+
+  ```swag
+  #[Swag.Macro]
+  func macTwice(v: s32)->s32
+  {
+      func(T) twice(x: T)->T => x + x
+      return twice(v)
+  }
+
+  #test
+  {
+      Swag.require(macTwice(21) == 42)
+  }
+  ```
+
+- Next: run the DevMode compiler under a debugger on that file and read which wait the
+  instantiation of `twice` blocks on; the semantic wait checker reports nothing.
+- Done when: the case compiles or reports a diagnostic, with a `sema` fixture for both the
+  macro and the mixin form.
+- Related: compiler.frontend.008.
+
+### compiler.frontend.010 — A paused macro local function restarts its whole expansion forever
+
+- Follows: compiler.frontend.009 (generic local function in a `#[Swag.Macro]` body hangs).
+- Evidence: the reproducer spins one core with no output while RSS grows about 10 MB/s. Three
+  `gdb` samples of the DevMode compiler all sit under one `Sema::exec` →
+  `semaCallExprCommon` → `SemaInline::tryInlineCall`: the clone, `createInlineResultVariable`,
+  and `predeclareInlineLocalFunctions` → `Sema::prepareFunctionSignature`. Breakpoints show
+  `prepareFunctionSignature` returning `Pause` from
+  [SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp) line 2342 after
+  `Sema::waitIdentifier` on the parameter type `T` (`Match::match` from
+  `AstIdentifier::semaPostNode`).
+- Cause 1, generics dropped: `tryInlineCall` clones the macro body with
+  `CloneContext{bindings, {}, false, declAst, false, true}` (line 3214), so
+  `preserveFunctionGenerics` is false and `AstFunctionDecl::semaClone`
+  ([SemaClone.cpp](../src/Compiler/Sema/Helpers/SemaClone.cpp) lines 1746-1754) clears
+  `spanGenericParamsRef`. The cloned `twice` is an ordinary function whose `x: T` names an
+  undeclared `T`. Generic instantiation passes `true` instead
+  ([SemaGeneric.Instance.cpp](../src/Compiler/Sema/Generic/SemaGeneric.Instance.cpp) line 444).
+- Cause 2, livelock instead of a diagnostic: `predeclareInlineLocalFunctions` runs at line 3383,
+  after the body clone, the `__inline_result` local, the payload and the pushed scopes. A pause
+  there resumes the call node, and `tryInlineCall` starts again with a fresh clone and fresh
+  symbols. Those symbols set the compiler's changed flag, so `Sema::waitDone`
+  ([Sema.cpp](../src/Compiler/Sema/Core/Sema.cpp) line 2198) takes `consumeChanged()`, resets
+  the loop guard and wakes every sleeper. The wait checker is never reached. A non-generic
+  local `func twice(x: Undeclared)->s32 => 0` in a macro hangs the same way, while the same
+  declaration in an ordinary function reports `sema_err_unknown_symbol` at once. A generic
+  local that is declared but never called in an expanded macro also hangs.
+- Next: preserve function generics for local function declarations in the inline clone (pass
+  `true` or set `cloneContext.preserveFunctionGenerics` for macro and mixin bodies), so
+  `AstFunctionDecl::semaPreNode` skips the generic root. Make the expansion restart-safe: on a
+  pause, either retry `predeclareInlineLocalFunctions` on the existing substitute instead of
+  re-cloning, or predeclare before any symbol is created. Then an unresolved signature name
+  reaches the wait checker and reports once.
+- Done when: the compiler.frontend.009 reproducer passes for `#[Swag.Macro]` and
+  `#[Swag.Mixin]`, and a macro local function with an unknown parameter type reports
+  `sema_err_unknown_symbol` without hanging, under both compiler executables.
+- Related: compiler.frontend.009, compiler.frontend.007.

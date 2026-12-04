@@ -156,11 +156,7 @@ private func encodeTypedDirect(data: const *void, type: const *Swag.TypeInfoStru
     try encoder.start(&buffer, cast(typeinfo, type))
     try encoder.writeValue(cast(const [*] void, data), type)
     try encoder.end()
-    buffer.makeLinear()
-
-    var result: Array!{u8}
-    result.add(unwrap buffer.toSlice())
-    return result
+    return buffer.moveToArray()
 }
 
 private func decodeTypedDirect(bytes: const [..] u8, destination: *void, type: const *Swag.TypeInfoStruct) fail

@@ -14,23 +14,23 @@ its root type ID, schema version, stable field IDs, length framing, and CRC-32C 
 
 ### Current Release measurements
 
-Measurements below are the median of three independent process medians. Each process used seven
+Measurements below are the median of five independent process medians. Each process used seven
 rounds of 80 operations, was pinned to CPU 2, and ran on the same host snapshot. Ranges show the
-minimum and maximum of those three process medians. TagBin rows use the same compiled Swag runner
+minimum and maximum of those five process medians. TagBin rows use the same compiled Swag runner
 and corpus; native rows use generated C++ code, `-O3 -DNDEBUG -march=native`,
 Protobuf 36.2, and FlatBuffers 25.12.19.
 
 | Format and decode path | Bytes | Encode median (range) | Decode median (range) |
 | --- | ---: | ---: | ---: |
-| TagBin v1 typed | 115,666 | 347 µs (340–353) | 1,108 µs (1,094–1,134) |
-| TagBin2 typed API, end to end | 76,759 | 382 µs (382–402) | 1,000 µs (950–1,086) |
-| TagBin2 direct Encoder/Decoder | 76,759 | 380 µs (375–392) | 965 µs (954–1,015) |
-| TagBin2 generic `Value` tree, built outside timing | 76,759 | 1,426 µs (1,404–1,438) | 4,900 µs (4,745–5,137) |
-| Swag JSON typed | 186,158 | 695 µs (689–746) | 2,746 µs (2,720–2,775) |
-| Protobuf generated message, parse only | 60,554 | 44.605 µs (42.127–44.995) | 128.988 µs (126.072–130.874) |
-| Protobuf parse + full field traversal/hash | 60,554 | 47.667 µs (47.345–64.831) | 382.879 µs (289.656–417.664) |
-| FlatBuffers direct table traversal/hash | 102,072 | 32.023 µs (31.160–32.399) | 156.757 µs (155.020–159.910) |
-| FlatBuffers generated `UnPack` + traversal/hash | 102,072 | 31.089 µs (31.033–31.872) | 227.885 µs (224.156–228.255) |
+| TagBin v1 typed | 115,666 | 364 µs (339–383) | 1,135 µs (1,082–1,233) |
+| TagBin2 typed API, end to end | 76,759 | 379 µs (370–401) | 971 µs (956–997) |
+| TagBin2 direct Encoder/Decoder | 76,759 | 384 µs (370–419) | 977 µs (958–1,044) |
+| TagBin2 generic `Value` tree, built outside timing | 76,759 | 1,553 µs (1,407–1,579) | 5,284 µs (4,883–7,024) |
+| Swag JSON typed | 186,158 | 752 µs (712–1,264) | 2,665 µs (2,586–3,075) |
+| Protobuf generated message, parse only | 60,554 | 44.605 µs (42.127–58.325) | 130.874 µs (126.072–190.501) |
+| Protobuf parse + full field traversal/hash | 60,554 | 47.345 µs (44.600–64.831) | 311.051 µs (289.656–417.664) |
+| FlatBuffers direct table traversal/hash | 102,072 | 32.399 µs (31.160–33.068) | 158.438 µs (155.020–161.070) |
+| FlatBuffers generated `UnPack` + traversal/hash | 102,072 | 31.872 µs (31.033–32.670) | 228.255 µs (224.156–245.087) |
 
 The direct FlatBuffers reader operates on its zero-copy table view; the `UnPack` row materializes
 owned objects. Protobuf parse-only materializes a generated message without walking every field;
@@ -39,11 +39,11 @@ consumer. TagBin2 validates CRC-32C on decode and includes it on encode; the ext
 not add an equivalent document checksum in this harness.
 
 The Swag figures were recaptured on the latest synchronized compiler and include the direct
-`s32` packed-array path improvements, writer-plan reuse, and bounded-slice varint decode. On this
-corpus the typed median moved from 449/1,231 µs to 382/1,000 µs for encode/decode (about 15%/19%
-faster). TagBin2 typed encoding is still about 12.3 times slower than FlatBuffers `UnPack`
-encoding and typed decoding is about 4.4 times slower than `UnPack` plus traversal. Against
-Protobuf parse + full traversal, TagBin2 is about 8.0 times slower to encode and 2.6 times slower
+`s32` packed-array path improvements, writer plan reuse, bounded slice varint decode, owned buffer
+transfer, and linear append of sorted generic record fields. TagBin2 typed encoding is still about
+12.3 times slower than FlatBuffers `UnPack`
+encoding and typed decoding is about 4.3 times slower than `UnPack` plus traversal. Against
+Protobuf parse + full traversal, TagBin2 is about 8.0 times slower to encode and 3.1 times slower
 to decode. TagBin2 uses 24.8% fewer bytes than FlatBuffers here, but 26.8% more than Protobuf.
 These are measurements of this corpus and implementation, not a claim that TagBin2 is faster than
 those libraries.
@@ -61,7 +61,7 @@ taskset -c 2 "$bench/out/tagbin" \
   "$PWD/tools/serialization-benchmark/corpus.tagbin2.bin"
 ```
 
-Run the executable three times and record the median from each process for the table above. The
+Run the executable five times and record the median from each process for the table above. The
 runner validates round trips and byte parity before timing; the generic `Value` corpus is built
 outside its encode/decode timing loops.
 
@@ -74,9 +74,9 @@ Python reference implementation.
 
 | Format and decode path | Bytes | Encode median (range) | Decode median (range) |
 | --- | ---: | ---: | ---: |
-| TagBin2 generic `Value` tree | 154,226 | 3,485 µs (3,466–3,589) | 18,312 µs (17,477–19,097) |
-| Protobuf typed rows + `Struct`, exact envelope, parse only | 148,516 | 209.802 µs (209.464–231.761) | 774.988 µs (768.079–791.779) |
-| FlexBuffers generic tree traversal | 188,622 | 1,514.59 µs (1,492.77–1,557.15) | 147.747 µs (143.607–153.887) |
+| TagBin2 generic `Value` tree | 154,226 | 3,550 µs (3,354–4,058) | 20,152 µs (18,266–22,746) |
+| Protobuf typed rows + `Struct`, exact envelope, parse only | 148,516 | 216.813 µs (209.464–231.761) | 788.579 µs (768.079–791.779) |
+| FlexBuffers generic tree traversal | 188,622 | 1,554.25 µs (1,492.77–1,723.61) | 153.887 µs (143.607–177.458) |
 
 The rich Protobuf model includes the root `format`, `version`, and `rows` envelope, maps opaque
 bytes to native bytes, and retains `unknown` as `google.protobuf.Struct`. Its timed decode parses
@@ -96,6 +96,8 @@ FlatBuffers 25.12.19 source archives, then builds the required libraries and cod
 
 ```sh
 tools/serialization-benchmark/native/build_deps.sh
+taskset -c 2 tools/serialization-benchmark/native/run_native.sh 7 80
+taskset -c 2 tools/serialization-benchmark/native/run_native.sh 7 80
 taskset -c 2 tools/serialization-benchmark/native/run_native.sh 7 80
 taskset -c 2 tools/serialization-benchmark/native/run_native.sh 7 80
 taskset -c 2 tools/serialization-benchmark/native/run_native.sh 7 80

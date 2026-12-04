@@ -777,19 +777,23 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.143 — Optimize the rest of a function that dispatches through a table
 
-- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table. Loop
-  unrolling, if-conversion (`prepareDiamondScan`) and the short-circuit boolean rewrite in
-  `BranchSimplify` return as soon as they meet a `jump_reg` or a label address, so every other
-  loop and branch of such a function, a lexer or a decoder, keeps its unoptimized form. The
-  control-flow graph and loop load forwarding already treat the table as data behind its jump.
-- Next: count the jump's target labels (and the table label) as label references in those
-  scans instead of giving up, and refuse only the transforms whose region contains the jump or
-  the table; cloning a body that holds a table needs fresh table labels.
+- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table. The
+  control-flow graph, loop load forwarding, loop unrolling, if-conversion (`prepareDiamondScan`)
+  and the short-circuit result coalescing already treat the table as data behind its jump: they
+  count every label the table names, and the table's own label, as a reference. The other
+  rewrites built on `ensureBranchScan` (absolute range tests, equality chains to bit tests,
+  `or` chains to branchless code, three-way sign diamonds, switches to packed tables, float
+  selects to min/max, cheap else-arm speculation) still get no scan once the function holds a
+  `jump_reg` or a label address, so those shapes stay branched in a lexer or a decoder.
+- Next: count the table's labels in `ensureBranchScan` and `buildProgramLayout` instead of
+  setting `indirectJump`, then audit each of those rewrites for a region that could take in
+  the dispatch or its table; give each a C++ test with a table that names a label inside its
+  shape (kept) and one that does not (rewritten).
 - Smaller tables do not pay yet: lowering the table threshold to five cases turned bench2
   `interp` (random opcodes 0 to 8) from 2.51 into 2.80 s, as slow as gcc's and clang's tables,
   and left murmur flat (7.4 to 7.6 ms either way), so the compare chain stays below 32 cases.
-- Done when: a function with a table dispatch unrolls and if-converts its other loops and
-  branches as it would without the table, with C++ tests on such a function.
+- Done when: every `BranchSimplify` rewrite applies to the other branches of a function with
+  a table dispatch as it would without the table, with C++ tests on such a function.
 - Related: compiler.optimization.140.
 
 ### compiler.optimization.144 — Find what bounds the fully unrolled n-body step
@@ -821,4 +825,183 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   now pays on each iteration.
 - Done when: `nbody` improves measurably with bench, bench2 and bench3 controls flat, or the
   counters show the step at a bound no rewrite under the release math flags can lower.
+
+### compiler.optimization.145 — Decide whether a math flag may reassociate float reductions
+
+- Evidence: bench2 `dot` (`sum += a[i] * b[i]` in f32 over 1M elements, 200 passes) runs at
+  the latency of its single `addss` chain in every compiler: one dependent `addss` costs
+  0.54 ns on the campaign machine, 200M of them 108 ms. Swag emits gcc's loop (6 instructions
+  per element, 1.2G instructions under cachegrind; clang unrolls by four with folded loads,
+  0.75G), and interleaved runs give swag 114.0, clang 111.8, gcc 108.6 ms: instruction count
+  does not matter, and no contraction to FMA happens, which would lengthen the chain to 4
+  cycles. Only independent accumulators or vector lanes would beat the floor, and they change
+  rounding. Release sets `fma`, `noNaN`, `noInf` and `noSignedZero`; none permits
+  reassociation, and `math.unsafe` is reserved and read by no pass.
+- Next: decide whether `math.unsafe` (or a new `reassociate` flag) grants reassociation, and
+  stays off in release by default. With it, compiler.optimization.138's reduction
+  vectorization can split a float sum across lanes and accumulators.
+- Done when: the decision is recorded in the build configuration documentation, and, if
+  granted, an opted-in `dot` vectorizes its reduction with C++ tests on the split and the
+  epilogue.
 - Related: compiler.optimization.138.
+
+### compiler.optimization.146 — Test a forwarded error inline instead of through the context getter
+
+- Evidence: a fallible wrapper such as `func parse(s) fail => try .parse(s, format)` tests the
+  error after the call through an out-of-line runtime function. It reads the context key, then
+  calls a getter that spills `xmm6` to `xmm15` around `pthread_getspecific`: 64 instructions per
+  call on Linux, almost a tenth of the `Atod.parse` benchmark before std.core.058 moved the
+  short reader ahead of its `try`.
+- Next: keep the context pointer or the error flag where a `try` can test it with one load, or
+  call the getter through the System V convention so that it saves no vector registers.
+- Done when: a `try` that forwards a successful call executes no call in its error test.
+- Related: compiler.optimization.134.
+
+### compiler.optimization.147 — Keep loop alignment padding off the fall-through path
+
+- Evidence: the loops of `Atod.shortNumber` are aligned with two or three multi-byte `nop`s
+  placed where the code before the loop falls into it, so each entry executes them: 11 of the
+  277 instructions per token on exponent-form tokens.
+- Next: when the block before an aligned loop header falls through, either skip the alignment
+  for a loop that runs few iterations or jump over the padding.
+- Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops,
+  without a slowdown on the bench loops that alignment helps.
+- Related: compiler.optimization.140.
+
+### compiler.optimization.148 — Copy a short runtime-sized block without a byte loop
+
+- Evidence: `Swag.memcpy` with a runtime size (`Memory.copy`) lowers to a call to a helper that
+  walks 64-, 16- and 8-byte loops and then copies the remainder one byte per iteration. An
+  18-byte copy costs about 55 instructions, 30 of them in the byte loop. Formatting 1M doubles
+  with `Dtoa.appendInvariant(..., 'g', -1)`, the one `ConcatBuffer.addBytes` copy per value
+  still costs 60 M instructions out of 950 M; glibc copies 16 to 32 bytes with two overlapping
+  16-byte moves and 8 to 16 with two overlapping 8-byte moves.
+- Next: finish the tail with overlapping moves from the end (a last 8-, 4-, 2-byte move ending at
+  `size`) instead of the byte loop, and dispatch sizes below 32 straight to two overlapping moves.
+- Done when: an 18-byte `Memory.copy` executes under 15 instructions, with the copy tests
+  unchanged and bench, bench2 and bench3 flat.
+
+### compiler.optimization.149 — Keep float values out of integer registers in the vec3 loop
+
+- Evidence: the bench3 `vec3` inner loop (`benchVec3`, 3 cross products, scale, add and dot on
+  `Vec3 {x, y, z: f64}`) runs 12 `vmovq` between general and vector registers per iteration in
+  about 50 instructions; gcc -O2 and clang -O2 run none (gcc keeps every value in XMM and copies
+  with `movapd`). Min of 7 runs: Swag 92 ms, gcc 86.7, clang 86.5. `--print-micro
+  "benchVec3:post-<pass>"` shows two independent sources, 6 moves each.
+- Evidence (A, web-rename): `preserveRepeatedLoads` in
+  [Pass.WebRename.cpp](../src/Backend/Micro/Passes/Pass.WebRename.cpp) renames a repeated
+  scalar double load whose floating destination is destructive (`%f70 = [%62]; %f70 *= ...`)
+  into an integer load plus a copy (`%269 = [%62]; %f70 = %269`), so value numbering shares it.
+  `pts[i].z` and `pts[i].x` are each read three times by `cross` and `dot`, so each becomes one
+  GPR load and three `vmovq gpr, xmm` (`pts[i].x` also pays `vmovsd (%r11), %xmm11;
+  vmovq %xmm11, %r11`, because one use folded the load back into XMM). The destructive form
+  it guards against disappears anyway: instcombine turns `%f = %g; %f *= %h` into the
+  three-operand `%f = %g * %h` when `%g` is a float register, as it does for the scale factor.
+  The rename was added for nbody memory-operand counts (e1f9148fe4).
+- Evidence (B, typeless struct copy then mem-to-reg): `emitMemCopyChunk` in
+  [CodeGenMemoryHelpers.cpp](../src/Compiler/CodeGen/Core/CodeGenMemoryHelpers.cpp) copies a
+  24-byte `Vec3` as one 16-byte XMM chunk and one 8-byte chunk through an integer temporary.
+  The `z` lane of `c`, of `scale(c, 0.001)` and of the `acc = add(...)` result each crosses
+  such a copy: source slot written from `%f139`, read as `%151 = [slot]`, stored to the
+  destination slot, read back as float. Mem-to-reg (the class-disagreement rule near "Determine
+  the slot's register class" in [Pass.MemToReg.cpp](../src/Backend/Micro/Passes/Pass.MemToReg.cpp))
+  promotes each slot with one cross-class move, which leaves `%274 = %f139; %f366 = %274`.
+  Copy elimination forwards only same-class copies (`isForwardableVirtualCopy` in
+  [Pass.CopyElimination.cpp](../src/Backend/Micro/Passes/Pass.CopyElimination.cpp)), so three
+  `vmovq %xmm, %rsi; vmovq %rsi, %xmm` round trips reach the binary. The `acc.z` one sits on
+  that accumulator's loop-carried chain.
+- Next: (B) in copy elimination, rewrite a 64-bit copy `%g = %i` of an integer register that is
+  itself a 64-bit copy `%i = %f` of a float register into `%g = %f`, when every reader of `%g`
+  is a scalar 64-bit float use; drop `%i` when it has no other reader. Unit-test the pair in
+  `src/Unittest/Micro`, with a negative case for a 32-bit link and for an integer reader of `%i`.
+  (A) Then have `preserveRepeatedLoads` name the shared load with a float register when the
+  function's float pressure allows it, or skip it when every destructive reader can take the
+  three-operand form, and check nbody (compiler.optimization.144) does not regress.
+- Done when: `--print-micro benchVec3` shows no integer register holding a `Vec3` lane, the
+  loop has no `vmovq` in `objdump -d`, and bench3 `vec3` with nbody, bench2 and the other
+  bench3 cases flat or better.
+- Related: compiler.optimization.107, compiler.optimization.144.
+
+### compiler.optimization.150 — Carry struct lanes of the next element in `LoopLoadForward`
+
+- Evidence: bench3 `benchVec3` reads `pts[i]` and `pts[i + 1]` (24-byte `Vec3` of `f64`) in a
+  store-free single-block loop. gcc carries the three lanes of `pts[i + 1]` into the next trip;
+  Swag loads 8 values per trip (3 of `pts[i + 1]`, 2 of `pts[i]`, and `pts[i].y` three
+  times) where 3 suffice. Before `loop-load-forward` the lanes are
+  `%a = &[%24 + %20 * 0x18 + d]` then `load_reg_mem [%a]`; `pts[i].x` and `pts[i].z` are loaded
+  into integer registers and copied to float ones, while `pts[i + 1]` lanes load straight into
+  float registers. Reproducers over `for i in p.count - 1 { s += p[i].x * p[i + 1].x }`:
+  an 8-byte element forwards; a 24-byte one does not (scale `0x18`); a 16-byte one does not
+  (its index becomes `&[%13 + %13 + 0x2]` with scale 8); `p[i + 1].x * p[i].x` on an 8-byte
+  element does not (load order); in `p[i].x * p[i + 1].x + p[i].x` the second `p[i].x` load is
+  neither forwarded nor shared with the first.
+- Failing preconditions, in `src/Backend/Micro/Passes/Pass.LoopLoadForward.cpp`:
+  `describeAccess` accepts only scales 1, 2, 4 and 8 (line 187), so every `Vec3` lane is
+  rejected first. Behind it, `findForwards` needs the producer later in the body than the
+  consumer (line 296), which `pts[i].x` and `pts[i].z` fail because `cross` reads
+  `pts[i + 1].x` and `.z` first; needs both values in one register class (line 299), which
+  the integer loads of `pts[i].x` and `.z` fail; and needs the index defined by an immediate
+  step (lines 270-278), which the doubled index of a 16-byte element fails. Only `pts[i].y`
+  would forward once the scale is accepted.
+- Next: accept any constant scale for the `LoadAddrAmcRegMem` plus `LoadRegMem` form, with
+  `stride = step * scale`, and emit the preheader load as an address and a plain load when the
+  scale is not encodable, since legalize only splits the scale of an address instruction.
+  Accept a producer before the consumer by placing the consumer's copy from the carried
+  register before the producer's copy, when the consumer's destination has one definition and
+  no use in the body before the load. Bridge integer and float values of one width with a
+  cross-class copy. Then find why value numbering leaves the repeated `pts[i].y` loads of a
+  store-free body unshared.
+- Done when: `benchVec3` loads each lane of `pts[i + 1]` once per trip and nothing of
+  `pts[i]`, with C++ tests for a 24-byte stride, a producer before its consumer, and a
+  cross-class pair, and bench, bench2 and bench3 flat elsewhere.
+
+### compiler.optimization.151 — Share a repeated load whose first register a two-address compute overwrote
+
+- Evidence: `bench3` `benchVec3` (converged pre-RA IR, `post-value-numbering`) reads `pts[i].y`
+  three times per iteration in one straight line with no store between:
+  `%f55 = [%47]; %f55 *= %f56`, later `%f136 = [%47]; %f136 *= %f89`, later
+  `%f318 = [%47]; %f317 *= %f318`; the final code still has three `[rdi]` reads. The keys match
+  (same address value, same epoch), but each earlier destination is overwritten in place by the
+  two-address `fmul`, so value numbering only records an alias. The minimal case
+  `s += p[i].x * p[i + 1].x + p[i].x` (8-byte element) shows the same shape before
+  `loop-load-forward`: `%f32 = [%17 + %13 * 0x8]; ...; %f32 *= %f33; ...;
+  %f42 = [%17 + %13 * 0x8]`. `.x` and `.z` of `benchVec3` are shared only because
+  `web-rename`'s `preserveRepeatedLoads` turned them into integer loads plus cross-class copies.
+- Cause: `Pass.ValueNumbering.cpp:1037` gives up on a matching candidate whose register no
+  longer holds the value unless the compute is a high multiply into an integer register
+  (`isPreservableCompute`); loads are never preserved. `preserveRepeatedLoads`
+  (`Pass.WebRename.cpp:77`) is the only other route and misses both cases: it accepts only
+  `LoadRegMem` (not the `LoadAmcRegMem` of `p[i].x`), and it closes its window at any integer
+  definition (`Pass.WebRename.cpp:143`), so the `lea` of `.z` and its own integer loads between
+  the `.y` reads end the window.
+- Next: in value numbering, also preserve a same-result load whose earlier register was
+  overwritten: insert `kept = earlier` after the first load (the existing `preservations` path),
+  in an integer register for a scalar float load as entry 149 settles, then retire
+  `preserveRepeatedLoads` if nothing else depends on it.
+- Done when: `benchVec3` reads `pts[i].y` once per iteration and the `s += p[i].x * p[i + 1].x +
+  p[i].x` loop reads `p[i].x` once, with bench, bench2 and bench3 not slower.
+- Related: compiler.optimization.149.
+
+### compiler.optimization.152 — Drop the dead local area under merged vector-register saves
+
+- Evidence: bench3 `benchVec3` (Linux, `-bc release`) keeps `sub rsp, 0x2D8`: `0x270` bytes of
+  locals that mem-to-reg emptied (no `rsp` access is left in the body before `prolog-epilog`) plus
+  the saves of `xmm6` to `xmm11`, which the body really uses for floats, stored at
+  `[rsp + 0x270]` and up. A leaf with no vector saves loses the same kind of dead frame
+  (`sub rsp, 0x20` disappears), and a leaf summing eight floats keeps `0x50` dead bytes under its
+  `xmm6`-`xmm15` saves. Each such frame wastes stack and cache lines, and on Windows a dead area
+  above 4 KiB also pays the guard-page probes. Which vector registers get saved at all is
+  compiler.codegen.026.
+- Root cause: `frame-compact` gives up when no frame-base definition survives
+  (`Pass.FrameCompact.cpp:110`), which is exactly the case where every slot was promoted.
+  `PrologEpilogSanitize::trimUnusedStackFrame` (`Pass.PrologEpilogSanitize.cpp:574`) would drop
+  the area, but it runs after `prolog-epilog`, which has already folded the save slots above the
+  body allocation (`Pass.PrologEpilog.cpp:779` and `:823`); the saves then address `rsp` and the
+  trim rejects the frame (`Pass.PrologEpilogSanitize.cpp:648`).
+- Next: in `prolog-epilog`, before merging the saves, shrink an entry allocation that no body
+  instruction addresses to what `trimUnusedStackFrame` would keep (the callees' shadow space and
+  alignment, or nothing for a leaf), sharing that helper; or let `frame-compact` treat a function
+  without a frame-base definition and without any `rsp` use as an empty local region.
+- Done when: `--print-micro "benchVec3"` shows an allocation sized only by the vector saves and
+  the alignment (about `0x68`), with the C++ micro tests and the campaign unchanged.
+- Related: compiler.codegen.026.

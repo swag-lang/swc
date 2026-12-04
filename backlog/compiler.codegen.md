@@ -163,10 +163,46 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   boundary handling remains unmeasured. Only the fused zero-store and carry-less helpers
   end with `vzeroupper`; typed 256-bit values and the vectorized float row update
   (compiler.optimization.138) return to their callers with dirty upper halves.
-- Next: check compile time and memory for the boundary analysis on an existing consumer
-  with foreign calls. Inspect whether application callers reach those calls with dirty upper
-  lanes when executing their ordinary input.
-- Done when: the unmodified caller-state question is resolved and compiler cost is assessed.
+- Swag code itself pays nothing for a dirty upper state: the x64 encoder emits every scalar
+  and packed float operation in VEX form (two-operand Micro operations included, by design).
+  The Release `bench` image contains no legacy-SSE float instruction (0 `addsd`/`movaps`/
+  `pxor`-class forms against about 7,000 VEX ones). Its 46 `vzeroupper` all follow wide
+  zero stores. A linear scan finds three functions that reach `ret` after a YMM write with no
+  `vzeroupper`, and foreign calls such as the `powf` import are not preceded by one.
+- Measured cost on this machine (Granite Rapids, family 6 model 173, glibc 2.39, `chrt -f 50`,
+  min of 5 runs, three rounds; model in C with inline assembly): a function that writes a
+  YMM register and returns without `vzeroupper`, then one non-VEX SSE instruction, costs
+  108 to 135 ns per occurrence (about 300 to 400 cycles), against 0.8 to 1.6 ns with
+  `vzeroupper` before the return. 64 legacy instructions cost the same as one, and a 2M
+  iteration legacy-SSE loop entered once in the dirty state runs at clean speed (ratio 1.00
+  over the `movaps`+`mulps` and `addsd`-chain kernels). This core therefore behaves like the
+  pre-Skylake state-transition model with a very large transition, not like the Skylake/Ice
+  Lake per-instruction blend and false dependency. The `vzeroupper` itself is within noise
+  (under 0.5 ns). A dirty return followed by glibc `sin`, `log` or `fmod` costs +120 to
+  +150 ns per call (about 15 to 30 times the 4 to 9 ns clean call), `exp` and `powf`
+  +220 to +283 ns. glibc `memcpy` and `strlen` show no penalty: their selected AVX2/EVEX
+  variants are VEX-only and end with `vzeroupper`, which also cleans the state for later code.
+  Exposed paths are foreign imports compiled for baseline x86-64 (libm, most C libraries),
+  host or C code calling a Swag callback that returned dirty, and gcc-compiled code inlining
+  SSE copies. Skylake-client to Ice Lake cores instead pay a blend uop and a false dependency
+  on every legacy-SSE write while dirty; Haswell/Broadwell pay about 70 cycles per transition;
+  AMD Zen does not penalize mixing. The penalty does not apply to Swag-to-Swag calls.
+- Recommendation: do as gcc and clang do. Emit `vzeroupper` before `ret` and before every call
+  whose callee is not known to be VEX-only Swag code (foreign imports, function pointers,
+  lambdas or interfaces that may reach C), on any path where a 256-bit or 512-bit register
+  write may still be live in the upper state. A per-function flag set when lowering any B256
+  or B512 vector operation is enough for a first version: insert it in the epilogue and in
+  foreign-call lowering of those functions only, so 128-bit-only code is unchanged. A forward
+  "upper may be dirty" dataflow over the Micro CFG can later drop it where a previous
+  `vzeroupper` already cleaned the path. Exported functions and callbacks must always clean
+  before returning, since their callers are compiled by other toolchains.
+- Next: implement the function-level epilogue and foreign-call `vzeroupper` for functions using
+  256-bit or 512-bit operations. Verify the three dirty-return functions in `bench` and the
+  matmul row update, and time a loop that alternates a 256-bit Swag function and a libm call.
+  Check compile time and memory for the boundary analysis on an existing consumer
+  with foreign calls.
+- Done when: no Swag function reaches `ret` or a non-Swag call with a dirty upper state, the
+  alternating loop matches the clean-state time, and compiler cost is assessed.
 - Related: compiler.optimization.121, platform.portability.103.
 
 ### compiler.codegen.016 — Drop overwritten defaults in returned locals
@@ -300,3 +336,64 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   emitted code, and distinguish a backend miscompile from caller-state or lifetime corruption.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
   disproves the compiler bug and this entry is removed.
+
+### compiler.codegen.026 — Read the error flag on Linux without saving xmm registers
+
+- Evidence: the Swag convention keeps xmm6 to xmm15, rsi and rdi nonvolatile on every target
+  (`setupX64RegisterFile` in `CallConv.cpp`, for Windows unwinding), while System V clobbers
+  them. A Swag-convention function on Linux that calls a C function therefore saves and restores
+  ten xmm registers and pushes rsi and rdi, whether it uses them or not. `__tlsGetPtr` does so
+  around `pthread_getspecific` (`--print-micro __tlsGetPtr`: 20 xmm moves, 3 pushes and 3 pops
+  around an 18-instruction libc call), and it runs for every `Swag.getContext()` and every
+  `try` or `catch` test (`__hasErr`) on Linux. Windows reads the context from its TEB slot inline
+  (`canReadErrorFlagInline`) and never calls. A loop of `catch fwd(i) orelse v`, where `fwd` is
+  `func fwd(x)->Parsed fail => try inner(x)`, runs 647 instructions per iteration under callgrind,
+  with 4 context lookups through `pthread_getspecific`.
+- Refused: a per-module "an error was ever raised" flag would skip the call, but each module has
+  its own data segment while the context is shared, so a test in one module would miss a failure
+  raised in another. Skipping the test after a `try` whose call is the returned value
+  (`return try g()`, both edges are the same return) is sound for lifecycle-free results with no
+  cleanup, but it does not reach `Atod.parse`: its two anonymous result structs are distinct
+  types and are copied field by field. A Release wrapper with no `defer` and no drop also has
+  `hasDeferredStatements` set, so its failure edge emits an empty `__pushErr`/`__popErr` pair
+  and a gate on that flag refuses it.
+- Next: give Linux an inline context read with no C call, an initial-exec ELF TLS slot holding
+  the context pointer (needs PT_TLS and TPOFF relocations, see platform.portability.095), or make
+  the Linux Swag convention treat xmm6 to xmm15 as volatile and measure the new spills across
+  calls in float code (bench `nbody`, bench2 `particles`) against the saves it removes.
+- Done when: a `try` test and `Swag.getContext()` on Linux save no register around a C call,
+  with bench, bench2 and bench3 flat.
+- Related: platform.portability.095.
+
+### compiler.codegen.027 — Forwarding `try` parks an error around no cleanup
+
+- Evidence: in Release, `func fwdParse(x: u64)->Parsed fail => try innerParse(x)` (a micro
+  benchmark with a plain-data `Parsed` result; std `Atod.parse(s, numberFormat)` ends the same way) has no `defer`, no
+  droppable local and no handler, yet `--print-micro "fwdParse"` shows the failure edge of its
+  `try` as `call __pushErr; call __popErr; jump` with nothing between the two calls. The pair
+  costs two runtime calls on every failure, and because the failure edge no longer matches the
+  success return it also stops the forwarded error test from being dropped.
+- Cause: `CodeGen::exec` (`src/Compiler/CodeGen/Core/CodeGen.cpp:639`) sets
+  `hasDeferredStatements_` through `containsDeferredActions`, which returns true for every
+  `ErrorManagementExpr` and `ErrorManagementStmt` (`CodeGen.cpp:2170`), whatever its keyword.
+  Only `catch`, `expect` and `assume` (`fallibleHandlerKind`,
+  `src/Compiler/CodeGen/Ast/CodeGen.Function.Post.cpp:207`) push a defer scope and register a
+  `PopErrorScope` action (`emitFallibleWrapperPreNode`, `CodeGen.Function.Post.cpp:1499` and
+  `:1512`); a propagating `try` registers nothing. `emitFallibleJump`
+  (`CodeGen.Function.Post.cpp:1318`) then keys the `__pushErr`/`__popErr` pair on the flag alone,
+  not on whether any cleanup is emitted between them. Neither the result type nor a return
+  temporary is involved: the parameter and local scans in `functionHasImplicitDrops` stay false, and
+  Release disables the value-borrow guard that also sets the flag.
+- Next: in `containsDeferredActions`, count an error-management node only when its lowering
+  payload's `fallibleWrapperTokenId` is a handled kind (`catch`, `expect`, `assume`), so a bare
+  `try` no longer sets the flag. Independently, in `emitFallibleJump`, skip the pair when
+  `emitFallibleDeferredActions` would emit nothing: no temporary drop for the target and no
+  action that emits code between the innermost scope and the target (a function with an
+  unrelated `catch` elsewhere keeps the flag). Both are sound because the pair only parks the
+  error while cleanup runs, and with no cleanup nothing can clear the flag between them. Then
+  revisit dropping the error test of a `try` call that is the returned value, which needs both
+  edges to be the same plain return.
+- Done when: `--print-micro "fwdParse"` and `Atod.parse` show no `__pushErr`/`__popErr` on the
+  `try` failure edge, while `defer`, `catch`, `expect`, droppable-local and value-borrow failure
+  tests in the compiler and `std` suites still pass on Linux and Windows.
+- Related: compiler.codegen.026.

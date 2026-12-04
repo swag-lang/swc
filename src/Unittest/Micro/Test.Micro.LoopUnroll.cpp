@@ -866,6 +866,68 @@ SWC_TEST_BEGIN(LoopUnroll_MultipleLoops_RebuildsIncomingJumpRanges)
 }
 SWC_TEST_END()
 
+// A table dispatch elsewhere in the function leaves a counted loop free to unroll. A
+// table that names the header, or a dispatch inside the loop, keeps the loop.
+//   0 - dispatch before the loop, to the loop's preheader: unrolled.
+//   1 - dispatch after the loop, to a label behind it: unrolled.
+//   2 - dispatch after the loop, also naming the header: kept.
+//   3 - dispatch inside the body, to the latch: kept.
+SWC_TEST_BEGIN(LoopUnroll_TableDispatch_UnrollsOnlyLoopsTheTableCannotEnter)
+{
+    constexpr MicroReg counter = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg table   = MicroReg::virtualIntReg(3);
+    for (uint32_t variant = 0; variant < 4; ++variant)
+    {
+        MicroBuilder  builder(ctx);
+        const auto    header     = builder.createLabel();
+        const auto    latch      = builder.createLabel();
+        const auto    tableLabel = builder.createLabel();
+        const auto    other      = builder.createLabel();
+        const auto    emitTable  = [&](const MicroLabelRef first, const MicroLabelRef second) {
+            const MicroLabelRef targets[] = {first, second};
+            builder.emitLoadLabelAddress(table, tableLabel);
+            builder.emitJumpReg(table, targets);
+            builder.placeLabel(tableLabel);
+            builder.emitJumpTableData(targets);
+        };
+
+        if (variant == 0)
+        {
+            emitTable(other, other);
+            builder.placeLabel(other);
+        }
+        builder.emitLoadRegImm(counter, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadMemReg(CallConv::get(CallConvKind::Swag).stackPointer, 0x20, counter, MicroOpBits::B64);
+        if (variant == 3)
+            emitTable(latch, latch);
+        builder.placeLabel(latch);
+        builder.emitLoadRegReg(value, counter, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(counter, ApInt(3, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B64, header);
+        if (variant == 1 || variant == 2)
+        {
+            emitTable(other, variant == 2 ? header : other);
+            builder.placeLabel(other);
+        }
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+        const bool     unrolled = variant <= 1;
+        const uint32_t branches = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpCond);
+        const uint32_t stores   = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg);
+        if (branches != (unrolled ? 0u : 1u) || stores != (unrolled ? 3u : 1u))
+            return Result::Error;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpReg) != 1 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpTableData) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // One trip copies nothing: the latch goes and the body stays where it is.
 SWC_TEST_BEGIN(LoopUnroll_SingleTrip_LosesItsLatch)
 {

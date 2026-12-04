@@ -18,14 +18,18 @@ struct Bits
 
 private const PrefixBits  = 8_u32
 private const PrefixCount = 1_u32 << PrefixBits
+private const RootPageBits  = 4_u32
+private const RootPageSize  = 1_u32 << RootPageBits
+private const RootPageCount = (CodeTree.count / 2 + RootPageSize - 1) / RootPageSize
 private const RootCount   = IntraCbpPattern.count + IntraCbp.count + IntraFirst.count + IntraSecond.count + IntraThird.count + IntraCoeff.count +
                             InterCbpPattern.count + InterCbp.count + InterFirst.count + InterSecond.count + InterThird.count + InterCoeff.count +
                             AicTop.count + AicOne.count + PType.count + BType.count + AicTwo.count
 
 private struct PrefixLookup
 {
-    roots:   [CodeTree.count / 2] u16
-    entries: [RootCount * PrefixCount] u32
+    rootNodes:      [RootCount] u16
+    rootPageOffsets: [RootPageCount + 1] u16
+    entries:        [RootCount * PrefixCount] u32
 }
 
 private const CodePrefixes: PrefixLookup = #run buildCodePrefixes()
@@ -41,7 +45,7 @@ private func buildCodePrefixes()->PrefixLookup
     {
         for root in group
         {
-            result.roots[root] = cast(u16, row)
+            result.rootNodes[row] = cast(u16, root)
             for prefix in PrefixCount
             {
                 var node   = cast(u32, root)
@@ -65,6 +69,22 @@ private func buildCodePrefixes()->PrefixLookup
     }
 
     Swag.require(row == RootCount)
+
+    var rootIndex = 0_u32
+    for page in RootPageCount
+    {
+        result.rootPageOffsets[page] = cast(u16, rootIndex)
+        let firstRow = rootIndex
+        while rootIndex < RootCount and cast(u32, result.rootNodes[rootIndex]) >> RootPageBits == page
+        {
+            rootIndex += 1
+        }
+
+        Swag.require(rootIndex - firstRow <= 3)
+    }
+    result.rootPageOffsets[RootPageCount] = cast(u16, rootIndex)
+    Swag.require(rootIndex == RootCount)
+
     return result
 }
 
@@ -135,7 +155,17 @@ impl Bits
             let bytes    = unwrap .data + (.position >> 3)
             let word     = Math.bigEndianToNative(cast(const [*] u16, bytes)[0])
             let prefix   = (cast(u32, word) >> (8 - cast(u32, .position & 7))) & 255
-            let entry    = CodePrefixes.entries[cast(u32, CodePrefixes.roots[root]) * PrefixCount + prefix]
+            var row      = cast(u32, CodePrefixes.rootPageOffsets[cast(u64, root >> cast(s32, RootPageBits))])
+            if cast(s32, CodePrefixes.rootNodes[row]) != root
+            {
+                row += 1
+                if cast(s32, CodePrefixes.rootNodes[row]) != root
+                {
+                    row += 1
+                }
+            }
+
+            let entry    = CodePrefixes.entries[row * PrefixCount + prefix]
             let consumed = entry >> 16
             .position += consumed
             node      = cast(s32, entry & 0xFFFF)

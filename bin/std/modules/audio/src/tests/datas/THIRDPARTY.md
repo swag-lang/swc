@@ -447,3 +447,15 @@ that Vorbis FL, FC, FR channel order is exposed as FL, FR, FC. No third-party re
 - `vorbis-3ch-remap-48000.ogg` SHA-256: `eb9d44f662e1b5c968310ec193c5a2064aa34aad38334f87227c03b3a20a8db4`
 - `vorbis-3ch-remap-48000.pcm` SHA-256: `03974486fdfe575796b58b6e5f8d2d9ea0a418102ef3f6328cf7319e6d3d747a`
 - License: same as this repository; synthetic source, no third-party recording.
+
+## Vorbis quad channel order
+
+`vorbis-quad-48000.ogg` contains 16,003 synthetic 48 kHz quad frames with distinct FL, FR, BL,
+and BR signals and seeded noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it at quality
+6; the S16 reference was decoded by FFmpeg's native Vorbis decoder while preserving the quad layout.
+The test verifies the `0x0033` WAVE speaker mask, channel order, and all samples. No third-party
+recordings are used.
+
+- `vorbis-quad-48000.ogg` SHA-256: `6b26d5fe4dd5a6267cace5f0052c372a64e1e05a90ec52e7a8e8584d1a5d773e`
+- `vorbis-quad-48000.pcm` SHA-256: `2dfa36b99b6dc1262245266f04dcac157fe4a6bc49212e8f261052f2364d0bed`
+- License: same as this repository; synthetic source, no third-party recording.

@@ -311,8 +311,7 @@ struct FaceImpl
     rasterRowEdgeIndices: Array!{u64}
     rasterRowOffsets:     Array!{u64}
     rasterRowCursors:     Array!{u64}
-    rasterArea:           Array!{f64}
-    rasterCover:          Array!{f64}
+    rasterCells:          Array!{RasterCell}
 
     // Mono strikes borrow the font bytes and use the size at which the slot was loaded.
     embeddedBitmapTables: EmbeddedBitmapTables
@@ -360,8 +359,7 @@ impl FaceImpl
         .rasterRowEdgeIndices.free()
         .rasterRowOffsets.free()
         .rasterRowCursors.free()
-        .rasterArea.free()
-        .rasterCover.free()
+        .rasterCells.free()
         .kernPairs.free()
         .gposPairSubtables.free()
         .gposPairLookups.free()

@@ -713,7 +713,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   constant forwarding back to an immediate, value numbering sharing the load) took murmur from
   10.7 to 10.5 ms best of 15 and left the bulk hash case flat, inside noise. It needs the guard
   in constant folding too, or that pass and value numbering re-enter the same state on core
-  `Crc64` (`--validate-micro` names the pair). The gap to gcc (9.5 ms) is mostly elsewhere.
+  `Crc64` (`--validate-micro` names the pair). The gap to gcc was elsewhere: gcc's interprocedural
+  constant propagation clones the hash for the bench's constant length 13 even when it is
+  `noinline`, so its tail is straight-line code with one `xor` into the hash; a `noipa` build
+  of the generic function runs as slowly as ours did. Since the four-byte tail fold, swag
+  murmur measures 7.2 to 7.9 ms against 8.0 to 8.7 ms for the gcc and clang binaries.
 - Next: materialize a wide immediate operand into a virtual register before LICM, where a
   loop reads it, and keep constant folding from re-inlining it; then let value numbering share
   one register per value, with a cap on distinct values held across a loop.
@@ -757,3 +761,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: a predictable-branch control loop keeps its branch, the particles loop advances
   one pointer, and its mask feeds `vandps` directly, with bench, bench2 and bench3 controls flat.
 - Related: compiler.optimization.138.
+
+### compiler.optimization.143 — Optimize the rest of a function that dispatches through a table
+
+- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table. Loop
+  unrolling, loop load forwarding, if-conversion (`prepareDiamondScan`) and the short-circuit
+  boolean rewrite in `BranchSimplify` return as soon as they meet a `jump_reg` or a label
+  address, so every other loop and branch of such a function, a lexer or a decoder, keeps its
+  unoptimized form. The graph itself models tables since the table-label change, which gave a
+  32-case interpreter loop its hoisted loads (403 to 322 ms).
+- Next: count the jump's target labels (and the table label) as label references in those
+  scans instead of giving up, and refuse only the transforms whose region contains the jump or
+  the table; cloning a body that holds a table needs fresh table labels.
+- Smaller tables do not pay yet: lowering the table threshold to five cases turned bench2
+  `interp` (random opcodes 0 to 8) from 2.51 into 2.80 s, as slow as gcc's and clang's tables,
+  and left murmur flat (7.4 to 7.6 ms either way), so the compare chain stays below 32 cases.
+- Done when: a function with a table dispatch unrolls, forwards and if-converts its other
+  loops and branches as it would without the table, with C++ tests on such a function.
+- Related: compiler.optimization.140.

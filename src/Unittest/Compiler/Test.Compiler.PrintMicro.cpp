@@ -777,6 +777,102 @@ func readAfterRead(count: u32)->s32
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroHoistsLoadsOutOfLoopsWithAJumpTable)
+{
+    // Thirty-two dense cases dispatch through a table. The table's label is only read as data, so it
+    // must not count as a way into the loop: the reads of the slice's buffer and count stay outside.
+    constexpr std::string_view SOURCE = R"(#global private
+
+#[Swag.NoInline]
+func interpret(code: const [..] u8)->u64
+{
+    var x  = 1_u64
+    var pc = 0_u64
+    while pc < code.count
+    {
+        switch code[pc]
+        {
+        case 0:  x = x * 3 + 1
+        case 1:  x = x * 3 + 2
+        case 2:  x = x * 3 + 3
+        case 3:  x = x * 3 + 4
+        case 4:  x = x * 3 + 5
+        case 5:  x = x * 3 + 6
+        case 6:  x = x * 3 + 7
+        case 7:  x = x * 3 + 8
+        case 8:  x = x * 3 + 9
+        case 9:  x = x * 3 + 10
+        case 10: x = x * 3 + 11
+        case 11: x = x * 3 + 12
+        case 12: x = x * 3 + 13
+        case 13: x = x * 3 + 14
+        case 14: x = x * 3 + 15
+        case 15: x = x * 3 + 16
+        case 16: x = x * 3 + 17
+        case 17: x = x * 3 + 18
+        case 18: x = x * 3 + 19
+        case 19: x = x * 3 + 20
+        case 20: x = x * 3 + 21
+        case 21: x = x * 3 + 22
+        case 22: x = x * 3 + 23
+        case 23: x = x * 3 + 24
+        case 24: x = x * 3 + 25
+        case 25: x = x * 3 + 26
+        case 26: x = x * 3 + 27
+        case 27: x = x * 3 + 28
+        case 28: x = x * 3 + 29
+        case 29: x = x * 3 + 30
+        case 30: x = x * 3 + 31
+        case 31: x = x * 3 + 32
+        default: x += 1
+        }
+
+        pc += 1
+    }
+
+    return x
+}
+
+#run
+{
+    let code: [6] u8 = [0, 31, 7, 32, 255, 16]
+    var expected     = 1_u64
+    for i in 6
+    {
+        let op = code[i]
+        if op < 32
+        {
+            expected = expected * 3 + op + 1
+        }
+        else
+        {
+            expected += 1
+        }
+    }
+
+    Swag.assert(interpret(code[0 until 6]) == expected)
+}
+)";
+
+    const fs::path  directory = (Os::getTemporaryPath() / "swc_unittest" / "print_micro_jump_table_loop" / std::format("p{}", Os::currentProcessId())).lexically_normal();
+    std::error_code ec;
+    fs::remove_all(directory, ec);
+
+    PrintMicroRun          run;
+    const std::string_view requests[] = {"interpret:post-emit"};
+    SWC_RESULT(runPrintMicro(ctx, run, directory, SOURCE, "release", requests));
+    fs::remove_all(directory, ec);
+
+    const size_t      tables = occurrencesInListing(run.output, "interpret", "jump_table_data");
+    const ListingLoop loop   = loopOfListing(run.output, "interpret");
+    if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || tables != 1 || !loop.found || loop.memoryReads != 0)
+    {
+        std::println(stderr, "[print micro jump table loop] tables {}, loop {}, memory reads {}\n{}", tables, loop.found, loop.memoryReads, run.output);
+        return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

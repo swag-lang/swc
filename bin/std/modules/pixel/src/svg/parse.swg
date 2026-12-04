@@ -4663,8 +4663,10 @@ private impl Parser
                     }
                     else
                     {
-                        .drawing.width  = .geoNumber(&geo, .Width, 0)
-                        .drawing.height = .geoNumber(&geo, .Height, 0)
+                        // Without a view box, user units are CSS pixels.
+                        let size        = .drawing.imageSize
+                        .drawing.width  = size.x > 0 ? size.x : .geoNumber(&geo, .Width)
+                        .drawing.height = size.y > 0 ? size.y : .geoNumber(&geo, .Height)
                     }
 
                     if .dimensionsOnly

@@ -22,29 +22,47 @@ Protobuf 36.2, and FlatBuffers 25.12.19.
 
 | Format and decode path | Bytes | Encode median (range) | Decode median (range) |
 | --- | ---: | ---: | ---: |
-| TagBin v1 typed | 115,666 | 364 µs (339–383) | 1,135 µs (1,082–1,233) |
-| TagBin2 typed API, end to end | 76,759 | 379 µs (370–401) | 971 µs (956–997) |
-| TagBin2 direct Encoder/Decoder | 76,759 | 384 µs (370–419) | 977 µs (958–1,044) |
-| TagBin2 generic `Value` tree, built outside timing | 76,759 | 1,553 µs (1,407–1,579) | 5,284 µs (4,883–7,024) |
-| Swag JSON typed | 186,158 | 752 µs (712–1,264) | 2,665 µs (2,586–3,075) |
-| Protobuf generated message, parse only | 60,554 | 44.605 µs (42.127–58.325) | 130.874 µs (126.072–190.501) |
-| Protobuf parse + full field traversal/hash | 60,554 | 47.345 µs (44.600–64.831) | 311.051 µs (289.656–417.664) |
-| FlatBuffers direct table traversal/hash | 102,072 | 32.399 µs (31.160–33.068) | 158.438 µs (155.020–161.070) |
-| FlatBuffers generated `UnPack` + traversal/hash | 102,072 | 31.872 µs (31.033–32.670) | 228.255 µs (224.156–245.087) |
+| TagBin v1 typed | 115,666 | 354 µs (345–383) | 1,132 µs (1,090–1,226) |
+| TagBin2 typed API, end to end | 76,759 | 369 µs (362–374) | 945 µs (891–974) |
+| TagBin2 direct Encoder/Decoder | 76,759 | 376 µs (361–397) | 956 µs (887–1,029) |
+| TagBin2 generic `Value` tree, built outside timing | 76,759 | 1,410 µs (1,371–1,462) | 5,396 µs (5,319–5,464) |
+| Swag JSON typed | 186,158 | 722 µs (703–736) | 2,687 µs (2,623–2,725) |
+| Protobuf generated message, parse only | 60,554 | 39.546 µs (38.483–40.283) | 121.280 µs (118.835–123.732) |
+| Protobuf parse + full field traversal/hash | 60,554 | same encoder as parse-only | 293.546 µs (279.887–297.892) |
+| FlatBuffers trusted direct table traversal/hash | 102,072 | 30.846 µs (29.710–33.155) | 159.211 µs (152.676–171.350) |
+| FlatBuffers trusted generated `UnPack` + traversal/hash | 102,072 | same FlatBuffers builder | 226.876 µs (223.897–236.584) |
+| FlatBuffers verified direct table traversal/hash | 102,072 | same FlatBuffers builder | 159.237 µs (158.142–170.933) |
+| FlatBuffers verified generated `UnPack` + traversal/hash | 102,072 | same FlatBuffers builder | 229.814 µs (224.209–258.190) |
 
-The direct FlatBuffers reader operates on its zero-copy table view; the `UnPack` row materializes
-owned objects. Protobuf parse-only materializes a generated message without walking every field;
-parse + field traversal/hash consumes all fields and is the closer decode comparison for a typed
-consumer. TagBin2 validates CRC-32C on decode and includes it on encode; the external formats do
-not add an equivalent document checksum in this harness.
+The trusted FlatBuffers rows operate on a buffer whose verifier ran before timing; the timed direct
+reader uses its zero-copy table view, and the timed `UnPack` reader materializes owned objects.
+Their timed decoders do not rerun FlatBuffers verification. The verified FlatBuffers rows run the
+verifier on every timed decode before traversing the buffer or unpacking it. Protobuf parse-only
+materializes a generated message and validates its wire framing on every decode without walking the
+fields; parse + field traversal/hash validates and consumes all fields, making it a closer decode
+comparison for a typed consumer. These trusted and verified modes answer different questions:
+direct access to known-good buffers versus decode of untrusted input. TagBin2 validates CRC-32C on
+decode and includes it on encode; the external formats do not add an equivalent document checksum
+in this harness.
 
-The Swag figures were recaptured on the latest synchronized compiler and include the direct
+The native encode numbers are these concrete API paths, not protocol-only costs. Protobuf
+`SerializeToString` serializes a prebuilt generated message. The FlatBuffers builder traverses that
+protobuf source message and constructs strings, vectors, and tables on each encode. Rich Protobuf
+also serializes a prebuilt `Corpus`, while the FlexBuffers builder recursively converts the
+generic protobuf `Value` tree on each encode. Treat those conversion costs as part of the measured
+integration path. The two static Protobuf decode profiles share one encoder; all FlatBuffers
+decode profiles share one builder encoder, so their encode values are not distinct format paths.
+
+The current five-process sample uses the latest synchronized compiler and includes the direct
 `s32` packed-array path improvements, writer plan reuse, bounded slice varint decode, owned buffer
-transfer, and linear append of sorted generic record fields. TagBin2 typed encoding is still about
-12.3 times slower than FlatBuffers `UnPack`
-encoding and typed decoding is about 4.3 times slower than `UnPack` plus traversal. Against
-Protobuf parse + full traversal, TagBin2 is about 8.0 times slower to encode and 3.1 times slower
-to decode. TagBin2 uses 24.8% fewer bytes than FlatBuffers here, but 26.8% more than Protobuf.
+transfer, and linear append of sorted generic record fields. In the existing sample, TagBin2 typed
+encoding is about 12.0 times slower than the shared FlatBuffers builder encode measurement
+(369/30.846 µs); `UnPack` names a decode profile, not a separate encoder. Against Protobuf's shared
+static encoder measurement (39.546 µs), typed TagBin2 encoding is about 9.3 times slower. Typed
+TagBin2 decode is about 3.2 times slower than Protobuf parse + traversal/hash and 4.1 times slower
+than FlatBuffers verify + `UnPack`/traversal. TagBin2 uses 24.8% fewer bytes than FlatBuffers here,
+but 26.8% more than Protobuf. These ratios compare the measured integration paths described above;
+they do not isolate protocol-only costs.
 These are measurements of this corpus and implementation, not a claim that TagBin2 is faster than
 those libraries.
 
@@ -74,9 +92,9 @@ Python reference implementation.
 
 | Format and decode path | Bytes | Encode median (range) | Decode median (range) |
 | --- | ---: | ---: | ---: |
-| TagBin2 generic `Value` tree | 154,226 | 3,550 µs (3,354–4,058) | 20,152 µs (18,266–22,746) |
-| Protobuf typed rows + `Struct`, exact envelope, parse only | 148,516 | 216.813 µs (209.464–231.761) | 788.579 µs (768.079–791.779) |
-| FlexBuffers generic tree traversal | 188,622 | 1,554.25 µs (1,492.77–1,723.61) | 153.887 µs (143.607–177.458) |
+| TagBin2 generic `Value` tree | 154,226 | 3,616 µs (3,517–3,740) | 16,660 µs (15,412–17,234) |
+| Protobuf typed rows + `Struct`, exact envelope, parse only | 148,516 | 203.458 µs (197.104–223.681) | 751.592 µs (733.896–757.660) |
+| FlexBuffers generic tree traversal | 188,622 | 1,537.394 µs (1,506.473–1,709.901) | 143.619 µs (141.435–154.516) |
 
 The rich Protobuf model includes the root `format`, `version`, and `rows` envelope, maps opaque
 bytes to native bytes, and retains `unknown` as `google.protobuf.Struct`. Its timed decode parses

@@ -28,6 +28,7 @@ public struct TagBin2Plan
         idToIndex:  HashTable!{u32, u64}        // Lookup from stable field ID to `fields` index.
         hasUnknownFields: bool                  // Whether the schema has an unknown-field sidecar.
         unknownFieldsOffset: u64                // Byte offset of that sidecar in the struct.
+        hasISerialize: bool                      // Whether this record supplies custom serialization.
     }
 }
 
@@ -37,6 +38,7 @@ public impl TagBin2Plan
     {
         .structType = type
         .typeId     = try Serialization.validateTagBin2Schema(type)
+        .hasISerialize = Reflection.hasInterface(type, Serialization.ISerialize)
         let version = Reflection.attributeValue(type, Serialization.Version, "v")
         if version != null
         {
@@ -97,6 +99,26 @@ private
     var g_TagBin2Plans:    HashTable!{u64, *TagBin2Plan}
     var g_TagBin2PlanPool: ArrayPtr!{TagBin2Plan}
     var g_TagBin2PlanLock: Swag.RWLock
+}
+
+// Looks up an already built plan without constructing or validating one. The direct
+// encoder uses this before ISerialize so a cache miss retains callback-before-validation
+// ordering for custom serializers.
+#[Swag.NoDoc]
+public func tagBin2PlanIfCached(type: const *Swag.TypeInfoStruct)->const *TagBin2Plan?
+{
+    let key = cast(u64, type)
+    scope
+    {
+        Sync.sharedLock(&g_TagBin2PlanLock)
+        let existing = g_TagBin2Plans.tryFind(key)
+        if existing
+        {
+            return existing.value
+        }
+    }
+
+    return null
 }
 
 // Returns the cached validated TagBin v2 field plan for a reflected record.

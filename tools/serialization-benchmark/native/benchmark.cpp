@@ -159,15 +159,17 @@ static uint64_t hashStaticCorpus(const proto::StaticCorpus& corpus) {
 }
 static double median(std::vector<double> x) { std::sort(x.begin(),x.end()); return x[x.size()/2]; }
 template<class Encode, class Decode, class Verify>
-static void measure(const std::string& label, Encode enc, Decode dec, Verify verify, int rounds, int iterations) {
+static void measure(const std::string& label, Encode enc, Decode dec, Verify verify, int rounds, int iterations, bool measureEncode = true) {
   auto wire=enc(); verify(wire); std::vector<double> e,d;
   for(int r=0;r<rounds;r++) {
-    auto a=Clock::now(); for(int i=0;i<iterations;i++) { auto w=enc(); (void)w; } auto z=Clock::now();
+    if(measureEncode) {
+      auto a=Clock::now(); for(int i=0;i<iterations;i++) { auto w=enc(); (void)w; } auto z=Clock::now();
+      e.push_back(std::chrono::duration<double,std::micro>(z-a).count()/iterations);
+    }
     auto b=Clock::now(); for(int i=0;i<iterations;i++) dec(wire); auto c=Clock::now();
-    e.push_back(std::chrono::duration<double,std::micro>(z-a).count()/iterations);
     d.push_back(std::chrono::duration<double,std::micro>(c-b).count()/iterations);
   }
-  std::cout<<label<<" bytes="<<wire.size()<<" encode_us="<<median(e)<<" decode_us="<<median(d)<<"\n";
+  std::cout<<label<<" bytes="<<wire.size()<<" encode_us="<<(measureEncode?std::to_string(median(e)):"shared")<<" decode_us="<<median(d)<<"\n";
 }
 int main(int argc,char**argv) try {
   if(argc<3) throw std::runtime_error("usage: benchmark static.json rich.json [rounds] [iterations]");
@@ -178,7 +180,7 @@ int main(int argc,char**argv) try {
   auto protoStaticVerify=[&](const std::string&w){proto::StaticCorpus x; if(!x.ParseFromArray(w.data(),w.size())||!google::protobuf::util::MessageDifferencer::Equals(x,stat)) abort();};
   measure("protobuf-static-parse-only",protoStaticEncode,[&](const std::string&w){proto::StaticCorpus x; if(!x.ParseFromArray(w.data(),w.size())) abort();},protoStaticVerify,rounds,iterations);
   const uint64_t expectedStaticHash=hashStaticCorpus(stat);
-  measure("protobuf-static-parse-walk",protoStaticEncode,[&](const std::string&w){proto::StaticCorpus x; if(!x.ParseFromArray(w.data(),w.size())) abort(); const auto hash=hashStaticCorpus(x); if(hash!=expectedStaticHash) abort(); readSink=readSink^hash;},protoStaticVerify,rounds,iterations);
+  measure("protobuf-static-parse-walk",protoStaticEncode,[&](const std::string&w){proto::StaticCorpus x; if(!x.ParseFromArray(w.data(),w.size())) abort(); const auto hash=hashStaticCorpus(x); if(hash!=expectedStaticHash) abort(); readSink=readSink^hash;},protoStaticVerify,rounds,iterations,false);
   measure("protobuf-rich",[&]{std::string w; if(!rich.SerializeToString(&w)) abort(); return w;},[&](const std::string&w){proto::Corpus x; if(!x.ParseFromArray(w.data(),w.size())) abort();},[&](const std::string&w){proto::Corpus x; if(!x.ParseFromArray(w.data(),w.size())||!google::protobuf::util::MessageDifferencer::Equals(x,rich)) abort();},rounds,iterations);
 
   auto flatEncode=[&]{ flatbuffers::FlatBufferBuilder b(1024); std::vector<flatbuffers::Offset<fb::StaticRow>> rows; rows.reserve(stat.rows_size());
@@ -191,10 +193,15 @@ int main(int argc,char**argv) try {
       for(size_t i=0;i<o->rows.size();++i){const auto&x=*o->rows[i];const auto&y=stat.rows((int)i);if(x.id!=y.id()||x.name!=y.name()||x.active!=y.active()||x.scores.size()!=size_t(y.scores_size())||x.payload.size()!=y.payload().size())abort();for(size_t j=0;j<x.scores.size();++j)if(x.scores[j]!=y.scores((int)j))abort();for(size_t j=0;j<x.payload.size();++j)if(x.payload[j]!=(uint8_t)y.payload()[j])abort();}
     }
   };
+  auto flatVerifyBuffer=[&](const std::vector<uint8_t>&w){flatbuffers::Verifier v(w.data(),w.size());if(!fb::VerifyStaticCorpusBuffer(v))abort();};
   auto flatDirectRead=[&](const std::vector<uint8_t>&w){auto*r=fb::GetStaticCorpus(w.data());StaticCorpusHasher hash;hash.beginRows(r->rows()->size());for(size_t i=0;i<r->rows()->size();++i){auto*x=r->rows()->Get(i);hash.beginRow(x->id(),x->name()->string_view(),x->active(),x->scores()->size());for(size_t j=0;j<x->scores()->size();++j)hash.addScore(x->scores()->Get(j));hash.addPayload(std::string_view(reinterpret_cast<const char*>(x->payload()->data()),x->payload()->size()));}const auto value=hash.finish();if(value!=expectedStaticHash)abort();readSink=readSink^value;};
   auto flatUnpackRead=[&](const std::vector<uint8_t>&w){auto*r=fb::GetStaticCorpus(w.data());std::unique_ptr<fb::StaticCorpusT> o(r->UnPack());StaticCorpusHasher hash;hash.beginRows(o->rows.size());for(const auto&x:o->rows){hash.beginRow(x->id,x->name,x->active,x->scores.size());for(auto v:x->scores)hash.addScore(v);hash.addPayload(std::string_view(reinterpret_cast<const char*>(x->payload.data()),x->payload.size()));}const auto value=hash.finish();if(value!=expectedStaticHash)abort();readSink=readSink^value;};
-  auto fw=flatEncode(); flatVerify(fw,false); measure("flatbuffers-static-direct",flatEncode,flatDirectRead,[&](const auto&w){flatVerify(w,false);},rounds,iterations);
-  measure("flatbuffers-static-unpack",flatEncode,flatUnpackRead,[&](const auto&w){flatVerify(w,true);},rounds,iterations);
+  auto flatVerifiedDirectRead=[&](const std::vector<uint8_t>&w){flatVerifyBuffer(w);flatDirectRead(w);};
+  auto flatVerifiedUnpackRead=[&](const std::vector<uint8_t>&w){flatVerifyBuffer(w);flatUnpackRead(w);};
+  auto fw=flatEncode(); flatVerify(fw,false); measure("flatbuffers-static-trusted-direct",flatEncode,flatDirectRead,[&](const auto&w){flatVerify(w,false);},rounds,iterations);
+  measure("flatbuffers-static-trusted-unpack",flatEncode,flatUnpackRead,[&](const auto&w){flatVerify(w,true);},rounds,iterations,false);
+  measure("flatbuffers-static-verified-direct",flatEncode,flatVerifiedDirectRead,[&](const auto&w){flatVerify(w,false);},rounds,iterations,false);
+  measure("flatbuffers-static-verified-unpack",flatEncode,flatVerifiedUnpackRead,[&](const auto&w){flatVerify(w,true);},rounds,iterations,false);
 
   google::protobuf::Value richValue; richValue.mutable_struct_value()->CopyFrom(rdoc);
   auto flexEncode=[&]{ flexbuffers::Builder b; flexValue(b,richValue); b.Finish(); return b.GetBuffer(); };

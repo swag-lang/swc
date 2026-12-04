@@ -443,22 +443,35 @@ impl Encoder
                 }
             }
 
-            // A structure with an implementation of ISerialize
-            let itf = Swag.makeInterface(data, type, ISerialize)
-            if itf != null
-            {
-                if try itf.write(me)
-                {
-                    return
-                }
-            }
-
             // Start a fields section
             let structType = assume cast(const *TypeInfoStruct, type)
 
             #static if T == Write.TagBin2
             {
-                let plan = try tagBin2PlanFor(structType)
+                let cachedPlan = tagBin2PlanIfCached(structType)
+                if not cachedPlan or (unwrap cachedPlan).hasISerialize
+                {
+                    // A structure with an implementation of ISerialize. On a plan-cache
+                    // miss, preserve the original callback-before-schema-validation order.
+                    let itf = Swag.makeInterface(data, type, ISerialize)
+                    if itf != null
+                    {
+                        if try itf.write(me)
+                        {
+                            return
+                        }
+                    }
+                }
+
+                var plan: const *TagBin2Plan
+                if cachedPlan
+                {
+                    plan = unwrap cachedPlan
+                }
+                else
+                {
+                    plan = try tagBin2PlanFor(structType)
+                }
                 let treated = try .serializer.beginStructWithPlan(data, plan)
                 defer .serializer.endStruct()
                 if treated
@@ -487,6 +500,16 @@ impl Encoder
             }
             else
             {
+            // A structure with an implementation of ISerialize
+            let itf = Swag.makeInterface(data, type, ISerialize)
+            if itf != null
+            {
+                if try itf.write(me)
+                {
+                    return
+                }
+            }
+
             var treated: bool
             #static if T == Write.TagBin
             {

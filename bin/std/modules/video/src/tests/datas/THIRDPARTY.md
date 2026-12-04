@@ -779,6 +779,36 @@ FFmpeg identifies VP9 Profile 0, 8-bit `yuv420p`, at 96×64. This fixture is
 used to check only the uncompressed keyframe header; it does not represent
 decoder coverage. The generated source and file use the repository's licence.
 
+The following lossless one-frame 96×64 VP9 IVF files use the same test pattern
+and FFmpeg 7.1.5/libvpx-vp9 settings as the Profile 0 fixture, selecting the
+listed pixel format and codec profile. FFprobe confirms each reported profile,
+depth, and chroma layout; YUV fixtures signal studio range, while `gbrp` RGB
+fixtures signal full range. These fixtures also check only uncompressed
+keyframe headers, not picture decoding.
+
+- `vp9-profile1-422.ivf`: 3,648 bytes, `yuv422p`, SHA-256
+  `46427dd4c2b922a7b20d6777232ebcd9b1f95e91aa379c096a10eef93a2c8c18`.
+- `vp9-profile1-444.ivf`: 5,658 bytes, `yuv444p`, SHA-256
+  `af13afd66a525feb1f737f9549d5140e891b6541103de5faf68072b0795b4970`.
+- `vp9-profile1-rgb.ivf`: 3,494 bytes, `gbrp`, SHA-256
+  `9f1d9c52ff97a579116e19d7e365195002707afa67b6682788fa536f556851d5`.
+- `vp9-profile2-420-10.ivf`: 3,283 bytes, `yuv420p10le`, SHA-256
+  `c4ee44be85b131e0abd9357c38d95c5727dc65fbe2d4bf4a2f978abe2569c0c1`.
+- `vp9-profile2-420-12.ivf`: 4,232 bytes, `yuv420p12le`, SHA-256
+  `c9a80cbae7e6626957d23d9dc2c37bfd049c5bd144ee29c05760caa2dc471096`.
+- `vp9-profile3-422-10.ivf`: 4,855 bytes, `yuv422p10le`, SHA-256
+  `b62624314bf018f8f9cb8673f043ac89e96ba195dd1ca5fc47a44f9620b36ff4`.
+- `vp9-profile3-444-10.ivf`: 8,001 bytes, `yuv444p10le`, SHA-256
+  `4a3d01c64c6d73af3f3f1f66e337ed023328c511e2a7f937c6acbe6b48426533`.
+- `vp9-profile3-422-12.ivf`: 6,426 bytes, `yuv422p12le`, SHA-256
+  `7abfaec94a23ce85cdf38eb5c4b3bbf90ca782591170fa7acb1d752ebc390523`.
+- `vp9-profile3-444-12.ivf`: 10,897 bytes, `yuv444p12le`, SHA-256
+  `b3ce1d5229a82f233a5b3c825038d651545e81d7270266faf3e430f161086b72`.
+- `vp9-profile3-rgb-10.ivf`: 10,964 bytes, `gbrp10le`, SHA-256
+  `278ee449de3bfc01ea971dd381d35d66112816d6dd489969473d73c1487ba7e0`.
+- `vp9-profile3-rgb-12.ivf`: 14,974 bytes, `gbrp12le`, SHA-256
+  `0254770ff1410006fb8484389b47c89be06713e531bd5fd44731aa1cf1945b10`.
+
 These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and

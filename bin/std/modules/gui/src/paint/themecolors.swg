@@ -104,9 +104,12 @@ struct ThemeColors
         // press lays a ground under them; close turns critical, since it is the one that destroys.
         wnd_BtnIcon:           Color     // Glyph of a window button at rest.
         wnd_BtnHotIcon:        Color     // Glyph of a window button under the pointer or the press.
+        wnd_BtnHotBk:          Color     // Ground of a window button under the pointer.
         wnd_BtnPressedBk:      Color     // Ground of a window button under the press.
         wnd_BtnCloseHotIcon:   Color     // Glyph of the close button under the pointer or the press.
+        wnd_BtnCloseHotBk:     Color     // Ground of the close button under the pointer.
         wnd_BtnClosePressedBk: Color     // Ground of the close button under the press.
+        wnd_ControlsRule:      Color     // Rule between the application actions and the window buttons.
 
         // Ink of the drop shadow. Its alpha is the darkening the shadow reaches where it meets the
         // body, not the alpha of any one ring: the shadow fades from nothing at the outer edge of the
@@ -530,6 +533,10 @@ impl ThemeColors
     // How far the ground under the press sits past the ground under the pointer.
     private const PressedShift = 0.08_f32
 
+    // Share of the critical ink under a pressed close button: twice the tint it shows under the
+    // pointer, so the press still reads on a translucent ground.
+    private const CloseButtonPressedAlpha = 0.24_f32
+
     // The three strengths of a veil, as alphas over the palette's veil ink.
     private const VeilSoftAlpha        = 0x14_u8
     private const VeilMediumAlpha      = 0x24_u8
@@ -755,9 +762,12 @@ impl ThemeColors
         .wnd_Border            = p.line
         .wnd_BtnIcon           = p.faintText
         .wnd_BtnHotIcon        = p.text
-        .wnd_BtnPressedBk      = p.raised
+        .wnd_BtnHotBk          = p.raised
+        .wnd_BtnPressedBk      = pressed
         .wnd_BtnCloseHotIcon   = critical.mark
-        .wnd_BtnClosePressedBk = critical.ground
+        .wnd_BtnCloseHotBk     = critical.ground
+        .wnd_BtnClosePressedBk = critical.mark.withAlphaF32(CloseButtonPressedAlpha)
+        .wnd_ControlsRule      = p.line
 
         // A window's shadow only lifts its edge from the desktop. Keep it quieter than the ink
         // used by floating sheets; that palette token remains dedicated to floating components.

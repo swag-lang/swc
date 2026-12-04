@@ -75,7 +75,10 @@ struct ThemeMetrics
         wnd_CaptionButtonMargin:   f32 = 5       // Air around a window button, inside the top strip.
         wnd_CaptionButtonGap:      f32 = 2       // Air between neighboring window buttons.
         wnd_CaptionActionGap:      f32 = 8       // Air between an application action in the top strip and its neighbors.
-        wnd_CaptionButtonGlyph:    f32 = 16      // Side of a window button glyph. Chrome, so it sits at the row size of the chart.
+        wnd_CaptionButtonGlyph:    f32 = 16      // Side of an application action glyph in the top strip, at the row size of the chart.
+        wnd_WindowButtonGlyph:     f32 = 12      // Side of a minimize, maximize or close glyph: lighter than the application actions.
+        wnd_CaptionControlsGap:    f32 = 24      // Air between the application actions and the window buttons; a rule stands in its middle.
+        wnd_CaptionRuleHeight:     f32 = 16      // Height of the rule between the application actions and the window buttons.
         wnd_CaptionButtonAspect:   f32 = 0.9     // Width of a window button as a multiple of its height.
         wnd_CaptionButtonMinWidth: f32 = 30      // Narrowest a window button gets.
         wnd_SizingBorderSize:      f32 = 8       // Reach of the resizing border on each side of a surface edge.

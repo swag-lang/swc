@@ -61,6 +61,29 @@ using Swag, Core
     Swag.require(host.surfaceWnd.captionButtons.isEmpty())
 }
 
+// The window buttons stand apart from the application actions: a rule in the middle of a wider
+// gap, and a lighter glyph than the actions carry.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 240)
+    host.surface.flags = SurfaceFlags.StandardWindow
+    host.surfaceWnd.create(&host.root, null)
+    host.surfaceWnd.sendResizeEvent()
+    Swag.require(host.surfaceWnd.controlsRuleX == 0)
+
+    let metrics  = host.theme.metrics
+    let button   = CaptionButton.create(&host.surface, ThemeIcons.Settings)
+    let minimize = unwrap host.surfaceWnd.minimizeBtn
+    Swag.require(Math.abs(button.position.right() + metrics.wnd_CaptionControlsGap - minimize.position.x) < 0.5)
+    Swag.require(Math.abs(host.surfaceWnd.controlsRuleX - (minimize.position.x - metrics.wnd_CaptionControlsGap * 0.5)) <= 0.5)
+    Swag.require(minimize.icon.sizeX < button.icon.sizeX)
+
+    button.hide()
+    Swag.require(host.surfaceWnd.controlsRuleX == 0)
+    Swag.require(Math.abs(minimize.position.right() + metrics.wnd_CaptionButtonGap - host.surfaceWnd.maximizeBtn!.position.x) < 0.5)
+}
+
 // A hidden caption action leaves the caption: the pointer reaches the strip where it stood.
 #test
 {

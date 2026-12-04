@@ -199,7 +199,11 @@ duplicating screenshots.
   "Commands" in the current language. It remains visible at every window width and opens an
   anchored popup; it does not require a second caption band. Applications without this menu may
   keep a named lens entrance in the existing strip.
-- The window buttons are faint glyphs at the top right; they reach full contrast on hover.
+- The window buttons are faint glyphs at the top right, lighter than the application actions:
+  a 12 px glyph, where an action carries a 16 px glyph in Soft. A 1 px rule in
+  Line, 16 px tall, stands in the middle of a 24 px gap between the last action and the window
+  buttons. Under the pointer a window button reaches full contrast on the raised ground; close
+  takes the critical ink on its tint, and only then.
 - Every standard application places the shared Appearance button immediately before the window
   controls. It opens the anchored option sheet for Theme and Language. The same choices are
   available from the lens and the command menu.

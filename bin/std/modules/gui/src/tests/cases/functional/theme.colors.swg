@@ -179,12 +179,19 @@ using Swag, Core, Pixel
         Swag.require(colors.menuPopup_Bk == palette.raised)
         Swag.require(colors.wnd_Border.a == 255)
 
-        // The title and the window buttons are faint; a button reaches the body ink under the
-        // pointer, and close the critical ink. The application mark keeps a contrasting electric ink.
+        // The title and the window buttons are faint; a button reaches the body ink on the raised
+        // ground under the pointer, and close the critical ink on its tint. The press differs from
+        // the hover. The rule before the window buttons is a hairline. The application mark keeps
+        // a contrasting electric ink.
         Swag.require(colors.wnd_CaptionText == palette.faintText)
         Swag.require(colors.wnd_BtnIcon == palette.faintText)
         Swag.require(colors.wnd_BtnHotIcon == palette.text)
+        Swag.require(colors.wnd_BtnHotBk == palette.raised)
+        Swag.require(colors.wnd_BtnPressedBk != colors.wnd_BtnHotBk)
         Swag.require(colors.wnd_BtnCloseHotIcon == colors.critical)
+        Swag.require(colors.wnd_BtnCloseHotBk == colors.criticalBk)
+        Swag.require(colors.wnd_BtnClosePressedBk != colors.wnd_BtnCloseHotBk)
+        Swag.require(colors.wnd_ControlsRule == palette.line)
         Swag.require(colors.wnd_CaptionMark == (markReadsOn(palette.ground) ? colors.signature : colors.arc))
         Swag.require(colors.wnd_CaptionMark.contrastRatio(palette.ground) >= 3)
     }

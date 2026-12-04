@@ -408,6 +408,19 @@ chunk offset where it was.
 
 ## Generated for this repository
 
+`synthetic-rgb565-bitfields-odd-bottom-up.avi` contains three 17x9 uncompressed RGB565 frames.
+FFmpeg 7.1.5 generates the synthetic RGB24 source with `testsrc=size=17x9:rate=5`; a small
+fixture writer quantizes its channels to 5:6:5, stores each bottom-up row in a 36-byte padded
+stride, and wraps the pixels in an AVI `BI_BITFIELDS` header with masks `0xF800`, `0x07E0`, and
+`0x001F`. The companion `.rgb` file is FFmpeg's RGB24 decode of that AVI, with each frame's rows
+reversed to match `Pixel.Image` storage order. The source and decoded references differ by at most
+four channel levels. Both files are synthetic and contain no third-party media.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `synthetic-rgb565-bitfields-odd-bottom-up.avi` | 1232 | `67a3f0ab8c00deea9470d7620eea34b1ab7968557436e1bed7fd12ae8f711817` |
+| `synthetic-rgb565-bitfields-odd-bottom-up.rgb` | 1377 | `78438501b078c9e16975602d0c9af407f5bf9f102ca75d0c6f4eeadf6baa360a` |
+
 `matroska-video-laced-{xiph,fixed,ebml}.mkv` contain two synthetic MPEG-4 Part 2 intra pictures
 generated from FFmpeg's `testsrc2` pattern and packaged as one video block with the named
 Matroska lacing mode. They exercise per-lace indexing, timestamps, and picture decode. The

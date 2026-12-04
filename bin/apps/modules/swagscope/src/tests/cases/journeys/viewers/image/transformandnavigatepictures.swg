@@ -48,7 +48,11 @@ using Core, Gui, Pixel, Viewers
     let file = Path.combine(journey.root, "region.tiff")
     scope
     {
-        var image = Image.create(3073, 2049, .RGB8)
+        // Keep the source at least twice as large as the physical viewport at any DPI.
+        let surface = journey.surface.position
+        let width   = Math.max(3073, cast(s32, Math.ceil(2 * surface.width)) + 1)
+        let height  = Math.max(2049, cast(s32, Math.ceil(2 * surface.height)) + 1)
+        var image   = Image.create(width, height, .RGB8)
         image.fillGradient(Color.fromArgb(0xFF2468AC), Color.fromArgb(0xFFD8B046))
         expect image.save(file)
     }

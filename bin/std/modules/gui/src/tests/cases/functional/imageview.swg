@@ -253,7 +253,12 @@ private func edgeSpread(image: *Image, row: s32)->s32
 // A display cache changes the sampled texture, while the SVG still determines layout and zoom.
 #test
 {
-    const Source = "<svg viewBox='0 0 5184 3456'><rect width='5184' height='3456' fill='#2040E0'/></svg>"
+    const Source = #raw """
+        <svg viewBox="0 0 5184 3456">
+          <rect width="5184" height="3456" fill="#2040E0" opacity=".65"/>
+          <rect x="2500" width="60" height="3456" fill="#40E020"/>
+        </svg>
+        """
     var host: Testing.HeadlessHost
     host.setup(1280, 853)
     let drawing = expect Svg.Drawing.parse(Source)
@@ -279,6 +284,28 @@ private func edgeSpread(image: *Image, row: s32)->s32
     let zoomImage = host.render(&host.root)
     let zoomInk   = zoomImage.pixelColor(640, 426)
     Swag.require(zoomInk.b > zoomInk.r)
+    let stripe = zoomImage.pixelColor(600, 426)
+    Swag.require(stripe.g > stripe.b)
+
+    // Successive zooms borrow the last ready detail even while a newer job is pending.
+    view.setZoom(1.25)
+    let zooming = host.render(&host.root)
+    Swag.require(zooming.pixelColor(640, 426) == zoomInk)
+    Swag.require(zooming.pixelColor(565, 426) == stripe)
+    view.setZoom(0.4)
+    let zoomingOut = host.render(&host.root)
+    Swag.require(zoomingOut.pixelColor(640, 426) == zoomInk)
+    Swag.require(zoomingOut.pixelColor(615, 426) == stripe)
+    Swag.require(zoomingOut.pixelColor(1270, 426) == fittedInk)
+
+    // Let a cancelled job retire before waiting for the current zoom's tiles.
+    view.tileRender.task.wait()
+    discard host.render(&host.root)
+    view.tileRender.task.wait()
+    let settled = host.render(&host.root)
+    let restoredInk = settled.pixelColor(1270, 426)
+    Swag.require(restoredInk.b > restoredInk.r)
+    Swag.require(view.tileRender.previous.tiles.count() == 0)
 }
 
 // A high-DPI viewport crosses a tile boundary at maximum zoom and keeps its tiles when panned.
@@ -304,19 +331,19 @@ private func edgeSpread(image: *Image, row: s32)->s32
         Swag.require(zoomed.pixelColor(x, 120).argb == Argb.Blue)
     }
 
-    let cached = view.tileRender.tiles.count()
+    let cached = view.tileRender.current.tiles.count()
     Swag.require(cached > 2)
     host.surface.invalidateRect({30, 30, 4, 4})
     host.surface.paintWnd(&host.root)
-    Swag.require(view.tileRender.tiles.count() == cached)
+    Swag.require(view.tileRender.current.tiles.count() == cached)
 
     let tileBounds = Math.Rectangle{4608, 4608, 512, 512}
-    let handle = (unwrap view.tileRender.tiles.find(tileBounds)).texture.handle
+    let handle = (unwrap view.tileRender.current.tiles.find(tileBounds)).texture.handle
     view.setPanOffset({12, 0})
     let panned = host.render(&host.root)
     Swag.require(panned.pixelColor(360, 120).argb == Argb.Red)
     Swag.require(panned.pixelColor(400, 120).argb == Argb.Blue)
-    Swag.require((unwrap view.tileRender.tiles.find(tileBounds)).texture.handle == handle)
+    Swag.require((unwrap view.tileRender.current.tiles.find(tileBounds)).texture.handle == handle)
 
     view.setZoom(1)
     view.setPanOffset({0, 0})
@@ -344,7 +371,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Swag.require(view.picture()!.width == 1280)
     let fitted = host.render()
     Swag.require(fitted.pixelColor(100, 80).argb == Argb.Green)
-    Swag.require(view.tileRender.tiles.count() == 0)
+    Swag.require(view.tileRender.current.tiles.count() == 0)
 
     view.actualSize()
     host.paint()
@@ -353,19 +380,19 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Swag.require(detail.pixelColor(100, 80).argb == Argb.Red)
     Swag.require(detail.pixelColor(250, 80).argb == Argb.Blue)
     let bounds = Math.Rectangle{512, 0, 512, 512}
-    let handle = (unwrap view.tileRender.tiles.find(bounds)).texture.handle
+    let handle = (unwrap view.tileRender.current.tiles.find(bounds)).texture.handle
 
     view.setZoom(3)
     let zoomed = host.render()
     Swag.require(zoomed.pixelColor(100, 80).argb == Argb.Red)
     Swag.require(zoomed.pixelColor(250, 80).argb == Argb.Blue)
-    Swag.require((unwrap view.tileRender.tiles.find(bounds)).texture.handle == handle)
+    Swag.require((unwrap view.tileRender.current.tiles.find(bounds)).texture.handle == handle)
 
     view.setZoom(0.5)
     host.paint()
     view.tileRender.task.wait()
     let reduced = host.render()
-    Swag.require(view.tileRender.scale == 0.5)
+    Swag.require(view.tileRender.current.scale == 0.5)
     Swag.require(reduced.pixelColor(250, 80).argb == Argb.Blue)
 }
 

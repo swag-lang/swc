@@ -26,14 +26,22 @@ struct ImageViewTilePixels
     image:  Image
 }
 
+struct ImageViewTileLayer
+{
+    tiles:    ViewportTileCache!{ViewportImageTile}
+    coverage: Math.Rectangle
+    size:     Math.Point
+    scale:    f32
+}
+
 struct ImageViewTileRender
 {
-    tiles:          ViewportTileCache!{ViewportImageTile}
+    current:        ImageViewTileLayer
+    previous:       ImageViewTileLayer
     requested:      Array!{Math.Rectangle}
     task:           Swag.Task!{Array!{ImageViewTilePixels}}
     taskScale:      f32
     taskViewport:   Math.Rectangle
-    scale:          f32
     late rasterize: PaintImageRegion
 }
 
@@ -60,22 +68,22 @@ impl ImageViewTileRender
             discard catch .task.take()
         }
 
-        .tiles.clear()
+        .current  = {}
+        .previous = {}
         .requested.clear()
-        .scale = 0
     }
 
     mtd upload(renderer: IRenderer, bounds: Math.Rectangle, image: const *Image)->Texture
     {
         let texture  = image.isValid() ? renderer.addImage(image[]) : Texture{}
         var retained = ViewportImageTile{renderer, texture}
-        if let tile = .tiles.find(bounds)
+        if let tile = .current.tiles.find(bounds)
         {
             tile[] = #move retained
         }
         else
         {
-            discard .tiles.add(bounds, #move retained)
+            discard .current.tiles.add(bounds, #move retained)
         }
 
         return texture
@@ -183,6 +191,56 @@ private func tilePixels(rect, source: Math.Rectangle, density: Math.Point)->Math
 {
     return {(rect.x - source.x) * density.x, (rect.y - source.y) * density.y,
             rect.width * density.x, rect.height * density.y}
+}
+
+private func tileDestination(bounds, source: Math.Rectangle, density: Math.Point)->Math.Rectangle
+{
+    return {source.x + bounds.x / density.x, source.y + bounds.y / density.y,
+            bounds.width / density.x, bounds.height / density.y}
+}
+
+private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, bounds: Math.Rectangle,
+                                source: Math.Rectangle, density: Math.Point, ratio: f32, overview: Brush)
+{
+    let area = Math.Rectangle{bounds.x * ratio, bounds.y * ratio, bounds.width * ratio, bounds.height * ratio}
+    let shared = Math.Rectangle.intersect(area, layer.coverage)
+    if shared.isEmpty()
+    {
+        painter.fillRect(tileDestination(bounds, source, density), overview)
+        return
+    }
+
+    // Draw the two resolutions in disjoint rectangles so translucent content is blended once.
+    let oldDensity = Math.Point{density.x * ratio, density.y * ratio}
+    let margins = [Math.Rectangle{area.x, area.y, area.width, shared.y - area.y},
+                   Math.Rectangle{area.x, shared.bottom(), area.width, area.bottom() - shared.bottom()},
+                   Math.Rectangle{area.x, shared.y, shared.x - area.x, shared.height},
+                   Math.Rectangle{shared.right(), shared.y, area.right() - shared.right(), shared.height}]
+    for margin in margins where not margin.isEmpty()
+    {
+        painter.fillRect(tileDestination(margin, source, oldDensity), overview)
+    }
+
+    let grid = ViewportTileGrid.create(layer.size, shared)
+    for row in grid.firstRow until grid.endRow
+    {
+        for column in grid.firstColumn until grid.endColumn
+        {
+            let tileBounds  = grid.bounds(column, row)
+            let clipped     = Math.Rectangle.intersect(tileBounds, shared)
+            let destination = tileDestination(clipped, source, oldDensity)
+            let tile        = layer.tiles.find(tileBounds)
+            if tile and tile.texture.isValid()
+            {
+                let region = Math.Rectangle{clipped.x - tileBounds.x, clipped.y - tileBounds.y, clipped.width, clipped.height}
+                painter.drawTexture(destination, region, tile.texture, overview.color)
+            }
+            else
+            {
+                painter.fillRect(destination, overview)
+            }
+        }
+    }
 }
 
 private func readImageTile(reader: const *ImageReader, index: u32, bounds: Math.Rectangle, step: s32)->Image
@@ -298,19 +356,40 @@ impl ImageView
                     size,
                     tileDensity,
                     scale,
-                    rasterize)
+                    rasterize,
+                    retainPrevious: vector and overview.isValid())
     }
 
-    private mtd paintTiles(painter: *Painter, source, pixels, viewport: Math.Rectangle, size, density: Math.Point, scale: f32, rasterize: PaintImageRegion)
+    private mtd paintTiles(painter: *Painter, source, pixels, viewport: Math.Rectangle, size, density: Math.Point, scale: f32,
+                           rasterize: PaintImageRegion, retainPrevious: bool)
     {
         let render   = &.tileRender
         let renderer = painter.renderer()
-        render.tiles.begin()
-        if scale != render.scale
+        let capacity = ViewportTileGrid.capacity({viewport.width, viewport.height})
+        if scale != render.current.scale
         {
-            render.tiles.clear()
-            render.scale = scale
+            if retainPrevious and scale == render.previous.scale
+            {
+                swap(&render.current, &render.previous)
+            }
+            else if retainPrevious and not render.current.coverage.isEmpty()
+            {
+                render.previous = #move render.current
+            }
+            else
+            {
+                render.current = {}
+            }
+
+            render.current.scale = scale
         }
+
+        render.current.size = size
+        render.current.tiles.begin()
+        render.previous.tiles.trim(capacity)
+        render.previous.tiles.begin()
+        var coverage = Math.Rectangle.intersect(render.current.coverage, viewport)
+        let usePrevious = retainPrevious and render.previous.tiles.count() != 0
 
         if render.task.isPending() and (render.taskScale != scale or not render.taskViewport.intersects(viewport))
         {
@@ -342,12 +421,13 @@ impl ImageView
         let grid     = ViewportTileGrid.create(size, pixels)
         let fallback = Brush{type: .Texture, texture: overview, color: tint, uvMode: .Fill,
                              hasPaintRect: true, paintRect: source}
+        var usedFallback = false
         for row in grid.firstRow until grid.endRow
         {
             for column in grid.firstColumn until grid.endColumn
             {
                 let bounds  = grid.bounds(column, row)
-                let tile    = render.tiles.find(bounds)
+                let tile    = render.current.tiles.find(bounds)
                 var texture = tile ? tile.texture : Texture{}
                 if idle and (not tile or (texture.width > 0 and not texture.isValid()))
                 {
@@ -362,21 +442,47 @@ impl ImageView
                     }
                 }
 
-                let destination = Math.Rectangle{source.x + bounds.x / density.x, source.y + bounds.y / density.y,
-                                                 bounds.width / density.x, bounds.height / density.y}
                 if texture.isValid()
                 {
-                    painter.drawTexture(destination, texture, tint)
+                    if retainPrevious
+                    {
+                        if coverage.isEmpty()
+                        {
+                            coverage = bounds
+                        }
+                        else
+                        {
+                            coverage.expandToInclude(bounds)
+                        }
+                    }
+
+                    painter.drawTexture(tileDestination(bounds, source, density), texture, tint)
+                }
+                else if usePrevious
+                {
+                    usedFallback = true
+                    paintPreviousTiles(painter, &render.previous, bounds, source, density, render.previous.scale / scale, fallback)
                 }
                 else if overview.isValid()
                 {
-                    painter.fillRect(Math.Rectangle.intersect(destination, source), fallback)
+                    painter.fillRect(Math.Rectangle.intersect(tileDestination(bounds, source, density), source), fallback)
                 }
             }
         }
 
-        // A dirty rectangle can be smaller than the viewport and should not shrink the cache.
-        render.tiles.trim(2 * ViewportTileGrid.capacity({viewport.width, viewport.height}))
+        if usePrevious and not usedFallback
+        {
+            let full = ViewportTileGrid.create(size, viewport)
+            if grid.firstColumn == full.firstColumn and grid.endColumn == full.endColumn and
+               grid.firstRow == full.firstRow and grid.endRow == full.endRow
+            {
+                render.previous = {}
+            }
+        }
+
+        // Share the viewport's texture budget between the two zoom levels.
+        render.current.coverage = coverage
+        render.current.tiles.trim(2 * capacity - render.previous.tiles.count())
         if canSubmit and render.requested.count
         {
             render.taskScale    = scale

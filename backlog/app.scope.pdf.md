@@ -45,12 +45,17 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 
 ### app.scope.pdf.004 — PDF pages cannot be rotated or viewed with box and geometry overlays
 
-- Evidence: the viewer has no clockwise/counter-clockwise rotation, crop/media/bleed box display,
-  page-size readout, coordinate probe, or temporary crop-to-content view.
-- Next: add non-destructive per-document rotation and an optional page-geometry overlay backed by
-  exact PDF page dictionaries.
+- Evidence: the viewer has no clockwise/counter-clockwise rotation. The shared `PdfView` lays out
+  pages in a vector tile grid and reports page-space bounds for text selection and search; a
+  rotation must keep each of those coordinate paths aligned without slowing the unrotated view.
+  Crop/media/bleed box display, page-size readout, coordinate probe, and temporary crop-to-content
+  view are also absent.
+- Next: implement non-destructive per-document quarter-turn rotation in `PdfView`, including its
+  page layout, vector and tile rendering, text selection, search bounds, thumbnails, and print
+  behavior; keep the page-geometry overlays as a later step.
 - Done when: rotation affects rendering, search bounds, selection, thumbnails, and print
-  consistently; page boxes and dimensions are inspectable; and no command rewrites the PDF.
+  consistently, the unrotated view retains its current performance, and no command rewrites the
+  PDF. A later geometry-overlay extension can expose page boxes and dimensions.
 
 ### app.scope.pdf.006 — PDF annotations, attachments, forms, layers, and signatures are hidden
 

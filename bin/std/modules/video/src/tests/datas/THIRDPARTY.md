@@ -771,6 +771,14 @@ FFmpeg 9.1 decodes six visible pictures at 40, 120, 160, 240, 320, and 360
 milliseconds. The 38,082 packed YUV420p bytes have SHA-256
 `c99701e66b2608413b15e016fa64a48e5ab8d9dacfa22e74a0ee52a92face035`.
 
+`vp9-profile0.ivf` is one lossless 96×64 profile-zero VP9 key picture generated
+from FFmpeg 7.1.5 `testsrc2=size=96x64:rate=1` with libvpx-vp9, one frame,
+one worker, no lookahead, and alternate references disabled. Its 2,549 bytes
+have SHA-256 `d9b6f6f2ec5719843ed76592ad740000e09604c45063fb35f28d453facbc2185`.
+FFmpeg identifies VP9 Profile 0, 8-bit `yuv420p`, at 96×64. This fixture is
+used to check only the uncompressed keyframe header; it does not represent
+decoder coverage. The generated source and file use the repository's licence.
+
 These files and their procedural source use the repository's licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and

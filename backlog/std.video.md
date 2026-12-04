@@ -468,9 +468,12 @@ ms with a maximum per-sample difference of one level.
 - Evidence: the Matroska demuxer already accepts the `webm` document type and retains packet
   timestamps, seek points and lacing, but has no VP9 picture decoder. Its advertised extension
   is `.mkv`. Swag Scope builds its playback selectors from `Reader.decodableFormats()`, so the
-  missing implementation belongs to the video module.
-- Next: integrate a bounded VP9 decoder through the existing picture/plane and seek contract,
-  advertise WebM when supported, and retain the existing Opus/Vorbis audio integration.
+  missing implementation belongs to the video module. An internal key-picture header parser now
+  checks the frame marker, sync code, color configuration and coded size against an FFmpeg
+  Profile 0 fixture; it does not reconstruct pictures or add a readable VP9 stream format.
+- Next: build bounded VP9 frame and reference state from parsed key-picture headers, then implement
+  reconstruction through the existing picture/plane and seek contract. Advertise WebM when
+  pictures decode and retain the existing Opus/Vorbis audio integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,
   malformed input respects decoder limits, audio remains synchronized, and Scope discovers the
   supported format automatically while keeping its separate binary structure viewer.

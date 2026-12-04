@@ -17,6 +17,7 @@
 #include "Main/CompilerInstance.h"
 #include "Main/TaskContext.h"
 #include "Support/Core/ByteArray.h"
+#include "Support/Report/Logger.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
 
@@ -1361,6 +1362,119 @@ SWC_TEST_BEGIN(Encoder_AlignedCallsPreserveStackArgumentsAndRegisters)
             }
         }
     }
+}
+SWC_TEST_END()
+
+// Every flag condition against every conditional encoding: jcc rel8, jcc rel32, setcc and
+// cmovcc. The expected bytes are the x86 condition codes as llvm-mc and GNU as encode them.
+// The encoder is driven directly so both jump forms are checked whatever the emit pass's
+// branch relaxation would pick.
+namespace
+{
+    class X64ConditionProbe final : public X64Encoder
+    {
+    public:
+        using X64Encoder::encodeJump;
+        using X64Encoder::encodeLoadCondRegReg;
+        using X64Encoder::encodeSetCondReg;
+        using X64Encoder::X64Encoder;
+    };
+
+    struct X64ConditionCase
+    {
+        const char* name;
+        MicroCond   cond;
+        uint8_t     code;
+    };
+
+    constexpr X64ConditionCase K_X64_CONDITION_CASES[] = {
+        {"overflow", MicroCond::Overflow, 0x0},
+        {"not_overflow", MicroCond::NotOverflow, 0x1},
+        {"below", MicroCond::Below, 0x2},
+        {"above_or_equal", MicroCond::AboveOrEqual, 0x3},
+        {"equal", MicroCond::Equal, 0x4},
+        {"zero", MicroCond::Zero, 0x4},
+        {"not_equal", MicroCond::NotEqual, 0x5},
+        {"not_zero", MicroCond::NotZero, 0x5},
+        {"below_or_equal", MicroCond::BelowOrEqual, 0x6},
+        {"not_above", MicroCond::NotAbove, 0x6},
+        {"above", MicroCond::Above, 0x7},
+        {"sign", MicroCond::Sign, 0x8},
+        {"not_sign", MicroCond::NotSign, 0x9},
+        {"parity", MicroCond::Parity, 0xA},
+        {"even_parity", MicroCond::EvenParity, 0xA},
+        {"not_parity", MicroCond::NotParity, 0xB},
+        {"not_even_parity", MicroCond::NotEvenParity, 0xB},
+        {"less", MicroCond::Less, 0xC},
+        {"greater_or_equal", MicroCond::GreaterOrEqual, 0xD},
+        {"less_or_equal", MicroCond::LessOrEqual, 0xE},
+        {"greater", MicroCond::Greater, 0xF},
+    };
+
+    // Every condition except the unconditional marker has exactly one case above.
+    static_assert(std::size(K_X64_CONDITION_CASES) == static_cast<size_t>(MicroCond::NotSign));
+
+    Result checkConditionBytes(TaskContext& ctx, const X64ConditionProbe& encoder, const char* form, const char* name, std::initializer_list<uint8_t> expected)
+    {
+        bool same = encoder.size() == expected.size();
+        for (uint32_t i = 0; same && i < encoder.size(); ++i)
+            same = encoder.byteAt(i) == std::data(expected)[i];
+        if (same)
+            return Result::Continue;
+
+        std::string produced;
+        for (uint32_t i = 0; i < encoder.size(); ++i)
+            produced += std::format(" {:02X}", encoder.byteAt(i));
+        std::string wanted;
+        for (const uint8_t byte : expected)
+            wanted += std::format(" {:02X}", byte);
+        Logger::print(ctx, std::format("[encode-cond] {} {} produced{}, expected{}\n", form, name, produced, wanted));
+        return Result::Error;
+    }
+}
+
+SWC_TEST_BEGIN(EncodeX64_EveryConditionEveryForm)
+{
+    for (const auto& test : K_X64_CONDITION_CASES)
+    {
+        {
+            X64ConditionProbe encoder(ctx);
+            MicroJump         jump;
+            encoder.encodeJump(jump, test.cond, MicroOpBits::B8);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "jcc_rel8", test.name, {static_cast<uint8_t>(0x70 | test.code), 0x00}));
+        }
+        {
+            X64ConditionProbe encoder(ctx);
+            MicroJump         jump;
+            encoder.encodeJump(jump, test.cond, MicroOpBits::B32);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "jcc_rel32", test.name, {0x0F, static_cast<uint8_t>(0x80 | test.code), 0x00, 0x00, 0x00, 0x00}));
+        }
+        {
+            X64ConditionProbe encoder(ctx);
+            encoder.encodeSetCondReg(R8, test.cond);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "setcc_r8", test.name, {0x41, 0x0F, static_cast<uint8_t>(0x90 | test.code), 0xC0}));
+        }
+        {
+            X64ConditionProbe encoder(ctx);
+            encoder.encodeLoadCondRegReg(R9, R10, test.cond, MicroOpBits::B64);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "cmovcc_r9_r10_b64", test.name, {0x4D, 0x0F, static_cast<uint8_t>(0x40 | test.code), 0xCA}));
+        }
+    }
+
+    {
+        X64ConditionProbe encoder(ctx);
+        MicroJump         jump;
+        encoder.encodeJump(jump, MicroCond::Unconditional, MicroOpBits::B8);
+        SWC_RESULT(checkConditionBytes(ctx, encoder, "jmp_rel8", "unconditional", {0xEB, 0x00}));
+    }
+    {
+        X64ConditionProbe encoder(ctx);
+        MicroJump         jump;
+        encoder.encodeJump(jump, MicroCond::Unconditional, MicroOpBits::B32);
+        SWC_RESULT(checkConditionBytes(ctx, encoder, "jmp_rel32", "unconditional", {0xE9, 0x00, 0x00, 0x00, 0x00}));
+    }
+
+    return Result::Continue;
 }
 SWC_TEST_END()
 

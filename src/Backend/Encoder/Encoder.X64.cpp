@@ -1041,6 +1041,41 @@ namespace
         }
     }
 
+    // The four-bit x86 condition code (tttn) of a flag condition. Every conditional encoding
+    // (jcc rel8 0x70+cc, jcc rel32 0x0F 0x80+cc, setcc 0x0F 0x90+cc, cmovcc 0x0F 0x40+cc)
+    // derives its opcode from this one table, so the consumers cannot disagree on a condition.
+    // Aliases share a code: Zero/Equal, NotZero/NotEqual, NotAbove/BelowOrEqual,
+    // EvenParity/Parity and NotEvenParity/NotParity.
+    uint8_t getX64ConditionCode(MicroCond cond)
+    {
+        switch (cond)
+        {
+            case MicroCond::Overflow: return 0x0;
+            case MicroCond::NotOverflow: return 0x1;
+            case MicroCond::Below: return 0x2;
+            case MicroCond::AboveOrEqual: return 0x3;
+            case MicroCond::Equal:
+            case MicroCond::Zero: return 0x4;
+            case MicroCond::NotEqual:
+            case MicroCond::NotZero: return 0x5;
+            case MicroCond::BelowOrEqual:
+            case MicroCond::NotAbove: return 0x6;
+            case MicroCond::Above: return 0x7;
+            case MicroCond::Sign: return 0x8;
+            case MicroCond::NotSign: return 0x9;
+            case MicroCond::Parity:
+            case MicroCond::EvenParity: return 0xA;
+            case MicroCond::NotParity:
+            case MicroCond::NotEvenParity: return 0xB;
+            case MicroCond::Less: return 0xC;
+            case MicroCond::GreaterOrEqual: return 0xD;
+            case MicroCond::LessOrEqual: return 0xE;
+            case MicroCond::Greater: return 0xF;
+            default:
+                SWC_UNREACHABLE();
+        }
+    }
+
     void emitCpuOp(PagedStore& store, MicroOp op)
     {
         store.pushU8(getX64OpCode(op));
@@ -3257,68 +3292,7 @@ void X64Encoder::encodeSetCondReg(MicroReg reg, MicroCond cpuCond)
 {
     emitRex(store_, MicroOpBits::B8, MicroReg{}, reg);
     emitCpuOp(store_, 0x0F);
-
-    switch (cpuCond)
-    {
-        case MicroCond::Above:
-            emitCpuOp(store_, 0x97);
-            break;
-        case MicroCond::Overflow:
-            emitCpuOp(store_, 0x90);
-            break;
-        case MicroCond::NotOverflow:
-            emitCpuOp(store_, 0x91);
-            break;
-        case MicroCond::AboveOrEqual:
-            emitCpuOp(store_, 0x93);
-            break;
-        case MicroCond::Greater:
-            emitCpuOp(store_, 0x9F);
-            break;
-        case MicroCond::NotEqual:
-        case MicroCond::NotZero:
-            emitCpuOp(store_, 0x95);
-            break;
-        case MicroCond::NotAbove:
-            emitCpuOp(store_, 0x96);
-            break;
-        case MicroCond::Below:
-            emitCpuOp(store_, 0x92);
-            break;
-        case MicroCond::BelowOrEqual:
-            emitCpuOp(store_, 0x96);
-            break;
-        case MicroCond::Equal:
-        case MicroCond::Zero:
-            emitCpuOp(store_, 0x94);
-            break;
-        case MicroCond::GreaterOrEqual:
-            emitCpuOp(store_, 0x9D);
-            break;
-        case MicroCond::Less:
-            emitCpuOp(store_, 0x9C);
-            break;
-        case MicroCond::LessOrEqual:
-            emitCpuOp(store_, 0x9E);
-            break;
-        case MicroCond::Parity:
-        case MicroCond::EvenParity:
-            emitCpuOp(store_, 0x9A);
-            break;
-        case MicroCond::NotParity:
-        case MicroCond::NotEvenParity:
-            emitCpuOp(store_, 0x9B);
-            break;
-        case MicroCond::Sign:
-            emitCpuOp(store_, 0x98);
-            break;
-        case MicroCond::NotSign:
-            emitCpuOp(store_, 0x99);
-            break;
-        default:
-            SWC_UNREACHABLE();
-    }
-
+    emitCpuOp(store_, static_cast<uint8_t>(0x90 | getX64ConditionCode(cpuCond)));
     emitModRm(store_, MODRM_REG_0, reg);
 }
 
@@ -3327,66 +3301,7 @@ void X64Encoder::encodeLoadCondRegReg(MicroReg regDst, MicroReg regSrc, MicroCon
     opBits = std::max(opBits, MicroOpBits::B32);
     emitRex(store_, opBits, regDst, regSrc);
     emitCpuOp(store_, 0x0F);
-
-    switch (setType)
-    {
-        case MicroCond::Overflow:
-            emitCpuOp(store_, 0x40);
-            break;
-        case MicroCond::NotOverflow:
-            emitCpuOp(store_, 0x41);
-            break;
-        case MicroCond::Below:
-            emitCpuOp(store_, 0x42);
-            break;
-        case MicroCond::AboveOrEqual:
-            emitCpuOp(store_, 0x43);
-            break;
-        case MicroCond::Equal:
-        case MicroCond::Zero:
-            emitCpuOp(store_, 0x44);
-            break;
-        case MicroCond::NotEqual:
-        case MicroCond::NotZero:
-            emitCpuOp(store_, 0x45);
-            break;
-        case MicroCond::BelowOrEqual:
-        case MicroCond::NotAbove:
-            emitCpuOp(store_, 0x46);
-            break;
-        case MicroCond::Above:
-            emitCpuOp(store_, 0x47);
-            break;
-        case MicroCond::Sign:
-            emitCpuOp(store_, 0x48);
-            break;
-        case MicroCond::NotSign:
-            emitCpuOp(store_, 0x49);
-            break;
-        case MicroCond::Parity:
-        case MicroCond::EvenParity:
-            emitCpuOp(store_, 0x4A);
-            break;
-        case MicroCond::NotParity:
-        case MicroCond::NotEvenParity:
-            emitCpuOp(store_, 0x4B);
-            break;
-        case MicroCond::Less:
-            emitCpuOp(store_, 0x4C);
-            break;
-        case MicroCond::GreaterOrEqual:
-            emitCpuOp(store_, 0x4D);
-            break;
-        case MicroCond::LessOrEqual:
-            emitCpuOp(store_, 0x4E);
-            break;
-        case MicroCond::Greater:
-            emitCpuOp(store_, 0x4F);
-            break;
-        default:
-            SWC_UNREACHABLE();
-    }
-
+    emitCpuOp(store_, static_cast<uint8_t>(0x40 | getX64ConditionCode(setType)));
     emitModRm(store_, regDst, regSrc);
 }
 
@@ -4721,68 +4636,10 @@ void X64Encoder::encodeJump(MicroJump& jump, MicroCond cpuCond, MicroOpBits opBi
 
     if (opBits == MicroOpBits::B8)
     {
-        switch (cpuCond)
-        {
-            case MicroCond::Overflow:
-                emitCpuOp(store_, 0x70);
-                break;
-            case MicroCond::NotOverflow:
-                emitCpuOp(store_, 0x71);
-                break;
-            case MicroCond::Below:
-                emitCpuOp(store_, 0x72);
-                break;
-            case MicroCond::AboveOrEqual:
-                emitCpuOp(store_, 0x73);
-                break;
-            case MicroCond::Zero:
-                emitCpuOp(store_, 0x74);
-                break;
-            case MicroCond::Equal:
-                emitCpuOp(store_, 0x74);
-                break;
-            case MicroCond::NotZero:
-                emitCpuOp(store_, 0x75);
-                break;
-            case MicroCond::NotEqual:
-                emitCpuOp(store_, 0x75);
-                break;
-            case MicroCond::BelowOrEqual:
-                emitCpuOp(store_, 0x76);
-                break;
-            case MicroCond::Above:
-                store_.pushU8(0x77);
-                break;
-            case MicroCond::Sign:
-                emitCpuOp(store_, 0x78);
-                break;
-            case MicroCond::NotSign:
-                emitCpuOp(store_, 0x79);
-                break;
-            case MicroCond::Parity:
-                emitCpuOp(store_, 0x7A);
-                break;
-            case MicroCond::NotParity:
-                emitCpuOp(store_, 0x7B);
-                break;
-            case MicroCond::Less:
-                emitCpuOp(store_, 0x7C);
-                break;
-            case MicroCond::GreaterOrEqual:
-                emitCpuOp(store_, 0x7D);
-                break;
-            case MicroCond::LessOrEqual:
-                emitCpuOp(store_, 0x7E);
-                break;
-            case MicroCond::Greater:
-                emitCpuOp(store_, 0x7F);
-                break;
-            case MicroCond::Unconditional:
-                emitCpuOp(store_, 0xEB);
-                break;
-            default:
-                SWC_UNREACHABLE();
-        }
+        if (cpuCond == MicroCond::Unconditional)
+            emitCpuOp(store_, 0xEB);
+        else
+            emitCpuOp(store_, static_cast<uint8_t>(0x70 | getX64ConditionCode(cpuCond)));
 
         store_.pushU8(0);
 
@@ -4792,79 +4649,14 @@ void X64Encoder::encodeJump(MicroJump& jump, MicroCond cpuCond, MicroOpBits opBi
         return;
     }
 
-    switch (cpuCond)
+    if (cpuCond == MicroCond::Unconditional)
     {
-        case MicroCond::Overflow:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x80);
-            break;
-        case MicroCond::NotOverflow:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x81);
-            break;
-        case MicroCond::Below:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x82);
-            break;
-        case MicroCond::AboveOrEqual:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x83);
-            break;
-        case MicroCond::Zero:
-        case MicroCond::Equal:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x84);
-            break;
-        case MicroCond::NotZero:
-        case MicroCond::NotEqual:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x85);
-            break;
-        case MicroCond::BelowOrEqual:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x86);
-            break;
-        case MicroCond::Above:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x87);
-            break;
-        case MicroCond::Parity:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x8A);
-            break;
-        case MicroCond::Sign:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x88);
-            break;
-        case MicroCond::NotSign:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x89);
-            break;
-        case MicroCond::NotParity:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x8B);
-            break;
-        case MicroCond::Less:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x8C);
-            break;
-        case MicroCond::GreaterOrEqual:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x8D);
-            break;
-        case MicroCond::LessOrEqual:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x8E);
-            break;
-        case MicroCond::Greater:
-            emitCpuOp(store_, 0x0F);
-            emitCpuOp(store_, 0x8F);
-            break;
-        case MicroCond::Unconditional:
-            emitCpuOp(store_, 0xE9);
-            break;
-        default:
-            SWC_UNREACHABLE();
+        emitCpuOp(store_, 0xE9);
+    }
+    else
+    {
+        emitCpuOp(store_, 0x0F);
+        emitCpuOp(store_, static_cast<uint8_t>(0x80 | getX64ConditionCode(cpuCond)));
     }
 
     store_.pushU32(0);

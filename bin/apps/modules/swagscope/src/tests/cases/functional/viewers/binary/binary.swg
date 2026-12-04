@@ -406,8 +406,23 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     writer.manifest().name = "fixture container"
     writer.manifest().tags.add("probe")
 
-    let payload = [1_u8, 2, 3, 4, 5, 6, 7, 8]
-    discard expect writer.addChunk(payload, {})
+    let knownType   = fixtureGuid("4d9b85e3-f2ec-4b30-81a9-4d7f6ca7fefa")
+    let knownRole   = fixtureGuid("6e677ece-9001-44bf-94cd-6721bdd7c339")
+    let unknownType = fixtureGuid("f6911165-8018-41dd-bf25-091be468d65a")
+    let unknownRole = fixtureGuid("4f429fc4-b98c-49dd-a310-0cb65e87fda8")
+    let payload     = [1_u8, 2, 3, 4, 5, 6, 7, 8]
+
+    // SwagScope can inspect a type it does not understand from the SCC directory without decoding
+    // or rejecting its payload. The other chunk uses the capture model type and remains listed too.
+    var knownOptions: Scc.ChunkOptions
+    knownOptions.typeId = knownType
+    knownOptions.roleId = knownRole
+    let knownId = expect writer.addChunk(payload, knownOptions)
+
+    var unknownOptions: Scc.ChunkOptions
+    unknownOptions.typeId = unknownType
+    unknownOptions.roleId = unknownRole
+    let unknownId = expect writer.addChunk(payload, unknownOptions)
     expect writer.saveAtomic(fileName)
 
     var doc: Binary.Document
@@ -415,11 +430,29 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(documentOpened)
     Swag.require(doc.kind == .Scc)
     Swag.require(doc.report.formatName == "SCC")
-    Swag.require(Utf8.contains(doc.report.summary.toSlice(), "1 chunk"))
+    Swag.require(Utf8.contains(doc.report.summary.toSlice(), "2 chunks"))
     Swag.require(rowValue(&doc.report, "FormatMajor") == "1")
     Swag.require(rowValue(&doc.report, Binary.texts().scc_Manifest) == "fixture container")
     Swag.require(rowValue(&doc.report, "StoredSize") == "0x0000000000000008 (8)")
     Swag.require(rowValue(&doc.report, Binary.texts().scc_Tags) == "probe")
+
+    var foundKnown  = false
+    var foundUnknown = false
+    for row in doc.report.rows
+    {
+        if row.label == "TypeId" and row.value == knownType.toString()
+        {
+            foundKnown = true
+        }
+        else if row.label == "TypeId" and row.value == unknownType.toString()
+        {
+            foundUnknown = true
+        }
+    }
+
+    Swag.require(foundKnown and foundUnknown)
+    Swag.require(findRow(&doc.report, knownId.toString()) != null)
+    Swag.require(findRow(&doc.report, unknownId.toString()) != null)
 }
 
 // A Mach-O image is read down to the segment it maps and the library it needs.

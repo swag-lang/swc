@@ -15,7 +15,7 @@ impl ChainMatchFinder
 
     mtd init(size: u64)
     {
-        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 65536_u64)))
+        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 262144_u64)))
         let heads = .heads.emplaceAddress(slots)
         Memory.clear(heads, cast(u64, slots) * #sizeof(u32))
         discard .links.emplaceAddress(cast(u32, Math.min(size, HistorySize)))

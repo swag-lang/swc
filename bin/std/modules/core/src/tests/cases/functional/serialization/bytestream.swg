@@ -462,3 +462,30 @@ using Swag
     Swag.require(endError is Errors.OverflowError)
     Swag.require(byte == 0xA5 and stream.position() == input.count)
 }
+
+// readBytes supports overlapping source and destination ranges like memmove.
+#test
+{
+    var input: [6] u8 = [0x10, 0x20, 0x30, 0x40, 0x50, 0x60]
+    var reader = ByteStream.openRead(input)
+    expect reader.readBytes(&input[1], 4)
+    Swag.require(Slice.equals(input, [0x10, 0x10, 0x20, 0x30, 0x40, 0x60]))
+    Swag.require(reader.position() == 4 and not reader.isEof())
+}
+
+// Writes at an earlier position replace bytes without truncating the tail; appending
+// afterwards continues from the cursor and keeps the longest resulting length.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add([1_u8, 2, 3, 4, 5])
+    var writer = ByteStream.openWrite(&bytes)
+    writer.setPosition(2)
+    writer.writeLittleEndian(0xBBAA_u16)
+    Swag.require(Slice.equals(bytes.toSlice(), [1, 2, 0xAA, 0xBB, 5]))
+    Swag.require(writer.position() == 4 and writer.length() == 5)
+
+    writer.writeBytes([0xCC, 0xDD])
+    Swag.require(Slice.equals(bytes.toSlice(), [1, 2, 0xAA, 0xBB, 0xCC, 0xDD]))
+    Swag.require(writer.position() == 6 and writer.length() == 6)
+}

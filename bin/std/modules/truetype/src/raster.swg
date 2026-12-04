@@ -18,6 +18,7 @@ struct Edge
     maxY:     f64
     firstRow: s32
     lastRow:  s32
+    winding:  f64
 }
 
 func quadraticFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y: f64, tolerance: f64)->bool
@@ -43,6 +44,7 @@ func addEdge(edges: *Array!{Edge}, x0, y0, x1, y1: f64)
     edge.maxY     = Math.max(y0, y1)
     edge.firstRow = 0
     edge.lastRow  = 0
+    edge.winding  = y1 > y0 ? 1.0 : -1.0
     edges.add(edge)
 }
 
@@ -386,7 +388,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             let inv    = 1.0 / (edge.y1 - edge.y0)
             let xAtLo  = edge.x0 + (edge.x1 - edge.x0) * (elo - edge.y0) * inv
             let xAtHi  = edge.x0 + (edge.x1 - edge.x0) * (ehi - edge.y0) * inv
-            let s      = edge.y1 > edge.y0 ? 1.0 : -1.0
+            let s      = edge.winding
             accumulateSpan(cellBuffer, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
         }
 

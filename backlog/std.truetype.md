@@ -211,6 +211,15 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   1.0% overall (99/159 cases faster), with gains of 1.8%, 0.8%, and 1.4% at 20, 64, and 128 px.
   CJK common, CJK extension, and kana/hangul bitmap medians improved 1.3%, 0.6%, and 0.5%.
   Outline-only timing shifted by -0.3% median and is unrelated to the cached rows.
+- Evidence: storing the edge winding sign when the flattened edge is created avoids rechecking its
+  endpoints in every scanline cell. A Release A/B on the same 53 public fonts and 318 cases (7
+  paired batches, 11 samples each) kept all fingerprints identical. Bitmap median time improved
+  2.1% overall (122/159 cases faster), with gains of 2.1%, 2.9%, and 1.4% at 20, 64, and 128 px.
+  CJK common, extension, and kana/hangul bitmap medians improved 1.6%, 3.7%, and 2.2%.
+  Outline-only timing shifted by 0.3% median. The added sign occupies 8 bytes per edge.
+- Evidence: precomputing the inverse edge height as well preserved all 318 fingerprints, but its
+  additional 8 bytes per edge produced only a 0.5% median bitmap gain against the winding cache
+  (94/159 cases faster), with no measurable median improvement at 20 px. It was not retained.
 - Evidence: against FreeType 2.14.3 with hinting disabled, Swag was faster in 124 of 159 bitmap
   cases in the first compiler build. Repeating with the merged Release compiler gave 119 of 159
   wins (median time ratio 0.75). Outline point totals matched in all 159 cases; raw outline CRCs

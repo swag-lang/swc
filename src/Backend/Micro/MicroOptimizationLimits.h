@@ -332,6 +332,10 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound copy tracing when looking for a full-width definition that clears high bits.
         inline constexpr uint32_t K_MAX_COPIES = 4;
+
+        // [analysis-budget] Bound the definitions visited by one known-trailing-zero proof, phi reevaluations
+        // included; exhaustion proves no zero bit.
+        inline constexpr uint32_t K_MAX_TRAILING_ZERO_VISITS = 256;
     }
 
     namespace LoopInvariantCodeMotion

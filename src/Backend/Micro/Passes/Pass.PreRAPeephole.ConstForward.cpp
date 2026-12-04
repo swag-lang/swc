@@ -204,9 +204,14 @@ namespace PreRaPeephole
             switch (consumer.op)
             {
                 case MicroInstrOpcode::LoadAddrRegMem:
+                    // An offset from a plain constant stays a plain constant, which
+                    // constant folding carries on; only a pointer stays a pointer load.
                     if (ops[1].reg == producer.reg)
                     {
-                        emitAddressConstant(out, ops[0].reg, ops[2].opBits, producer.value + ops[3].valueU64);
+                        if (producer.preferPtrLoad)
+                            emitAddressConstant(out, ops[0].reg, ops[2].opBits, producer.value + ops[3].valueU64);
+                        else
+                            emitLoadRegConstant(out, ops[0].reg, ops[2].opBits, producer.value + ops[3].valueU64, false);
                         return true;
                     }
                     return false;

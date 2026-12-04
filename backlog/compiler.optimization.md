@@ -445,6 +445,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: separately compiled functions lose call-site constants and callback identities. Existing
   generics and constant folding do not constitute a general intermodule residual-function pipeline.
+- Evidence: the `swag` bench `murmur` passes the constant length 13 to core `Hash.murmur3`
+  and runs 65 instructions a hash under cachegrind; gcc -O2 clones the hash for that length and
+  runs 36. A copy of the hash marked `#[Swag.Inline]` in the bench runs 44: its `len & 7`
+  switch reduces to the five-byte tail, but its one-trip block loop stays a loop and `len * m`
+  stays an `imul` of the wide multiplier.
 - Next: clone an ordinary function for a proven constant scalar/enum/mode argument, simplify it,
   and redirect eligible calls without requiring generics in source. Extend to lengths, alignment,
   known callback targets, and profitable type/context facts.
@@ -760,8 +765,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `Crc64` (`--validate-micro` names the pair). The gap to gcc was elsewhere: gcc's interprocedural
   constant propagation clones the hash for the bench's constant length 13 even when it is
   `noinline`, so its tail is straight-line code with one `xor` into the hash; a `noipa` build
-  of the generic function runs as slowly as ours did. The bench's length is constant only
-  through `off & 31`, whose fold compiler.optimization.155 tracks.
+  of the generic function runs as slowly as ours did. The bench's length reaches the call as
+  the constant 13; cloning the hash for it is compiler.optimization.112.
 - Next: materialize a wide immediate operand into a virtual register before LICM, where a
   loop reads it, and keep constant folding from re-inlining it; then let value numbering share
   one register per value, with a cap on distinct values held across a loop.
@@ -1068,32 +1073,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   (`--print-micro "insertionSort"`).
 - Done when: the shift loop of an inner leaf has no bound test, `slice/sort.swg` passes in
   release and devmode, and `sort` is no slower than gcc -O2 in an interleaved min of 15.
-
-### compiler.optimization.155 — Prove the low bits of a stride-aligned induction variable zero
-
-- Evidence: the `swag` bench `murmur` is within the shared host's noise of gcc -O2. Min of 25
-  to 40 under `chrt -f 50`, interleaved, on a host at load 5 to 8: Swag 6.9, 7.2, 7.3, 7.9 and
-  7.9 ms, gcc 7.0, 8.4, 6.5, 6.9 and 8.6, clang 7.7, 7.8, 6.3, 8.7 and 8.0. Cachegrind shows the
-  code difference: 63 instructions a hash for Swag (66.1 M for the 1 M hashes, net of a run
-  that hashes nothing), 36 for gcc and 27 for clang. The time stays close because each hash
-  seeds the next, so the chain of four dependent `imul`s bounds the loop. gcc inlines
-  `murmur64a`, knows `off` starts at 0 and steps by 64, so `13 + (off & 31)` is 13; it folds
-  `len * m` into one constant, the block loop into one block, and the `len & 7` switch into
-  the five-byte tail. Swag keeps `and rax, 0x1F; lea rdx, [rax + 0xD]`, calls the core
-  `Hash.murmur3`, and runs the generic block loop and a seven-compare switch chain.
-- Evidence: a scratch copy of the hash marked `#[Swag.Inline]` in the bench gives the same
-  checksum and 61 instructions a hash, so inlining alone pays nothing while the length stays
-  unknown. The same copy with a literal length of 13 drops to 42 instructions a hash and ran
-  6.2 ms in the round where Swag ran 6.9 and gcc 7.0. The six left above gcc are the multiplier
-  reloaded by `movabs` at each use (compiler.optimization.140).
-- Next: in the Micro value analysis, carry the known trailing zero bits of a loop-carried
-  register from its initial value and constant step (0 and 64 here), and fold `and reg, mask`
-  to zero when the mask lies inside them. Then check with `--print-micro "benchMurmur"` that
-  the bench, with `Hash.murmur3` inlined, folds its length to 13.
-- Done when: `off & 31` folds to zero in the murmur bench loop, with a C++ test on an
-  induction variable of constant stride, and `murmur` shows fewer than 45 instructions a hash
-  under cachegrind.
-- Related: compiler.optimization.140.
 
 ### compiler.optimization.156 — Place the Life step's inner loop on the lines `Pass.Emit` planned
 

@@ -337,6 +337,10 @@ namespace InstructionCombine
     bool tryPackAdjacentByteLoads(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldComplementOfDecrement(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool isValueZeroExtended32(const Context& ctx, uint32_t valueId);
+
+    // The number of low bits of `reg` provably zero where `atRef` reads it, 64 for zero.
+    uint32_t knownTrailingZeros(const Context& ctx, MicroReg reg, MicroInstrRef atRef);
+
     bool tryNarrowMaskedArithmetic(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryDropNonNegativeSignExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryDivideBoundedByConstant(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

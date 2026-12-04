@@ -517,6 +517,212 @@ namespace InstructionCombine
 
     namespace
     {
+        constexpr uint32_t K_ALL_ZERO_BITS = 64;
+
+        // A phi under evaluation and the number of low zero bits it is assumed to carry.
+        struct TrailingZeroAssumption
+        {
+            uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
+            uint32_t bits    = K_ALL_ZERO_BITS;
+        };
+
+        struct TrailingZeroState
+        {
+            SmallVector<TrailingZeroAssumption> assumptions;
+            uint32_t                            budget = MicroOptimizationLimits::InstructionCombineZeroExtend::K_MAX_TRAILING_ZERO_VISITS;
+        };
+
+        // The register a write of `bits` leaves, given `zeros` known low zero bits in
+        // the result of its operation. A dword write clears the upper half, so a
+        // zero low dword is a zero register; a byte or word write keeps stale upper
+        // bits, which bound the proof at its width.
+        uint32_t writtenTrailingZeros(const uint32_t zeros, const MicroOpBits bits)
+        {
+            const uint32_t width = getNumBits(bits);
+            if (zeros < width)
+                return zeros;
+            return width >= 32 ? K_ALL_ZERO_BITS : width;
+        }
+
+        uint32_t constantTrailingZeros(const uint64_t value)
+        {
+            return value ? static_cast<uint32_t>(std::countr_zero(value)) : K_ALL_ZERO_BITS;
+        }
+
+        uint32_t valueTrailingZeros(const Context& ctx, uint32_t valueId, TrailingZeroState& state, uint32_t depth);
+
+        uint32_t regTrailingZeros(const Context& ctx, const MicroReg reg, const MicroInstrRef atRef, TrailingZeroState& state, const uint32_t depth)
+        {
+            if (!reg.isVirtualInt())
+                return 0;
+            const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
+            return def.valid() ? valueTrailingZeros(ctx, def.valueId, state, depth) : 0;
+        }
+
+        // The low bits a phi provably holds at zero. A loop-carried input meets the
+        // phi again, which then answers with its current assumption. Starting from
+        // all zero, the assumption drops to what its inputs prove until they agree
+        // with it: every input then keeps the bits the phi was assumed to keep, so
+        // every value the phi takes keeps them, as its first one does.
+        uint32_t phiTrailingZeros(const Context& ctx, const uint32_t valueId, const MicroSsaState::PhiInfo& phi, TrailingZeroState& state, const uint32_t depth)
+        {
+            for (const TrailingZeroAssumption& assumption : state.assumptions)
+            {
+                if (assumption.valueId == valueId)
+                    return assumption.bits;
+            }
+
+            const size_t slot = state.assumptions.size();
+            state.assumptions.push_back({valueId, K_ALL_ZERO_BITS});
+            uint32_t zeros = K_ALL_ZERO_BITS;
+            while (true)
+            {
+                uint32_t merged = K_ALL_ZERO_BITS;
+                for (const uint32_t incoming : phi.incomingValueIds)
+                {
+                    merged = std::min(merged, valueTrailingZeros(ctx, incoming, state, depth + 1));
+                    if (!merged)
+                        break;
+                }
+                if (merged >= zeros)
+                    break;
+                zeros                        = merged;
+                state.assumptions[slot].bits = zeros;
+            }
+            state.assumptions.pop_back();
+            return zeros;
+        }
+
+        // The number of low bits the value of `valueId` provably holds at zero, 64
+        // for a zero register. Sums, differences and products of multiples of a
+        // power of two stay its multiples, whatever they wrap to; this is what
+        // keeps `off & 31` at zero when `off` starts at 0 and steps by 64.
+        uint32_t valueTrailingZeros(const Context& ctx, const uint32_t valueId, TrailingZeroState& state, const uint32_t depth)
+        {
+            if (depth >= K_MAX_PHI_DEPTH || !state.budget)
+                return 0;
+            --state.budget;
+            const MicroSsaState::ValueInfo* value = ctx.ssa->valueInfo(valueId);
+            if (!value)
+                return 0;
+
+            if (value->isPhi())
+            {
+                const MicroSsaState::PhiInfo* phi = ctx.ssa->phiInfo(value->phiIndex);
+                if (!phi || phi->incomingValueIds.empty())
+                    return 0;
+                return phiTrailingZeros(ctx, valueId, *phi, state, depth);
+            }
+
+            const MicroInstr* inst = ctx.storage->ptr(value->instRef);
+            if (!inst)
+                return 0;
+            const MicroInstrOperand* ops = inst->ops(*ctx.operands);
+            if (!ops || ops[0].reg != value->reg || !value->reg.isVirtualInt())
+                return 0;
+
+            const MicroInstrRef atRef = value->instRef;
+            switch (inst->op)
+            {
+                case MicroInstrOpcode::ClearReg:
+                    return writtenTrailingZeros(K_ALL_ZERO_BITS, ops[1].opBits);
+
+                case MicroInstrOpcode::LoadRegImm:
+                    if (ops[2].hasWideImmediateValue())
+                        return 0;
+                    return writtenTrailingZeros(constantTrailingZeros(ops[2].valueU64 & getBitsMask(ops[1].opBits)), ops[1].opBits);
+
+                // A copy forwards one value, so it does not count against the depth.
+                case MicroInstrOpcode::LoadRegReg:
+                    return writtenTrailingZeros(regTrailingZeros(ctx, ops[1].reg, atRef, state, depth), ops[2].opBits);
+
+                case MicroInstrOpcode::LoadZeroExtRegReg:
+                {
+                    const uint32_t srcWidth = getNumBits(ops[3].opBits);
+                    uint32_t       zeros    = regTrailingZeros(ctx, ops[1].reg, atRef, state, depth + 1);
+                    if (zeros >= srcWidth)
+                        zeros = K_ALL_ZERO_BITS;
+                    return writtenTrailingZeros(zeros, ops[2].opBits);
+                }
+
+                case MicroInstrOpcode::LoadAddrRegMem:
+                {
+                    const uint32_t base = regTrailingZeros(ctx, ops[1].reg, atRef, state, depth + 1);
+                    return writtenTrailingZeros(std::min(base, constantTrailingZeros(ops[3].valueU64)), ops[2].opBits);
+                }
+
+                case MicroInstrOpcode::LoadAddrAmcRegMem:
+                {
+                    const uint64_t scale = ops[5].valueU64;
+                    if (!ops[1].reg.isValid() || !ops[2].reg.isValid() || !std::has_single_bit(scale))
+                        return 0;
+                    const uint32_t base  = regTrailingZeros(ctx, ops[1].reg, atRef, state, depth + 1);
+                    const uint32_t index = regTrailingZeros(ctx, ops[2].reg, atRef, state, depth + 1);
+                    uint32_t       zeros = std::min(base, index + static_cast<uint32_t>(std::countr_zero(scale)));
+                    zeros                = std::min(zeros, constantTrailingZeros(ops[6].valueU64));
+                    return writtenTrailingZeros(std::min(zeros, K_ALL_ZERO_BITS), ops[3].opBits);
+                }
+
+                case MicroInstrOpcode::OpBinaryRegImm:
+                case MicroInstrOpcode::OpBinaryRegReg:
+                {
+                    const bool        hasImm = inst->op == MicroInstrOpcode::OpBinaryRegImm;
+                    const MicroOpBits bits   = hasImm ? ops[1].opBits : ops[2].opBits;
+                    const MicroOp     op     = hasImm ? ops[2].microOp : ops[3].microOp;
+                    if (hasImm && ops[3].hasWideImmediateValue())
+                        return 0;
+                    if (op != MicroOp::Add && op != MicroOp::Subtract && op != MicroOp::Or && op != MicroOp::Xor && op != MicroOp::And &&
+                        op != MicroOp::MultiplySigned && op != MicroOp::MultiplyUnsigned && op != MicroOp::ShiftLeft)
+                        return 0;
+
+                    const uint32_t left = regTrailingZeros(ctx, ops[0].reg, atRef, state, depth + 1);
+                    uint32_t       right;
+                    if (op == MicroOp::ShiftLeft)
+                    {
+                        // The count is masked to five bits, or six at 64 bits.
+                        if (!hasImm)
+                            return writtenTrailingZeros(left, bits);
+                        right = static_cast<uint32_t>(ops[3].valueU64 & (bits == MicroOpBits::B64 ? 63 : 31));
+                    }
+                    else if (hasImm)
+                        right = constantTrailingZeros(ops[3].valueU64 & getBitsMask(bits));
+                    else
+                        right = regTrailingZeros(ctx, ops[1].reg, atRef, state, depth + 1);
+
+                    uint32_t zeros = 0;
+                    switch (op)
+                    {
+                        case MicroOp::And:
+                            zeros = std::max(left, right);
+                            break;
+                        case MicroOp::MultiplySigned:
+                        case MicroOp::MultiplyUnsigned:
+                        case MicroOp::ShiftLeft:
+                            zeros = std::min(left + right, K_ALL_ZERO_BITS);
+                            break;
+                        default:
+                            zeros = std::min(left, right);
+                            break;
+                    }
+                    return writtenTrailingZeros(zeros, bits);
+                }
+
+                default:
+                    return 0;
+            }
+        }
+    }
+
+    uint32_t knownTrailingZeros(const Context& ctx, const MicroReg reg, const MicroInstrRef atRef)
+    {
+        if (!ctx.ssa)
+            return 0;
+        TrailingZeroState state;
+        return regTrailingZeros(ctx, reg, atRef, state, 0);
+    }
+
+    namespace
+    {
         using FrameAddress = Context::FrameAddress;
 
         // The stride two index steps leave an address in multiples of; zero is exact.

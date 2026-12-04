@@ -473,6 +473,13 @@ namespace InstructionCombine
             return emitLoadRegImm(ctx, ref, dst, opBits, absorbed);
         }
 
+        // A mask inside the low bits the register provably holds at zero leaves
+        // nothing: `off & 31` is zero when `off` starts at 0 and steps by 64.
+        if (op == MicroOp::And && ctx.ssa &&
+            static_cast<uint32_t>(std::bit_width(imm & getBitsMask(opBits))) <= knownTrailingZeros(ctx, dst, ref) &&
+            ctx.areCpuFlagsDeadAfter(ref))
+            return ctx.emitClearReg(ref, dst, opBits);
+
         // A non-negative signed-dword mask clears the upper half and bit 31.
         // Encoding the AND at 32 bits therefore keeps both the 64-bit result
         // and every defined flag while dropping the REX.W prefix.

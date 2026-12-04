@@ -3050,6 +3050,105 @@ SWC_TEST_BEGIN(InstCombine_RangeProvedCompare_NarrowWriteKept)
 }
 SWC_TEST_END()
 
+namespace
+{
+    enum class StrideShape : uint8_t
+    {
+        Aligned,
+        DwordWraps,
+        UnalignedStart,
+        VariableStep,
+        NarrowStep,
+        StepBreaksAlignment,
+    };
+
+    uint32_t countMasks(const MicroBuilder& builder)
+    {
+        uint32_t count = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops && ops[2].microOp == MicroOp::And)
+                ++count;
+        }
+        return count;
+    }
+
+    // off = start; do { [base] = off & 31; off += step } while (off != [base + 8])
+    void emitStrideLoop(MicroBuilder& builder, const StrideShape shape)
+    {
+        constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg off    = MicroReg::virtualIntReg(2);
+        constexpr MicroReg masked = MicroReg::virtualIntReg(3);
+        constexpr MicroReg limit  = MicroReg::virtualIntReg(4);
+        constexpr MicroReg step   = MicroReg::virtualIntReg(5);
+
+        const MicroOpBits   bits = shape == StrideShape::DwordWraps ? MicroOpBits::B32 : MicroOpBits::B64;
+        const MicroLabelRef head = builder.createLabel();
+        builder.emitLoadRegMem(limit, base, 8, MicroOpBits::B64);
+        builder.emitLoadRegMem(step, base, 16, MicroOpBits::B64);
+        builder.emitLoadRegImm(off, ApInt(uint64_t{shape == StrideShape::UnalignedStart ? 8u : 0u}, 64), MicroOpBits::B64);
+        builder.placeLabel(head);
+        builder.emitLoadRegReg(masked, off, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(masked, ApInt(uint64_t{31}, 64), MicroOp::And, bits);
+        builder.emitLoadMemReg(base, 0, masked, MicroOpBits::B64);
+        if (shape == StrideShape::VariableStep)
+            builder.emitOpBinaryRegReg(off, step, MicroOp::Add, bits);
+        else
+            builder.emitOpBinaryRegImm(off, ApInt(uint64_t{shape == StrideShape::NarrowStep ? 16u : 64u}, 64), MicroOp::Add, bits);
+        if (shape == StrideShape::StepBreaksAlignment)
+            builder.emitOpBinaryRegImm(off, ApInt(uint64_t{1}, 64), MicroOp::Or, bits);
+        builder.emitCmpRegReg(off, limit, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, head);
+        builder.emitRet();
+    }
+}
+
+// A loop counter starting at 0 and stepping by 64 keeps its five low bits at zero,
+// so `off & 31` is zero on every trip; a dword counter that wraps stays a multiple
+// of 64 as well. An odd start, a step from memory, a step of 16, or an update that
+// sets the low bit after the step proves nothing, and the mask stays.
+SWC_TEST_BEGIN(InstCombine_StrideAlignedCounterMaskIsZero)
+{
+    for (const StrideShape shape : {StrideShape::Aligned, StrideShape::DwordWraps, StrideShape::UnalignedStart, StrideShape::VariableStep, StrideShape::NarrowStep, StrideShape::StepBreaksAlignment})
+    {
+        MicroBuilder builder(ctx);
+        emitStrideLoop(builder, shape);
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const bool folds = shape == StrideShape::Aligned || shape == StrideShape::DwordWraps;
+        if (countMasks(builder) != (folds ? 0u : 1u))
+            return Result::Error;
+        if (folds && Backend::Unittest::countOpcode(builder, MicroInstrOpcode::ClearReg) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte write leaves the bits above it as they were: clearing the low byte of an
+// unknown value zeroes a mask of that byte, but not a mask reaching above it.
+SWC_TEST_BEGIN(InstCombine_PartialClearMaskKeepsUpperBits)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value = MicroReg::virtualIntReg(2);
+    for (const uint64_t mask : {uint64_t{0xF0}, uint64_t{0x1F0}})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+        builder.emitClearReg(value, MicroOpBits::B8);
+        builder.emitOpBinaryRegImm(value, ApInt(mask, 64), MicroOp::And, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 8, value, MicroOpBits::B64);
+        builder.emitRet();
+        SWC_RESULT(runInstCombinePass(builder));
+
+        if (countMasks(builder) != (mask == 0xF0 ? 0u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(InstCombine_CompareRereadsKeepOriginalAddressValues)
 {
     constexpr MicroReg base       = MicroReg::virtualIntReg(1);

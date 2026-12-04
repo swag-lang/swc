@@ -492,6 +492,36 @@ SWC_TEST_BEGIN(PreRAPeephole_FoldsPointerImmediateIntoAddress)
 }
 SWC_TEST_END()
 
+// An offset from a plain constant is a plain constant, which constant folding
+// and branch simplification carry on; only a pointer immediate stays one.
+SWC_TEST_BEGIN(PreRAPeephole_FoldsPlainConstantIntoAddressAsConstant)
+{
+    constexpr MicroReg zero = MicroReg::virtualIntReg(1);
+    constexpr MicroReg dst  = MicroReg::virtualIntReg(2);
+    MicroBuilder       builder(ctx);
+
+    builder.emitClearReg(zero, MicroOpBits::B64);
+    builder.emitLoadAddressRegMem(dst, zero, 0xD, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runPreRaPeepholePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrRegMem) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegPtrImm) != 0)
+        return Result::Error;
+
+    const MicroInstr* rewritten = findNthOpcode(builder, MicroInstrOpcode::LoadRegImm, 0);
+    if (!rewritten)
+        return Result::Error;
+
+    const MicroInstrOperand* ops = rewritten->ops(builder.operands());
+    if (!ops || ops[0].reg != dst || ops[1].opBits != MicroOpBits::B64 || ops[2].valueU64 != 0xD)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PreRAPeephole_CombinesAdjacentRegImmAdd)
 {
     constexpr MicroReg base = MicroReg::virtualIntReg(1);

@@ -409,6 +409,40 @@ SWC_TEST_BEGIN(BranchSimplify_FoldsKnownBranchAfterIntegerClear)
 }
 SWC_TEST_END()
 
+// A dword constant has a zero upper half, so a qword compare of it is decided. A word
+// constant leaves the upper bits unknown and keeps the branch.
+SWC_TEST_BEGIN(BranchSimplify_FoldsQwordCompareOfDwordConstant)
+{
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B16})
+    {
+        constexpr MicroReg  vCond = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vOut  = MicroReg::virtualIntReg(2);
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef labelThen = builder.createLabel();
+        const MicroLabelRef labelJoin = builder.createLabel();
+
+        builder.emitLoadRegImm(vCond, ApInt(5, 64), bits);
+        builder.emitCmpRegImm(vCond, ApInt(1, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelThen);
+        builder.emitLoadRegImm(vOut, ApInt(1, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, labelJoin);
+        builder.placeLabel(labelThen);
+        builder.emitLoadRegImm(vOut, ApInt(2, 64), MicroOpBits::B64);
+        builder.placeLabel(labelJoin);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool decided = bits == MicroOpBits::B32;
+        if (countConditionalJumps(builder) != (decided ? 0u : 1u))
+            return Result::Error;
+        if (countLoadImmValue(builder, 2) != (decided ? 0u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // cmp -1, 0 ; jl Neg -> signed compare must fold to taken path.
 SWC_TEST_BEGIN(BranchSimplify_FoldsKnownSignedLessBranch)
 {

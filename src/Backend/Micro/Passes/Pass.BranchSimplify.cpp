@@ -58,9 +58,11 @@ namespace
         return makeKnownValue(source.value, resultBits);
     }
 
-    bool isKnownAtLeast(const KnownValue& value, MicroOpBits readBits)
+    // Whether a read of 'readBits' from 'reg' observes only known bits: a dword integer
+    // definition also proves its zero upper half to a qword read.
+    bool isKnownAtLeast(const KnownValue& value, MicroOpBits readBits, MicroReg reg)
     {
-        return getNumBits(value.opBits) >= getNumBits(readBits);
+        return value.covers(readBits, reg);
     }
 
     using KnownValueTraits  = MicroSsaKnownValueTraits;
@@ -157,7 +159,7 @@ namespace
                 KnownValue inputValue;
                 if (!tryGetKnownReachingValue(inputValue, context, knownValues, knownFlags, ops[0].reg, valueInfo.instRef))
                     return false;
-                if (!isKnownAtLeast(inputValue, ops[1].opBits))
+                if (!isKnownAtLeast(inputValue, ops[1].opBits, ops[0].reg))
                     return false;
 
                 uint64_t   foldedValue = 0;
@@ -180,7 +182,7 @@ namespace
                     return false;
                 if (!tryGetKnownReachingValue(rhs, context, knownValues, knownFlags, ops[1].reg, valueInfo.instRef))
                     return false;
-                if (!isKnownAtLeast(lhs, ops[2].opBits) || !isKnownAtLeast(rhs, ops[2].opBits))
+                if (!isKnownAtLeast(lhs, ops[2].opBits, ops[0].reg) || !isKnownAtLeast(rhs, ops[2].opBits, ops[1].reg))
                     return false;
 
                 uint64_t   foldedValue = 0;
@@ -610,7 +612,7 @@ namespace
                 KnownValue lhsValue;
                 if (!tryGetKnownReachingValue(lhsValue, context, knownValues, knownFlags, flagOps[0].reg, flagDefRef))
                     return false;
-                if (!isKnownAtLeast(lhsValue, flagOps[1].opBits))
+                if (!isKnownAtLeast(lhsValue, flagOps[1].opBits, flagOps[0].reg))
                     return false;
 
                 return tryEvaluateCompareCondition(outTaken, lhsValue.value, flagOps[2].valueU64, flagOps[1].opBits, jumpCond);
@@ -627,7 +629,7 @@ namespace
                     return false;
                 if (!tryGetKnownReachingValue(rhsValue, context, knownValues, knownFlags, flagOps[1].reg, flagDefRef))
                     return false;
-                if (!isKnownAtLeast(lhsValue, flagOps[2].opBits) || !isKnownAtLeast(rhsValue, flagOps[2].opBits))
+                if (!isKnownAtLeast(lhsValue, flagOps[2].opBits, flagOps[0].reg) || !isKnownAtLeast(rhsValue, flagOps[2].opBits, flagOps[1].reg))
                     return false;
 
                 return tryEvaluateCompareCondition(outTaken, lhsValue.value, rhsValue.value, flagOps[2].opBits, jumpCond);
@@ -1087,7 +1089,7 @@ namespace
             KnownValue value;
             bool       taken = false;
             if (!tryGetKnownReachingValue(value, context, knownValues, knownFlags, compared[0].reg, edgeRef) ||
-                !isKnownAtLeast(value, compared[1].opBits) ||
+                !isKnownAtLeast(value, compared[1].opBits, compared[0].reg) ||
                 !tryEvaluateCompareCondition(taken, value.value, compared[2].valueU64, compared[1].opBits, branched[0].cpuCond) ||
                 !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*builder, layout.order[ordinal + 1]))
                 continue;

@@ -406,7 +406,7 @@ impl Encoder
             let reference = .prepareRateChoices(&spectra, &choices, &initialGain)
             var selected:    RateGains
             var lower     = 0_s32
-            var upper     = 128_s32
+            var upper     = 512_s32
             while upper - lower > 1
             {
                 let middle = (upper + lower) / 2
@@ -821,7 +821,7 @@ private impl Encoder
     {
         // Rank each gain by spectral error plus an approximate bit cost.
         // Count the resulting packet with its exact section lengths and scalefactors.
-        let price    = reference * Math.pow(2.0, -0.25 * cast(f64, level))
+        let price    = reference * Math.pow(2.0, -0.0625 * cast(f64, level))
         var bitCount = .channels == 2 ? 8_u64 : 7_u64
         for channel in .channels
         {

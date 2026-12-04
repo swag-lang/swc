@@ -537,6 +537,15 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             const uint32_t* count = definitions.find(reg.packed);
             return count && *count == 1;
         };
+        // An address register whose one definition is its recorded frame address holds that
+        // address wherever it is read, so a copy of it in another block is followed too. A call
+        // argument read from a `let` after a loop copies the address the declaration made:
+        // leaving that copy opaque kept the local in memory and its address in a register
+        // across the whole function.
+        const auto stableAddress = [&](const MicroReg reg) {
+            const AddrRegInfo* source = addrRegOffset.find(reg.packed);
+            return source && !source->ambiguous && definedOnce(reg);
+        };
         // Registers by packed form, emptied at every block boundary.
         FlatKeySet available;
         for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
@@ -551,7 +560,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             const AddrRegInfo* found = addrRegOffset.find(ops[0].reg.packed);
             if (it->op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B64 &&
                 ops[0].reg.isVirtualInt() && ops[0].reg != frameBase && definedOnce(ops[0].reg) &&
-                !found && available.contains(ops[1].reg.packed))
+                !found && (available.contains(ops[1].reg.packed) || stableAddress(ops[1].reg)))
             {
                 const AddrRegInfo* source = addrRegOffset.find(ops[1].reg.packed);
                 SWC_ASSERT(source != nullptr);

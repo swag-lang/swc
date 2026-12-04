@@ -487,6 +487,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   On the PDFBox reference, 369 of 2,440,044 source components differ from OpenJPEG
   by one level and the alpha array is identical. The DeviceCMYK to RGB conversion
   uses the same mapping as other Swag PDF ink planes and differs from PDFium.
+- ICCBased `/N 4` images use the CMYK alternate mapping and preserve their decoded
+  RGB pixels through save and reopen; the synthetic comparison covers all six pixels.
 - SIMD inverse color transforms reduce the CMYK witness from 22.45 to 10.67 ms
   of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
   Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,

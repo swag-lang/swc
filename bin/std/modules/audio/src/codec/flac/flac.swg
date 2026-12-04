@@ -830,27 +830,92 @@ private impl Codec
             }
 
         case 1:
-            for index in order until blockSize
+            var index = 1_u32
+            while blockSize - index >= 4
             {
-                target[index] = source[index] + target[index - 1]
+                let sample0 = source[index] + target[index - 1]
+                let sample1 = source[index + 1] + sample0
+                let sample2 = source[index + 2] + sample1
+                let sample3 = source[index + 3] + sample2
+                target[index]     = sample0
+                target[index + 1] = sample1
+                target[index + 2] = sample2
+                target[index + 3] = sample3
+                index += 4
+            }
+
+            for tail in index until blockSize
+            {
+                target[tail] = source[tail] + target[tail - 1]
             }
 
         case 2:
-            for index in order until blockSize
+            var index = 2_u32
+            while blockSize - index >= 4
             {
-                target[index] = source[index] + 2 * target[index - 1] - target[index - 2]
+                let sample0 = source[index] + 2 * target[index - 1] - target[index - 2]
+                let sample1 = source[index + 1] + 2 * sample0 - target[index - 1]
+                let sample2 = source[index + 2] + 2 * sample1 - sample0
+                let sample3 = source[index + 3] + 2 * sample2 - sample1
+                target[index]     = sample0
+                target[index + 1] = sample1
+                target[index + 2] = sample2
+                target[index + 3] = sample3
+                index += 4
+            }
+
+            for tail in index until blockSize
+            {
+                target[tail] = source[tail] + 2 * target[tail - 1] - target[tail - 2]
             }
 
         case 3:
-            for index in order until blockSize
+            var index = 3_u32
+            while blockSize - index >= 4
             {
-                target[index] = source[index] + 3 * target[index - 1] - 3 * target[index - 2] + target[index - 3]
+                let sample0 = source[index] + 3 * target[index - 1] -
+                              3 * target[index - 2] + target[index - 3]
+                let sample1 = source[index + 1] + 3 * sample0 -
+                              3 * target[index - 1] + target[index - 2]
+                let sample2 = source[index + 2] + 3 * sample1 -
+                              3 * sample0 + target[index - 1]
+                let sample3 = source[index + 3] + 3 * sample2 - 3 * sample1 + sample0
+                target[index]     = sample0
+                target[index + 1] = sample1
+                target[index + 2] = sample2
+                target[index + 3] = sample3
+                index += 4
+            }
+
+            for tail in index until blockSize
+            {
+                target[tail] = source[tail] + 3 * target[tail - 1] -
+                               3 * target[tail - 2] + target[tail - 3]
             }
 
         default:
-            for index in order until blockSize
+            var index = 4_u32
+            while blockSize - index >= 4
             {
-                target[index] = source[index] + 4 * target[index - 1] - 6 * target[index - 2] + 4 * target[index - 3] - target[index - 4]
+                let sample0 = source[index] + 4 * target[index - 1] - 6 * target[index - 2] +
+                              4 * target[index - 3] - target[index - 4]
+                let sample1 = source[index + 1] + 4 * sample0 - 6 * target[index - 1] +
+                              4 * target[index - 2] - target[index - 3]
+                let sample2 = source[index + 2] + 4 * sample1 - 6 * sample0 +
+                              4 * target[index - 1] - target[index - 2]
+                let sample3 = source[index + 3] + 4 * sample2 - 6 * sample1 +
+                              4 * sample0 - target[index - 1]
+                target[index]     = sample0
+                target[index + 1] = sample1
+                target[index + 2] = sample2
+                target[index + 3] = sample3
+                index += 4
+            }
+
+            for tail in index until blockSize
+            {
+                target[tail] = source[tail] + 4 * target[tail - 1] - 6 * target[tail - 2] +
+                               4 * target[tail - 3] - target[tail - 4]
             }
         }
     }

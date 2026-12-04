@@ -897,8 +897,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 // Horizontal two-stop gradients preserve Alpha blending and clipping on the direct row path.
 #test
 {
-    let brush = Brush.createLinearGradient(2, 0, 5, 0,
-                                           Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
+    let brush = Brush.createLinearGradient(2, 0, 5, 0, Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
     var cpu: RenderCpu
     cpu.begin(7, 5)
     let renderer: IRenderer = &cpu
@@ -930,7 +929,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         {
             let expected = images[0].pixelColor(x, y)
             let actual   = images[1].pixelColor(x, y)
-            Swag.require(actual.r == expected.r and actual.g == expected.g and actual.b == expected.b and actual.a == 255)
+            Swag.require(actual.r == expected.r and
+                         actual.g == expected.g and
+                         actual.b == expected.b and
+                         actual.a == 255)
         }
     }
 }
@@ -938,8 +940,7 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
 // Vertical two-stop gradients sample once per row while preserving Alpha blending and clipping.
 #test
 {
-    let brush = Brush.createLinearGradient(0, 1, 0, 4,
-                                           Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
+    let brush = Brush.createLinearGradient(0, 1, 0, 4, Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
     var cpu: RenderCpu
     cpu.begin(7, 5)
     let renderer: IRenderer = &cpu
@@ -971,7 +972,10 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
         {
             let expected = images[0].pixelColor(x, y)
             let actual   = images[1].pixelColor(x, y)
-            Swag.require(actual.r == expected.r and actual.g == expected.g and actual.b == expected.b and actual.a == 255)
+            Swag.require(actual.r == expected.r and
+                         actual.g == expected.g and
+                         actual.b == expected.b and
+                         actual.a == 255)
         }
     }
 }

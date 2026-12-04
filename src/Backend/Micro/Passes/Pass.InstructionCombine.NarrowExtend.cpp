@@ -18,8 +18,8 @@ namespace InstructionCombine
     namespace
     {
         using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_CHAIN_DEPTH;
-        using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_VISITS;
         using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_PHIS;
+        using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_DEMAND_VISITS;
         // A chain of selects, one per `if`, passes its value through each.
         using MicroOptimizationLimits::InstructionCombineNarrowExtend::K_MAX_SELECT_DEPTH;
 

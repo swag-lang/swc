@@ -1586,15 +1586,19 @@ impl Allocator
     #[Swag.Safety(.Overflow, false)]
     mtd popCachedBlock(size: u64, blockSize: *u64, commitSize: *u64)->[*] u8?
     {
-        if atomicGet(&.cachedBlockCount) == 0 do
+        if atomicGet(&.cachedBlockCount) == 0
+        {
             return null
+        }
 
         .mutex.lock()
         defer .mutex.unlock()
 
         let count = atomicGet(&.cachedBlockCount)
-        if count == 0 do
+        if count == 0
+        {
             return null
+        }
 
         let limit = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
         var best  = count
@@ -1616,8 +1620,10 @@ impl Allocator
             }
         }
 
-        if best == count do
+        if best == count
+        {
             return null
+        }
 
         let entry = .cachedBlocks[best]
         .removeCachedBlock(best)
@@ -1694,7 +1700,7 @@ impl Allocator
         while count != 0 and
               (count >= AllocatorBlockCacheMaxCount or .cachedBlockBytes + committed > budget)
         {
-            var oldest = 0'u64
+            var oldest = 0_u64
             for i in 1 until count
             {
                 if .cachedBlocks[i].stamp < .cachedBlocks[oldest].stamp
@@ -1781,8 +1787,10 @@ impl Allocator
     mtd drainBlockCache()
     {
         let count = atomicGet(&.cachedBlockCount)
-        for i in count do
+        for i in count
+        {
             .osFree(cast(*void, .cachedBlocks[i].address), .cachedBlocks[i].reserved, .cachedBlocks[i].committed)
+        }
 
         .cachedBlockBytes = 0
         Swag.atomicStore(&.cachedBlockCount, 0)

@@ -3755,12 +3755,12 @@ namespace
     // demand passes one phi per loop and per join.
     void emitByteSelectInLoopNest(MicroBuilder& builder, MicroReg base, MicroReg merged)
     {
-        constexpr MicroReg   value     = MicroReg::virtualIntReg(2);
-        constexpr uint32_t   numLoops  = 4;
-        constexpr MicroReg   limit     = MicroReg::virtualIntReg(9);
-        MicroReg             counters[numLoops];
-        MicroLabelRef        heads[numLoops];
-        MicroLabelRef        skips[numLoops];
+        constexpr MicroReg value    = MicroReg::virtualIntReg(2);
+        constexpr uint32_t numLoops = 4;
+        constexpr MicroReg limit    = MicroReg::virtualIntReg(9);
+        MicroReg           counters[numLoops];
+        MicroLabelRef      heads[numLoops];
+        MicroLabelRef      skips[numLoops];
         for (uint32_t loop = 0; loop < numLoops; ++loop)
         {
             counters[loop] = MicroReg::virtualIntReg(10 + loop);

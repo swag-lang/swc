@@ -175,7 +175,7 @@ AstNodeRef Parser::parseLiteralStruct()
         const auto [argumentRef, argument] = ast_->makeNode<AstNodeId::NamedArgument>(field.tokRef());
         argument->nodeArgRef               = child;
         argument->addFlag(AstNamedArgumentFlagsE::Shorthand);
-        child                              = argumentRef;
+        child = argumentRef;
     }
     nodePtr->spanChildrenRef = ast_->pushSpan(children.span());
 

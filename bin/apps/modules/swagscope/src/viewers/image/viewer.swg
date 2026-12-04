@@ -1317,7 +1317,7 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason = .load.finish(&content)
+        .failureReason     = .load.finish(&content)
         .waitingForPicture = false
         if not .failureReason.isEmpty()
         {

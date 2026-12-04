@@ -288,7 +288,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(home.hovered == Swag.U64.Max and not home.removeButton.isLocallyVisible())
 
     const OldImage = 2_u64
-    let picture    = home.pictureRect(OldImage)
+    let picture = home.pictureRect(OldImage)
     host.moveMouse(home.localToSurface(picture.center()))
     Swag.require(home.hovered == OldImage and home.removeButton.isLocallyVisible())
 
@@ -302,7 +302,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     host.click(target)
     Swag.require(home.isLocallyVisible() and window.pendingFile.isEmpty())
 
-    var file = String.from(home.rows[OldImage].file)
+    var file       = String.from(home.rows[OldImage].file)
     let imagePoint = home.localToSurface(picture.center())
     host.click(imagePoint)
     Swag.require(home.chosen == OldImage)

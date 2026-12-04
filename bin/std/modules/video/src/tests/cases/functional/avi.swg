@@ -217,14 +217,12 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
 
     for subsampling in Subsamplings
     {
-        var reader = expect Reader.open(
-            videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.avi", subsampling)))
+        var reader = expect Reader.open(videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.avi", subsampling)))
         Swag.require(reader.width() == 37 and reader.height() == 29)
         Swag.require(reader.frameCount() == FrameCount)
         Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
 
-        let reference = expect File.readAllBytes(
-            videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.rgb", subsampling)).toString())
+        let reference = expect File.readAllBytes(videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.rgb", subsampling)).toString())
         Swag.require(reference.count == FrameBytes * FrameCount)
         for rank in FrameCount
         {

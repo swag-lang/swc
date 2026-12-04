@@ -5,16 +5,16 @@
 struct LeafValueVector { x, y, z: f64 }
 struct LeafValuePair { a, b: s32 }
 
-func leafValueSwap(v: LeafValueVector)->LeafValueVector   => {v.y, v.x, v.z}
+func leafValueSwap(v: LeafValueVector)->LeafValueVector => {v.y, v.x, v.z}
 func leafValueRotate(v: LeafValueVector)->LeafValueVector => {v.z, v.x, v.y}
 func leafValueAdd(a, b: LeafValueVector)->LeafValueVector => {a.x + b.x, a.y + b.y, a.z + b.z}
-func leafValueFlip(p: LeafValuePair)->LeafValuePair       => {p.b, p.a}
-func leafValueSame(p: LeafValuePair)->LeafValuePair       => p
-func leafValueDelta(p, q: LeafValuePair)->s32             => p.a - q.a
+func leafValueFlip(p: LeafValuePair)->LeafValuePair => {p.b, p.a}
+func leafValueSame(p: LeafValuePair)->LeafValuePair => p
+func leafValueDelta(p, q: LeafValuePair)->s32       => p.a - q.a
 
 var leafValueGlobal: LeafValueVector = {1, 2, 3}
 
-func leafValueReadGlobal()->f64                              => leafValueGlobal.x
+func leafValueReadGlobal()->f64 => leafValueGlobal.x
 func leafValueMixGlobal(v: LeafValueVector)->LeafValueVector => {v.y, leafValueReadGlobal(), v.x}
 
 #[Swag.NoInline]

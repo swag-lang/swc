@@ -13,7 +13,7 @@ func pullPairs(pos, mass: const [..] f64, vel: [..] f64, k: f64)
     {
         for var j = i + 1; j < pos.count; j += 1
         {
-            let d   = pos[i] - pos[j]
+            let d = pos[i] - pos[j]
             vel[i] -= d * mass[j] * k
             vel[j] += d * mass[i] * k
         }
@@ -27,7 +27,7 @@ func pullPairs32(pos, mass: const [..] f32, vel: [..] f32, k: f32)
     {
         for var j = i + 1; j < pos.count; j += 1
         {
-            let d   = pos[i] - pos[j]
+            let d = pos[i] - pos[j]
             vel[i] -= d * mass[j] * k
             vel[j] += k * (mass[i] * d)
         }
@@ -36,9 +36,9 @@ func pullPairs32(pos, mass: const [..] f32, vel: [..] f32, k: f32)
 
 #test
 {
-    let pos: [4] f64  = [1, 4, 2, 7]
+    let pos:  [4] f64 = [1, 4, 2, 7]
     let mass: [4] f64 = [2, 1, 3, 1]
-    var vel: [4] f64
+    var vel:  [4] f64
     for 3
     {
         pullPairs(pos, mass, vel, 2)
@@ -48,9 +48,9 @@ func pullPairs32(pos, mass: const [..] f32, vel: [..] f32, k: f32)
     Swag.require(vel[2] == 30)
     Swag.require(vel[3] == -180)
 
-    let pos32: [4] f32  = [1, 4, 2, 7]
+    let pos32:  [4] f32 = [1, 4, 2, 7]
     let mass32: [4] f32 = [2, 1, 3, 1]
-    var vel32: [4] f32
+    var vel32:  [4] f32
     pullPairs32(pos32, mass32, vel32, 2)
     Swag.require(vel32[0] == 24)
     Swag.require(vel32[1] == -18)

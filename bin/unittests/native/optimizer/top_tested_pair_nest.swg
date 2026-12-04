@@ -37,7 +37,7 @@ func evenPairs(order: [*] u64)->u64
         for var j = i + 2; j < 8; j += 2
         {
             order[count] = i * 8 + j
-            count += 1
+            count        += 1
         }
     }
     return count
@@ -67,7 +67,7 @@ func pairExchangeReference(values, flows: [*] s64, steps: u32)
             {
                 pairs[count]     = i
                 pairs[count + 1] = j
-                count += 2
+                count            += 2
             }
         }
     }

@@ -5256,8 +5256,8 @@ private impl RenderCpu
             return false
         }
 
-        let target = batch.image
-        let paint  = batch.paint
+        let target             = batch.image
+        let paint              = batch.paint
         let horizontalGradient = paint and paint.gradientEnd.y == paint.gradientStart.y
         let verticalGradient   = paint and paint.gradientEnd.x == paint.gradientStart.x
         if not target or
@@ -5323,8 +5323,8 @@ private impl RenderCpu
         if horizontalGradient
         {
             let rowBytes = cast(u64, right - left) * 4
-            var localRow: [512] u8
-            var ownedRow: Array!{u8}
+            var localRow:    [512] u8
+            var ownedRow:    Array!{u8}
             var gradientRow: [..] u8 = []
             if rowBytes <= localRow.count
             {
@@ -5371,7 +5371,7 @@ private impl RenderCpu
                 for column in column until right - left
                 {
                     let sourcePixel = gradientRow.buffer + cast(u64, column) * 4
-                    let alpha = sourcePixel[3]
+                    let alpha       = sourcePixel[3]
                     if alpha == 0
                     {
                         continue
@@ -5802,7 +5802,7 @@ private impl RenderCpu
                 for column in column until right - left
                 {
                     let sourcePixel = sourceRow + cast(u64, sourceColumns[cast(u64, column)]) * 4
-                    let alpha = sourcePixel[3]
+                    let alpha       = sourcePixel[3]
                     if alpha == 0
                     {
                         continue

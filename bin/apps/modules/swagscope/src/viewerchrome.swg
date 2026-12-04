@@ -234,7 +234,8 @@ struct ViewerLoadingOverlay
         spinner: *Spinner
         label:   *Label
     }
-    fadeAni:      AnimationHandle
+
+    fadeAni: AnimationHandle
 }
 
 // One application-owned marker for every current occurrence. Viewers report the band they painted

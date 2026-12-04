@@ -26,17 +26,4 @@ using Swag, Core, Core.Errors
     tile.x    = 2
     discard catch Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, &tile, &lookup, &seeds, 65535) as error
     Swag.require(error.value() is InvalidFormatError)
-    var skips: Raw.PanasonicC8SkipLookup
-    Raw.buildPanasonicC8SkipLookup(&skips, &lookup)
-    tile.x = 0
-    var compact: [4] u16
-    let grid = Raw.PanasonicC8SampleGrid{0, 0, 2, 2, 2}
-    expect Raw.samplePanasonicC8Tile(compact, Encoded, 4, 4, &tile, &lookup, &seeds, 65535, &grid, &skips)
-    Swag.require(compact == [65535_u16, 20, 6, 2])
-    let early = Raw.PanasonicC8SampleGrid{0, 0, 1, 1, 2}
-    expect Raw.samplePanasonicC8Tile(compact, Encoded, 4, 4, &tile, &lookup, &seeds, 65535, &early, &skips)
-    Swag.require(compact == [65535_u16, 21, 5, 0])
-    tile.bits -= 1
-    discard catch Raw.samplePanasonicC8Tile(compact, Encoded, 4, 4, &tile, &lookup, &seeds, 65535, &early, &skips) as error
-    Swag.require(error.value() is InvalidFormatError)
 }

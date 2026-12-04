@@ -548,6 +548,7 @@ public:
     void                         clearMoveElisionVars() { moveElisionVars_.clear(); }
     void                         markImplicitDropElided(const SymbolVariable& symVar) { elidedImplicitDrops_.insert(&symVar); }
     bool                         isImplicitDropElided(const SymbolVariable& symVar) const { return elidedImplicitDrops_.contains(&symVar); }
+    bool                         hasImplicitDrop(const SymbolVariable& symVar) const;
 
     // Locals built in the return storage of their return context, chosen once per function
     // by CodeGenMoveElision::selectReturnStorageLocals. A null context is the caller's slot.

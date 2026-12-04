@@ -208,6 +208,14 @@ render primitives remain in [std.pixel.md](std.pixel.md).
   and its 3000 × 2000 final image in 99.37 ms in the headless Scope viewer.
   The 43.52 MB DC-S5 takes 21.85 and 70.60 ms in the same series. Each is
   the median of 20 warm opens on three cores.
+  A low-bit-first C8 reservoir reduces the public DC-S9 sensor decode from
+  85.04 to 79.01 ms on one worker and the public preview decode from 87.26
+  to 83.87 ms. The full 24,160,256-sample mosaic remains exact against the
+  pinned LibRaw output (LibRaw sensor decode: 300.48 ms). In 40 headless
+  Scope first-paint samples on three workers, the same JPEG-free RAW improves
+  from 79.14 to 69.87 ms for the 750 × 500 preview and from 89.89 to 84.32 ms
+  for the 3000 × 2000 final image; every open completes with the expected
+  dimensions and no decode failure.
   Sony α7R III uncompressed Bayer develops the recorded crop from a
   JPEG-free 85.77 MB capture. Three-core Scope paints the oriented 442 × 663
   preview in 14.91 ms and the 2652 × 3976 final image in 49.88 ms, warm.

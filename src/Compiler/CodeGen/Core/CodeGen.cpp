@@ -1773,6 +1773,25 @@ void CodeGen::registerImplicitDrop(const SymbolVariable& symVar, const CodeGenFu
     action.modifierFlags    = AstModifierFlagsE::Zero;
 }
 
+// True when an enclosing scope still drops 'symVar' at its exit: the local must then hold a
+// value, so a relocation out of it cannot just abandon its bits.
+bool CodeGen::hasImplicitDrop(const SymbolVariable& symVar) const
+{
+    if (isImplicitDropElided(symVar))
+        return false;
+
+    for (const CodeGenDeferScope& scope : deferScopes_)
+    {
+        for (const CodeGenDeferredAction& action : scope.actions)
+        {
+            if (action.kind == CodeGenDeferredAction::Kind::ImplicitDrop && action.variable == &symVar)
+                return true;
+        }
+    }
+
+    return false;
+}
+
 void CodeGen::addReturnStorageLocal(const SymbolVariable& symVar, const SemaInlinePayload* returnContext)
 {
     returnStorageLocals_.insert(&symVar);

@@ -504,19 +504,24 @@ namespace
         const bool                   hasTargetDrop    = !skipTargetDrop && codeGen.hasLifecycle(encodeCtx.target.opTypeRef, CodeGen::LifecycleKind::Drop);
         const bool                   hasPostLifecycle = codeGen.hasLifecycle(encodeCtx.target.opTypeRef, postKind);
 
-        const bool canTouchSource    = isMove && originalRightPayload.isAddress() && canReinitializeMoveSource(codeGen, rightRef, originalRightTypeRef);
-        const bool shouldResetSource = canTouchSource && !isRelocate && codeGen.hasLifecycle(rightTypeRef, CodeGen::LifecycleKind::Drop);
-
-        // A '#relocate' source, or a '#move' source without a drop lifecycle, is abandoned
-        // with its stale bits: under lifecycle safety it is poisoned and marked moved-from.
-        const bool shouldInvalidateSource = canTouchSource && !shouldResetSource && CodeGenSafety::hasLifecycleInvalidate(codeGen);
+        const bool canTouchSource   = isMove && originalRightPayload.isAddress() && canReinitializeMoveSource(codeGen, rightRef, originalRightTypeRef);
+        const bool resetsMoveSource = canTouchSource && !isRelocate && codeGen.hasLifecycle(rightTypeRef, CodeGen::LifecycleKind::Drop);
 
         // A local whose lifetime ends at a move or relocation has no remaining value
         // to reset or drop. Lifecycle safety can still poison its abandoned storage.
         AstNodeRef            resolvedRightRef = AstNodeRef::invalid();
         const SymbolVariable* rightVar         = CodeGenMoveElision::directStructVariable(codeGen, rightRef, &resolvedRightRef);
 
-        const bool elideSource = (shouldResetSource || (canTouchSource && isRelocate)) && rightVar && CodeGenMoveElision::canElideMoveSource(codeGen, *rightVar, resolvedRightRef);
+        const bool elideSource = (resetsMoveSource || (canTouchSource && isRelocate)) && rightVar && CodeGenMoveElision::canElideMoveSource(codeGen, *rightVar, resolvedRightRef);
+
+        // A relocated local that is still dropped at its scope exit would be dropped on abandoned
+        // bits. Its lifetime cannot be proven to end here, so it is reset like a '#move' source.
+        const bool resetsRelocatedLocal = canTouchSource && isRelocate && !elideSource && rightVar && codeGen.hasImplicitDrop(*rightVar);
+        const bool shouldResetSource    = resetsMoveSource || resetsRelocatedLocal;
+
+        // Any other '#relocate' source, or a '#move' source without a drop lifecycle, is abandoned
+        // with its stale bits: under lifecycle safety it is poisoned and marked moved-from.
+        const bool shouldInvalidateSource = canTouchSource && !shouldResetSource && CodeGenSafety::hasLifecycleInvalidate(codeGen);
 
         if (elideSource)
             codeGen.markImplicitDropElided(*rightVar);

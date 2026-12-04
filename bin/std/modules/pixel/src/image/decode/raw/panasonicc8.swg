@@ -21,6 +21,7 @@ private func reverseC8Bits(value, width: u32)->u32
     return Math.byteSwap(halves) >> (32 - width)
 }
 
+#[Swag.Inline]
 private func panasonicC8Delta(value, width: u32)->s32
 {
     if not width
@@ -51,6 +52,7 @@ internal func buildPanasonicC8Lookup(table: *PanasonicC8Lookup, codes: const *[1
         {
             // Some tables include longer alternatives to an earlier prefix.
             // Keep the first matching pattern in the stored table order.
+            // Index by the order in which the encoded low bits enter the reservoir.
             let prefix = reverseC8Bits(first + suffix, C8Lookahead)
             if table[][prefix]
             {
@@ -115,7 +117,7 @@ private impl PanasonicC8Bits
     }
 
     #[Swag.Inline]
-    mtd(Discard: bool) difference(table: const *PanasonicC8Lookup)->s32 fail
+    mtd difference(table: const *PanasonicC8Lookup)->s32 fail
     {
         .fill(C8Lookahead)
         let prefix = cast(u32, .reservoir & ((1_u64 << C8Lookahead) - 1))
@@ -130,7 +132,7 @@ private impl PanasonicC8Bits
         .count     -= width
         if entry & C8Complete
         {
-            return Discard ? 0 : cast #wrap(s32, entry) >> 16
+            return cast #wrap(s32, entry) >> 16
         }
 
         let precision = (entry >> 8) & 31
@@ -140,20 +142,10 @@ private impl PanasonicC8Bits
             fail InvalidFormatError{"Panasonic C8 residual is truncated"}
         }
 
-        #static if not Discard
-        {
-            let magnitude = reverseC8Bits(cast(u32, .reservoir & ((1_u64 << precision) - 1)), precision)
-        }
+        let magnitude = reverseC8Bits(cast(u32, .reservoir & ((1_u64 << precision) - 1)), precision)
         .reservoir >>= #wrap precision
         .count     -= precision
-        #static if Discard
-        {
-            return 0
-        }
-        else
-        {
-            return panasonicC8Delta(magnitude, precision)
-        }
+        return panasonicC8Delta(magnitude, precision)
     }
 }
 
@@ -173,10 +165,10 @@ private impl PanasonicC8Cell
     #[Swag.Inline]
     mtd read(input: *PanasonicC8Bits, table: const *PanasonicC8Lookup, maximum: s32) fail
     {
-        .topLeft     = Math.clamp(.topLeft     + try input.difference!{false}(table), 0, maximum)
-        .bottomLeft  = Math.clamp(.bottomLeft  + try input.difference!{false}(table), 0, maximum)
-        .topRight    = Math.clamp(.topRight    + try input.difference!{false}(table), 0, maximum)
-        .bottomRight = Math.clamp(.bottomRight + try input.difference!{false}(table), 0, maximum)
+        .topLeft     = Math.clamp(.topLeft + try input.difference(table), 0, maximum)
+        .bottomLeft  = Math.clamp(.bottomLeft + try input.difference(table), 0, maximum)
+        .topRight    = Math.clamp(.topRight + try input.difference(table), 0, maximum)
+        .bottomRight = Math.clamp(.bottomRight + try input.difference(table), 0, maximum)
     }
 
     #[Swag.Inline]
@@ -240,27 +232,9 @@ private struct PanasonicC8Work
     table:         const *PanasonicC8Lookup
     seeds:         const *[4] u16
     maximum:       u16
-    grid:          const *PanasonicC8SampleGrid?
-    skips:         const *PanasonicC8SkipLookup
 }
 
-private impl PanasonicC8Work
-{
-    mtd const decode(index: u64) fail
-    {
-        let tile = &.tiles[index]
-        if let grid = .grid
-        {
-            try samplePanasonicC8Tile(.output, .bytes, .width, .height, tile, .table, .seeds, .maximum, grid, .skips)
-        }
-        else
-        {
-            try decodePanasonicC8Tile(.output, .bytes, .width, .height, tile, .table, .seeds, .maximum)
-        }
-    }
-}
-
-internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, width, height: u32, tiles: const [..] PanasonicC8Tile, table: const *PanasonicC8Lookup, seeds: const *[4] u16, maximum: u16, grid: const *PanasonicC8SampleGrid? = null) fail
+internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, width, height: u32, tiles: const [..] PanasonicC8Tile, table: const *PanasonicC8Lookup, seeds: const *[4] u16, maximum: u16) fail
 {
     const MaxTiles = 12_u32
     if tiles.count > MaxTiles
@@ -268,19 +242,14 @@ internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, wid
         fail InvalidFormatError{"Panasonic C8 has too many encoded tiles"}
     }
 
-    var skips: PanasonicC8SkipLookup
-    if grid
-    {
-        buildPanasonicC8SkipLookup(&skips, table)
-    }
-    var work = PanasonicC8Work{output, bytes, width, height, tiles, table, seeds, maximum, grid, &skips}
     if tiles.count > 1 and cast(u64, width) * height >= 1_000_000 and Swag.workerCount() > 1
     {
         // Metadata validation makes the destination rectangle of each tile disjoint.
+        var work = PanasonicC8Work{output, bytes, width, height, tiles, table, seeds, maximum}
         var errors: [MaxTiles] Swag.Error
         parallel for |&work, &errors| index in tiles.count
         {
-            catch work.decode(index)
+            catch decodePanasonicC8Tile(work.output, work.bytes, work.width, work.height, &work.tiles[index], work.table, work.seeds, work.maximum)
             {
                 errors[index].capture(Swag.err)
             }
@@ -293,162 +262,9 @@ internal func decodePanasonicC8Tiles(output: [..] u16, bytes: const [..] u8, wid
     }
     else
     {
-        for index in tiles.count
+        for &tile in tiles
         {
-            try work.decode(index)
+            try decodePanasonicC8Tile(output, bytes, width, height, tile, table, seeds, maximum)
         }
-    }
-}
-
-internal alias PanasonicC8SkipLookup = [1 << C8Lookahead] u8
-
-internal func buildPanasonicC8SkipLookup(skips: *PanasonicC8SkipLookup, codes: const *PanasonicC8Lookup)
-{
-    const Mask = (1_u32 << C8Lookahead) - 1
-    for prefix in 1_u32 << C8Lookahead
-    {
-        var width = 0_u32
-        var tokens = 0_u32
-        while tokens < 4
-        {
-            let entry = codes[][(prefix >> width) & Mask]
-            let tokenWidth = entry & 31
-            if not (entry & C8Complete) or width + tokenWidth > C8Lookahead
-            {
-                break
-            }
-            width += tokenWidth
-            tokens += 1
-        }
-        skips[][prefix] = cast(u8, (tokens << 4) | width)
-    }
-}
-
-private impl PanasonicC8Bits
-{
-    mtd skipTokens(skips: const *PanasonicC8SkipLookup, table: const *PanasonicC8Lookup, tokens: u32) fail
-    {
-        var remaining = tokens
-        while remaining >= 4
-        {
-            .fill(C8Lookahead)
-            let prefix = cast(u32, .reservoir & ((1_u64 << C8Lookahead) - 1))
-            let entry  = cast(u32, skips[][prefix])
-            let width  = entry & 15
-            if width and width <= .count
-            {
-                .reservoir >>= #wrap width
-                .count -= width
-                remaining -= entry >> 4
-            }
-            else
-            {
-                discard try .difference!{true}(table)
-                remaining -= 1
-            }
-        }
-        for remaining
-        {
-            discard try .difference!{true}(table)
-        }
-    }
-}
-
-internal struct PanasonicC8SampleGrid
-{
-    cropX, cropY, width, height, step: u32
-}
-
-internal impl PanasonicC8SampleGrid
-{
-    #[Swag.Inline]
-    mtd const widthOut()->u32 => (.width + .step - 1) / .step
-    #[Swag.Inline]
-    mtd const heightOut()->u32 => (.height + .step - 1) / .step
-
-    #[Swag.Inline]
-    mtd const center(index, extent: u32)->u32
-    {
-        let first = index * .step
-        return first + Math.min(.step, extent - first) / 2
-    }
-}
-
-internal func samplePanasonicC8Tile(output: [..] u16, bytes: const [..] u8, imageWidth, imageHeight: u32,
-                                    tile: const *PanasonicC8Tile, table: const *PanasonicC8Lookup,
-                                    seeds: const *[4] u16, maximum: u16, grid: const *PanasonicC8SampleGrid,
-                                    skips: const *PanasonicC8SkipLookup) fail
-{
-    let byteCount = tile.bits / 8 + (tile.bits & 7 ? 1_u64 : 0_u64)
-    if not tile.width or not tile.height or (tile.width | tile.height | tile.x | tile.y) & 1 or
-       tile.x > imageWidth or tile.y > imageHeight or tile.width > imageWidth - tile.x or tile.height > imageHeight - tile.y or
-       tile.bits < 8 or tile.offset > bytes.count or byteCount > bytes.count - tile.offset
-    {
-        fail InvalidFormatError{"Panasonic C8 tile exceeds its sensor or encoded data"}
-    }
-    if grid.step < 2 or not grid.width or not grid.height or (grid.cropX | grid.cropY) & 1 or
-       grid.cropX > imageWidth or grid.cropY > imageHeight or grid.width > (imageWidth - grid.cropX) / 2 or
-       grid.height > (imageHeight - grid.cropY) / 2 or output.count != cast(u64, grid.widthOut()) * grid.heightOut() * 4
-    {
-        fail InvalidFormatError{"Panasonic C8 sample grid exceeds the sensor"}
-    }
-
-    let outWidth = grid.widthOut()
-    let outHeight = grid.heightOut()
-    let tileLeft = tile.x / 2
-    let tileTop = tile.y / 2
-    let tileWidth = tile.width / 2
-    let tileHeight = tile.height / 2
-    let cropX = grid.cropX / 2
-    let cropY = grid.cropY / 2
-    var columnBegin = 0_u32
-    while columnBegin < outWidth and cropX + grid.center(columnBegin, grid.width) < tileLeft
-    {
-        columnBegin += 1
-    }
-    var columnEnd = columnBegin
-    while columnEnd < outWidth and cropX + grid.center(columnEnd, grid.width) < tileLeft + tileWidth
-    {
-        columnEnd += 1
-    }
-    var outRow = 0_u32
-    while outRow < outHeight and cropY + grid.center(outRow, grid.height) < tileTop
-    {
-        outRow += 1
-    }
-    var nextRow = outRow < outHeight ? cropY + grid.center(outRow, grid.height) : Swag.U32.Max
-
-    let end = tile.offset + byteCount
-    var entropy = PanasonicC8Bits{bytes: bytes[tile.offset until end], tail: cast(u32, tile.bits & 7)}
-    var start = PanasonicC8Cell{cast(s32, seeds[][0]), cast(s32, seeds[][1]), cast(s32, seeds[][2]), cast(s32, seeds[][3])}
-    for row in tileHeight
-    {
-        if Swag.isCancelled()
-        {
-            fail PanasonicDecodeCancelledError{"Panasonic sensor decoding was cancelled"}
-        }
-        // Only the first cell carries predictors into the next row pair.
-        try start.read(&entropy, table, maximum)
-        var column = 1_u32
-        if columnBegin < columnEnd and tileTop + row == nextRow
-        {
-            let top = output.buffer + cast(u64, outRow) * outWidth * 4
-            let bottom = top + outWidth * 2
-            var cell = start
-            for outColumn in columnBegin until columnEnd
-            {
-                let nextColumn = cropX + grid.center(outColumn, grid.width) - tileLeft
-                while column <= nextColumn
-                {
-                    try cell.read(&entropy, table, maximum)
-                    column += 1
-                }
-                cell.write(top + outColumn * 2, bottom + outColumn * 2)
-            }
-            outRow += 1
-            nextRow = outRow < outHeight ? cropY + grid.center(outRow, grid.height) : Swag.U32.Max
-        }
-        // Unused columns still consume and validate every entropy token.
-        try entropy.skipTokens(skips, table, (tileWidth - column) * 4)
     }
 }

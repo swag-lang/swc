@@ -597,13 +597,15 @@ namespace
             const bool sourceIsLValue = resolvedInitRef.isValid() && codeGen.sema().isLValue(codeGen.node(resolvedInitRef));
             if (sourceIsLValue)
             {
-                const bool shouldResetSource = !isRelocate && codeGen.hasLifecycle(symVar.typeRef(), CodeGen::LifecycleKind::Drop);
+                // A '#move' source with a drop is reset. A relocated local that its scope still
+                // drops is reset too: dropping its abandoned bits would release them twice.
+                AstNodeRef            resolvedSourceRef = AstNodeRef::invalid();
+                const SymbolVariable* sourceVar         = CodeGenMoveElision::directStructVariable(codeGen, initRef, &resolvedSourceRef);
+                const bool            shouldResetSource = isRelocate ? sourceVar && codeGen.hasImplicitDrop(*sourceVar) : codeGen.hasLifecycle(symVar.typeRef(), CodeGen::LifecycleKind::Drop);
                 if (shouldResetSource)
                 {
                     // Drop elision: a provably dead source skips both its reset and its
                     // scope-exit drop; under lifecycle safety it is poisoned instead.
-                    AstNodeRef            resolvedSourceRef = AstNodeRef::invalid();
-                    const SymbolVariable* sourceVar         = CodeGenMoveElision::directStructVariable(codeGen, initRef, &resolvedSourceRef);
                     if (sourceVar && CodeGenMoveElision::canElideMoveSource(codeGen, *sourceVar, resolvedSourceRef))
                     {
                         codeGen.markImplicitDropElided(*sourceVar);

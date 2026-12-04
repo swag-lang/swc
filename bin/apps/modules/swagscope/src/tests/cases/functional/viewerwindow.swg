@@ -2331,14 +2331,15 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     Swag.require(button.isVisible())
     window.pointerPosition = {0, 0}
     window.concealViewerBar()
-    Swag.require(window.viewerBar.isLocallyVisible())
+    Swag.require(not window.viewerBar.isLocallyVisible())
 
+    window.revealViewerBar()
     host.activateOptionRowWhenShown(appStrings().ui_PlayMode)
     host.thenActivateOptionRow(appStrings().ui_PlayShuffle)
     button.showOptions()
     Swag.require(window.playMode == .Shuffle and button.icon.index == cast(s32, ThemeIcons.Shuffle))
 
-    // Windowed page controls stay visible after an option closes; only full screen hides them.
+    // The floating page controls outlive the option they opened, then rest with the pointer.
     Swag.require(window.viewerBar.isLocallyVisible())
     window.revealViewerBar()
 

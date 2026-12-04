@@ -58,6 +58,9 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   cell name in a grid; remove the bottom-right cross. Make each value and its chevron one target.
   Mark the active cell with an Arc rule along its own top edge and its name in Arc. Give the
   strip the shared Commands launcher after the mark, as the charter asks of a menu application.
+- Outcome so far: the strip sets the window buttons apart from the application actions; a
+  single image now floats its transport over the picture like video, with no reserved band, and
+  the picture takes the whole stage. Sound, PDF, EPUB and XLSX still reserve the band.
 - Done when: every viewer and grid cell shows the same three layers, no viewer reserves a band
   under its document, the close cross always follows its name, and the Scope goldens show it.
 - Related: app.scope.003

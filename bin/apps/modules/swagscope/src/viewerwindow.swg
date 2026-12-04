@@ -1209,13 +1209,13 @@ impl ViewerWindow
 
     mtd usesTimedViewerBar()->bool
     {
-        if .currentView is Viewers.Film.Panel
+        // Film and picture float their transport over the document, like a video player.
+        if .currentView is Viewers.Film.Panel or .currentView is Viewers.Picture.Panel
         {
             return true
         }
 
-        return (.workspace?.usesCellCaptions() orelse false) and
-               (.currentView is Viewers.Sound.Panel or .currentView is Viewers.Picture.Panel)
+        return (.workspace?.usesCellCaptions() orelse false) and .currentView is Viewers.Sound.Panel
     }
 
     // The explorer remains the place to return to while a file opened from it is being read.

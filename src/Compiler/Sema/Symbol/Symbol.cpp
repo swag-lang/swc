@@ -199,6 +199,10 @@ bool Symbol::isWaitSatisfied(TaskStateKind kind) const noexcept
             return false;
     }
 
+    // A symbol excluded by a compiler condition never becomes ready: its waiter must
+    // resume and resolve its name again without it.
+    readyFlags.add(SymbolFlagsE::ExcludedByCondition);
+
     // Called after the scheduler publishes its waiter. This no-op RMW shares the
     // publication flag's modification order: either it acquires the ready payload,
     // or the producer's acq_rel flag update acquires our waiter registration before

@@ -7,6 +7,7 @@
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
+#include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/SourceFile.h"
 #include "Main/Command/CommandLine.h"
 #include "Main/Command/CommandLineParser.h"
@@ -252,6 +253,65 @@ SWC_TEST_BEGIN(Compiler_DependentFailureWhileSourceDiagnosticIsBeingBuilt)
 
     diagnostic.report(compilerCtx);
     return compiler.hasErrorDiagnostic() && Stats::getNumErrors() == 1 ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(Compiler_WaitOnConditionallyExcludedCandidateResumesLookup)
+{
+    RestoreCommandMetrics restoreMetrics;
+    const fs::path        sourcePath = Unittest::makeTestSourcePath("Compiler", "ExcludedCandidateWait");
+    CommandLine           command;
+    command.command  = CommandKind::Sema;
+    command.name     = "compiler_excluded_candidate_wait";
+    command.silent   = true;
+    command.numCores = Unittest::compilerWorkerCount(ctx);
+    command.files.insert(sourcePath);
+    CommandLineParser::refreshBuildCfg(command);
+
+    CompilerInstance compiler(ctx.global(), command);
+    Unittest::registerTestSource(compiler, sourcePath, "#global private\n#main {}\n");
+    if (compiler.run() != ExitCode::Success || !compiler.mainFunc())
+        return Result::Error;
+
+    SourceFile* sourceFile = nullptr;
+    for (SourceFile* file : compiler.files())
+    {
+        if (file->path() == sourcePath)
+            sourceFile = file;
+    }
+    if (!sourceFile)
+        return Result::Error;
+
+    TaskContext compilerCtx(compiler);
+    compilerCtx.setMuteOutput(true);
+    Sema                sema(compilerCtx, sourceFile->nodePayloadContext(), false);
+    const SourceCodeRef codeRef = compiler.mainFunc()->codeRef();
+
+    // Another job can exclude a homonym by a compiler condition between this job's lookup
+    // and its wait. No diagnostic explains that state, so the wait must not fail: it ends
+    // at once and the node resolves its name again without the excluded candidate.
+    auto* excluded = Symbol::make<SymbolVariable>(compilerCtx, nullptr, TokenRef::invalid(), compilerCtx.idMgr().addIdentifier("excluded_candidate"), SymbolFlagsE::Zero);
+    excluded->setExcludedByCondition(compilerCtx);
+    if (sema.waitDeclared(excluded, codeRef) != Result::Pause)
+        return Result::Error;
+    if (compilerCtx.state().kind != TaskStateKind::SemaWaitSymDeclared || compilerCtx.state().symbol != excluded)
+        return Result::Error;
+    if (!excluded->isWaitSatisfied(TaskStateKind::SemaWaitSymDeclared))
+        return Result::Error;
+    compilerCtx.state().setNone();
+
+    // A node that still names the candidate after resolving again holds a stale reference.
+    if (sema.waitDeclared(excluded, codeRef) != Result::Error)
+        return Result::Error;
+
+    // A declaration that failed its own analysis reported that failure: its waiters stop.
+    auto* failed = Symbol::make<SymbolVariable>(compilerCtx, nullptr, TokenRef::invalid(), compilerCtx.idMgr().addIdentifier("failed_candidate"), SymbolFlagsE::Zero);
+    failed->setIgnored(compilerCtx);
+    if (sema.waitDeclared(failed, codeRef) != Result::Error || failed->isWaitSatisfied(TaskStateKind::SemaWaitSymDeclared))
+        return Result::Error;
+
+    compilerCtx.state().setNone();
+    return Result::Continue;
 }
 SWC_TEST_END()
 

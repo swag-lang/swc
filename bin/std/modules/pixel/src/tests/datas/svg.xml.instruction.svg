@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<?fixture Hidden > <svg width="4" height="6"><rect width="4" height="6" fill="red"/></svg> ?>
+<svg xmlns="http://www.w3.org/2000/svg" width="25" height="12">
+  <?fixture Hidden > <rect x="14" y="2" width="10" height="7" fill="red"/> ?>
+  <rect x="2" y="2" width="10" height="7" fill="blue"/>
+</svg>

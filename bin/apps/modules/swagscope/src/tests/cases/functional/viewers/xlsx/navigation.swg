@@ -19,8 +19,11 @@ using Core, Gui, Gui.Testing, Viewers
     var host: HeadlessHost
     let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.xlsx"), false)
     let view   = assume cast(*Xlsx.Panel, window.currentView)
-    Swag.require(view.sheet == 2 and view.visible.count == 2 and view.sheetLabel.text() == "2 / 2")
-    Swag.require(view.gridHost!.children.count == 1 and Utf8.contains(window.readingLine.details.text(), "Notes & plans"))
+
+    // The reading line names the two visible sheets; the details no longer repeat the one in view.
+    Swag.require(view.sheet == 2 and view.visible.count == 2 and view.sheetStrip.active == 2)
+    Swag.require(view.sheetStrip.sheets.count == 2 and view.sheetStrip.names[1].text() == "Notes & plans")
+    Swag.require(view.gridHost!.children.count == 1 and not Utf8.contains(window.readingLine.details.text(), "Notes & plans"))
     Swag.require(not view.nextButton.isEnabled() and view.previousButton.isEnabled())
     var page = KeyEvent{kind: .Pressed, key: .PageUp}
     Swag.require(not view.hookOnChildEvent!(unwrap view.grid, &page) and view.sheet == 2)
@@ -35,8 +38,8 @@ using Core, Gui, Gui.Testing, Viewers
     view.setShowHidden(true)
     Swag.require(view.visible.count == 3 and view.sheet == 2)
     view.turn(-1)
-    Swag.require(view.sheet == 1 and view.sheetLabel.text() == "2 / 3")
-    Swag.require(view.outline.rowTitles[1] == "Calculations (hidden)")
+    Swag.require(view.sheet == 1 and view.sheetStrip.active == 1 and view.sheetStrip.sheets.count == 3)
+    Swag.require(view.outline.rowTitles[1] == "Calculations (hidden)" and view.sheetStrip.names[1].text() == "Calculations (hidden)")
     view.setShowHidden(false)
     Swag.require(view.sheet == 0 and view.visible.count == 2)
 }
@@ -72,11 +75,44 @@ using Core, Gui, Gui.Testing, Viewers
     {
         expect host.app.setLanguage(language.tag)
         window.applyLayout()
-        Swag.require(view.sheet == 1 and view.sheetLabel.text() == "2 / 3")
+        Swag.require(view.sheet == 1 and
+                     view.sheetStrip.active == 1 and
+                     view.sheetStrip.names[1].isLocallyVisible())
         Swag.require(not Utf8.startsWith(Xlsx.texts().ui_Cells, "="))
         Swag.require(view.previousButton.toolTip == Xlsx.texts().ui_Previous)
         Testing.assertContentFits(view)
     }
+}
+
+// The reading line names the sheets the reader can visit, the one in view in the label ink and the
+// others faint; a click on a name shows that sheet. Without room for every name, the first ones
+// stay, the sheet in view always among them, and `+N` holds the others.
+#test
+{
+    var host: HeadlessHost
+    let window = openFramedViewerWindow(&host, scopeTestDataPath("viewer.navigation.xlsx"), false)
+    let view   = assume cast(*Xlsx.Panel, window.currentView)
+    let strip  = view.sheetStrip
+    let colors = view.themeColors()
+    Swag.require(strip.isLocallyVisible() and
+                 strip.parent == window.currentInfo and
+                 not strip.more.isLocallyVisible())
+    Swag.require(strip.names[0].surfaceRect().right() <= strip.names[1].surfaceRect().x)
+    Swag.require(strip.names[1].themeColors().btnIcon_Text == colors.label_Text)
+    Swag.require(strip.names[0].themeColors().btnIcon_Text == colors.label_TextFaint)
+
+    host.clickWnd(strip.names[0])
+    Swag.require(view.sheet == 0 and strip.active == 0)
+    Swag.require(strip.names[0].themeColors().btnIcon_Text == colors.label_Text)
+
+    view.setShowHidden(true)
+    view.showSheet(2)
+    strip.resize(strip.names[0].position.width + strip.names[2].position.width, strip.position.height)
+    let others = strip.overflowSheets()
+    Swag.require(strip.more.isLocallyVisible() and strip.names[2].isLocallyVisible())
+    Swag.require(others.count and not others.contains(2_u64))
+    Swag.require(strip.more.text() == Format.toString(appStrings().ui_MoreSheets, others.count))
+    Swag.require(strip.more.surfaceRect().right() <= strip.surfaceRect().right() + 1)
 }
 
 // A colon and a cell address in the lens select that cell of the sheet in view, from the reading

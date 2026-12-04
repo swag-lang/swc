@@ -267,6 +267,13 @@ struct AppStrings
     ui_GoToSlide:                      string = "Go to Slide"
     ui_GoToSheet:                      string = "Go to Sheet"
     ui_GoToFrame:                      string = "Go to Frame"
+    ui_PageReading:                    string = "p. % / %"        // Reading-line position of a page, as p. 3 / 12; it opens Go to Page.
+    ui_LabelledPageReading:            string = "p. % (%)"        // Position of a page the document labels itself, as p. ii (3/7).
+    ui_SlideReading:                   string = "slide % / %"     // Reading-line position of a slide.
+    ui_ChapterReading:                 string = "ch. % / %"       // Reading-line position of a chapter.
+    ui_FrameReading:                   string = "frame % / %"     // Reading-line position of a frame.
+    ui_MoreSheets:                     string = "+%"              // Sheets the reading line has no room for, opened as a menu.
+    ui_MoreSheetsTip:                  string = "More Sheets"
     ui_PageNumberRange:                string = "Enter a number from 1 to %."
     ui_PageNumberOrLabel:              string = "Enter a number from 1 to %, or a label such as %."
     ui_PreviousPage:                   string = "Previous Page"

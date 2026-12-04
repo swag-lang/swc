@@ -2213,9 +2213,77 @@ private func addMarkerVertex(vertices: *Array!{MarkerVertex}?, point, inDir, pre
 
 private func readPathNumber(data: string, pos: *u64, valid: *bool)->f32
 {
+    func readFraction(data: string, pos: *u64, start, point: u64, whole: s32, negative: bool)->f32
+    {
+        let limit   = data.count
+        var cursor  = point + 1
+        let end     = cursor + Math.min(3_u64, limit - cursor)
+        var value   = whole
+        var divisor = 1_s32
+        while cursor < end and Latin1.isDigit(data[cursor])
+        {
+            value   = value * 10 + cast(s32, data[cursor] - '0')
+            divisor *= 10
+            cursor  += 1
+        }
+
+        // Longer fractions and exponents need the general reader's complete token.
+        if cursor < limit and (Latin1.isDigit(data[cursor]) or (data[cursor] | ' ') == 'e')
+        {
+            pos[] = start
+            return readNumber(data, pos)
+        }
+
+        pos[] = cursor
+        let number = cast(f32, cast(f64, value) / cast(f64, divisor))
+        return negative ? -number : number
+    }
+
     if not valid[]
     {
         return 0
+    }
+
+    // Most path coordinates are short integers with at most one separator.
+    // Five available bytes cover one separator, a sign, two digits, and a suffix.
+    var cursor = pos[]
+    let limit  = data.count
+    if cursor < limit and limit - cursor >= 5
+    {
+        let separator = data[cursor]
+        if separator == ' ' or separator == ','
+        {
+            cursor += 1
+        }
+
+        let start    = cursor
+        let sign     = data[cursor]
+        let negative = sign == '-'
+        if negative or sign == '+'
+        {
+            cursor += 1
+        }
+
+        let first = data[cursor]
+        if Latin1.isDigit(first)
+        {
+            let second         = data[cursor + 1]
+            let hasSecondDigit = Latin1.isDigit(second)
+            let next           = cursor + (hasSecondDigit ? 2_u64 : 1_u64)
+            let suffix         = data[next]
+            if not Latin1.isDigit(suffix) and (suffix | ' ') != 'e'
+            {
+                let digit = cast(s32, first - '0')
+                let value = hasSecondDigit ? digit * 10 + cast(s32, second - '0') : digit
+                if suffix == '.'
+                {
+                    return readFraction(data, pos, start, next, value, negative)
+                }
+
+                pos[] = next
+                return negative ? -cast(f32, value) : cast(f32, value)
+            }
+        }
     }
 
     let start = skipNumberSeparators(data, pos[])
@@ -3507,6 +3575,37 @@ private impl Parser
         .pos = end == Swag.U64.Max ? len : end
     }
 
+    // At the byte after '<', consumes a comment or processing instruction.
+    mtd skipCommentOrInstruction()->bool
+    {
+        let remaining = .text[.pos to]
+        var openerLength = 1_u64
+        var terminator   = "?>"
+        if remaining[0] != '?'
+        {
+            if not Utf8.startsWith(remaining, "!--")
+            {
+                return false
+            }
+
+            openerLength = 3
+            terminator   = "-->"
+        }
+
+        let end = Utf8.indexOf(.text, terminator, .pos + openerLength)
+        .pos = end == Swag.U64.Max ? (.text).count : end + terminator.count
+        return true
+    }
+
+    mtd skipMarkupDeclaration()
+    {
+        if not .skipCommentOrInstruction()
+        {
+            .skipUntil('>')
+            .pos += 1
+        }
+    }
+
     mtd parseStyleSheet()
     {
         let contentStart = .pos
@@ -3926,8 +4025,7 @@ private impl Parser
 
             if .text[.pos] == '?' or .text[.pos] == '!'
             {
-                .skipUntil('>')
-                .pos += 1
+                .skipMarkupDeclaration()
                 continue
             }
 
@@ -4328,6 +4426,39 @@ private impl Parser
         run.forceItalic   = state.forceItalic
     }
 
+    // Collects one text run across ignored XML markup, borrowing the source when it is contiguous.
+    mtd readTextContent(storage: *String)->string
+    {
+        storage.clear()
+        let len = (.text).count
+        var start = .pos
+        while true
+        {
+            .skipUntil('<')
+            let end = .pos
+            if end + 1 < len and (.text[end + 1] == '!' or .text[end + 1] == '?')
+            {
+                .pos += 1
+                if .skipCommentOrInstruction()
+                {
+                    storage.append(.text[start until end])
+                    start = .pos
+                    continue
+                }
+
+                .pos = end
+            }
+
+            if storage.isEmpty()
+            {
+                return .text[start until end]
+            }
+
+            storage.append(.text[start until end])
+            return storage.toString()
+        }
+    }
+
     mtd parseText(state: GroupState, geo: *AttributeMap, selfClosed: bool) fail
     {
         if selfClosed
@@ -4337,15 +4468,14 @@ private impl Parser
 
         let len   = (.text).count
         var first = true
-        var block:    SvgText
-        var childGeo: AttributeMap
+        var block:       SvgText
+        var childGeo:    AttributeMap
+        var textStorage: String
         while .pos < len
         {
-            let textStart = .pos
-            .skipUntil('<')
-            if .pos > textStart
+            let content = .readTextContent(&textStorage)
+            if content.count
             {
-                let content = .text[textStart until .pos]
                 try .addTextRun(content, &state, geo, &block, first)
                 first = false
             }
@@ -4390,9 +4520,7 @@ private impl Parser
                 continue
             }
 
-            let childStart = .pos
-            .skipUntil('<')
-            let childText = .text[childStart until .pos]
+            let childText = .readTextContent(&textStorage)
             try .addTextRun(childText, &childState, &childGeo, &block, first)
             first = false
             if not childClosed
@@ -4459,6 +4587,13 @@ private impl Parser
                     .skipUntil('>')
                     .pos += 1
                     break
+                }
+
+                if .pos < len and
+                   (.text[.pos] == '!' or .text[.pos] == '?') and
+                   .skipCommentOrInstruction()
+                {
+                    continue
                 }
 
                 let nameStart = .pos
@@ -4568,8 +4703,7 @@ private impl Parser
             // Declarations and comments.
             if .text[.pos] == '?' or .text[.pos] == '!'
             {
-                .skipUntil('>')
-                .pos += 1
+                .skipMarkupDeclaration()
                 continue
             }
 
@@ -4638,8 +4772,10 @@ private impl Parser
                     }
                     else
                     {
-                        .drawing.width  = .geoNumber(&geo, .Width, 0)
-                        .drawing.height = .geoNumber(&geo, .Height, 0)
+                        // Without a view box, user units are CSS pixels.
+                        let size        = .drawing.imageSize
+                        .drawing.width  = size.x > 0 ? size.x : .geoNumber(&geo, .Width)
+                        .drawing.height = size.y > 0 ? size.y : .geoNumber(&geo, .Height)
                     }
 
                     if .dimensionsOnly

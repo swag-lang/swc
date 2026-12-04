@@ -1165,6 +1165,46 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(not window.searchOverlay.isLocallyVisible())
 }
 
+// The strip opens with the Commands glyph right after the mark: three strokes that open the
+// complete lens with nothing typed, named Commands with its key in the tooltip.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
+    host.theme.setLight()
+    host.notify(.ThemeChanged)
+    let window = ViewerWindow.create(&host.surfaceWnd, createViewerPluginRegistry())
+    window.updateCommandState()
+    host.surfaceWnd.sendResizeEvent()
+
+    let commands = window.commandsCaptionButton
+    let strip    = window.themeMetrics().wnd_StripHeight
+    Swag.require(commands.isLocallyVisible() and commands.isEnabled())
+    Swag.require(commands.toolTip == Format.toString("% (%)", Gui.strings().lens_Commands, Input.formatKeyShortcut(.Control, .Space)))
+    Swag.require(commands.position.y >= 0 and commands.position.bottom() <= strip)
+    Swag.require(commands.position.x < window.clientRect().width / 2)
+    Swag.require(commands.position.right() <= host.surfaceWnd.captionRoomRect().x)
+
+    // Every other leading action follows it: Outline comes after Commands.
+    window.outlineCaptionButton.show()
+    host.surfaceWnd.sendResizeEvent()
+    Swag.require(commands.position.right() <= window.outlineCaptionButton.position.x)
+    window.outlineCaptionButton.hide()
+
+    commands.sigPressed.call(cast(*Button, commands))
+    host.pump()
+    Swag.require(window.lens.isOpen() and window.lens.query() == "")
+    host.keyPress(.Escape)
+    Swag.require(not window.lens.isOpen())
+
+    // Full screen gives the strip back to the work, glyph included.
+    window.setFullScreen(true)
+    Swag.require(not commands.isLocallyVisible())
+    window.setFullScreen(false)
+    Swag.require(commands.isLocallyVisible())
+}
+
 #test
 {
     var host: Testing.HeadlessHost
@@ -1216,7 +1256,9 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
 
     // The window without a file is its home.
     Swag.require(window.home.isLocallyVisible())
-    Swag.require(not window.lensLauncher.captionButton.isLocallyVisible())
+
+    // Even the home keeps the Commands glyph: the lens has no named door in the strip.
+    Swag.require(window.commandsCaptionButton.isLocallyVisible())
     Swag.require(not window.informationCaptionButton.isLocallyVisible())
     Swag.require(window.currentView == null and window.currentCommands == null)
     Swag.require(window.currentActions == null and window.currentInfo == null)
@@ -1252,14 +1294,19 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     let area = window.documentArea()
     Swag.require(window.viewerBar.position.x >= area.x + gutter - 1 and window.viewerBar.position.right() <= area.right() - gutter + 1)
     Swag.require(widestCommands.position.y >= 0 and widestCommands.position.bottom() <= window.viewerBar.position.height)
+
+    // They float over the document like a video's transport: a pointer resting on them lets
+    // them go too, and the next movement brings them back.
+    Swag.require(window.documentPanel.margin.w == 0 and window.documentArea().contains(window.viewerBar.position))
     window.notePointer(window.viewerBar.surfaceRect().center())
     host.fireTimer(window.viewerBarTimer)
-    Swag.require(window.viewerBar.isLocallyVisible())
+    Swag.require(not window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
     window.notePointer({20, 20})
+    Swag.require(window.viewerBar.isLocallyVisible())
     host.fireTimer(window.viewerBarTimer)
-    Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
+    Swag.require(not window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
     window.notePointer({21, 20})
-    Swag.require(not window.app().isCursorHidden())
+    Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
     action.hide()
     window.layoutFileInfo()
     Swag.require(not window.viewerBar.isLocallyVisible() and window.documentPanel.margin.w == 0)
@@ -1390,6 +1437,9 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(host.surface.flags.has(.NoShadow) and host.surface.flags.has(.TopMost))
     Swag.require(not host.surface.flags.has(.LargeCaption) and not host.surface.flags.has(.Border))
     Swag.require(not window.readingLine.isLocallyVisible())
+
+    // The commands the opening showed float over the content until the pointer rests.
+    host.fireTimer(window.viewerBarTimer)
     Swag.require(not window.viewerBar.isLocallyVisible())
 
     // Moving the pointer brings the viewer's commands over the content without shrinking it;
@@ -2353,14 +2403,15 @@ func createPictureFolder(stem: string, names: const [..] string)->String
     Swag.require(button.isVisible())
     window.pointerPosition = {0, 0}
     window.concealViewerBar()
-    Swag.require(window.viewerBar.isLocallyVisible())
+    Swag.require(not window.viewerBar.isLocallyVisible())
 
+    window.revealViewerBar()
     host.activateOptionRowWhenShown(appStrings().ui_PlayMode)
     host.thenActivateOptionRow(appStrings().ui_PlayShuffle)
     button.showOptions()
     Swag.require(window.playMode == .Shuffle and button.icon.index == cast(s32, ThemeIcons.Shuffle))
 
-    // Windowed page controls stay visible after an option closes; only full screen hides them.
+    // The floating page controls outlive the option they opened, then rest with the pointer.
     Swag.require(window.viewerBar.isLocallyVisible())
     window.revealViewerBar()
 

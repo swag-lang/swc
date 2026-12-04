@@ -247,12 +247,32 @@ struct Panel
     retryTimer:         *Timer?
 
     using steps: Viewer.PageSteps
+    edges:       Viewer.PageEdges
 
     late
     {
         status:    *Label
         pageLabel: *IconButton
     }
+}
+
+// Returns the first picture shown under `wnd`, the page the embedded viewer presents.
+private func shownPicture(wnd: *Wnd)->*ImageView?
+{
+    for child in wnd.children where child.isLocallyVisible()
+    {
+        if child is ImageView as picture
+        {
+            return picture
+        }
+
+        if let found = shownPicture(child)
+        {
+            return found
+        }
+    }
+
+    return null
 }
 
 private impl IWnd for Panel
@@ -281,7 +301,8 @@ private impl IWnd for Panel
         // A manga that says it reads from right to left turns its pages that way from the start.
         if .book.info.rightToLeft
         {
-            .rightToLeft = true
+            .rightToLeft    = true
+            .edges.mirrored = true
         }
 
         .refreshNavigation()
@@ -372,9 +393,21 @@ private impl Panel
         }
     }
 
-    mtd toggleReadingDirection()
+    internal mtd toggleReadingDirection()
     {
-        .rightToLeft = not .rightToLeft
+        .rightToLeft    = not .rightToLeft
+        .edges.mirrored = .rightToLeft
+    }
+
+    // Returns the page picture as shown, in surface coordinates: the margins beside it turn the pages.
+    internal mtd pageBounds()->Math.Rectangle
+    {
+        if let picture = shownPicture(me)
+        {
+            return picture.localToSurface(picture.contentRect())
+        }
+
+        return {}
     }
 
     mtd showPage(index: u64)
@@ -558,15 +591,22 @@ private impl Panel
             .services        = services
         }
 
-        let info = host.createCommandGroup(Viewer.pageControlWidth(result.themeMetrics()))
-        result.pageLabel = result.steps.create(info, "scope.comic.page", .Page, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showPage(index) })
+        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
+        let readings = host.createInfoGroup(Viewer.PageReadoutWidth + 256)
+        result.pageLabel = result.steps.createReading(commands, readings, "scope.comic.page", .Page, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showPage(index) })
 
-        result.embedded        = host.createEmbedded(result, host.createInfoGroup(256))
+        result.embedded        = host.createEmbedded(result, readings)
         result.status          = Viewer.createLoadingLabel(result, texts().ui_Preparing)
         result.status.wndFlags |= .TopMost
 
+        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)
         {
+            if result.edges.claim(evt)
+            {
+                return true
+            }
+
             if evt is KeyEvent as key
             {
                 let direction = Viewer.pageKeyDirection(key)

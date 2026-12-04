@@ -1,0 +1,15 @@
+namespace Swag.Serialization.Benchmark;
+
+table StaticRow {
+  id:long;
+  name:string;
+  active:bool;
+  scores:[int];
+  payload:[ubyte];
+}
+
+table StaticCorpus {
+  rows:[StaticRow];
+}
+
+root_type StaticCorpus;

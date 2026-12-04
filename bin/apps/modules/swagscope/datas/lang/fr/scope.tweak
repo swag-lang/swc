@@ -29,6 +29,13 @@ ui_GoToChapter Aller au chapitre
 ui_GoToSlide Aller à la diapositive
 ui_GoToSheet Aller à la feuille
 ui_GoToFrame Aller à l’image
+ui_PageReading p. % / %
+ui_LabelledPageReading p. % (%)
+ui_SlideReading diapo. % / %
+ui_ChapterReading chap. % / %
+ui_FrameReading image % / %
+ui_MoreSheets +%
+ui_MoreSheetsTip Autres feuilles
 ui_PageNumberRange Saisissez un numéro de 1 à %.
 ui_PageNumberOrLabel Saisissez un numéro de 1 à %, ou un libellé comme %.
 ui_PreviousPage Page précédente

@@ -816,7 +816,7 @@ impl SurroundImdct
             let state      = &.pairs[pair]
             if not leftShort and not rightShort
             {
-                state.processPair!{MaxChannels}(&states[][left], &states[][right], &coefficients[][left, 0], &coefficients[][right, 0], destination + output)
+                state.processPairFused!{MaxChannels}(&states[][left], &states[][right], &coefficients[][left, 0], &coefficients[][right, 0], destination + output)
             }
             else
             {
@@ -1705,10 +1705,8 @@ private func prepareStereoSpectrumFused(fft: *StereoSpectrum, left, right: const
 
 impl StereoImdct
 {
-    mtd processFused(states: *[MaxChannels] Imdct, coefficients: const [*] f64, output: [*] s16)
+    mtd(Stride: u32) processPairFused(left, right: *Imdct, leftSpectrum, rightSpectrum: const [*] f64, output: [*] s16)
     {
-        let left  = &states[][0]
-        let right = &states[][1]
         if not .active
         {
             for index in SamplesPerBlock
@@ -1721,8 +1719,13 @@ impl StereoImdct
         }
 
         var fft: StereoSpectrum
-        prepareStereoSpectrumFused(&fft, coefficients, coefficients + SamplesPerBlock)
-        writeStereoHalf!{false, 2}(&fft, &.delay[0], output)
-        writeStereoHalf!{true, 2}(&fft, &.delay[0], output)
+        prepareStereoSpectrumFused(&fft, leftSpectrum, rightSpectrum)
+        writeStereoHalf!{false, Stride}(&fft, &.delay[0], output)
+        writeStereoHalf!{true, Stride}(&fft, &.delay[0], output)
+    }
+
+    mtd processFused(states: *[MaxChannels] Imdct, coefficients: const [*] f64, output: [*] s16)
+    {
+        .processPairFused!{2}(&states[][0], &states[][1], coefficients, coefficients + SamplesPerBlock, output)
     }
 }

@@ -9,6 +9,9 @@ const PageReadoutWidth = 96.0
 // Returns the width of the previous, current/total and next group.
 func pageControlWidth(metrics: const *ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + PageReadoutWidth
 
+// Returns the width of the previous and next arrows of a transport whose position reads on the reading line.
+func pageArrowsWidth(metrics: const *ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics)
+
 // Formats a zero-based page index and its total; an empty document reads 0 / 0.
 func pageText(index, count: u64)->String => Format.toString("% / %", index < count ? index + 1 : count, count)
 
@@ -43,6 +46,20 @@ func createPageStep(parent: *Wnd, direction: s32)->*IconButton
 // Kind of destination named by a paginated reader.
 enum PageUnit { Page, Slide, Chapter, Sheet, Frame }
 
+// Formats the position of zero-based `index` among `count` destinations as the reading line
+// shows it, `p. 3 / 12` for a page; an empty document reads `p. 0 / 0`.
+func pageReading(unit: PageUnit, index, count: u64)->String
+{
+    let number = index < count ? index + 1 : count
+    switch unit
+    {
+    case .Slide:   return Format.toString(appStrings().ui_SlideReading, number, count)
+    case .Chapter: return Format.toString(appStrings().ui_ChapterReading, number, count)
+    case .Frame:   return Format.toString(appStrings().ui_FrameReading, number, count)
+    default:       return Format.toString(appStrings().ui_PageReading, number, count)
+    }
+}
+
 private func pageCommand(unit: PageUnit)->string
 {
     switch unit
@@ -73,7 +90,11 @@ func numberedPage(text: string, count: u64)->u64
     return number.value - 1
 }
 
-// The same arrows and focusable counter navigate every paginated reader.
+// The same arrows and focusable position navigate every paginated reader.
+//
+// A paged document floats its arrows in the transport and reads its position on the reading
+// line, `p. 3 / 12`, which opens the address sheet. A reader of other sequences keeps the counter
+// between its arrows, and a workbook names its sheets on the reading line instead of counting them.
 // PDF can also resolve authored labels, such as the Roman numerals in a preface.
 struct PageSteps
 {
@@ -81,11 +102,12 @@ struct PageSteps
     {
         previousButton:     *IconButton
         nextButton:         *IconButton
-        counter:            *IconButton
         private turnPage:   func||(s32)
         private selectPage: func||(u64)
     }
 
+    counter:             *IconButton?     // The position, between the arrows or on the reading line; absent when the reader names its places itself.
+    reading:             bool             // Whether the position is the reading line's, fitted to its words.
     unit:                PageUnit
     ordinal, totalSteps: u64
     labelAt:             (func||(u64)->string)?
@@ -108,8 +130,8 @@ impl PageSteps
         .turnPage       = turn
         .selectPage     = select
         .previousButton = .step(parent, -1)
-        let height = themeActionButtonSize(parent.themeMetrics())
-        with .counter = IconButton.create(parent, {}, {0, 0, PageReadoutWidth, height}, id, .CenterContent)
+        let height       = themeActionButtonSize(parent.themeMetrics())
+        with let counter = IconButton.create(parent, {}, {0, 0, PageReadoutWidth, height}, id, .CenterContent)
         {
             .dockStyle = .Left
             .toolTip   = pageCommand(unit)
@@ -118,17 +140,90 @@ impl PageSteps
             .sigPressed += func|steps = me|(_) { steps.promptGoToPage() }
         }
 
+        .counter    = counter
         .nextButton = .step(parent, 1)
-        return .counter
+        return counter
     }
 
-    // Keeps the counter and the address dialog on the same range. Readers may supply a labelled readout.
+    // Creates previous and next in the transport, and the position on the reading line, where
+    // `p. 3 / 12` reads faint beside the other readings and opens the address sheet.
+    mtd createReading(transport, reading: *Wnd, id: WndId, unit: PageUnit, turn: func||(s32), select: func||(u64))->*IconButton
+    {
+        .createArrows(transport, unit, turn, select)
+        with let counter = IconButton.createQuiet(reading, id, menu: false)
+        {
+            .dockStyle = .Left
+            .toolTip   = pageCommand(unit)
+            .style.setFont(reading.theme().createDefaultFontFs(12), .Regular)
+            .style.addStyleSheetColors("btnIcon_Text $label_TextFaint")
+            .sigPressed += func|steps = me|(_) { steps.promptGoToPage() }
+        }
+
+        .counter = counter
+        .reading = true
+        return counter
+    }
+
+    // Creates previous and next alone, for a reader that names its places on the reading line itself.
+    mtd createArrows(transport: *Wnd, unit: PageUnit, turn: func||(s32), select: func||(u64))
+    {
+        .unit           = unit
+        .turnPage       = turn
+        .selectPage     = select
+        .previousButton = .step(transport, -1)
+        .nextButton     = .step(transport, 1)
+    }
+
+    // Writes the position and returns whether its width changed, which the reading line then
+    // lays out again.
+    mtd setCounterText(text: string)->bool
+    {
+        if let counter = .counter
+        {
+            let width = counter.position.width
+            if .reading
+            {
+                counter.setQuietText(text)
+            }
+            else
+            {
+                counter.setText(text)
+            }
+
+            return counter.position.width != width
+        }
+
+        return false
+    }
+
+    // Keeps the position and the address dialog on the same range. Readers may supply a labelled readout.
     mtd setPageRange(index, count: u64)
     {
-        .ordinal         = index
-        .totalSteps      = count
-        .counter.toolTip = pageCommand(.unit)
-        .counter.setText(index < count ? pageText(index, count) : "")
+        .ordinal    = index
+        .totalSteps = count
+        if let counter = .counter
+        {
+            counter.toolTip = pageCommand(.unit)
+            var text: String
+            if index < count
+            {
+                text = .reading ? pageReading(.unit, index, count) : pageText(index, count)
+            }
+
+            discard .setCounterText(text)
+        }
+    }
+
+    // Reports whether the page can turn in `direction`, as its arrow says.
+    mtd canTurn(direction: s32)->bool => direction < 0 ? .previousButton.isEnabled() : direction > 0 and .nextButton.isEnabled()
+
+    // Turns the page in `direction` when its arrow allows it.
+    mtd turn(direction: s32)
+    {
+        if .canTurn(direction)
+        {
+            .turnPage(direction)
+        }
     }
 
     // Resolves a page number or a reader-specific label.
@@ -173,7 +268,7 @@ impl PageSteps
                       Format.toString(appStrings().ui_PageNumberRange, .totalSteps)
         options.text    = initial
         options.message = help
-        let dialog = EditDlg.createSingleLine(unwrap .counter.surface, options)
+        let dialog = EditDlg.createSingleLine(unwrap .previousButton.surface, options)
         dialog.edit!.setValidator(func|steps = me|(field)->EditBoxCheckResult
         {
             return steps.typedPageIndex(field.text()) < steps.totalSteps ? .Valid : .InvalidVisible
@@ -189,7 +284,7 @@ impl PageSteps
     // Presents the address sheet only while the reader has a destination.
     mtd promptGoToPage()
     {
-        if .counter.surface and .totalSteps
+        if .previousButton.surface and .totalSteps
         {
             discard .createPageDialog().doModal()
         }
@@ -201,10 +296,11 @@ impl PageSteps
         entries.add(pageCommand(.unit), .GoTo, func|steps = me|() { steps.promptGoToPage() }, disabled: .totalSteps <= 1, bindId: id)
     }
 
-    // Shows or hides the three controls together. Returns whether their layout changed.
+    // Shows or hides the arrows and the position together. Returns whether their layout changed.
     mtd showSteps(visible: bool)->bool
     {
-        if .counter.isLocallyVisible() == visible and
+        let counterShown = .counter == null or .counter.isLocallyVisible() == visible
+        if counterShown and
            .previousButton.isLocallyVisible() == visible and
            .nextButton.isLocallyVisible() == visible
         {
@@ -212,17 +308,30 @@ impl PageSteps
         }
 
         .previousButton.show(visible)
-        .counter.show(visible)
+        .counter?.show(visible)
         .nextButton.show(visible)
         return true
     }
 
     // Enables the available directions and removes the group when there is nowhere to go.
+    // Returns whether the layout changed, a reading line position that grew or shrank included.
     mtd updateSteps(index, count: u64)->bool
     {
+        let width = .counterWidth()
         .setPageRange(index, count)
         .previousButton.enable(index < count and index > 0)
         .nextButton.enable(index < count and index + 1 < count)
-        return .showSteps(count > 1)
+        let shown = .showSteps(count > 1)
+        return shown or .counterWidth() != width
+    }
+
+    private mtd counterWidth()->f32
+    {
+        if let counter = .counter
+        {
+            return counter.position.width
+        }
+
+        return 0
     }
 }

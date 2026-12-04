@@ -1646,6 +1646,8 @@ Result MicroPostRaPeepholePass::run(MicroPassContext& context)
     foldFloatMemoryOperands(ctx);
     // A removed lifetime-ending clear must not hide a memory fold in this sweep.
     optimizeFloatInstructions(ctx, true);
+    // Last, so the width analysis sees every rewrite this sweep claimed.
+    rewriteUnobservedPartialWrites(ctx);
 
     if (ctx.actions.empty())
         return Result::Continue;

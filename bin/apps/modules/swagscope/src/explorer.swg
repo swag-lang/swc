@@ -604,8 +604,11 @@ impl Explorer
         let frame = .window.surface!.wnd
         frame.applyLayout()
         var room = frame.captionRoomRect()
+
+        // The path keeps the same air after the leading actions and before the trailing ones,
+        // even when the strip is too narrow for its full width.
         room.x     += metrics.wnd_CaptionPathGap
-        room.width = Math.max(room.width - metrics.wnd_CaptionPathGap, 0)
+        room.width = Math.max(room.width - metrics.wnd_CaptionPathGap * 2, 0)
 
         // Below this width the ancestor menu alone would consume the title strip.
         let inCaption = .window.stripInset() > 0 and

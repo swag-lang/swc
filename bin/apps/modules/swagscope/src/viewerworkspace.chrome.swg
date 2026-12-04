@@ -479,6 +479,25 @@ impl ViewerWorkspace
         painter.drawRoundRect(rect, metrics.corner_Control, metrics.corner_Control, pen)
     }
 
+    // Reports whether `document` is the cell the keyboard works in, which a grid marks in Arc:
+    // a rule along the cell's own top edge and its name in the reading line.
+    mtd marksActiveCell(document: *ViewerWindow)->bool
+        => .isTiled() and .usesCellCaptions() and not .focusOnGrid and .activeDocument() == document
+
+    // The Arc rule along the top edge of the active cell. It lies on the cell's own gutter, flush
+    // with its document, so it belongs to that cell rather than to the strip or the seam above it,
+    // and never covers what the cell shows.
+    mtd activeCellRule(content: Math.Rectangle)->Math.Rectangle
+    {
+        if content.isEmpty()
+        {
+            return {}
+        }
+
+        let size = .themeMetrics().tabItem_RailSize
+        return {content.x, content.y - size, content.width, size}
+    }
+
     mtd paneFocusRect(content: Math.Rectangle)->Math.Rectangle
     {
         if content.isEmpty()
@@ -528,10 +547,10 @@ impl ViewerWorkspace
         {
             let metrics = .themeMetrics()
             let inset   = metrics.floating_Inset
-            if .isTiled() and not .focusOnGrid
+            if .marksActiveCell(.activeDocument())
             {
                 let rect = .vacancy ? .vacancy.position : .viewRect(scene, scene.active)
-                painter.fillRect(.paneFocusRect(rect), colors.arc)
+                painter.fillRect(.activeCellRule(rect), colors.arc)
             }
 
             if scene.maximized

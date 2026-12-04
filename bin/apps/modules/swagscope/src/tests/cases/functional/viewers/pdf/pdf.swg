@@ -245,7 +245,10 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     let view = assume cast(*PdfDocument.Panel, result.view)
     completeViewerBackgroundLoad(&host, &view.load)
-    Swag.require(view.children.count == 1 and view.children.contains(cast(*Wnd, view.pdfView)))
+
+    // The page view is the only content; the chevron of the page-turning margins waits hidden beside it.
+    Swag.require(view.children.count == 2 and view.children.contains(cast(*Wnd, view.pdfView)))
+    Swag.require(view.children.contains(cast(*Wnd, view.edges.cue)) and not view.edges.cue.isLocallyVisible())
     Swag.require(not view.thumbnailScroll.isVisible() and view.previewTextures.isEmpty())
     assertViewerInfoButton(view.zoomLabel)
     Swag.require(view.details == "PDF · 113 × 78 mm · Viewer fixture · Swag Scope")
@@ -455,11 +458,11 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     view.resize(640, 360)
     view.applyLayout()
     Swag.require(view.pageLabels.count == 7)
-    Swag.require(view.pageReadout() == Viewer.pageText(0, 7))
+    Swag.require(view.pageReadout() == Viewer.pageReading(.Page, 0, 7))
 
     Swag.require(view.goToTypedPage("II"))
     Swag.require(view.pdfView.pageIndex == 2, Format.toString("page %", view.pdfView.pageIndex))
-    Swag.require(view.pageReadout() == "ii (3/7)")
+    Swag.require(view.pageReadout() == "p. ii (3/7)")
     Swag.require(view.goToTypedPage("1-cover") and view.pdfView.pageIndex == 6)
     Swag.require(view.goToTypedPage("4") and view.pdfView.pageIndex == 3)
     Swag.require(not view.goToTypedPage("xiv"))
@@ -578,4 +581,22 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
         let expected = index == 0 ? PdfDocument.texts().ui_TextLayerNone : PdfDocument.texts().ui_TextLayerAll
         Swag.require(Utf8.contains(text, Format.toString("Text layer\n%", expected).toString()), text)
     }
+}
+
+// The page controls float over the document like a video's transport: the document keeps its
+// whole area, the pointer brings the controls back, and they leave once it rests.
+#test
+{
+    let fileName = createPdfFixture()
+    defer discard catch File.delete(fileName)
+    var host: HeadlessHost
+    let window = framedViewerWindow(&host, fileName, true)
+    Swag.require(window.currentView is PdfDocument.Panel)
+    Swag.require(window.documentPanel.margin.w == 0 and window.usesTimedViewerBar())
+    window.notePointer(window.pointerPosition + Math.Point{1, 0})
+    Swag.require(window.viewerBar.isLocallyVisible() and window.documentArea().contains(window.viewerBar.position))
+    window.concealViewerBar()
+    Swag.require(not window.viewerBar.isLocallyVisible() and not window.viewerBarShown)
+    window.notePointer(window.pointerPosition + Math.Point{1, 0})
+    Swag.require(window.viewerBar.isLocallyVisible())
 }

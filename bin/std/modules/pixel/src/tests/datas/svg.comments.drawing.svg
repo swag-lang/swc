@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="24">
+  <defs>
+    <linearGradient id="gradient" x1="0%" x2="100%">
+      <!-- Hidden > <stop offset="0.5" stop-color="#ff0000"/> -->
+      <stop offset="0" stop-color="#0000ff"/>
+      <stop offset="1" stop-color="#00ff00"/>
+    </linearGradient>
+    <filter id="shift" x="-1" y="-1" width="3" height="3">
+      <!-- Hidden > <feOffset dx="12"/> -->
+      <feOffset dx="4"/>
+    </filter>
+  </defs>
+  <?fixture inside-root?>
+  <g transform="translate(2 0)">
+    <!-- Hidden >
+      <rect x="48" y="5" width="12" height="10" fill="#ff0000"/>
+      </g>
+    -->
+    <rect x="2" y="4" width="20" height="12" fill="url(#gradient)"/>
+  </g>
+  <rect x="32" y="4" width="8" height="8" fill="white" filter="url(#shift)"/>
+</svg>

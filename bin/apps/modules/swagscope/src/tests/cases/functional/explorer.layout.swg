@@ -107,10 +107,16 @@ using Core, Gui, Pixel
     host.surface.surfaceToScreen(&pointer)
     host.moveMouse(pointer)
     host.finishAnimations()
-    let button = document.readingLine.close
-    Swag.require(button.isVisible() and not document.cellCaption.isVisible())
+
+    // A folder cell is named after its folder at the start of its foot, and its cross follows
+    // that name.
+    let caption = document.cellCaption
+    let button  = caption.close
+    Swag.require(button.isVisible() and caption.isVisible() and caption.parent == document.readingLine)
     let close = button.surfaceRect()
-    Swag.require(close.right() == document.readingLine.surfaceRect().right())
+    let name  = caption.title.surfaceRect()
+    Swag.require(close.x >= name.right() and close.x - name.right() <= ViewerFileCaption.CloseGap)
+    Swag.require(close.right() < document.readingLine.surfaceRect().right())
     Swag.require(close.y >= explorer.grid.surfaceRect().bottom())
     Swag.require(host.surfaceWnd.windowAt(close.horzCenter(), close.vertCenter()) == button)
     host.clickWnd(button)
@@ -134,8 +140,10 @@ using Core, Gui, Pixel
     Swag.require(document.searchBox.hasFocus())
     workspace.closeView(1)
     Swag.require(workspace.activeDocument() == document and document.searchBox.hasFocus())
-    Swag.require(explorer.address.isVisible() and document.readingLine.close.isVisible())
-    host.clickWnd(document.readingLine.close)
+
+    // A single folder names no file, so it shows no cross; the close command still closes it.
+    Swag.require(explorer.address.isVisible() and not document.cellCaption.close.isVisible())
+    Swag.require(document.runCommand(ViewerCommands.Close))
     Swag.require(workspace.scenes.isEmpty() and workspace.primary.home.isVisible())
 }
 
@@ -162,8 +170,9 @@ using Core, Gui, Pixel
     let field = document.searchBox.surfaceRect()
     Swag.require(field.right() <= explorer.modeMenu.surfaceRect().x)
     let reading = document.readingLine
-    Swag.require(reading.close.isVisible() and reading.close.position.right() == reading.clientRect().right())
-    Swag.require(reading.details.position.right() <= reading.close.position.x)
+    let cross   = document.cellCaption.close
+    Swag.require(cross.isVisible() and reading.surfaceRect().contains(cross.surfaceRect()))
+    Swag.require(reading.details.surfaceRect().x >= cross.surfaceRect().right())
     explorer.setMode(.Details)
     explorer.list.setColumnWidth(0, 284)
     explorer.setMode(.Names)

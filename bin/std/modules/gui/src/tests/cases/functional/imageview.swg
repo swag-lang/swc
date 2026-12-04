@@ -250,6 +250,35 @@ private func edgeSpread(image: *Image, row: s32)->s32
     return result
 }
 
+// A display cache changes the sampled texture, while the SVG still determines layout and zoom.
+#test
+{
+    const Source = "<svg viewBox='0 0 5184 3456'><rect width='5184' height='3456' fill='#2040E0'/></svg>"
+    var host: Testing.HeadlessHost
+    host.setup(1280, 853)
+    let drawing = expect Svg.Drawing.parse(Source)
+    let view    = ImageView.create(&host.root, {0, 0, 1280, 853})
+
+    // Different colors identify texture reuse and the vector fallback in the rendered frame.
+    var cache = Image.create(2048, 1365, .BGRA8)
+    cache.fill(Color.fromRgb(224, 40, 32))
+    view.setDrawing(#move drawing, #move cache)
+    Swag.require(view.contentSize().width == 5184 and view.contentSize().height == 3456)
+    Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 853.0_f32 / 3456, 0.000001))
+    let fitted = view.contentRect()
+    Swag.require(Math.isEqualEpsilon(fitted.x, 0.25, 0.001) and Math.isEqualEpsilon(fitted.height, 853, 0.001))
+    let fitImage = host.render(&host.root)
+    let fittedInk = fitImage.pixelColor(640, 426)
+    Swag.require(fittedInk.r > fittedInk.b)
+
+    view.setZoom(0.625)
+    let magnified = view.contentRect()
+    Swag.require(Math.isEqualEpsilon(magnified.width, 3240, 0.001) and Math.isEqualEpsilon(magnified.height, 2160, 0.001))
+    let zoomImage = host.render(&host.root)
+    let zoomInk = zoomImage.pixelColor(640, 426)
+    Swag.require(zoomInk.b > zoomInk.r)
+}
+
 // A vector document is drawn at the scale the view shows it at, so a magnified drawing is drawn
 // again rather than magnified: its edges stay a pixel wide however far the view zooms in.
 //

@@ -231,6 +231,12 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   receives edges from their cached, clipped scanline interval. Two independent Release A/B runs
   retained all 318 fingerprints and improved bitmap medians by 0.66% and 0.35% (93/159 and 85/159
   cases faster). The per-size medians were positive in both runs, ranging from 0.08% to 0.92%.
+- Evidence: replacing the per-pixel coverage clamp branch with `Math.min(1.0, abs(value))` kept all
+  318 fingerprints identical in two independent Release A/B runs. Bitmap medians improved 2.38%
+  and 1.92% (126/159 cases faster in both runs). At 20, 64, and 128 px the median gains were
+  0.92%, 1.84%, and 3.51% in the first run, and 0.15%, 2.30%, and 3.07% in the repeat. CJK common,
+  extension, and kana/hangul bitmap medians improved 2.09%, 2.39%, and 2.07% in the first run and
+  2.24%, 1.82%, and 2.48% in the repeat.
 - Evidence: against FreeType 2.14.3 with hinting disabled, Swag was faster in 124 of 159 bitmap
   cases in the first compiler build. Repeating with the merged Release compiler gave 119 of 159
   wins (median time ratio 0.75). Outline point totals matched in all 159 cases; raw outline CRCs

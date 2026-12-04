@@ -394,11 +394,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             let val = running + cellBuffer[px].cover - cellBuffer[px].area
             running += cellBuffer[px].cover
 
-            var c = Math.abs(val)
-            if c > 1.0
-            {
-                c = 1.0
-            }
+            let c = Math.min(1.0, Math.abs(val))
 
             dst[] = cast(u8, (c * 255.0 + 0.5))
             dst   += 1

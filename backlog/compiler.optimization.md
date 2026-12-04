@@ -770,38 +770,33 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   and unittest campaigns.
 - Related: compiler.codegen.003, compiler.optimization.111.
 
-### compiler.optimization.142 — Weigh float store selects and trim the loop around them
+### compiler.optimization.142 — Weigh float store selects by how often their branch mispredicts
 
 - Evidence: BranchSimplify turns a float triangle that rewrites the block's own stores into
-  selects, and constant folding moves a negation into a known factor under `noNaN`. With both,
-  bench2 `particles` runs at 46.6 ms (clang -O2 49.9, gcc -O2 66.7). The conversion has no
-  branch-weight input: it always fires once the memory proof holds, which costs about four uops
-  per iteration on a branch that predicts well. The loop still recomputes the 16-byte element
-  index (`lea r11, [r9 + r9]` feeding `[r10 + r11 * 8]`) where clang advances a pointer. It also
-  copies the mask before `andps [rip]`, because FloatThreeOperand refuses the memory form of
-  scalar bitwise operations, which read a whole vector.
-- Measured: a whole-struct vector select (all four fields in one register) ran at 43.6 ms in a
-  C model. It stores `vx` on a path that did not store it, so it is not a legal rewrite. Do not
-  extend the conversion to arms whose locations the block only read.
-- Measured (cachegrind branch simulation, bench2 `particles`): the `p.y < 0` branch is taken
-  on 3.2 % of the 50 M element updates, and the gcc -O2 binary mispredicts 1.68 M conditional
-  branches against 1.58 M takes: almost every take is a miss, because each particle bounces
-  at its own phase. The Swag select build mispredicts 14 K. A weight that only says "rarely
-  taken" would keep this branch and pay the misses gcc pays, so a taken-rate bias alone is
-  the wrong input for this conversion.
-- Measured (hand-written loops in one C harness, min of 33 interleaved runs on a loaded
-  4-core Xeon at 2.3 GHz): the current Swag loop 47.0 ms, gcc's branched loop 50.5 ms; the
-  same loop with a pointer induction variable, `vmovss` instead of `vmovd`, `vblendvps` and
-  the mask fed to `vandps` directly 46.0 ms; pointer induction alone 47.3 ms; `x` and `y`
-  joined into one 8-byte store 50.0 ms. The three trims together are worth about 2 %, inside
-  the noise of this host: the loop is bound by its three stores and its FMA chains, not by
-  the index `lea` or the mask copy. Particles no longer shows a gap against gcc -O2 or
-  clang -O2.
-- Next: when the conversion gets a weight input, make it a misprediction estimate (taken
-  rate combined with how regular the outcome is), not a taken-rate bias, and keep the select
-  for a rarely taken branch whose takes do not repeat with a short period, as here. Treat the
-  pointer induction and the `copy + and/xor [rip]` fold as cleanups to land with another
-  loop that measures them, not as particles work.
+  selects whenever the memory proof holds; nothing weighs the select against the branch. A
+  select costs about one cycle per iteration in these loops (llvm-mca, Skylake-AVX512: 3.2
+  against 2.5 cycles for a clamp body; cmpps and two two-uop blends against comiss and jcc),
+  a miss about 17, so it pays only above a misprediction rate of about 5 %.
+- Measured (one Swag harness, the conversion on and off, min of 15 interleaved runs under
+  `chrt -f 50`, checksums identical): bench2 `particles` with random phases runs at 46.5 ms
+  with selects against 57.2 ms branched (cachegrind: 13.8 K against 1.64 M mispredicts). The
+  same function on data whose branch never takes: 46.4 against 39.0 ms; on particles that all
+  bounce in phase: 46.6 against 41.8 ms. A clamp `if p.y > 1000 { p.y = 1000; p.x *= 0.5 }`
+  that never takes: 47.1 against 32.8 ms. A loop-invariant condition
+  `if k < 0 { p.y = -p.y; p.x = -p.x }`: 42.7 against 33.2 ms when false, 42.5 against
+  56.8 ms when true, because the branched arm reloads and stores again what the block stored.
+- Measured: no static shape separates `particles` from its predictable controls, which are
+  the same function on other data, so a code-shape weight cannot satisfy both. `vblendvps`
+  instead of `vpblendvb` moved the controls by under 1.5 % (min of 25 runs); pointer induction
+  and the `copy + and [rip]` fold were worth about 2 %. The trims do not change the trade.
+- Measured: a whole-struct vector select ran faster in a C model but stores a field on a path
+  that did not store it. Do not extend the conversion to arms whose locations the block only
+  read.
+- Next: choose the default with a misprediction input. Without profile data, either keep the
+  branch, as GCC and LLVM do, and lose `particles` by about 20 %, or keep the select and lose
+  16 to 45 % on guards and clamps that predict. For a loop-invariant condition, sink the
+  block's store into both paths instead (one store per path, no select), which beats both
+  current forms on either outcome.
 - Done when: a predictable-branch control loop keeps its branch while particles keeps its
   select, with bench, bench2 and bench3 controls flat.
 - Related: compiler.optimization.138.

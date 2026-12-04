@@ -117,9 +117,11 @@ SWC_TEST_BEGIN(MicroLoopUnroll_VectorizesFilteredSumAndPreservesScalarPath)
 }
 SWC_TEST_END()
 
-// `c[j] = c[j] + s * b[j]` over doubles or floats gains a vector loop of two
-// 256-bit registers, fed by a broadcast of the scalar, in front of the
-// original loop, which stays as the short-row, overlap and remainder path.
+// `c[j] = c[j] + s * b[j]` over doubles or floats gains, in front of the
+// original loop, a vector loop over groups of four 256-bit registers and one
+// over single registers, both fed by a broadcast of the scalar and addressed
+// like the scalar accesses. The original loop stays as the short-row, overlap
+// and remainder path.
 // A second run leaves the scalar loop alone. Vectorization off, a scalar
 // temporary read after the loop, a store to another slot than the one
 // loaded, and a counter that does not start at zero all keep the scalar loop
@@ -174,27 +176,31 @@ SWC_TEST_BEGIN(LoopUnroll_IndexedStreamVectorizesAndKeepsScalarLoop)
             SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
             SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
             const bool     vectorized = control == 0;
-            const uint32_t loads      = vectorized ? 4 : 0;
-            const uint32_t stores     = vectorized ? 2 : 0;
-            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadVecRegMem) != loads ||
-                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::StoreVecMemReg) != stores ||
-                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != 2 ||
-                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcMemReg) != 1)
+            const uint32_t loads      = vectorized ? 2 + 2 * (4 + 1) : 2;
+            const uint32_t stores     = vectorized ? 1 + 4 + 1 : 1;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadVecRegMem) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::StoreVecMemReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != loads ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcMemReg) != stores)
                 return Result::Error;
 
             // Every packed access, operation and the broadcast span 256 bits;
-            // the second register of a group sits one register further on.
+            // each register of a group sits one register further on.
             uint32_t broadcasts = 0;
             uint32_t operations = 0;
+            uint32_t packed     = 0;
             for (const MicroInstr& inst : builder.instructions().view())
             {
                 const auto* ops = inst.ops(builder.operands());
                 if (!ops)
                     continue;
-                if (inst.op == MicroInstrOpcode::LoadVecRegMem || inst.op == MicroInstrOpcode::StoreVecMemReg)
+                const bool load  = inst.op == MicroInstrOpcode::LoadAmcRegMem;
+                const bool store = inst.op == MicroInstrOpcode::LoadAmcMemReg;
+                if ((load || store) && ops[load ? 3 : 4].opBits == MicroOpBits::B256)
                 {
-                    if (ops[2].opBits != MicroOpBits::B256 || (ops[3].valueU64 != 0 && ops[3].valueU64 != 32))
+                    if (ops[5].valueU64 != elementSize || ops[6].valueU64 % 32 != 0 || ops[6].valueU64 > 96)
                         return Result::Error;
+                    ++packed;
                 }
                 else if (inst.op == MicroInstrOpcode::VecUnaryRegReg)
                 {
@@ -208,10 +214,11 @@ SWC_TEST_BEGIN(LoopUnroll_IndexedStreamVectorizesAndKeepsScalarLoop)
                         return Result::Error;
                     ++operations;
                 }
-                else if (inst.op == MicroInstrOpcode::CmpRegImm && ops[0].reg == count && ops[2].valueU64 != 0 && ops[2].valueU64 != 64 / elementSize)
+                else if (inst.op == MicroInstrOpcode::CmpRegImm && ops[0].reg == count && ops[2].valueU64 != 0 &&
+                         ops[2].valueU64 != 32 / elementSize && ops[2].valueU64 != 128 / elementSize)
                     return Result::Error;
             }
-            if (broadcasts != (vectorized ? 1u : 0u) || operations != (vectorized ? 4u : 0u))
+            if (broadcasts != (vectorized ? 1u : 0u) || operations != (vectorized ? 2 * (4u + 1u) : 0u) || packed != (vectorized ? 3 * (4u + 1u) : 0u))
                 return Result::Error;
         }
     }

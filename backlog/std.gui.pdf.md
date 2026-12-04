@@ -637,6 +637,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   percent. The decompressed operators match and PDFium renders all five outputs
   pixel-identically at scale 0.2. Mixed `pdfbox-survey.pdf` keeps level 4 and its
   output size (126,868 bytes) is unchanged.
+- Path-only operator streams from 512 KiB to 1 MiB use Deflate level 2. In an
+  18-PDF survey, three pages switch: operators, curves and map use 13.9, 18.6
+  and 24.1 percent less save CPU for 1.69, 2.50 and 1.32 percent larger files.
+  The other 13 successful outputs remain byte-identical; all 40 nonempty page
+  streams decompress identically. PDFium pixels match at 1200 and 2400 px for
+  all three changed outputs, and Swag CRCs match. Hairlines stay at level 3
+  after a level 2 trial grew their output by 11.7 percent.
 - Filled, unstroked paths omit an explicit final line to the contour start when
   `h` supplies the same closing edge. On the operators and polygons PDFs this
   removes 6,357 and 12,000 lines, reduces output size by 7.45 and 8.07 percent,

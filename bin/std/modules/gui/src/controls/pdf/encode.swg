@@ -2988,7 +2988,7 @@ private impl Writer
         var level = Compress.Deflate.CompressionLevel.Default
         if content.count >= 512 * 1024
         {
-            level = cast(Compress.Deflate.CompressionLevel, vectorOnly ? 3 : 4)
+            level = cast(Compress.Deflate.CompressionLevel, vectorOnly and content.count < 1_048_576 ? 2 : (vectorOnly ? 3 : 4))
         }
         else if content.count >= 16 * 1024
         {

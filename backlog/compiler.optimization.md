@@ -1051,3 +1051,24 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `--print-micro "benchVec3"` shows an allocation sized only by the vector saves and
   the alignment (about `0x68`), with the C++ micro tests and the campaign unchanged.
 - Related: compiler.codegen.026.
+
+### compiler.optimization.153 — Prefer `add [mem], 1` to `inc [mem]` in the bench2 histogram loop
+
+- Evidence: the bench2 `histo` gap (64.2 ms against 62.2 for gcc -O2 and 64.8 for clang -O2) is
+  noise. Under `chrt -f 50`, interleaved min-of-25 and min-of-60 runs give Swag 61.5, 61.7 and
+  61.1 ms against gcc 61.6, 61.3 and 62.0 ms (medians swing between 66 and 84 ms on the shared
+  4-core machine). The hot loop of `benchHisto` (Linux, `-bc release`) is gcc's loop
+  instruction for instruction, same 32-byte alignment, except one opcode:
+  `movzx r11d, byte [r10 + r9]; inc qword [rsp + r11 * 8]; add r9, 1; cmp r9, r8; jb` where gcc
+  emits `add qword [rsp + rcx * 8], 1`. On Intel cores before Ice Lake, `inc m64` costs one more
+  fused-domain uop than `add m64, imm8` (3 against 2). An asm harness with the two loops on the
+  same data measured `inc` 60.7, 63.1, 60.3 ms against `add` 59.8, 62.2, 58.8 ms (min-of-25,
+  25, 60): a steady 1 to 1.5 ms (about 2 %) in the same direction, below the run-to-run noise
+  of the benchmark itself. The loop is otherwise bound by the counter read-modify-write chain.
+- Next: find where `counts[x] += 1` becomes `OpUnaryAmcMem inc` and emit `OpBinaryMemImm add 1`
+  for a memory destination instead (keep `inc` on registers, where it is not slower), then
+  confirm with an interleaved min-of-N A/B of bench2 `histo` against gcc. No
+  hardware counters (`perf`) are available on the Linux machine, so a cycle-level check needs
+  another host.
+- Done when: `--print-micro "benchHisto"` shows `add [rsp + r11 * 8], 1` in the inner loop and
+  the min-of-N `histo` time is not above gcc's, with bench, bench2 and bench3 flat.

@@ -44,6 +44,93 @@ func sameColors(decoded: Image, source: Image)->bool
     return true
 }
 
+func gifQualityGlyph(character, row, column: s32)->bool
+{
+    var rows: [7] u8
+    switch character
+    {
+    case 0: // S
+        rows = [14, 17, 16, 14, 1, 17, 14]
+    case 1: // W
+        rows = [17, 17, 17, 21, 21, 21, 10]
+    case 2: // A
+        rows = [14, 17, 17, 31, 17, 17, 17]
+    default: // G
+        rows = [14, 17, 16, 23, 17, 17, 15]
+    }
+
+    return (rows[row] & (1 << (4 - column))) != 0
+}
+
+func gifQualityFrame(textShift: s32)->Image
+{
+    const Width  = 280
+    const Height = 112
+    var result = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            // A three-channel smooth field produces more than 256 colours and exposes palette
+            // banding without relying on a platform font rasterizer.
+            let red   = (x * 255) / (Width - 1)
+            let green = (y * 255) / (Height - 1)
+            let blue  = ((x + y) * 255) / (Width + Height - 2)
+
+            var covered = 0_u32
+            for sampleY in 4
+            {
+                for sampleX in 4
+                {
+                    // Font cells are four pixels wide and shifted by a quarter pixel, so the
+                    // 4x4 coverage estimates retain the anti-aliased glyph edges.
+                    let sx = cast(s32, x * 8 + sampleX * 2 + 1) - (30 * 8 + 2) - textShift * 8
+                    let sy = cast(s32, y * 8 + sampleY * 2 + 1) - (47 * 8 + 3)
+                    if sx >= 0 and sy >= 0
+                    {
+                        let character = sx / (6 * 32)
+                        let column    = (sx / 32) % 6
+                        let row       = sy / 32
+                        if character < 4 and column < 5 and row < 7 and
+                           gifQualityGlyph(character, row, column)
+                        {
+                            covered += 1
+                        }
+                    }
+                }
+            }
+
+            // Blend a light foreground over the gradient using the measured coverage.
+            let at = cast(u64, (Height - 1 - y) * result.rowStride + x * 3)
+            let pixels = result.pixels.storage()
+            pixels[at]     = cast(u8, (red * cast(s32, 16 - covered) + 255 * cast(s32, covered) + 8) / 16)
+            pixels[at + 1] = cast(u8, (green * cast(s32, 16 - covered) + 250 * cast(s32, covered) + 8) / 16)
+            pixels[at + 2] = cast(u8, (blue * cast(s32, 16 - covered) + 245 * cast(s32, covered) + 8) / 16)
+        }
+    }
+
+    return result
+}
+
+func gifRgbMeanSquaredError(decoded: Image, source: Image)->u64
+{
+    var error = 0_u64
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let actual   = decoded.pixelColor(x, y)
+            let expected = source.pixelColor(x, y)
+            let dr = cast(s64, actual.r) - cast(s64, expected.r)
+            let dg = cast(s64, actual.g) - cast(s64, expected.g)
+            let db = cast(s64, actual.b) - cast(s64, expected.b)
+            error += cast(u64, dr * dr + dg * dg + db * db)
+        }
+    }
+
+    return error / (cast(u64, source.width) * cast(u64, source.height) * 3)
+}
+
 func localPaletteFlags(bytes: const [..] u8)->Array!{bool}
 {
     var result: #returntype
@@ -326,6 +413,43 @@ func localPaletteFlags(bytes: const [..] u8)->Array!{bool}
                  Memory.compare(plainBytes.storage(), ditherBytes.storage(), plainBytes.count) != 0)
     let decoded = expect Image.decode("dithered.gif", ditherBytes.toSlice())
     Swag.require(Hash.Crc32.compute(decoded.pixels.toSlice()) == 148715985_u32)
+}
+
+// Gradient and anti-aliased screen text stay close to their source with either palette mapping.
+#test
+{
+    const Width  = 280
+    const Height = 112
+    let first  = gifQualityFrame(0)
+    let second = gifQualityFrame(2)
+    let plainPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
+                                 Format.toString("gif-quality-plain-%.gif", Guid64.random()))
+    let ditherPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
+                                  Format.toString("gif-quality-dither-%.gif", Guid64.random()))
+    defer catch File.delete(plainPath)
+    defer catch File.delete(ditherPath)
+
+    var plain = expect Gif.AnimationWriter.create(plainPath, Width, Height)
+    expect plain.addFrame(first, 100_000)
+    expect plain.addFrame(second, 100_000)
+    expect plain.end()
+
+    var options: Gif.AnimationOptions
+    options.dither = true
+    var dithered = expect Gif.AnimationWriter.create(ditherPath, Width, Height, options)
+    expect dithered.addFrame(first, 100_000)
+    expect dithered.addFrame(second, 100_000)
+    expect dithered.end()
+
+    let plainBytes  = expect File.readAllBytes(plainPath)
+    let ditherBytes = expect File.readAllBytes(ditherPath)
+    var plainReader = expect ImageReader.decode("quality-plain.gif", plainBytes.toSlice())
+    var ditherReader = expect ImageReader.decode("quality-dither.gif", ditherBytes.toSlice())
+    Swag.require(plainReader.info.frames.count == 2 and ditherReader.info.frames.count == 2)
+    let plainFrame   = expect plainReader.read(0)
+    let ditherFrame  = expect ditherReader.read(0)
+    Swag.require(gifRgbMeanSquaredError(plainFrame, first) <= 120)
+    Swag.require(gifRgbMeanSquaredError(ditherFrame, first) <= 120)
 }
 
 // A change of channel layout alone still extends the previous frame's delay.

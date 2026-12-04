@@ -11,6 +11,63 @@ func writeOrfSensorEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeLittleEndian(value)
 }
 
+func makeOm1PredictiveFixture(magic: u16 = 0x5352)->Array!{u8}
+{
+    const Entries = 14_u16
+    const Make = 182_u32
+    const Model = Make + 8
+    const Exif = Model + 8
+    const Pattern = Exif + 18
+    const Strip = Pattern + 8
+    const StripBytes = 25_u32
+
+    var bytes: Array!{u8}
+    var writer = ByteStream.openWrite(&bytes)
+    writer.writeLittleEndian(0x4949_u16)
+    writer.writeLittleEndian(magic)
+    writer.writeLittleEndian(8_u32)
+    writer.writeLittleEndian(Entries)
+    writeOrfSensorEntry(&writer, 256, 4, 1, 4)
+    writeOrfSensorEntry(&writer, 257, 4, 1, 4)
+    writeOrfSensorEntry(&writer, 258, 3, 1, 16)
+    writeOrfSensorEntry(&writer, 259, 3, 1, 1)
+    writeOrfSensorEntry(&writer, 262, 3, 1, 1)
+    writeOrfSensorEntry(&writer, 271, 2, 8, Make)
+    writeOrfSensorEntry(&writer, 272, 2, 5, Model)
+    writeOrfSensorEntry(&writer, 273, 4, 1, Strip)
+    writeOrfSensorEntry(&writer, 274, 3, 1, 1)
+    writeOrfSensorEntry(&writer, 277, 3, 1, 1)
+    writeOrfSensorEntry(&writer, 278, 4, 1, 4)
+    writeOrfSensorEntry(&writer, 279, 4, 1, StripBytes)
+    writeOrfSensorEntry(&writer, 284, 3, 1, 1)
+    writeOrfSensorEntry(&writer, 34665, 4, 1, Exif)
+    writer.writeLittleEndian(0_u32)
+    const MakeText: [8] u8 = ['O', 'L', 'Y', 'M', 'P', 'U', 'S', 0]
+    const ModelText: [8] u8 = ['O', 'M', '-', '1', 0, 0, 0, 0]
+    writer.writeBytes(MakeText)
+    writer.writeBytes(ModelText)
+    writer.writeLittleEndian(1_u16)
+    writeOrfSensorEntry(&writer, 0xA302, 7, 8, Pattern)
+    writer.writeLittleEndian(0_u32)
+    const Bayer: [8] u8 = [2, 0, 2, 0, 0, 1, 1, 2]
+    writer.writeBytes(Bayer)
+    for 25
+    {
+        writer.writeLittleEndian(0_u8)
+    }
+
+    // A zero residual is encoded as sign=000, symbol=0 (one-bit code 1), payload=0000.
+    // The encoder writes one codeword per sample; row predictor/carry state resets as specified.
+    for sample in 16_u32
+    {
+        let bit = sample * 8 + 3
+        let at = Strip + 7 + (bit >> 3)
+        bytes[at] |= cast(u8, 1 << (7 - (bit & 7)))
+    }
+
+    return #move bytes
+}
+
 func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!{u8}
 {
     const Even = 512_u32
@@ -126,6 +183,42 @@ func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!
     let truncated = bytes.toSlice()[0 until bytes.count - 1]
     discard catch Image.decode("truncated.orf", truncated) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
+}
+
+#test
+{
+    let bytes = makeOm1PredictiveFixture()
+    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-sensor-%.orf", Guid128.random()))
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    let probe = expect Raw.loadOlympusSensor(path, {decodePixels: false})
+    Swag.require(probe.width == 4 and probe.height == 4 and probe.bits == 12)
+    Swag.require(probe.cfa == [0_u8, 1, 1, 2] and probe.samples.count == 0)
+    let sensor = expect Raw.loadOlympusSensor(path)
+    Swag.require(sensor.samples.count == 16)
+    for sample in sensor.samples.toSlice()
+    {
+        Swag.require(sample == 0)
+    }
+
+    let standardMagicBytes = makeOm1PredictiveFixture(0x4F52)
+    let standardMagicPath = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-standard-magic-%.orf", Guid128.random()))
+    defer discard catch File.delete(standardMagicPath)
+    expect File.writeAllBytes(standardMagicPath, standardMagicBytes.toSlice())
+    let standardMagicSensor = expect Raw.loadOlympusSensor(standardMagicPath)
+    Swag.require(standardMagicSensor.samples.count == 16)
+    for sample in standardMagicSensor.samples.toSlice()
+    {
+        Swag.require(sample == 0)
+    }
+
+    var error: Swag.Error
+    let badPath = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-short-%.orf", Guid128.random()))
+    defer discard catch File.delete(badPath)
+    expect File.writeAllBytes(badPath, bytes.toSlice()[0 until bytes.count - 1])
+    discard catch Raw.loadOlympusSensor(badPath) as error
+    Swag.require(error.value() is InvalidFormatError)
 }
 
 #test

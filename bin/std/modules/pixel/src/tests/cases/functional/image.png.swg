@@ -323,6 +323,29 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
     }
 }
 
+// Byte-lane Paeth prediction agrees with scalar prediction at ties and near saturation.
+#test
+{
+    const Neighbors = [0_u8, 1, 2, 63, 64, 127, 128, 191, 192, 253, 254, 255]
+    const Lanes = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    for left in Neighbors
+    {
+        for up in Neighbors
+        {
+            for group in 16
+            {
+                let corners = Lanes + cast(u8, group * 16)
+                let actual = Png.paethPredictorBytes(Math.Simd.splat(left), Math.Simd.splat(up), corners)
+                for lane in 16
+                {
+                    let expected = Png.paethScalar(left, up, corners[lane])
+                    Swag.require(actual[lane] == cast(u8, expected))
+                }
+            }
+        }
+    }
+}
+
 #test
 {
     // Every pixel stride, vector/tail boundary, unaligned pointer, odd average,

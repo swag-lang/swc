@@ -7,7 +7,7 @@ func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel, allocator:
 {
     const FragmentBytes = 1_u64 * 1024 * 1024
     let allocatorType: typeinfo = Swag.Allocator
-    if size <= 2 * FragmentBytes or
+    if size <= FragmentBytes or
        size > Swag.U32.Max or
        level == .NoCompression or
        not allocator or

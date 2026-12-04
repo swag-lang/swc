@@ -49,12 +49,21 @@ private alias AesXtsWordPair  = #simd [8] u32
 private alias AesXtsTweakPair = #simd [4] u64
 
 #[Swag.Inline]
-private func(Bits: u8) aesXtsAdvanceTweakPair(tweak, low, high: AesXtsTweakPair)->AesXtsTweakPair
+private func(Bits: u8, Carryless: bool) aesXtsAdvanceTweakPair(tweak, low, high: AesXtsTweakPair)->AesXtsTweakPair
 {
     // Reduce the overflow from each 128-bit lane by x^7 + x^2 + x + 1.
-    let carry   = low >> (64_u8 - Bits)
-    let reduced = (carry ^ (carry << 1)) ^ ((carry << 2) ^ (carry << 7))
-    return (tweak << Bits) ^ (high >> (64_u8 - Bits)) ^ reduced
+    let carry = low >> (64_u8 - Bits)
+    #static if Carryless
+    {
+        const Polynomial: AesXtsTweakPair = [0x87, 0, 0x87, 0]
+        let reduced = Swag.vecCarrylessMul(carry, Polynomial, 0x00)
+        return (tweak << Bits) ^ (high >> (64_u8 - Bits)) ^ reduced
+    }
+    else
+    {
+        let reduced = (carry ^ (carry << 1)) ^ ((carry << 2) ^ (carry << 7))
+        return (tweak << Bits) ^ (high >> (64_u8 - Bits)) ^ reduced
+    }
 }
 
 #[Swag.Inline]
@@ -128,7 +137,7 @@ private func aesXtsPrepareWideRoundKeys(schedule: const [*] u32, rounds: u32, ke
 }
 
 #[Swag.NoInline]
-private func(Decrypt: bool, Duplicated: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+private func(Decrypt: bool, Duplicated: bool, Carryless: bool) aesXtsCryptPairsHardware(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
 {
     let initial     = aesXtsLoadRoundKeyPair!{Duplicated, Decrypt}(schedule, Decrypt ? rounds : 0)
     let final       = aesXtsLoadRoundKeyPair!{Duplicated, not Decrypt}(schedule, Decrypt ? 0 : rounds)
@@ -147,9 +156,9 @@ private func(Decrypt: bool, Duplicated: bool) aesXtsCryptPairsHardware(schedule:
         let low    = swap & LowWords
         let high   = swap & HighWords
         let first  = cast #bit (AesXtsWordPair, nextTweak)
-        let second = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{2}(nextTweak, low, high))
-        let third  = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{4}(nextTweak, low, high))
-        let fourth = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{6}(nextTweak, low, high))
+        let second = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{2, Carryless}(nextTweak, low, high))
+        let third  = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{4, Carryless}(nextTweak, low, high))
+        let fourth = cast #bit (AesXtsWordPair, aesXtsAdvanceTweakPair!{6, Carryless}(nextTweak, low, high))
         nextTweak = aesXtsAdvanceEightTweaks(nextTweak)
 
         var firstState  = source[offset] ^ first ^ initial
@@ -176,11 +185,11 @@ private func(Decrypt: bool, Duplicated: bool) aesXtsCryptPairsHardware(schedule:
 }
 
 #[Swag.NoInline]
-private func(Decrypt: bool) aesXtsCryptPairsWithWideRoundKeys(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
+private func(Decrypt: bool, Carryless: bool) aesXtsCryptPairsWithWideRoundKeys(schedule: const [*] u32, rounds: u32, tweaks: *[4] u64, input: const [*] u8, output: [*] u8, blockCount: u64)
 {
     var keys: AesXtsWideRoundKeys
     aesXtsPrepareWideRoundKeys(schedule, rounds, &keys)
-    aesXtsCryptPairsHardware!{Decrypt, true}(cast(const [*] u32, &keys[0]), rounds, tweaks, input, output, blockCount)
+    aesXtsCryptPairsHardware!{Decrypt, true, Carryless}(cast(const [*] u32, &keys[0]), rounds, tweaks, input, output, blockCount)
     for index in keys.count
     {
         Swag.atomicStore(&keys[index], 0_u64)
@@ -214,7 +223,7 @@ private func(Decrypt: bool) aesXtsCryptBlocksHardware(aes: *Aes, initialTweak: U
 }
 
 #[Swag.NoInline]
-private func(Decrypt: bool) aesXtsCryptBlocksWideHardware(aes: *Aes, tweak: *[AesXtsTweakSize] u8, input: const [*] u8, output: [*] u8, blockCount: u64)
+private func(Decrypt: bool, Carryless: bool) aesXtsCryptBlocksWideHardware(aes: *Aes, tweak: *[AesXtsTweakSize] u8, input: const [*] u8, output: [*] u8, blockCount: u64)
 {
     let wideBlocks = blockCount & ~7_u64
     let schedule   = aes[].hardwareRoundKeyWords()
@@ -222,11 +231,11 @@ private func(Decrypt: bool) aesXtsCryptBlocksWideHardware(aes: *Aes, tweak: *[Ae
     var tweaks     = aesXtsPrepareTweakPair(tweak)
     if wideBlocks >= 1024
     {
-        aesXtsCryptPairsWithWideRoundKeys!{Decrypt}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
+        aesXtsCryptPairsWithWideRoundKeys!{Decrypt, Carryless}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
     }
     else
     {
-        aesXtsCryptPairsHardware!{Decrypt, false}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
+        aesXtsCryptPairsHardware!{Decrypt, false, Carryless}(schedule.buffer, rounds, &tweaks, input, output, wideBlocks)
     }
 
     if wideBlocks == blockCount
@@ -254,7 +263,15 @@ private func(Decrypt: bool) aesXtsDispatchHardware(aes: *Aes, tweak: *[AesXtsTwe
     {
         if blockCount >= 32 and Swag.hasCpuFeature(.WideAes)
         {
-            aesXtsCryptBlocksWideHardware!{Decrypt}(aes, tweak, input, output, blockCount)
+            if Swag.hasCpuFeature(.WideCarrylessMultiply)
+            {
+                aesXtsCryptBlocksWideHardware!{Decrypt, true}(aes, tweak, input, output, blockCount)
+            }
+            else
+            {
+                aesXtsCryptBlocksWideHardware!{Decrypt, false}(aes, tweak, input, output, blockCount)
+            }
+
             return
         }
     }

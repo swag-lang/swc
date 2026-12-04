@@ -714,9 +714,6 @@ public:
     Result waitImplRegistrations(IdentifierRef idRef, const SourceCodeRef& codeRef);
 
     Result completeLazyFunction(SymbolFunction& calledFn);
-    // A deferred body of a source dependency is analyzed when a consumer of its body reaches it:
-    // code generation, compile-time execution, or inlining. A call needs only its signature.
-    bool defersLazyBodyToConsumers(const SymbolFunction& calledFn) const;
     Result waitSemaCompletedNoLazy(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitCodeGenPreSolved(const Symbol* symbol, const SourceCodeRef& codeRef);

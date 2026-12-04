@@ -58,6 +58,38 @@ using Core
     }
 }
 
+// Ordered crossing rows keep coincident windings, and a late inversion still sorts.
+#test
+{
+    var scratch: ScanScratch
+    var line: Array!{Crossing}
+    for count in [9_u64, 127]
+    {
+        line.clear()
+        for index in count
+        {
+            line.add({cast(f32, index / 3), cast(s32, index)})
+        }
+
+        scratch.sortLine(&line)
+        for crossing, index in line
+        {
+            Swag.require(crossing.x == cast(f32, index / 3) and crossing.winding == cast(s32, index))
+        }
+
+        swap(&line[count - 1], &line[count - 4])
+        scratch.sortLine(&line)
+        var seen: [127] bool
+        for crossing, index in line
+        {
+            let original = cast(u64, crossing.winding)
+            Swag.require(original < count and not seen[original])
+            seen[original] = true
+            Swag.require(crossing.x == cast(f32, index / 3) and crossing.x == cast(f32, original / 3))
+        }
+    }
+}
+
 // Small stroke interval rows use a fixed comparison network before the coverage union.
 #test
 {

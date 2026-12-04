@@ -124,6 +124,16 @@ func fillCrc32Pattern(buffer: [..] u8)
         Swag.require(Hash.crc32c(input) == crc32Reference(input, polynomial: 0x82F6_3B78_u32))
     }
 
+    const ShortSizes = [127, 128, 129, 143, 144, 159, 160]
+    for offset in [0, 1]
+    {
+        for size in ShortSizes
+        {
+            let input = data[offset until offset + size]
+            Swag.require(Hash.crc32c(input) == crc32Reference(input, polynomial: 0x82F6_3B78_u32))
+        }
+    }
+
     let input = data[1 until]
     var split: Hash.Crc32
     split.reset(seed)

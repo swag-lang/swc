@@ -682,6 +682,16 @@ internal func crc32c(bytes: const [..] u8)->u32
             {
                 if bytes.count < 160
                 {
+                    if bytes.count < 128
+                    {
+                        return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
+                    }
+
+                    if Swag.hasCpuFeature(.WideCarrylessMultiply)
+                    {
+                        return ~foldCastagnoliDoubleClmul(bytes.buffer, bytes.count)
+                    }
+
                     return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
                 }
 

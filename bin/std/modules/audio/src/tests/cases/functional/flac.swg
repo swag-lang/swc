@@ -191,6 +191,66 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
     return config
 }
 
+// Every fixed predictor reconstructs several dependent samples from its warmup values.
+#test
+{
+    const Frames = 13
+    const Warmup: [4] s16 = [3, -2, 5, -7]
+    for order in 1_u32 until 5
+    {
+        var frame: Array!{u8}
+        frame.add([0xFF_u8, 0xF9, 0x60, 0, 0, cast(u8, Frames - 1)])
+        frame.add(flacTestHeaderCrc8(frame.toSlice()))
+
+        var bits = frame.count * 8
+        flacTestAppendBits(&frame, &bits, cast(u64, 0x10 + 2 * order), 8)
+        var expected: [Frames] s16
+        for sample in order
+        {
+            let value = Warmup[sample]
+            flacTestAppendBits(&frame, &bits, cast #bit(u16, value), 16)
+            expected[sample] = value
+        }
+
+        flacTestAppendBits(&frame, &bits, 0, 2)     // Rice method 0.
+        flacTestAppendBits(&frame, &bits, 0, 4)     // One partition.
+        flacTestAppendBits(&frame, &bits, 0, 4)     // Rice parameter 0.
+        for sample in order until Frames
+        {
+            var value = 0_s64
+            switch order
+            {
+            case 1: value = expected[sample - 1]
+            case 2: value = 2 * expected[sample - 1] - expected[sample - 2]
+            case 3: value = 3 * expected[sample - 1] - 3 * expected[sample - 2] + expected[sample - 3]
+            default: value = 4 * expected[sample - 1] - 6 * expected[sample - 2] +
+                             4 * expected[sample - 3] - expected[sample - 4]
+            }
+
+            expected[sample] = cast(s16, value)
+            flacTestAppendBits(&frame, &bits, 1, 1)     // Zero residual.
+        }
+
+        while bits & 7
+        {
+            flacTestAppendBits(&frame, &bits, 0, 1)
+        }
+
+        let checksum = Flac.frameCrc16(frame.toSlice())
+        frame.add(cast(u8, checksum >> 8))
+        frame.add(cast(u8, checksum & 0xFF))
+
+        var codec: Flac.Codec
+        let decoder: IPacketCodec = &codec
+        let config = flacMonoTestConfig(cast(u8, Frames))
+        expect decoder.initialize(config.toSlice(), 48_000, 1)
+        var actual: [Frames] s16
+        let written = expect decoder.decodePacket(&actual[0], #sizeof(actual), frame.toSlice())
+        Swag.require(written == #sizeof(actual))
+        audioAssertSamples(cast([..] u8, actual), expected)
+    }
+}
+
 private func flacLinearOverflowTestConfig(samples = 33_u8)->Array!{u8}
 {
     var config: Array!{u8}

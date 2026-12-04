@@ -610,9 +610,10 @@ impl Explorer
         room.x     += metrics.wnd_CaptionPathGap
         room.width = Math.max(room.width - metrics.wnd_CaptionPathGap * 2, 0)
 
-        // Below this width the ancestor menu alone would consume the title strip.
+        // The tabs own the strip whenever there are any. Below this width the ancestor menu alone
+        // would consume the title strip.
         let inCaption = .window.stripInset() > 0 and
-                        (.window.workspace?.scenes.count orelse 0) < 2 and
+                        not (.window.workspace?.showsSceneTabs() orelse false) and
                         room.width >= ToolHeight * 4
         let rowY = inCaption ? 0 : ToolHeight + HeaderGap
         .header.position.height = rowY + ToolHeight + HeaderGap

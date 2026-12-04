@@ -35,7 +35,7 @@ using Core, Gui, Pixel, Audio
     let first = workspace.activeDocument()
     let text  = assume cast(*Viewers.PlainText.Panel, first.currentView)
     text.setZoom(145, remember: false)
-    Swag.require(not workspace.tabs.isLocallyVisible())
+    Swag.require(workspace.tabs.isLocallyVisible() and workspace.tabs.items.count == 1)
 
     workspace.openBeside(secondPath)
     openViews(&host, workspace)
@@ -60,14 +60,15 @@ using Core, Gui, Pixel, Audio
     openViews(&host, workspace)
     Swag.require(workspace.scenes.count == 2 and workspace.tabs.isLocallyVisible())
     Swag.require(workspace.scenes[0]!.views[1].document == null)
-    let tabStrip = workspace.tabs.surfaceRect()
-    Swag.require(tabStrip.y >= host.surfaceWnd.stripInset())
+    // The tabs sit in the strip itself; the scenes keep the whole window under it.
+    let strip = host.surfaceWnd.stripInset()
+    Swag.require(workspace.tabs.surfaceRect().y >= 0 and workspace.tabs.surfaceRect().bottom() <= strip)
+    Swag.require(host.surfaceWnd.titleHidden and workspace.sceneArea() == workspace.clientRect())
     workspace.selectScene(0)
     openViews(&host, workspace)
     host.fireTimer(workspace.activeDocument().fileWatchTimer)
-    Swag.require(workspace.tabs.surfaceRect() == tabStrip)
-    let gap = workspace.themeMetrics().floating_Inset * 0.5
-    Swag.require(workspace.activeDocument().surfaceRect().y >= tabStrip.bottom() + gap)
+    Swag.require(workspace.tabs.surfaceRect().bottom() <= strip)
+    Swag.require(workspace.activeDocument().surfaceRect().y < strip + workspace.themeMetrics().floating_Inset)
     let resumed = assume cast(*Viewers.PlainText.Panel, workspace.activeDocument().currentView)
     Swag.require(resumed.zoomPercent == 145)
 
@@ -75,7 +76,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(workspace.scene()!.views.count == 1)
     Swag.require(workspace.activeDocument().currentFile == (expect Path.absolute(secondPath)))
     workspace.closeView()
-    Swag.require(workspace.scenes.count == 1 and not workspace.tabs.isLocallyVisible())
+    Swag.require(workspace.scenes.count == 1 and workspace.tabs.items.count == 1)
 }
 
 #test
@@ -434,7 +435,8 @@ using Core, Gui, Pixel, Audio
     Swag.require(scene.layout == .Single and workspace.activeDocument() == document)
     Swag.require(not film.bottomVeil.compact and not film.sceneManaged and film.sceneViewport == {})
     Swag.require(document.readingLine.isLocallyVisible() and document.viewerBar.isVisible())
-    Swag.require(not workspace.mediaLinks.isLocallyVisible() and document.cellCaption.close.isVisible())
+    Swag.require(not workspace.mediaLinks.isLocallyVisible() and not document.cellCaption.isVisible())
+    Swag.require(workspace.tabs.isLocallyVisible() and workspace.tabs.showsClose(0))
 }
 
 // Switching tabs keeps the last complete caption until the incoming document can publish its own.
@@ -456,14 +458,17 @@ using Core, Gui, Pixel, Audio
     Swag.require(not outline.isLocallyVisible())
     let infoBounds   = info.surfaceRect()
     let viewerBounds = viewer.surfaceRect()
-    let strip        = Math.Rectangle{0, 0, host.surfaceWnd.clientRect().width, host.surfaceWnd.stripInset()}
+    let before       = workspace.tabs.surfaceRect().right()
     var expected     = host.render(&host.surfaceWnd)
-    expected.crop(strip)
 
+    // The tabs move to the chosen scene at once; the actions after them keep their place.
     workspace.selectScene(0)
     let incoming = workspace.activeDocument()
     Swag.require(not incoming.pendingFile.isEmpty())
     var actual = host.render(&host.surfaceWnd)
+    let cut    = Math.ceil(Math.max(before, workspace.tabs.surfaceRect().right()))
+    let strip  = Math.Rectangle{cut, 0, host.surfaceWnd.clientRect().width - cut, host.surfaceWnd.stripInset()}
+    expected.crop(strip)
     actual.crop(strip)
     Pixel.Testing.assertImagesNear(&expected, &actual, "scene.caption.during.switch")
     Swag.require(info.isLocallyVisible() and info.surfaceRect() == infoBounds)

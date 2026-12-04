@@ -4,18 +4,10 @@ impl ViewerWindow
 
     mtd showsCaptionTitle()->bool
     {
-        if .workspace
+        // The tabs name the scenes in the strip.
+        if .workspace?.showsSceneTabs() orelse false
         {
-            if .workspace.tabStripHeight() > 0 or .hasSoloCaption()
-            {
-                return false
-            }
-
-            let count = .workspace.documentCount()
-            if count > 1
-            {
-                return count > 2
-            }
+            return false
         }
 
         // A window on its own names its file on the chip with its cross, not in the plain title.

@@ -200,7 +200,8 @@ using Core, Gui, Pixel
                  document.searchOptionsButton.isVisible())
 }
 
-// With two scenes the folder address belongs to the page, leaving each tab clickable.
+// With tabs in the strip the folder address belongs to the page, leaving each tab clickable, one
+// tab as much as several.
 #test
 {
     var host: Testing.HeadlessHost
@@ -218,5 +219,6 @@ using Core, Gui, Pixel
     let tabs = workspace.tabs
     Swag.require(tabs.isVisible() and explorer.address.surfaceRect().y >= tabs.surfaceRect().bottom())
     workspace.closeScene(0)
-    Swag.require(not tabs.isVisible() and explorer.address.surfaceRect().bottom() <= workspace.stripInset())
+    Swag.require(tabs.isVisible() and tabs.items.count == 1)
+    Swag.require(explorer.address.surfaceRect().y >= tabs.surfaceRect().bottom())
 }

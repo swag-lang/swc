@@ -313,6 +313,37 @@ private func aesCcmEncryptMacFullBlocksHardware(aes: *Aes, prefix: U64x2, source
     store(&state[][0], chained)
 }
 
+private func aesCcmEncryptMacTailHardware(aes: *Aes, prefix: U64x2, source: const [..] u8, destination: [..] u8, state: *[AesBlockSize] u8, block: u64)
+{
+    var plaintext: [AesBlockSize] u8
+    Memory.set(&plaintext[0], 0_u8, AesBlockSize)
+    Swag.memcpy(&plaintext[0], source.buffer, source.count)
+    defer Crypto.secureClear(plaintext)
+
+    let low        = Swag.byteSwap(prefix[1])
+    let rounds     = aes[].hardwareRoundCount()
+    let initialKey = aes[].roundKey(0)
+    let finalKey   = aes[].roundKey(rounds)
+    var counter    = prefix
+    counter[1] = Swag.byteSwap(low + block)
+
+    var auth   = load(&state[][0]) ^ load(&plaintext[0]) ^ initialKey
+    var stream = cast #bit (U8x16, counter) ^ initialKey
+    for round in 1 until rounds
+    {
+        let key = aes[].roundKey(round)
+        auth   = Swag.vecAesEncryptRound(auth, key)
+        stream = Swag.vecAesEncryptRound(stream, key)
+    }
+
+    store(&state[][0], Swag.vecAesEncryptLastRound(auth, finalKey))
+    let encryptedCounter = Swag.vecAesEncryptLastRound(stream, finalKey)
+    for index in source.count
+    {
+        destination[index] = plaintext[index] ^ cast #bit ([AesBlockSize] u8, encryptedCounter)[index]
+    }
+}
+
 private func aesCcmEncryptMacHardware(aes: *Aes, counterZero: [AesBlockSize] u8, source: const [..] u8, destination: [..] u8, state: *[AesBlockSize] u8)
 {
     var initialCounter = counterZero
@@ -358,9 +389,8 @@ private func aesCcmEncryptMacHardware(aes: *Aes, counterZero: [AesBlockSize] u8,
     let fullBlockBytes = blocks * AesBlockSize
     if fullBlockBytes != source.count
     {
-        // Authenticate the padded plaintext before overwriting an in-place tail.
-        aesCcmMacDataHardware(aes, state, source[fullBlockBytes until])
-        aesXorCounterBlocksHardware!{64}(aes, prefix, source, destination, blocks, 1)
+        // Copy the partial plaintext before writing so exact in-place encryption stays safe.
+        aesCcmEncryptMacTailHardware(aes, prefix, source[fullBlockBytes until], destination[fullBlockBytes until], state, blocks)
     }
 }
 

@@ -70,6 +70,14 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   from their edge zones and read `p. 3 / 12` on the reading line, which opens Go to Page; XLSX
   and ODS list their sheets there. The strip opens with a Commands button after the mark that
   opens the lens.
+  The tabs moved into the strip: one scene is one tab, drawn and handled as any number of them,
+  centred between the commands and the actions where a single file's chip and the plain title
+  used to be. The active tab is the raised chip with its cross; the others are faint names whose
+  cross shows under the pointer, in room every tab keeps so nothing moves. A grid scene carries
+  the grid glyph. Past what fits, inactive tabs close up to 84 px, then the rest go into a `+N`
+  chip, or `k / n` beside the lone active tab, that lists them. No row opens under the strip any
+  more, so a second file no longer moves the document; the explorer keeps its address in the
+  page whenever tabs show. A window outside any workspace still names its file on the chip.
 - Still open: the Commands button opens the lens, not the charter's anchored popup, which needs
   menu families for Scope's registrations first; French goldens read English page units
   because the framed test window does not register the app strings.

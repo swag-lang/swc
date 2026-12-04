@@ -5332,7 +5332,24 @@ private impl Parser
             else
             {
                 var anglePos = 0_u64
-                result.angle = Math.toRadians(scanNumber(text, &anglePos))
+                let value    = scanNumber(text, &anglePos)
+                let unit     = text[anglePos to]
+                if not Latin1.compare(unit, "rad", ignoreCase: true)
+                {
+                    result.angle = value
+                }
+                else if not Latin1.compare(unit, "grad", ignoreCase: true)
+                {
+                    result.angle = Math.toRadians(value * 0.9)
+                }
+                else if not Latin1.compare(unit, "turn", ignoreCase: true)
+                {
+                    result.angle = value * (2 * Math.ConstF32.Pi)
+                }
+                else
+                {
+                    result.angle = Math.toRadians(value)
+                }
             }
         }
 

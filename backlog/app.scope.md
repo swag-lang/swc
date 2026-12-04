@@ -68,8 +68,14 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   single view, the cell's name in a grid. The active cell carries an Arc rule on its own top
   edge and its name in Arc. A value and its chevron read as one control. Paged documents turn
   from their edge zones and read `p. 3 / 12` on the reading line, which opens Go to Page; XLSX
-  and ODS list their sheets there. The strip opens with a Commands button after the mark that
-  opens the lens.
+  and ODS list their sheets there. The strip opens with a Commands glyph after the mark that
+  opens the charter's anchored command menu, built from the lens registrations: File, Tabs,
+  View, Find, Folder, Playback and Application lead the root in that order
+  (`Lens.View.addMenuFamily`), each with at most one subgroup level (This File, Layout, Group
+  Playback, Theme, Language), current state, faint unavailable rows and keys; explorer controls,
+  search options, comparison settings, view links and grid controls stay in the lens. `Ctrl Space`
+  still opens the lens, and the tooltip names Commands only. An open popup menu now takes the
+  keys from the focused window, so Esc and the arrows reach it from the keyboard.
   The tabs moved into the strip: one scene is one tab, drawn and handled as any number of them,
   centred between the commands and the actions where a single file's chip and the plain title
   used to be. The active tab is the raised chip with its cross; the others are faint names whose
@@ -78,9 +84,8 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   chip, or `k / n` beside the lone active tab, that lists them. No row opens under the strip any
   more, so a second file no longer moves the document; the explorer keeps its address in the
   page whenever tabs show. A window outside any workspace still names its file on the chip.
-- Still open: the Commands button opens the lens, not the charter's anchored popup, which needs
-  menu families for Scope's registrations first; French goldens read English page units
-  because the framed test window does not register the app strings.
+- Still open: French goldens read English page units because the framed test window does not
+  register the app strings.
 - Done when: every viewer and grid cell shows the same three layers, no viewer reserves a band
   under its document, the close cross always follows its name, and the Scope goldens show it.
 - Related: app.scope.003

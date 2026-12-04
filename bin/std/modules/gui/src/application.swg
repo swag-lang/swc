@@ -470,6 +470,16 @@ private impl Application
         let modal        = .modalSurfaces.isEmpty() ? null : .modalSurfaces.back()
         let scopeSurface = source orelse modal
         var target       = .keyboardFocusWnd
+
+        // An open popup menu holds the keys as it holds the pointer: its arrows choose, Enter runs
+        // and Esc closes it. A control set in one of its rows keeps the focus it was given.
+        if .mouseCaptureWnd is MenuCtrl as menu where not menu.bar and
+                                                      menu.surface and
+                                                      (not scopeSurface or menu.surface == scopeSurface)
+        {
+            return target and menu.isAncestorOf(target) ? skipDisabled(target) : menu
+        }
+
         if target and
            target.surface and
            not target.surface.isDisabled and

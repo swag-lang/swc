@@ -397,7 +397,10 @@ The window keeps the document dominant. Every command is an entry of the lens, w
 `Ctrl Space` opens: opening, exploring, closing and reloading, the files beside the open
 one and the recent files and folders (`/`), the viewers the file can be seen in, find and its
 options, full screen, the play modes, the explored folder's history and order, the theme, the
-language and About, and every command of the viewer on screen under its name. The readings of the
+language and About, and every command of the viewer on screen under its name. The Commands
+glyph after the mark opens the same catalog as a menu anchored under it: File, Tabs, View, Find,
+Folder, Playback and Application, each with its current state and keys, Theme and Language as
+submenus; the fine-grained and contextual commands stay in the lens. The readings of the
 open file are in the information sheet (`I`) and, faint, on the line at the foot of the document;
 the viewer's controls share a persistent, centered panel in a reserved area above that line.
 Search (`Ctrl+F`) opens a padded floating card above the content. Its subtle surface ground

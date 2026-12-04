@@ -1181,7 +1181,7 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     let commands = window.commandsCaptionButton
     let strip    = window.themeMetrics().wnd_StripHeight
     Swag.require(commands.isLocallyVisible() and commands.isEnabled())
-    Swag.require(commands.toolTip == Format.toString("% (%)", Gui.strings().lens_Commands, Input.formatKeyShortcut(.Control, .Space)))
+    Swag.require(commands.toolTip == Gui.strings().lens_Commands)
     Swag.require(commands.position.y >= 0 and commands.position.bottom() <= strip)
     Swag.require(commands.position.x < window.clientRect().width / 2)
     Swag.require(commands.position.right() <= host.surfaceWnd.captionRoomRect().x)
@@ -1192,11 +1192,24 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(commands.position.right() <= window.outlineCaptionButton.position.x)
     window.outlineCaptionButton.hide()
 
+    // The glyph opens the command menu, not the lens; Esc closes it.
+    var opened: bool
+    host.app.sigFrame += func|host = &host, window, opened = &opened|(_)
+    {
+        if opened[] or not host.capturedPopupMenu()
+        {
+            return
+        }
+
+        opened[] = true
+        Swag.require(not window.lens.isOpen())
+        host.keyPress(.Escape)
+    }
+
     commands.sigPressed.call(cast(*Button, commands))
+    host.app.sigFrame.clear()
     host.pump()
-    Swag.require(window.lens.isOpen() and window.lens.query() == "")
-    host.keyPress(.Escape)
-    Swag.require(not window.lens.isOpen())
+    Swag.require(opened and host.capturedPopupMenu() == null and not window.lens.isOpen())
 
     // Full screen gives the strip back to the work, glyph included.
     window.setFullScreen(true)

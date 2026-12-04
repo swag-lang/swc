@@ -374,6 +374,14 @@ format. FFmpeg and libopus generated only the fixtures and are not build or runt
 - `opus-stereo-hybrid.opus` SHA-256: `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1`
 - `opus-transient-48000.opus` SHA-256: `330464417a632d26350ab67648ebf86a7672c8b1ed6a3a5c0e470936d7806e9e`
 
+`opus-mono-celt-48000.opus` is a ten-second synthetic 997 Hz mono sine at 48 kHz, encoded with
+FFmpeg 7.1.5 and libopus at 64 kb/s with 20 ms frames. Its first audio packet uses CELT-only
+configuration 31. The interleaved S16LE PCM reference was decoded by FFmpeg 9.1 with libopus.
+It contains no third-party recording; both tools are used only to make the fixture and reference.
+- `opus-mono-celt-48000.opus` SHA-256: `182fce6ebf24e1cd0e1e97d66b022efe3f55bf2dccfdf9bc1e98a8457bce5bd5` (107,584 bytes)
+- `opus-mono-celt-48000.pcm` SHA-256: `e691d0a60c6e52e2ff1ee73f8e52dba4f9610752d4062e4b333415dca730e315` (960,000 bytes)
+- License: same as this repository; synthetic source, no third-party recording.
+
 `opus-mono-silk-plus6db.opus` is the synthetic mono SILK fixture `opus-mono-silk.opus` with its
 OpusHead output gain changed to +6 dB (Q8 value 1536); the Ogg page checksum was recomputed and
 all audio packets are unchanged. The accompanying interleaved PCM16 reference was decoded by

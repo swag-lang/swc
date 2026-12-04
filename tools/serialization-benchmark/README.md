@@ -33,17 +33,15 @@ Protobuf 36.2, and FlatBuffers 25.12.19.
 | FlatBuffers trusted generated `UnPack` + traversal/hash | 102,072 | same FlatBuffers builder | 226.876 µs (223.897–236.584) |
 | FlatBuffers verified direct table traversal/hash | 102,072 | same FlatBuffers builder | 159.237 µs (158.142–170.933) |
 | FlatBuffers verified generated `UnPack` + traversal/hash | 102,072 | same FlatBuffers builder | 229.814 µs (224.209–258.190) |
+| FlatBuffers verified generated `UnPack` only | 102,072 | same FlatBuffers builder | 69.120 µs (67.777–71.915) |
 
-The trusted FlatBuffers rows operate on a buffer whose verifier ran before timing; the timed direct
-reader uses its zero-copy table view, and the timed `UnPack` reader materializes owned objects.
-Their timed decoders do not rerun FlatBuffers verification. The verified FlatBuffers rows run the
-verifier on every timed decode before traversing the buffer or unpacking it. Protobuf parse-only
-materializes a generated message and validates its wire framing on every decode without walking the
-fields; parse + field traversal/hash validates and consumes all fields, making it a closer decode
-comparison for a typed consumer. These trusted and verified modes answer different questions:
-direct access to known-good buffers versus decode of untrusted input. TagBin2 validates CRC-32C on
-decode and includes it on encode; the external formats do not add an equivalent document checksum
-in this harness.
+The trusted FlatBuffers rows operate on a buffer whose verifier ran before timing; their timed
+decoders do not rerun verification. The verified rows run the verifier on every timed decode.
+Direct-table profiles use a zero-copy view. `UnPack` profiles materialize owned objects; the
+`UnPack only` profile does not hash/traverse fields after materialization, aligning its work with
+TagBin2 typed decode and Protobuf parse-only. The `+ traversal/hash` rows do extra work and should
+not be used for decode-only ratios. TagBin2 validates CRC-32C on decode and includes it on encode;
+the external formats do not add an equivalent document checksum in this harness.
 
 The native encode numbers are these concrete API paths, not protocol-only costs. Protobuf
 `SerializeToString` serializes a prebuilt generated message. The FlatBuffers builder traverses that
@@ -58,11 +56,12 @@ The current five-process sample uses the latest synchronized compiler and includ
 transfer, and linear append of sorted generic record fields. In the existing sample, TagBin2 typed
 encoding is about 12.0 times slower than the shared FlatBuffers builder encode measurement
 (369/30.846 µs); `UnPack` names a decode profile, not a separate encoder. Against Protobuf's shared
-static encoder measurement (39.546 µs), typed TagBin2 encoding is about 9.3 times slower. Typed
-TagBin2 decode is about 3.2 times slower than Protobuf parse + traversal/hash and 4.1 times slower
-than FlatBuffers verify + `UnPack`/traversal. TagBin2 uses 24.8% fewer bytes than FlatBuffers here,
-but 26.8% more than Protobuf. These ratios compare the measured integration paths described above;
-they do not isolate protocol-only costs.
+static encoder measurement (39.546 µs), typed TagBin2 encoding is about 9.3 times slower. On
+decode-only work, typed TagBin2 is about 7.6 times slower than Protobuf parse-only (945/124.162 µs)
+and 13.7 times slower than FlatBuffers verify + `UnPack` without traversal (945/69.120 µs). The
+hash/traversal rows include additional work and are listed separately. TagBin2 uses 24.8% fewer
+bytes than FlatBuffers here, but 26.8% more than Protobuf. These ratios compare the measured
+integration paths described above; they do not isolate protocol-only costs.
 These are measurements of this corpus and implementation, not a claim that TagBin2 is faster than
 those libraries.
 

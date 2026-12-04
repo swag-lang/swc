@@ -198,10 +198,12 @@ int main(int argc,char**argv) try {
   auto flatUnpackRead=[&](const std::vector<uint8_t>&w){auto*r=fb::GetStaticCorpus(w.data());std::unique_ptr<fb::StaticCorpusT> o(r->UnPack());StaticCorpusHasher hash;hash.beginRows(o->rows.size());for(const auto&x:o->rows){hash.beginRow(x->id,x->name,x->active,x->scores.size());for(auto v:x->scores)hash.addScore(v);hash.addPayload(std::string_view(reinterpret_cast<const char*>(x->payload.data()),x->payload.size()));}const auto value=hash.finish();if(value!=expectedStaticHash)abort();readSink=readSink^value;};
   auto flatVerifiedDirectRead=[&](const std::vector<uint8_t>&w){flatVerifyBuffer(w);flatDirectRead(w);};
   auto flatVerifiedUnpackRead=[&](const std::vector<uint8_t>&w){flatVerifyBuffer(w);flatUnpackRead(w);};
+  auto flatVerifiedUnpackOnlyRead=[&](const std::vector<uint8_t>&w){flatVerifyBuffer(w);auto*r=fb::GetStaticCorpus(w.data());std::unique_ptr<fb::StaticCorpusT> o(r->UnPack());if(o->rows.size()!=size_t(stat.rows_size()))abort();readSink=readSink^o->rows.size();};
   auto fw=flatEncode(); flatVerify(fw,false); measure("flatbuffers-static-trusted-direct",flatEncode,flatDirectRead,[&](const auto&w){flatVerify(w,false);},rounds,iterations);
   measure("flatbuffers-static-trusted-unpack",flatEncode,flatUnpackRead,[&](const auto&w){flatVerify(w,true);},rounds,iterations,false);
   measure("flatbuffers-static-verified-direct",flatEncode,flatVerifiedDirectRead,[&](const auto&w){flatVerify(w,false);},rounds,iterations,false);
   measure("flatbuffers-static-verified-unpack",flatEncode,flatVerifiedUnpackRead,[&](const auto&w){flatVerify(w,true);},rounds,iterations,false);
+  measure("flatbuffers-static-verified-unpack-only",flatEncode,flatVerifiedUnpackOnlyRead,[&](const auto&w){flatVerify(w,true);},rounds,iterations,false);
 
   google::protobuf::Value richValue; richValue.mutable_struct_value()->CopyFrom(rdoc);
   auto flexEncode=[&]{ flexbuffers::Builder b; flexValue(b,richValue); b.Finish(); return b.GetBuffer(); };

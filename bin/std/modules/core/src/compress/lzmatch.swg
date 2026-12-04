@@ -3,7 +3,7 @@
 
 alias LzMatchFinder = LzBlockMatchFinder!{32, true}
 
-struct(PositionBits: u32, UnrollMatchLength: bool = false) LzBlockMatchFinder
+struct(PositionBits: u32, UnrollMatchLength: bool = true) LzBlockMatchFinder
 {
     positions: Array!{u32}
     shift:     u32

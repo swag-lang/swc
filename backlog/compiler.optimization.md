@@ -202,6 +202,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the same shifts. A 173-byte loop (utf8) lost 3.5% at line phase 0 against 16 or 48 with the
   same line count, so the line rule stops at two lines. Memory-bound cases (hash, sieve,
   bsearch) vary 15-60% between runs on a loaded host, independently of layout.
+- Evidence (bench3 indirect, same host): the 15% loss seen when every function started at 0 mod
+  64 is not the step functions' alignment. In the release binary, repointing the call table to
+  copies of the four step functions at 0 mod 64, 0 mod 256, 0 mod 1024, 16 or 32 mod 64, or
+  packed in one line (gcc's layout) left the time within run noise (1331-1415 ms, min of 6-11
+  interleaved runs); an assembly model of the loop gave the same with every target sharing
+  address bits 0-9. Each call mispredicts on random selectors, so target alignment classes and
+  BTB aliasing do not show. Moving benchIndirect instead reproduced the loss: with the 28-byte
+  loop (call, then add/cmp/jb after the return address) in one line, or split so the return
+  address starts the second line, 1318-1410 ms; with the call straddling the line boundary or
+  the return address and back edge in different lines, 1450-1560 ms. A loop containing a call
+  is the same line-touch class `fitInnerLoopsInFetchLines` removes; the current layout keeps it
+  in one line (loop at 0x424b40, 1318-1375 ms).
+- Policy: keep small leaf and indirect-call targets at default alignment; aligning them buys
+  nothing here and costs text. Fitting must keep counting loops that contain calls, including
+  the call instruction and the path from its return address to the back edge, as one loop body.
 - Next: decide whether the predictor-alias class deserves anything beyond controls (256-byte
   placement only fixes one arbitrary class per function). Benchmark comparisons need several
   shifted builds per side. Then retain layout metadata through object/cache boundaries and reorder

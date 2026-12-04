@@ -228,7 +228,12 @@ struct ViewerLoadingOverlay
 {
     using wnd: Wnd
 
-    late spinner: *Spinner
+    late
+    {
+        card:    *FloatingPanel
+        spinner: *Spinner
+        label:   *Label
+    }
     fadeAni:      AnimationHandle
 }
 
@@ -310,7 +315,7 @@ impl ViewerLoadingOverlay
     // How long the overlay takes to fade in once the wait has lasted long enough to show it.
     const FadeIn: Time.Duration = 120_ms
 
-    // Side of the activity mark: the toolkit's spinner, a size up from a row's, since it waits for a whole document.
+    // The activity mark is the toolkit's spinner, a size up from a row's, since it waits for a whole document.
     const SpinnerSize = 32.0
 
     func create(parent: *Wnd)->*ViewerLoadingOverlay
@@ -319,20 +324,33 @@ impl ViewerLoadingOverlay
         {
             .wndFlags                |= WndFlags.TopMost | WndFlags.Disabled
             .backgroundStyle         = .Transparent
-            .spinner                 = Spinner.create(result, {0, 0, SpinnerSize, SpinnerSize})
+            .card                    = FloatingPanel.create(result)
+            .spinner                 = Spinner.create(result.card, {0, 0, SpinnerSize, SpinnerSize})
             .spinner.backgroundStyle = .Transparent
+            .label                   = Label.create(result.card, appStrings().ui_Loading)
+            .label.setTextAlignment(.Center, .Center)
             .hide()
         }
 
         return result
     }
 
-    // Covers `rect`, expressed in the shared parent coordinates; painting centers the activity mark.
+    // Covers `rect`, expressed in the shared parent coordinates, with a centered activity card.
     mtd cover(rect: Math.Rectangle)
     {
-        let size = SpinnerSize
+        let metrics  = .themeMetrics()
+        let padding  = metrics.miniBar_Padding
+        let gap      = padding
+        let labelDim = .label.itf.measureContent({512, 0})
+        let width    = padding * 2 + SpinnerSize + gap + labelDim.x
+        let height   = padding * 2 + Math.max(SpinnerSize, labelDim.y)
+        let x        = (rect.width - width) * 0.5
+        let y        = (rect.height - height) * 0.5
+
         .setPosition(rect, computeLayout: false)
-        .spinner.setPosition(Math.Rectangle{(rect.width - size) * 0.5, (rect.height - size) * 0.5, size, size}, computeLayout: false)
+        .card.setPosition({x, y, width, height}, computeLayout: false)
+        .spinner.setPosition({padding, padding, SpinnerSize, SpinnerSize}, computeLayout: false)
+        .label.setPosition({padding + SpinnerSize + gap, padding, labelDim.x, labelDim.y}, computeLayout: false)
     }
 
     // Shows the mark, fading it in unless motion is reduced.

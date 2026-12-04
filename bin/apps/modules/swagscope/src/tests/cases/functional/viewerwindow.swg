@@ -1629,6 +1629,28 @@ var selectionRetireCalls: u32
     Swag.require(window.pendingFile.isEmpty() and window.startupTimer == null)
 }
 
+// A slow first open has a visible loading surface even though there is no outgoing viewer to cover.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 560)
+
+    var index  = createViewerPluginRegistry()
+    let window = ViewerWindow.create(&host.surfaceWnd, #move index)
+    window.pendingFile = "sample.svg"
+    window.updateLoadingIndicator()
+
+    Swag.require(not window.loadingOverlay.isLocallyVisible() and window.loadingTimer != null)
+    Swag.require(window.loadingWantedSince != 0)
+    expireViewerLoadingDelay(window)
+    Swag.require(window.loadingOverlay.isLocallyVisible())
+    Swag.require(window.loadingOverlay.position == window.documentPanel.clientRect())
+    Swag.require(window.loadingOverlay.card.isLocallyVisible())
+
+    window.stopLoadingIndicator()
+    Swag.require(not window.loadingOverlay.isLocallyVisible() and window.loadingTimer == null)
+}
+
 #test
 {
     var host: Testing.HeadlessHost

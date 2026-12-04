@@ -1113,11 +1113,22 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `__final_insertion_sort` pass whose `__unguarded_linear_insert` shifts in 6 (store, copy,
   load, pointer step, compare, branch) with no bound test, since a smaller value always lies
   to the left once the first 16 are sorted.
-- Next: in `bin/std/modules/core/src/slice/sort.swg`, let `insertionSort` skip the bound when
-  the caller guarantees a value not greater than any in the range lies just before it (every
-  leaf but the leftmost, after the median-of-three), and measure; then, in the Micro backend,
-  find why the `j - 1` address and `j -= 1` stay two registers joined by a copy in the shift
-  loop instead of one decrement (`--print-micro "insertionSort"`).
+- Evidence (unguarded leaves, measured, not landed): `insertionSort` took a `Bounded: bool`
+  generic; without it the slice starts one value early, on the sentinel just before the range,
+  and the shift loop is `while precedes(value, buffer[j - 1])`. `quickSort` took a `leftmost`
+  argument, cleared once a range lies right of a pivot, and only the leftmost leaf keeps the
+  bound. The shift loop of an inner leaf drops to 6 instructions (store, `r9 = r10`, decrement,
+  load, compare, branch), gcc's count; the copy joining `j - 1` and `j` remains. Same checksum;
+  `slice/sort.swg` passes in release and devmode. Min of 15 under `chrt -f 50`, interleaved, 4
+  rounds: unguarded 182.3, 185.2, 182.2, 184.4 ms; current 188.6, 186.0, 186.3, 185.6; gcc -O2
+  182.5, 179.6, 179.7, 180.2. The unguarded leaves win every round by 1 to 6 ms (about 1.5%),
+  inside the host noise, and leave Swag 0 to 3% behind gcc as before.
+- Next: the unguarded leaves pay too little to justify a second generic argument and a
+  `leftmost` flag in `Slice.quickSort`; land them only together with a larger leaf change, such
+  as gcc's single final insertion pass over ranges left unsorted, which removes the per-leaf
+  call as well. The remaining lead is in the Micro backend: find why the `j - 1` address and
+  `j -= 1` stay two registers joined by a copy in the shift loop instead of one decrement
+  (`--print-micro "insertionSort"`).
 - Done when: the shift loop of an inner leaf has no bound test, `slice/sort.swg` passes in
   release and devmode, and `sort` is no slower than gcc -O2 in an interleaved min of 15.
 

@@ -1211,13 +1211,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   (`setae al; movzx eax, al; lea eax, [rax + rax - 1]`) where gcc and clang use two
   (`sbb eax, eax; or eax, 1`). With one mispredicted exit per call (the mismatch position is
   random), the work right after the call and the return is on the refill path of every call.
-- Next: apportion the 6.5 ms before changing the compiler. Patch the linked bench3 (or an
-  assembly copy of the C reference) three ways: Swag's caller with gcc's `sbb/or` exit, Swag's
-  caller with one stepped pointer and no counter copy, and both; measure min of 21 interleaved
-  under `chrt -f 50` against gcc. Then fix the paying one: the `a[i] < b[i] ? -1 : 1` lowering to
-  `sbb/or` in the select/compare lowering, or the strength-reduced induction pointers sharing one
-  base (`words.buffer + i * len` and `+ (i + 1) * len` differ by `len`) with the copy coalesced.
-  Separately, try clang's two-load compare form for byte compares in loops against gcc's.
+- Evidence: neither the exit nor the caller pays. Patches of the gcc -O2 assembly of the C
+  reference and of the linked Swag bench3 (same lengths, nops), min of 15 interleaved under
+  `chrt -f 50`, identical checksums: gcc 93.3 ms; gcc with Swag's `setae; movzx; lea` exit 93.3;
+  gcc with two extra caller instructions (counter copied through a register, one more argument
+  move) 93.9; both 94.1; Swag 107.9; Swag with gcc's `sbb; or` exit 108.1. The difference is the
+  alignment of the compare loop's back-edge target: gcc's `.p2align 4` puts it at 0 mod 16
+  (`add rax, 1` at 0x24f0); removing only that padding (target at 0xd mod 16, the whole function
+  still in one 64-byte line) gives 101.0 ms against 93.1 and Swag 103.7 in the same run. Swag's
+  back-edge target (`movzx` at 7 mod 64) is not aligned either.
+- Next: align the target of a hot loop's back edge to 16 in the x64 emitter (gcc's
+  `.p2align 4,,10`: pad only when 10 bytes or fewer are needed), or rotate the loop so the
+  aligned head is the target, and measure `strcmp` against gcc over several shifted builds per
+  side (compiler.optimization.121). Keep the `sbb/or` exit and the caller shape out of scope: they
+  measured within noise. Separately, try clang's two-load compare form for byte compares in loops
+  against gcc's.
 - Done when: `strcmp` is within noise of gcc -O2 over several shifted builds per side (layout
   effects per compiler.optimization.121), with the chosen lowering covered by a focused test.
 - Related: compiler.optimization.121, compiler.optimization.156.

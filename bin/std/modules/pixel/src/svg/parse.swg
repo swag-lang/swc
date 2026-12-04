@@ -3507,22 +3507,31 @@ private impl Parser
         .pos = end == Swag.U64.Max ? len : end
     }
 
-    // At the byte after '<', consumes an XML comment up to its full '-->' terminator.
-    mtd skipComment()->bool
+    // At the byte after '<', consumes a comment or processing instruction.
+    mtd skipCommentOrInstruction()->bool
     {
-        if not Utf8.startsWith(.text[.pos to], "!--")
+        let remaining = .text[.pos to]
+        var openerLength = 1_u64
+        var terminator   = "?>"
+        if remaining[0] != '?'
         {
-            return false
+            if not Utf8.startsWith(remaining, "!--")
+            {
+                return false
+            }
+
+            openerLength = 3
+            terminator   = "-->"
         }
 
-        let end = Utf8.indexOf(.text, "-->", .pos + 3)
-        .pos = end == Swag.U64.Max ? (.text).count : end + 3
+        let end = Utf8.indexOf(.text, terminator, .pos + openerLength)
+        .pos = end == Swag.U64.Max ? (.text).count : end + terminator.count
         return true
     }
 
-    mtd skipCommentOrDeclaration()
+    mtd skipMarkupDeclaration()
     {
-        if not .skipComment()
+        if not .skipCommentOrInstruction()
         {
             .skipUntil('>')
             .pos += 1
@@ -3948,7 +3957,7 @@ private impl Parser
 
             if .text[.pos] == '?' or .text[.pos] == '!'
             {
-                .skipCommentOrDeclaration()
+                .skipMarkupDeclaration()
                 continue
             }
 
@@ -4349,6 +4358,39 @@ private impl Parser
         run.forceItalic   = state.forceItalic
     }
 
+    // Collects one text run across ignored XML markup, borrowing the source when it is contiguous.
+    mtd readTextContent(storage: *String)->string
+    {
+        storage.clear()
+        let len = (.text).count
+        var start = .pos
+        while true
+        {
+            .skipUntil('<')
+            let end = .pos
+            if end + 1 < len and (.text[end + 1] == '!' or .text[end + 1] == '?')
+            {
+                .pos += 1
+                if .skipCommentOrInstruction()
+                {
+                    storage.append(.text[start until end])
+                    start = .pos
+                    continue
+                }
+
+                .pos = end
+            }
+
+            if storage.isEmpty()
+            {
+                return .text[start until end]
+            }
+
+            storage.append(.text[start until end])
+            return storage.toString()
+        }
+    }
+
     mtd parseText(state: GroupState, geo: *AttributeMap, selfClosed: bool) fail
     {
         if selfClosed
@@ -4358,15 +4400,14 @@ private impl Parser
 
         let len   = (.text).count
         var first = true
-        var block:    SvgText
-        var childGeo: AttributeMap
+        var block:       SvgText
+        var childGeo:    AttributeMap
+        var textStorage: String
         while .pos < len
         {
-            let textStart = .pos
-            .skipUntil('<')
-            if .pos > textStart
+            let content = .readTextContent(&textStorage)
+            if content.count
             {
-                let content = .text[textStart until .pos]
                 try .addTextRun(content, &state, geo, &block, first)
                 first = false
             }
@@ -4411,9 +4452,7 @@ private impl Parser
                 continue
             }
 
-            let childStart = .pos
-            .skipUntil('<')
-            let childText = .text[childStart until .pos]
+            let childText = .readTextContent(&textStorage)
             try .addTextRun(childText, &childState, &childGeo, &block, first)
             first = false
             if not childClosed
@@ -4482,7 +4521,9 @@ private impl Parser
                     break
                 }
 
-                if .pos < len and .text[.pos] == '!' and .skipComment()
+                if .pos < len and
+                   (.text[.pos] == '!' or .text[.pos] == '?') and
+                   .skipCommentOrInstruction()
                 {
                     continue
                 }
@@ -4594,7 +4635,7 @@ private impl Parser
             // Declarations and comments.
             if .text[.pos] == '?' or .text[.pos] == '!'
             {
-                .skipCommentOrDeclaration()
+                .skipMarkupDeclaration()
                 continue
             }
 

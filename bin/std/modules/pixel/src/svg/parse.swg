@@ -3507,6 +3507,28 @@ private impl Parser
         .pos = end == Swag.U64.Max ? len : end
     }
 
+    // At the byte after '<', consumes an XML comment up to its full '-->' terminator.
+    mtd skipComment()->bool
+    {
+        if not Utf8.startsWith(.text[.pos to], "!--")
+        {
+            return false
+        }
+
+        let end = Utf8.indexOf(.text, "-->", .pos + 3)
+        .pos = end == Swag.U64.Max ? (.text).count : end + 3
+        return true
+    }
+
+    mtd skipCommentOrDeclaration()
+    {
+        if not .skipComment()
+        {
+            .skipUntil('>')
+            .pos += 1
+        }
+    }
+
     mtd parseStyleSheet()
     {
         let contentStart = .pos
@@ -3926,8 +3948,7 @@ private impl Parser
 
             if .text[.pos] == '?' or .text[.pos] == '!'
             {
-                .skipUntil('>')
-                .pos += 1
+                .skipCommentOrDeclaration()
                 continue
             }
 
@@ -4461,6 +4482,11 @@ private impl Parser
                     break
                 }
 
+                if .pos < len and .text[.pos] == '!' and .skipComment()
+                {
+                    continue
+                }
+
                 let nameStart = .pos
                 while .pos < len and
                       .text[.pos] != ' ' and
@@ -4568,8 +4594,7 @@ private impl Parser
             // Declarations and comments.
             if .text[.pos] == '?' or .text[.pos] == '!'
             {
-                .skipUntil('>')
-                .pos += 1
+                .skipCommentOrDeclaration()
                 continue
             }
 

@@ -613,11 +613,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
   forms page. All 76 rewritten corpus documents preserve their decompressed operators.
   The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
-  Streams with at least 512 KiB of generated operators use level 4. Across 15 Release
-  saves on `perf_paths_operators.pdf`, median encode CPU falls from 28.889 to 26.404 ms
-  against level 5 (8.6 percent faster). Output grows from 323,892 to 325,007 bytes
-  (0.34 percent); the decompressed operators match and PDFium renders both outputs
-  pixel-identically at scale 0.2.
+  Streams with at least 512 KiB of generated operators use level 3 on path-only pages
+  and level 4 on mixed pages. Across 15 Release saves on five path-heavy public PDFs,
+  level 3 reduces median encode CPU by 14–23 percent against level 4: operators 26.510
+  to 21.995 ms, polygons 46.537 to 40.112 ms, map 29.606 to 22.933 ms, hairlines
+  32.217 to 27.580 ms, and graphics states 38.832 to 30.096 ms. Files grow 2.35–7.68
+  percent. The decompressed operators match and PDFium renders all five outputs
+  pixel-identically at scale 0.2. Mixed `pdfbox-survey.pdf` keeps level 4 and its
+  output size (126,868 bytes) is unchanged.
 - The writer emits single-digit font resource names directly. Save CPU falls from 23.29
   to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
   All eight timed documents retain their complete PDF bytes.
@@ -719,7 +722,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   `FPDF_SaveAsCopy` on pinned public PDFs after the December 4 master sync. On `pdfbox-jpeg.pdf`, Swag takes 0.030 ms and
   writes 41,127 bytes; PDFium takes 0.075 ms and writes 41,187 bytes. Both outputs reopen
   with one page. On `perf_paths_operators.pdf`, PDFium writes 243,034 bytes, the input
-  size, in 0.081 ms; Swag rebuilds the model into 325,007 bytes in 30.378 ms, and both
+  size, in 0.070 ms; Swag rebuilds the model into 349,966 bytes in 21.995 ms, and both
   outputs reopen with one page. This measures the respective API paths, not equal amounts
   of work: PDFium copies existing source objects while Swag decodes and rewrites them.
   The Python `FPDF_FILEWRITE` callback to a byte array versus a `memfd` shifts measured CPU by

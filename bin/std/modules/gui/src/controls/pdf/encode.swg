@@ -2954,11 +2954,19 @@ private impl Writer
         .append(" >>\n")
         .endObject()
 
-        // A smaller lazy match search reduces the cost of very large operator streams.
+        // Dense vector pages have little repeated structure after path serialization. A shorter
+        // match search helps their large streams; mixed pages keep the more compact level 4.
+        var vectorOnly = page.items.count != 0
+        for item in page.items where item.kind != .Path or item.hasAxialShading
+        {
+            vectorOnly = false
+            break
+        }
+
         var level = Compress.Deflate.CompressionLevel.Default
         if content.count >= 512 * 1024
         {
-            level = cast(Compress.Deflate.CompressionLevel, 4)
+            level = cast(Compress.Deflate.CompressionLevel, vectorOnly ? 3 : 4)
         }
         else if content.count >= 16 * 1024
         {

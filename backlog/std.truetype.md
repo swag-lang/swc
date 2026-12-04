@@ -220,6 +220,13 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 - Evidence: precomputing the inverse edge height as well preserved all 318 fingerprints, but its
   additional 8 bytes per edge produced only a 0.5% median bitmap gain against the winding cache
   (94/159 cases faster), with no measurable median improvement at 20 px. It was not retained.
+- Evidence: replacing the cached winding sign with the signed inverse edge height reuses the same
+  8-byte field and avoids a division for every edge-row intersection. Two independent Release A/B
+  runs against the winding-cache version, each with 53 public fonts, 318 cases, 7 paired batches,
+  and 11 samples, preserved all fingerprints. Bitmap medians improved 1.8% and 2.0% (124/159 and
+  128/159 cases faster); the median gains at 20, 64, and 128 px were 1.6%, 1.0%, and 2.3% in the
+  first run and 1.6%, 2.1%, and 1.9% in the repeat. CJK common, extension, and kana/hangul improved
+  1.3%, 1.1%, and 0.7% in the first run, and 1.8%, 0.4%, and 2.2% in the repeat.
 - Evidence: against FreeType 2.14.3 with hinting disabled, Swag was faster in 124 of 159 bitmap
   cases in the first compiler build. Repeating with the merged Release compiler gave 119 of 159
   wins (median time ratio 0.75). Outline point totals matched in all 159 cases; raw outline CRCs

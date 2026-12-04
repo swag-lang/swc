@@ -521,6 +521,52 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     Swag.require(leftTone > 1_000.0 * leftOther and rightTone > 1_000.0 * rightOther)
 }
 
+// A five-channel reduced-rate Core stream pins WAVE channel order and per-channel separation.
+#test
+{
+    const SampleRate = 24_000.0_f64
+    const Channels   = 5_u64
+    const Frames     = 12_288_u64
+    const Frequencies: [5] f64 = [311, 421, 523, 647, 809]
+    let path           = audioGetTestDataPath("dts-5.0-24000.dts")
+    let source         = expect File.readAllBytes(path.toString())
+    let info           = expect Dts.frameInfo(source.toSlice())
+    var sound          = expect SoundFile.load(path.toString(), preloadData: false)
+
+    Swag.require(info.sampleRate == 24_000 and info.channels == Channels and info.speakerMask == 0x37)
+    Swag.require(info.frames == 512 and sound.packetCount() == 24)
+    Swag.require(sound.sampleEncoding() == .Dts)
+    Swag.require(sound.sampleRateHz() == 24_000 and sound.numChannels() == Channels)
+    Swag.require(sound.speakerChannelMask() == 0x37 and sound.sampleFrameCount() == Frames)
+    let first = expect sound.packet(0)
+    Swag.require(first.sourceOffset == 0 and first.byteSize == info.frameBytes and first.sampleFrameCount == 512)
+
+    let decoded   = dtsDecodePcm(path.toString())
+    let reference = expect File.readAllBytes(audioGetTestDataPath("dts-5.0-24000.pcm").toString())
+    Swag.require(decoded.count == Frames * Channels)
+    Swag.require(reference.count == decoded.count * #sizeof(s16))
+    let wanted = cast(const [*] s16, reference.storage())
+    var maximumDelta: s32
+    for index in decoded.count
+    {
+        maximumDelta = Math.max(maximumDelta, Math.abs(cast(s32, decoded[index]) - cast(s32, wanted[index])))
+    }
+    Swag.require(maximumDelta <= 1)
+
+    // Analyze the center after priming to verify the WAVE-order channel-to-tone mapping.
+    let samples = decoded.storage()
+    for channel in Channels
+    {
+        let wantedPower = dtsTonePowerAtRate(samples, 2_048, 8_192, Channels, channel, Frequencies[channel], SampleRate)
+        var otherPower: f64
+        for other in Channels where other != channel
+        {
+            otherPower = Math.max(otherPower, dtsTonePowerAtRate(samples, 2_048, 8_192, Channels, channel, Frequencies[other], SampleRate))
+        }
+        Swag.require(wantedPower > 1_000.0 * otherPower)
+    }
+}
+
 // The history flag selects the preceding band's last four reconstructed samples.
 #test
 {

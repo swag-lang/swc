@@ -190,10 +190,30 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(not Jpg.matchesFileName("photo.jxl"))
     Swag.require(not Image.canLoad("photo.unsupported"))
     Swag.require(not Image.canSave("photo.jps"))
-    Swag.require(not Image.canSave("photo.pjp"))
-    Swag.require(not Image.canSave("photo.pjpeg"))
     Swag.require(Image.canSave("photo.jpg"))
     Swag.require(Image.canSave("photo.jpeg"))
+    for extension in ["jpe", "jfif", "pjp", "pjpeg"]
+    {
+        Swag.require(Image.canSave(Format.toString("photo.%", extension).toString()))
+    }
+}
+
+// Every advertised JPEG encoder alias writes bytes that decode through the same suffix.
+#test
+{
+    var source = Image.create(9, 7, .RGB8)
+    fillSolidImage(&source, 24, 96, 180, 255)
+    for extension in ["jpe", "jfif", "pjp", "pjpeg"]
+    {
+        let name  = Format.toString("photo.%", extension).toString()
+        let bytes = nnBytes((expect source.encode(name)).toSlice())
+        Swag.require(bytes.count > 4 and bytes[0] == 0xFF and bytes[1] == 0xD8)
+        Swag.require(bytes[bytes.count - 2] == 0xFF and bytes[bytes.count - 1] == 0xD9)
+        let decoded = expect Image.decode(name, bytes, {})
+        Swag.require(decoded.width == source.width and decoded.height == source.height)
+        Swag.require(decoded.pixelFormat == .BGR8)
+        assertJpgPixelNear(decoded, 24, 96, 180, 1)
+    }
 }
 
 // Load real baseline JPEG fixtures with different sampling layouts.

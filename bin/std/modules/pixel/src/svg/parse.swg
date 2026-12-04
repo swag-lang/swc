@@ -4607,26 +4607,24 @@ private impl Parser
             var childState = state
             childState.opacity = 1
             let {selfClosed: childClosed} = .scanAttributes(&childState, &childGeo)
+            if childClosed
+            {
+                continue
+            }
+
             .applyStyles(name, &childGeo, &childState)
             childState.opacity *= state.opacity
             if name != "tspan"
             {
-                if not childClosed
-                {
-                    try .parseContent(childState)
-                }
-
+                try .parseContent(childState)
                 continue
             }
 
             var childText = try .readTextContent(&childState)
             try .addTextRun(#move childText.text, &childState, &childGeo, &block, first)
             first = false
-            if not childClosed
-            {
-                .skipUntil('>')
-                .pos += 1
-            }
+            .skipUntil('>')
+            .pos += 1
         }
 
         if block.runs.count and not state.inDefs

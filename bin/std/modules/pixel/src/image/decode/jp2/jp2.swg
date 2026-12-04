@@ -733,23 +733,20 @@ private func(Sample) reconstructSampledColors(stream: const *Stream, part: const
     return #move result
 }
 
-// Expands the independent color components of a subsampled raw JPEG 2000 codestream.
-//
-// Returns an empty array for containers and full-sampling codestreams. A sampled image
-// must match `width`, `height`, and `components`, and is limited to 16,777,216 pixels.
-// Supports one tile with one to three independent, unsigned eight-bit components and
-// common wavelet settings. Each component may step by one or two pixels per reference
-// grid axis. The result owns interleaved bottom-up samples in
-// codestream order. The caller supplies the color space and any tint transformation.
-public func decodeSubsampledComponents(bytes: const [..] u8, width, height: s32, components: u32)->Array!{u8} fail
+private func decodeIndependentSamples(bytes: const [..] u8, width, height: s32, components: u32, subsampledOnly: bool)->Array!{u8} fail
 {
     const Options = DecodeOptions{decodeMetadata: false, maxPixels: 16_777_216}
-    if components < 1 or components > 3
+    if components < 1 or components > 5
     {
-        fail UnsupportedFormatError{"JPEG 2000 sampled colors need one to three components"}
+        fail UnsupportedFormatError{"JPEG 2000 independent colors need one to five components"}
     }
 
-    if not try rawSubsampling(bytes)
+    if bytes.count < 2 or bytes[0] != 0xFF or bytes[1] != 0x4F
+    {
+        return {}
+    }
+
+    if subsampledOnly and not try rawSubsampling(bytes)
     {
         return {}
     }
@@ -764,8 +761,7 @@ public func decodeSubsampledComponents(bytes: const [..] u8, width, height: s32,
         fail InvalidFormatError{"JPEG 2000 dimensions do not match the sampled image"}
     }
 
-    let format = components == 1 ? PixelFormat.Gray8 : (components == 2 ? PixelFormat.GrayAlpha8 : PixelFormat.RGB8)
-    try Options.checkImage(width, height, format)
+    try Options.checkImage(width, height, PixelFormat.RGB8)
     let parts = try readTileParts(&stream)
     if stream.coding.reversible
     {
@@ -773,6 +769,32 @@ public func decodeSubsampledComponents(bytes: const [..] u8, width, height: s32,
     }
 
     return try reconstructSampledColors!{f32}(&stream, &parts[0])
+}
+
+// Decodes the independent color components of a raw JPEG 2000 codestream.
+//
+// Returns an empty array for containers. The image must match `width`, `height`, and
+// `components`, and is limited to 16,777,216 pixels. Supports one tile with one to five
+// independent, unsigned eight-bit components and common wavelet settings. Each component
+// may step by one or two pixels per reference grid axis. The result owns interleaved
+// bottom-up samples in codestream order. The caller supplies the color space and any tint
+// transformation.
+public func decodeIndependentComponents(bytes: const [..] u8, width, height: s32, components: u32)->Array!{u8} fail
+{
+    return try decodeIndependentSamples(bytes, width, height, components, false)
+}
+
+// Decodes independent color components when a raw JPEG 2000 codestream uses subsampling.
+//
+// Returns an empty array for containers and full-sampling codestreams. The image must
+// match `width`, `height`, and `components`, and is limited to 16,777,216 pixels. Supports
+// one tile with one to five independent, unsigned eight-bit components and common wavelet
+// settings. Each component may step by one or two pixels per reference grid axis. The
+// result owns interleaved bottom-up samples in codestream order. The caller supplies the
+// color space and any tint transformation.
+public func decodeSubsampledComponents(bytes: const [..] u8, width, height: s32, components: u32)->Array!{u8} fail
+{
+    return try decodeIndependentSamples(bytes, width, height, components, true)
 }
 
 // Decodes a smaller native JPEG 2000 resolution from borrowed encoded bytes.

@@ -196,7 +196,7 @@ internal struct PacketComponent
 internal struct TilePackets
 {
     bounds:     Rect
-    components: [4] PacketComponent
+    components: [5] PacketComponent
 }
 
 private func ceilPowerOfTwo(value: s64, exponent: u32)->u32

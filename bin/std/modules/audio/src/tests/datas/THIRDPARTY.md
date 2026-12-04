@@ -316,6 +316,17 @@ libopus 1.5.2 directly: create a 48 kHz mono decoder, set `OPUS_SET_GAIN` (reque
 - `opus-mono-silk-plus6db.pcm` SHA-256: `df12cc34f53dd80cd58da108b30ef15ba195326ff98cc6c6fa4871107354d4ab`
 - License: same as this repository.
 
+`opus-voip-16k-mono-plus6db.opus` is derived from the synthetic 12-second
+`opus-voip-16k-mono.opus` fixture. Its OpusHead Q8 output gain is +6 dB (1536); the Ogg page
+checksum is recomputed and audio packets are unchanged. The PCM16 reference was decoded by
+libopus 1.5.2 using a 48 kHz mono decoder and `OPUS_SET_GAIN` (request 4034) set to 1536. After
+discarding the 312 preskip frames, all 576,000 output frames match byte-for-byte; FFmpeg 7.1.5
+with `-c:a libopus` produces the same output.
+
+- `opus-voip-16k-mono-plus6db.opus` SHA-256: `631b2c4cc6a9341000bc63782394060b9d93de85dbc175adf3e612fa5719b8cb` (19,274 bytes)
+- `opus-voip-16k-mono-plus6db.pcm` SHA-256: `bc8456ca7d917926fd0982de0eeb52a41294656bca63cddadb18769f06421365` (1,152,000 bytes)
+- License: same as this repository; synthetic source, no third-party recording.
+
 ## IEEE Float64 WAVE
 
 `wav-float64.wav` and `wav-float64-extensible.wav` are synthetic 48 kHz stereo files containing

@@ -138,6 +138,12 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64)
     opusAssertCloseTo("opus-mono-silk-plus6db", 1, 0.000031_f64)
 }
 
+// The Opus S16 decoder reference applies soft clipping after the OpusHead gain.
+#test
+{
+    opusAssertCloseTo("opus-voip-16k-mono-plus6db", 1, 0.0_f64)
+}
+
 // Stereo voice at a middle bitrate: hybrid frames, the mid/side coding of SILK, the CELT bands
 // above it, and the switches to CELT and back with their redundant frames.
 #test

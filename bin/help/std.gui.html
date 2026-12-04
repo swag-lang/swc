@@ -15430,9 +15430,13 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_ThemeColors_wnd_Border">wnd_Border</a></td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Outline of a whole surface. It must be opaque: the same stroke runs past every ground of</p>
 </td></tr>
+<tr><td id="Gui_ThemeColors_wnd_BtnCloseHotBk" class="code-type">wnd_BtnCloseHotBk</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Ground of the close button under the pointer.</p>
+</td></tr>
 <tr><td id="Gui_ThemeColors_wnd_BtnCloseHotIcon" class="code-type">wnd_BtnCloseHotIcon</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of the close button under the pointer or the press.</p>
 </td></tr>
 <tr><td id="Gui_ThemeColors_wnd_BtnClosePressedBk" class="code-type">wnd_BtnClosePressedBk</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Ground of the close button under the press.</p>
+</td></tr>
+<tr><td id="Gui_ThemeColors_wnd_BtnHotBk" class="code-type">wnd_BtnHotBk</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Ground of a window button under the pointer.</p>
 </td></tr>
 <tr><td id="Gui_ThemeColors_wnd_BtnHotIcon" class="code-type">wnd_BtnHotIcon</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Glyph of a window button under the pointer or the press.</p>
 </td></tr>
@@ -15443,6 +15447,8 @@ busy.<span class="SFct">hide</span>()</span></div>
 <tr><td id="Gui_ThemeColors_wnd_CaptionMark" class="code-type">wnd_CaptionMark</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Monochrome application glyph at the leading corner of a window.</p>
 </td></tr>
 <tr><td id="Gui_ThemeColors_wnd_CaptionText" class="code-type">wnd_CaptionText</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Title of a window, centred in its top strip.</p>
+</td></tr>
+<tr><td id="Gui_ThemeColors_wnd_ControlsRule" class="code-type">wnd_ControlsRule</td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Rule between the application actions and the window buttons.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_ThemeColors_wnd_Shadow">wnd_Shadow</a></td><td class="code-type"><a href="std.pixel.html#Pixel_Color">Pixel.Color</a></td><td><p>Ink of the drop shadow. Its alpha is the darkening the shadow reaches where it meets the</p>
 </td></tr>
@@ -16282,13 +16288,15 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_CaptionButtonGap" class="code-type">wnd_CaptionButtonGap</td><td class="code-type">f32</td><td><p>Air between neighboring window buttons.</p>
 </td></tr>
-<tr><td id="Gui_ThemeMetrics_wnd_CaptionButtonGlyph" class="code-type">wnd_CaptionButtonGlyph</td><td class="code-type">f32</td><td><p>Side of a window button glyph. Chrome, so it sits at the row size of the chart.</p>
+<tr><td id="Gui_ThemeMetrics_wnd_CaptionButtonGlyph" class="code-type">wnd_CaptionButtonGlyph</td><td class="code-type">f32</td><td><p>Side of an application action glyph in the top strip, at the row size of the chart.</p>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_CaptionButtonHeight" class="code-type">wnd_CaptionButtonHeight</td><td class="code-type">f32</td><td><p>Tallest a window button gets; it is centred in the strip.</p>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_CaptionButtonMargin" class="code-type">wnd_CaptionButtonMargin</td><td class="code-type">f32</td><td><p>Air around a window button, inside the top strip.</p>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_CaptionButtonMinWidth" class="code-type">wnd_CaptionButtonMinWidth</td><td class="code-type">f32</td><td><p>Narrowest a window button gets.</p>
+</td></tr>
+<tr><td id="Gui_ThemeMetrics_wnd_CaptionControlsGap" class="code-type">wnd_CaptionControlsGap</td><td class="code-type">f32</td><td><p>Air between the application actions and the window buttons; a rule stands in its middle.</p>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_CaptionIconSize" class="code-type">wnd_CaptionIconSize</td><td class="code-type">f32</td><td><p>Side of the application glyph in the corner of a window.</p>
 </td></tr>
@@ -16297,6 +16305,8 @@ busy.<span class="SFct">hide</span>()</span></div>
 <tr><td id="Gui_ThemeMetrics_wnd_CaptionPathGap" class="code-type">wnd_CaptionPathGap</td><td class="code-type">f32</td><td><p>Air between leading caption actions and a path hosted in the strip.</p>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_CaptionPathWidth" class="code-type">wnd_CaptionPathWidth</td><td class="code-type">f32</td><td><p>Maximum width of a path hosted in the caption strip.</p>
+</td></tr>
+<tr><td id="Gui_ThemeMetrics_wnd_CaptionRuleHeight" class="code-type">wnd_CaptionRuleHeight</td><td class="code-type">f32</td><td><p>Height of the rule between the application actions and the window buttons.</p>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_SizingBorderSize" class="code-type">wnd_SizingBorderSize</td><td class="code-type">f32</td><td><p>Reach of the resizing border on each side of a surface edge.</p>
 </td></tr>
@@ -16307,6 +16317,8 @@ busy.<span class="SFct">hide</span>()</span></div>
 <tr><td id="Gui_ThemeMetrics_wnd_TitleFontSize" class="code-type">wnd_TitleFontSize</td><td class="code-type">u32</td><td><p>Size of the title centred in the top strip.</p>
 </td></tr>
 <tr><td id="Gui_ThemeMetrics_wnd_TopSizingBorderSize" class="code-type">wnd_TopSizingBorderSize</td><td class="code-type">f32</td><td><p>Reach of the resizing border along the top edge, capped by the side reach.</p>
+</td></tr>
+<tr><td id="Gui_ThemeMetrics_wnd_WindowButtonGlyph" class="code-type">wnd_WindowButtonGlyph</td><td class="code-type">f32</td><td><p>Side of a minimize, maximize or close glyph: lighter than the application actions.</p>
 </td></tr>
 </tbody>
 </table>
@@ -23452,27 +23464,27 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">systemLanguage</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_themeActionButtonSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeActionButtonSize</span> <a class="api-item-permalink" href="#Gui_themeActionButtonSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L394">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_themeActionButtonSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeActionButtonSize</span> <a class="api-item-permalink" href="#Gui_themeActionButtonSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L397">src</a></div>
 <p>Returns the side of an ordinary icon-button cell in an application or viewer bar.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">themeActionButtonSize</span>(metrics: <span class="SKwd">const</span> *<span class="SCst"><a href="#Gui_ThemeMetrics">ThemeMetrics</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_themeActionIconSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeActionIconSize</span> <a class="api-item-permalink" href="#Gui_themeActionIconSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L388">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_themeActionIconSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeActionIconSize</span> <a class="api-item-permalink" href="#Gui_themeActionIconSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L391">src</a></div>
 <p>Returns the side of a primary action glyph shown in an application or viewer bar.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">themeActionIconSize</span>(metrics: <span class="SKwd">const</span> *<span class="SCst"><a href="#Gui_ThemeMetrics">ThemeMetrics</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_themeCompactButtonSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeCompactButtonSize</span> <a class="api-item-permalink" href="#Gui_themeCompactButtonSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L397">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_themeCompactButtonSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeCompactButtonSize</span> <a class="api-item-permalink" href="#Gui_themeCompactButtonSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L400">src</a></div>
 <p>Returns the side of a compact icon-button cell in a panel or list header.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">themeCompactButtonSize</span>(metrics: <span class="SKwd">const</span> *<span class="SCst"><a href="#Gui_ThemeMetrics">ThemeMetrics</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_themeDropDownButtonWidth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeDropDownButtonWidth</span> <a class="api-item-permalink" href="#Gui_themeDropDownButtonWidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L400">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_themeDropDownButtonWidth" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeDropDownButtonWidth</span> <a class="api-item-permalink" href="#Gui_themeDropDownButtonWidth" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L403">src</a></div>
 <p>Returns the width of an action cell that also carries a drop-down arrow.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">themeDropDownButtonWidth</span>(metrics: <span class="SKwd">const</span> *<span class="SCst"><a href="#Gui_ThemeMetrics">ThemeMetrics</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_themeRowIconSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeRowIconSize</span> <a class="api-item-permalink" href="#Gui_themeRowIconSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L391">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_themeRowIconSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Gui.themeRowIconSize</span> <a class="api-item-permalink" href="#Gui_themeRowIconSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/thememetrics.swg#L394">src</a></div>
 <p>Returns the side of a supporting glyph shown in a menu, list, field, or compact header.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">themeRowIconSize</span>(metrics: <span class="SKwd">const</span> *<span class="SCst"><a href="#Gui_ThemeMetrics">ThemeMetrics</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
@@ -28507,37 +28519,37 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">win32Handle</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_HWND">HWND</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_captionContentRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.captionContentRect</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_captionContentRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L452">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_captionContentRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.captionContentRect</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_captionContentRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L411">src</a></div>
 <p>Returns the logical caption area left between the application mark and visible buttons, less the room the view keeps for its own controls there.</p>
 <p>Coordinates are local to this window. A document drawing its own title uses this same area; an empty rectangle means the surface has no caption, as in full screen.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">captionContentRect</span>()-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_captionRoomRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.captionRoomRect</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_captionRoomRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L489">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_captionRoomRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.captionRoomRect</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_captionRoomRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L448">src</a></div>
 <p>Returns the logical caption area between the application mark, with the actions after it, and the actions before the window buttons.</p>
 <p>Coordinates are local to this window. A view setting controls of its own in the strip places them here and keeps the title clear of them with <a href="#Gui_SurfaceWnd_reserveCaptionRoom">Gui.SurfaceWnd.reserveCaptionRoom</a>; an empty rectangle means the surface has no caption.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">captionRoomRect</span>()-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_reserveCaptionRoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.reserveCaptionRoom</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_reserveCaptionRoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L471">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_reserveCaptionRoom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.reserveCaptionRoom</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_reserveCaptionRoom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L430">src</a></div>
 <p>Keeps the title clear of controls the view sets in the strip itself.</p>
 <p><span class="code-inline">leading</span> and <span class="code-inline">trailing</span> are the widths those controls take, air included, from each end of <a href="#Gui_SurfaceWnd_captionRoomRect">Gui.SurfaceWnd.captionRoomRect</a>. The title and <a href="#Gui_SurfaceWnd_captionContentRect">Gui.SurfaceWnd.captionContentRect</a> leave them out; pass zeros when the controls go.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reserveCaptionRoom</span>(leading: <span class="STpe">f32</span>, trailing: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_setCaptionConcealed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.setCaptionConcealed</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_setCaptionConcealed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L541">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_setCaptionConcealed" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.setCaptionConcealed</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_setCaptionConcealed" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L500">src</a></div>
 <p>Conceals the large application caption during a transient presentation.</p>
 <p>The native placement and surface flags stay in force. Call with false to restore the strip, including the title and controls that were visible before it was concealed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setCaptionConcealed</span>(concealed: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_setChromePalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.setChromePalette</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_setChromePalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L558">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_setChromePalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.setChromePalette</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_setChromePalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L517">src</a></div>
 <p>Matches the window glyph, title and caption controls to a document palette.</p>
 <p>The palette is copied and affects only the chrome, including controls recreated after a full-screen transition. Pass <span class="code-inline">null</span> to follow the application theme again. The content and application theme remain independently styled.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setChromePalette</span>(palette: <span class="SKwd">const</span> *<span class="SCst"><a href="#Gui_ThemePalette">ThemePalette</a></span>?)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_showTitle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.showTitle</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_showTitle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L526">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_SurfaceWnd_showTitle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.showTitle</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_showTitle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/wnd/surfacewnd.swg#L485">src</a></div>
 <p>Leaves the title out of the strip, or writes it there again.</p>
 <p>A document that takes the whole window — a film — writes the title itself where it can be read over its picture, and only while the reader asks for it; the strip then keeps the glyph and the window buttons alone. The surface keeps its title for the system all the same.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showTitle</span>(shown: <span class="STpe">bool</span>)</span></div>
@@ -28854,30 +28866,30 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTextColors</span>(fmt: *<span class="SCst"><a href="std.pixel.html#Pixel_RichStringFormat">RichStringFormat</a></span>, mainColor: <span class="SCst"><a href="std.pixel.html#Pixel_Color">Color</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_apply" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.apply</span> <a class="api-item-permalink" href="#Gui_ThemeColors_apply" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L657">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_apply" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.apply</span> <a class="api-item-permalink" href="#Gui_ThemeColors_apply" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L664">src</a></div>
 <p>Derives every semantic color of the theme from <span class="code-inline">p</span>.</p>
 <p>This is the whole rule book, and it is the reason a theme cannot be half written: the palette answers twenty-odd questions and every control is placed by the same relationships, in the same order as the struct above. Read it as the specification of what each part of the interface is allowed to be.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">apply</span>(p: <span class="SCst"><a href="#Gui_ThemePalette">ThemePalette</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_encrePalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.encrePalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_encrePalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1217">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_encrePalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.encrePalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_encrePalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1227">src</a></div>
 <p>Returns the dark Encre palette.</p>
 <p>It uses slightly cool graphite, Voltage for actions, and Arc for selected items.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encrePalette</span>()-&gt;<span class="SCst"><a href="#Gui_ThemePalette">ThemePalette</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_papierPalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.papierPalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_papierPalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1286">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_papierPalette" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.papierPalette</span> <a class="api-item-permalink" href="#Gui_ThemeColors_papierPalette" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1296">src</a></div>
 <p>Returns the light Papier palette.</p>
 <p>It uses warm paper, ink for actions, and a deepened Arc for selected items.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">papierPalette</span>()-&gt;<span class="SCst"><a href="#Gui_ThemePalette">ThemePalette</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_setDark" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setDark</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setDark" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1203">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_setDark" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setDark</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setDark" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1213">src</a></div>
 <p>Applies Encre, the dark theme.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setDark</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_ThemeColors_setLight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setLight</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setLight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1209">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_ThemeColors_setLight" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ThemeColors.setLight</span> <a class="api-item-permalink" href="#Gui_ThemeColors_setLight" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/paint/themecolors.swg#L1219">src</a></div>
 <p>Applies Papier, the light theme.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setLight</span>()</span></div>
 </section>
@@ -30084,7 +30096,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1183</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1184</div>
 </footer>
 </section>
 </main>
@@ -32183,13 +32195,16 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "v|Gui.ThemeColors.view_Bk|Gui_ThemeColors_view_Bk|Ground content is read on.",
 "v|Gui.ThemeColors.wnd_Bk|Gui_ThemeColors_wnd_Bk|Ground of a window body, its top strip included.",
 "v|Gui.ThemeColors.wnd_Border|Gui_ThemeColors_wnd_Border|Outline of a whole surface. It must be opaque: the same stroke runs past every ground of",
+"v|Gui.ThemeColors.wnd_BtnCloseHotBk|Gui_ThemeColors_wnd_BtnCloseHotBk|Ground of the close button under the pointer.",
 "v|Gui.ThemeColors.wnd_BtnCloseHotIcon|Gui_ThemeColors_wnd_BtnCloseHotIcon|Glyph of the close button under the pointer or the press.",
 "v|Gui.ThemeColors.wnd_BtnClosePressedBk|Gui_ThemeColors_wnd_BtnClosePressedBk|Ground of the close button under the press.",
+"v|Gui.ThemeColors.wnd_BtnHotBk|Gui_ThemeColors_wnd_BtnHotBk|Ground of a window button under the pointer.",
 "v|Gui.ThemeColors.wnd_BtnHotIcon|Gui_ThemeColors_wnd_BtnHotIcon|Glyph of a window button under the pointer or the press.",
 "v|Gui.ThemeColors.wnd_BtnIcon|Gui_ThemeColors_wnd_BtnIcon|Glyph of a window button at rest.",
 "v|Gui.ThemeColors.wnd_BtnPressedBk|Gui_ThemeColors_wnd_BtnPressedBk|Ground of a window button under the press.",
 "v|Gui.ThemeColors.wnd_CaptionMark|Gui_ThemeColors_wnd_CaptionMark|Monochrome application glyph at the leading corner of a window.",
 "v|Gui.ThemeColors.wnd_CaptionText|Gui_ThemeColors_wnd_CaptionText|Title of a window, centred in its top strip.",
+"v|Gui.ThemeColors.wnd_ControlsRule|Gui_ThemeColors_wnd_ControlsRule|Rule between the application actions and the window buttons.",
 "v|Gui.ThemeColors.wnd_Shadow|Gui_ThemeColors_wnd_Shadow|Ink of the drop shadow. Its alpha is the darkening the shadow reaches where it meets the",
 "s|Gui.ThemeImageRect|Gui_ThemeImageRect|Describes a scalable region in the theme atlas.",
 "v|Gui.ThemeImageRect.corner|Gui_ThemeImageRect_corner|Side of the nine-slice corner regions, in authored atlas texels; zero stretches the whole region.",
@@ -32566,19 +32581,22 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "v|Gui.ThemeMetrics.wnd_CaptionActionGap|Gui_ThemeMetrics_wnd_CaptionActionGap|Air between an application action in the top strip and its neighbors.",
 "v|Gui.ThemeMetrics.wnd_CaptionButtonAspect|Gui_ThemeMetrics_wnd_CaptionButtonAspect|Width of a window button as a multiple of its height.",
 "v|Gui.ThemeMetrics.wnd_CaptionButtonGap|Gui_ThemeMetrics_wnd_CaptionButtonGap|Air between neighboring window buttons.",
-"v|Gui.ThemeMetrics.wnd_CaptionButtonGlyph|Gui_ThemeMetrics_wnd_CaptionButtonGlyph|Side of a window button glyph. Chrome, so it sits at the row size of the chart.",
+"v|Gui.ThemeMetrics.wnd_CaptionButtonGlyph|Gui_ThemeMetrics_wnd_CaptionButtonGlyph|Side of an application action glyph in the top strip, at the row size of the chart.",
 "v|Gui.ThemeMetrics.wnd_CaptionButtonHeight|Gui_ThemeMetrics_wnd_CaptionButtonHeight|Tallest a window button gets; it is centred in the strip.",
 "v|Gui.ThemeMetrics.wnd_CaptionButtonMargin|Gui_ThemeMetrics_wnd_CaptionButtonMargin|Air around a window button, inside the top strip.",
 "v|Gui.ThemeMetrics.wnd_CaptionButtonMinWidth|Gui_ThemeMetrics_wnd_CaptionButtonMinWidth|Narrowest a window button gets.",
+"v|Gui.ThemeMetrics.wnd_CaptionControlsGap|Gui_ThemeMetrics_wnd_CaptionControlsGap|Air between the application actions and the window buttons; a rule stands in its middle.",
 "v|Gui.ThemeMetrics.wnd_CaptionIconSize|Gui_ThemeMetrics_wnd_CaptionIconSize|Side of the application glyph in the corner of a window.",
 "v|Gui.ThemeMetrics.wnd_CaptionMarginTitle|Gui_ThemeMetrics_wnd_CaptionMarginTitle|Air between the leading edge of a window and its glyph.",
 "v|Gui.ThemeMetrics.wnd_CaptionPathGap|Gui_ThemeMetrics_wnd_CaptionPathGap|Air between leading caption actions and a path hosted in the strip.",
 "v|Gui.ThemeMetrics.wnd_CaptionPathWidth|Gui_ThemeMetrics_wnd_CaptionPathWidth|Maximum width of a path hosted in the caption strip.",
+"v|Gui.ThemeMetrics.wnd_CaptionRuleHeight|Gui_ThemeMetrics_wnd_CaptionRuleHeight|Height of the rule between the application actions and the window buttons.",
 "v|Gui.ThemeMetrics.wnd_SizingBorderSize|Gui_ThemeMetrics_wnd_SizingBorderSize|Reach of the resizing border on each side of a surface edge.",
 "v|Gui.ThemeMetrics.wnd_SmallCaptionCY|Gui_ThemeMetrics_wnd_SmallCaptionCY|Height of the top strip of a dialog or a tool window, kept above its content.",
 "v|Gui.ThemeMetrics.wnd_StripHeight|Gui_ThemeMetrics_wnd_StripHeight|Height of the top strip of an application window, floating over its content.",
 "v|Gui.ThemeMetrics.wnd_TitleFontSize|Gui_ThemeMetrics_wnd_TitleFontSize|Size of the title centred in the top strip.",
 "v|Gui.ThemeMetrics.wnd_TopSizingBorderSize|Gui_ThemeMetrics_wnd_TopSizingBorderSize|Reach of the resizing border along the top edge, capped by the side reach.",
+"v|Gui.ThemeMetrics.wnd_WindowButtonGlyph|Gui_ThemeMetrics_wnd_WindowButtonGlyph|Side of a minimize, maximize or close glyph: lighter than the application actions.",
 "s|Gui.ThemePalette|Gui_ThemePalette|The decisions a theme actually makes.",
 "v|Gui.ThemePalette.alternate|Gui_ThemePalette_alternate|What is chosen, elsewhere, on or in progress: a checked box, a switch that is on, a",
 "v|Gui.ThemePalette.caution|Gui_ThemePalette_caution|Something needs attention.",

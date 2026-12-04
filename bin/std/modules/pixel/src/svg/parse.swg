@@ -199,6 +199,8 @@ struct Drawing
 
     shapes:          Array!{Shape}                    // Parsed vector shapes, including hidden definitions.
     imageSize:       Vector2                          // Absolute root dimensions in CSS pixels, independent of view-box units.
+    rasterAspect:    ViewBoxAspect
+    hasRasterAspect: bool
     texts:           Array!{SvgText}                  // Parsed text blocks referenced by the paint-order list.
     images:          Array!{SvgImage}                 // Raster placements referenced by the paint-order list.
     rasterImages:    Array!{Image}                    // Decoded bitmaps shared by their placements.
@@ -747,17 +749,22 @@ private func attributeKind(name: string)->AttributeKind
     }
 }
 
-private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: string)->{rect, paintRect: Rectangle}
+private enum AspectFit
 {
-    let viewportWidth  = cast(f64, viewport.width)
-    let viewportHeight = cast(f64, viewport.height)
-    let rasterWidth    = cast(f64, raster.width)
-    let rasterHeight   = cast(f64, raster.height)
-    if viewportWidth * rasterHeight == viewportHeight * rasterWidth
-    {
-        return {rect: viewport, paintRect: {}}
-    }
+    Meet
+    Slice
+    Stretch
+}
 
+private struct ViewBoxAspect
+{
+    fraction: Vector2 = {0.5, 0.5}
+    fit:      AspectFit
+}
+
+private func parseViewBoxAspect(aspect: string)->ViewBoxAspect
+{
+    var result: #returntype
     var text  = Latin1.trim(aspect)
     var align = Tokenize.prefixToWhitespace(text)
     if align == "defer"
@@ -766,41 +773,73 @@ private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: 
         align = Tokenize.prefixToWhitespace(text)
     }
 
-    let mode     = Latin1.trim(text[align.count to])
-    var fraction = Vector2{0.5, 0.5}
-    var slice    = mode == "slice"
-    if mode == "" or mode == "meet" or slice
+    let mode  = Latin1.trim(text[align.count to])
+    let slice = mode == "slice"
+    if mode != "" and mode != "meet" and not slice
     {
-        switch align
-        {
-        case "none":     return {rect: viewport, paintRect: {}}
-        case "xMinYMin": fraction = {0, 0}
-        case "xMidYMin": fraction = {0.5, 0}
-        case "xMaxYMin": fraction = {1, 0}
-        case "xMinYMid": fraction = {0, 0.5}
-        case "xMidYMid": break
-        case "xMaxYMid": fraction = {1, 0.5}
-        case "xMinYMax": fraction = {0, 1}
-        case "xMidYMax": fraction = {0.5, 1}
-        case "xMaxYMax": fraction = {1, 1}
-        default:         slice = false
-        }
+        return result
     }
 
-    let scaleX = viewportWidth / rasterWidth
-    let scaleY = viewportHeight / rasterHeight
-    let scale  = slice ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY)
-    let width  = rasterWidth * scale
-    let height = rasterHeight * scale
-    let x      = cast(f64, viewport.x) + (viewportWidth - width) * cast(f64, fraction.x)
-    let y      = cast(f64, viewport.y) + (viewportHeight - height) * cast(f64, fraction.y)
-    let fitted = Rectangle{cast(f32, x), cast(f32, y), cast(f32, width), cast(f32, height)}
+    switch align
+    {
+    case "none":     result.fit = .Stretch; return result
+    case "xMinYMin": result.fraction = {0, 0}
+    case "xMidYMin": result.fraction = {0.5, 0}
+    case "xMaxYMin": result.fraction = {1, 0}
+    case "xMinYMid": result.fraction = {0, 0.5}
+    case "xMidYMid": break
+    case "xMaxYMid": result.fraction = {1, 0.5}
+    case "xMinYMax": result.fraction = {0, 1}
+    case "xMidYMax": result.fraction = {0.5, 1}
+    case "xMaxYMax": result.fraction = {1, 1}
+    default:         return result
+    }
+
     if slice
     {
-        return {rect: viewport, paintRect: fitted}
+        result.fit = .Slice
     }
 
-    return {rect: fitted, paintRect: {}}
+    return result
+}
+
+private func fitViewBox(viewport: Rectangle, sourceWidth, sourceHeight: f64, aspect: ViewBoxAspect)->{rect: Rectangle, scaleX, scaleY: f32}
+{
+    let viewportWidth  = cast(f64, viewport.width)
+    let viewportHeight = cast(f64, viewport.height)
+    let scaleX = viewportWidth / sourceWidth
+    let scaleY = viewportHeight / sourceHeight
+    if aspect.fit == .Stretch
+    {
+        return {rect: viewport, scaleX: cast(f32, scaleX), scaleY: cast(f32, scaleY)}
+    }
+
+    let scale  = aspect.fit == .Slice ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY)
+    let width  = sourceWidth * scale
+    let height = sourceHeight * scale
+    let x      = cast(f64, viewport.x) + (viewportWidth - width) * cast(f64, aspect.fraction.x)
+    let y      = cast(f64, viewport.y) + (viewportHeight - height) * cast(f64, aspect.fraction.y)
+    let rect   = Rectangle{cast(f32, x), cast(f32, y), cast(f32, width), cast(f32, height)}
+    return {rect: rect, scaleX: cast(f32, scale), scaleY: cast(f32, scale)}
+}
+
+private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: string)->{rect, paintRect: Rectangle}
+{
+    let rasterWidth  = cast(f64, raster.width)
+    let rasterHeight = cast(f64, raster.height)
+    if cast(f64, viewport.width) * rasterHeight == cast(f64, viewport.height) * rasterWidth
+    {
+        return {rect: viewport, paintRect: {}}
+    }
+
+    let rule   = parseViewBoxAspect(aspect)
+    let fitted = fitViewBox(viewport, rasterWidth, rasterHeight, rule)
+    if rule.fit == .Slice
+    {
+        return {rect: viewport, paintRect: fitted.rect}
+    }
+
+    return {rect: fitted.rect, paintRect: {}}
 }
 
 private struct StyleDeclaration
@@ -4801,6 +4840,18 @@ private impl Parser
                         .drawing.width  = scanNumber(vb.value, &pos)
                         .drawing.height = scanNumber(vb.value, &pos)
                         state.transform = prependTranslation(state.transform, -viewX, -viewY)
+
+                        let aspect = geo.tryFind(.PreserveAspectRatio)
+                        if aspect
+                        {
+                            .drawing.rasterAspect = parseViewBoxAspect(aspect.value)
+                        }
+
+                        let size = .drawing.imageSize
+                        .drawing.hasRasterAspect = aspect or
+                                                   (size.x > 0 and size.y > 0 and
+                                                    cast(f64, size.x) * cast(f64, .drawing.height) !=
+                                                    cast(f64, size.y) * cast(f64, .drawing.width))
                     }
                     else
                     {
@@ -7260,8 +7311,9 @@ impl Drawing
 
     // Rasterizes the drawing into an owned image of exactly `width` by `height` pixels.
     //
-    // The drawing is scaled uniformly from its view box to `width`, antialiased, on
-    // a transparent ground. Rasterization is done in software: no window, no GPU.
+    // A root view box with `preserveAspectRatio` or differing authored proportions is fitted
+    // to the output viewport. In other cases `width` determines the uniform drawing scale.
+    // Rasterization is antialiased in software on a transparent ground.
     //
     // `supersample` renders that many samples per axis and box-filters them down,
     // replacing the renderer's screen-space edge feather with near-exact coverage.
@@ -7298,13 +7350,27 @@ impl Drawing
         return .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide)
     }
 
+    private mtd const rasterViewBoxTransform(width, height: f32)->Transform2
+    {
+        if not .hasRasterAspect or cast(f64, width) * cast(f64, .height) == cast(f64, height) * cast(f64, .width)
+        {
+            let scale = width / .width
+            return Transform2.createScale(scale, scale, 0, 0)
+        }
+
+        let viewport = Rectangle{0, 0, width, height}
+        let fit = fitViewBox(viewport, cast(f64, .width), cast(f64, .height), .rasterAspect)
+        return Transform2{fit.scaleX, 0, 0, fit.scaleY, fit.rect.x, fit.rect.y}
+    }
+
     // Rasterizes with an explicit sampled-tile bound for module tests.
     internal mtd const rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: *RenderCpu? = null)->Image
     {
         Swag.assert(width > 0 and height > 0)
         Swag.assert(sampleTileSide > 0)
 
-        let ss = cast(s32, Math.max(supersample, 1_u8))
+        let ss        = cast(s32, Math.max(supersample, 1_u8))
+        let transform = .rasterViewBoxTransform(cast(f32, width) * cast(f32, ss), cast(f32, height) * cast(f32, ss))
         if cpu and
            .preferScanFills and
            (ss == 1 or
@@ -7313,7 +7379,7 @@ impl Drawing
             let ink = .monochromeScanInk()
             if ink != Swag.U32.Max
             {
-                let samples = .rasterizeScanFills(width * ss, height * ss, sampleTileSide)
+                let samples = .rasterizeScanFills(width * ss, height * ss, sampleTileSide, transform)
                 if ss == 1 or not samples.isValid()
                 {
                     return samples
@@ -7416,7 +7482,20 @@ impl Drawing
                     painter.clear(Color.fromArgb(matte == 0 and mask != .Black ? Argb.Black : Argb.White))
                     painter.setColorMaskColor()
                     painter.pushClippingSurfaceRect({0, 0, cast(f32, sampledWidth), cast(f32, sampledHeight)})
-                    .paintImpl(&painter, cast(f32, (-tileX * ss)), cast(f32, (-tileY * ss)), cast(f32, (width * ss)) / .width)
+                    let x = transform.tx - cast(f32, tileX * ss)
+                    let y = transform.ty - cast(f32, tileY * ss)
+                    if transform.m11 == transform.m22
+                    {
+                        .paintImpl(&painter, x, y, transform.m11)
+                    }
+                    else
+                    {
+                        // `paintImpl` uses one scale for its vector and filter layers. Apply
+                        // the remaining vertical scale and tile offset when composing them.
+                        painter.setTransform(Transform2{1, 0, 0, transform.m22 / transform.m11, x, y})
+                        .paintImpl(&painter, 0, 0, transform.m11)
+                        painter.setTransform(Transform2.Identity)
+                    }
                     painter.popClippingRect()
 
                     if ss > 1
@@ -7837,7 +7916,7 @@ impl Drawing
         return true
     }
 
-    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32)->Image
+    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2)->Image
     {
         var result = Image.create(width, height, .BGRA8)
         if not result.isValid()
@@ -7847,8 +7926,6 @@ impl Drawing
 
         // Keep the raster API's transparent white in pixels untouched by any fill.
         result.fill(Color.fromArgb(0x00FF_FFFF))
-        let scale     = cast(f32, width) / .width
-        let transform = Transform2.createScale(scale, scale, 0, 0)
         var scratch: ScanScratch
         let items     = .items.toSlice()
         if items.count < 512 or Swag.workerCount() <= 1

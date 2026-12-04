@@ -1347,14 +1347,14 @@ SWC_TEST_END()
 // identical and value numbering leaves the loop one register for the row.
 SWC_TEST_BEGIN(LICM_NeighbourReadsRootTheSameAddress)
 {
-    constexpr MicroReg row       = MicroReg::virtualIntReg(1);
-    constexpr MicroReg fixed     = MicroReg::virtualIntReg(2);
-    constexpr MicroReg induction = MicroReg::virtualIntReg(3);
-    constexpr MicroReg left      = MicroReg::virtualIntReg(4);
-    constexpr MicroReg right     = MicroReg::virtualIntReg(5);
-    constexpr MicroReg a         = MicroReg::virtualIntReg(6);
-    constexpr MicroReg b         = MicroReg::virtualIntReg(7);
-    MicroBuilder       builder(ctx);
+    constexpr MicroReg  row       = MicroReg::virtualIntReg(1);
+    constexpr MicroReg  fixed     = MicroReg::virtualIntReg(2);
+    constexpr MicroReg  induction = MicroReg::virtualIntReg(3);
+    constexpr MicroReg  left      = MicroReg::virtualIntReg(4);
+    constexpr MicroReg  right     = MicroReg::virtualIntReg(5);
+    constexpr MicroReg  a         = MicroReg::virtualIntReg(6);
+    constexpr MicroReg  b         = MicroReg::virtualIntReg(7);
+    MicroBuilder        builder(ctx);
     const MicroLabelRef loop = builder.createLabel();
 
     builder.emitLoadRegReg(row, MicroReg::intReg(2), MicroOpBits::B64);

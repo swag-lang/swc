@@ -806,7 +806,7 @@ impl ViewerWindow
         .commitViewerTransition()
         let pending     = not .pendingFile.isEmpty() or not .pendingEmpty.isEmpty()
         var loading     = pending
-        var wantOverlay = pending and .currentView != null
+        var wantOverlay = not .pendingFile.isEmpty() or (.currentView != null and not .pendingEmpty.isEmpty())
         if not loading and .activeChoiceIndex < .instances.count
         {
             let instance = &.instances[.activeChoiceIndex]
@@ -816,7 +816,7 @@ impl ViewerWindow
 
         let now = Time.monotonicMicroseconds()
         var lingering: bool
-        if wantOverlay and .currentView
+        if wantOverlay
         {
             if not .loadingWantedSince
             {
@@ -831,7 +831,7 @@ impl ViewerWindow
                     .loadingOverlay.reveal()
                 }
 
-                .loadingOverlay.cover(.currentView.position)
+                .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
                 .loadingOverlay.bringToFront()
                 .layoutFloatingParts()
             }
@@ -840,11 +840,10 @@ impl ViewerWindow
         {
             .loadingWantedSince = 0
             lingering = .loadingShownSince != 0 and
-                        .currentView != null and
                         now - .loadingShownSince < LoadingMinVisibleMicroseconds
             if lingering
             {
-                .loadingOverlay.cover(.currentView!.position)
+                .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
             }
             else
             {

@@ -305,8 +305,8 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
         [0x40602D04, 0xD049CEBC, 0x4264733C], [0x014CA77C, 0x96193131, 0x66FD3762],
         [0x6FD36856, 0xA97D3A90, 0xB74687BF], [0x2683C153, 0xC38FED77, 0x4A646897]]
 
-    let path  = videoFixturePath("ffmpeg-vp8-testsrc2-640x360.webm")
-    let bytes = expect File.readAllBytes(path)
+    let path   = videoFixturePath("ffmpeg-vp8-testsrc2-640x360.webm")
+    let bytes  = expect File.readAllBytes(path)
     var reader = expect Reader.openMemory(path, bytes.toSlice(), pictureOnly: true)
     Swag.require(reader.streamInfo().codecName == "VP8")
     Swag.require(reader.width() == 640 and reader.height() == 360)

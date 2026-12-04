@@ -305,6 +305,13 @@ struct FaceImpl
     bitmapPixels:      Array!{u8}
     colorBitmapPixels: Array!{u8}
 
+    // Raster workspaces retain their capacity across glyphs to avoid per-glyph allocations.
+    rasterCommands:    Array!{OutlineCommand}
+    rasterEdges:       Array!{Edge}
+    rasterArea:        Array!{f64}
+    rasterCover:       Array!{f64}
+    rasterActive:      Array!{Edge}
+
     // Mono strikes borrow the font bytes and use the size at which the slot was loaded.
     embeddedBitmapTables: EmbeddedBitmapTables
     emptyOutlineSize:     u32
@@ -346,6 +353,11 @@ impl FaceImpl
         .outlineContours.free()
         .bitmapPixels.free()
         .colorBitmapPixels.free()
+        .rasterCommands.free()
+        .rasterEdges.free()
+        .rasterArea.free()
+        .rasterCover.free()
+        .rasterActive.free()
         .kernPairs.free()
         .gposPairSubtables.free()
         .gposPairLookups.free()

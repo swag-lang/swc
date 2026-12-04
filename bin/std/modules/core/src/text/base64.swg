@@ -147,6 +147,8 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
     let reserveLimit = maxOutputBytes > Swag.U64.Max - 4 ? Swag.U64.Max : maxOutputBytes + 4
     result.reserve(maxOutputBytes ? Math.min(reserveMax, reserveLimit) : reserveMax)
 
+    // Inlined: the vector loop checks every block, and an unlimited decode then tests one register.
+    #[Swag.Inline]
     func checkOutputLimit(outputCount, additional, maxOutputBytes: u64) fail
     {
         if maxOutputBytes and (outputCount > maxOutputBytes or additional > maxOutputBytes - outputCount)

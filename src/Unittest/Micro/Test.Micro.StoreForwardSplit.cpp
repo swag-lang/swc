@@ -303,7 +303,7 @@ SWC_TEST_BEGIN(StoreForwardSplit_CopiesAggregateHalvesBehindNarrowStores)
         uint32_t wideStores  = 0;
         uint32_t halfStores  = 0;
         uint32_t floatHalves = 0;
-        bool     joined     = false;
+        bool     joined      = false;
         for (const MicroInstr& inst : builder.instructions().view())
         {
             const auto* ops = inst.ops(builder.operands());

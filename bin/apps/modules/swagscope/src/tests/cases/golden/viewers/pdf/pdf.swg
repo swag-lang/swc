@@ -31,9 +31,11 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     layout.computeLayout()
     standTestCommands(foot, unwrap result.commands)
 
-    Swag.require(result.info.position.width == Viewer.ZoomSlotWidth + themeActionButtonSize(view.themeMetrics()))
-    Swag.require(view.previousButton.position.right() <= view.pageLabel.position.x)
-    Swag.require(view.pageLabel.position.right() <= view.nextButton.position.x)
+    // The arrows float in the transport; the page reads on the line, before the export and the zoom.
+    Swag.require(result.info.position.width == view.pageLabel.position.width + Viewer.ZoomSlotWidth + themeActionButtonSize(view.themeMetrics()))
+    Swag.require(view.pageLabel.parent == result.info and view.pageLabel.text() == Viewer.pageReading(.Page, 0, 2))
+    Swag.require(view.previousButton.position.right() <= view.nextButton.position.x)
+    Swag.require(view.pageLabel.surfaceRect().right() <= view.exportPageButton.surfaceRect().x)
     Swag.require(view.nextButton.surfaceRect().bottom() <= view.zoomLabel.surfaceRect().y)
 
     var image = host.render(&host.root)

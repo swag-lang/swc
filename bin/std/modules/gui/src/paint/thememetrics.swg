@@ -193,6 +193,11 @@ struct ThemeMetrics
         hintLine_KeyGap:   f32 = 8      // Air between a keycap and the words it leads.
         hintLine_GroupGap: f32 = 24     // Air between two hints, and between the reading and the first hint.
 
+        // A paged document turns at the sides of its stage: a click in the margin beside the page goes
+        // back or on, and a faint chevron there shows which way while the pointer rests in it.
+        pageEdge_Width:    f32 = 64     // Widest reach of a page-turning zone, taken from the margin beside the page.
+        pageEdge_MinWidth: f32 = 16     // Reach a zone keeps over the page when the page fills the stage.
+
         // The lens: one input over results grouped under section labels, keys at its foot.
         lens_Width:          f32 = 640      // Widest the lens gets; a narrow window keeps the floating inset on both sides.
         lens_BlurRadius:     f32 = 3.5      // Gaussian standard deviation in logical pixels, as in a CSS backdrop blur.

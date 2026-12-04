@@ -60,7 +60,19 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   strip the shared Commands launcher after the mark, as the charter asks of a menu application.
 - Outcome so far: the strip sets the window buttons apart from the application actions; a
   single image now floats its transport over the picture like video, with no reserved band, and
-  the picture takes the whole stage. Sound, PDF, EPUB and XLSX still reserve the band.
+  the picture takes the whole stage. Every other viewer with commands now floats them the same
+  way: document viewers reveal them on pointer movement and let them go once it rests, and sound
+  keeps its transport on the stage in a single view, its wave above it. No viewer reserves the
+  band any more; only the dedicated comparison sheet keeps one for its two transports.
+  The close cross follows its name: a chip holding the name and its cross in the strip of a
+  single view, the cell's name in a grid. The active cell carries an Arc rule on its own top
+  edge and its name in Arc. A value and its chevron read as one control. Paged documents turn
+  from their edge zones and read `p. 3 / 12` on the reading line, which opens Go to Page; XLSX
+  and ODS list their sheets there. The strip opens with a Commands button after the mark that
+  opens the lens.
+- Still open: the Commands button opens the lens, not the charter's anchored popup, which needs
+  menu families for Scope's registrations first; French goldens read English page units
+  because the framed test window does not register the app strings.
 - Done when: every viewer and grid cell shows the same three layers, no viewer reserves a band
   under its document, the close cross always follows its name, and the Scope goldens show it.
 - Related: app.scope.003

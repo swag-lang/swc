@@ -434,7 +434,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(scene.layout == .Single and workspace.activeDocument() == document)
     Swag.require(not film.bottomVeil.compact and not film.sceneManaged and film.sceneViewport == {})
     Swag.require(document.readingLine.isLocallyVisible() and document.viewerBar.isVisible())
-    Swag.require(not workspace.mediaLinks.isLocallyVisible() and document.readingLine.close.isVisible())
+    Swag.require(not workspace.mediaLinks.isLocallyVisible() and document.cellCaption.close.isVisible())
 }
 
 // Switching tabs keeps the last complete caption until the incoming document can publish its own.

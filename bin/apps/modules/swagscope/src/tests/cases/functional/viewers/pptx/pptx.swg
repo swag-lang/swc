@@ -98,7 +98,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(view.gallery.isVisible() and view.previews[0].contentTarget and view.previews[1].contentTarget)
     view.showSlide(1)
     Swag.require(view.slide == 1 and view.navigation.currentPage == 1)
-    Swag.require(view.slideLabel.text() == "2 / 2" and not Utf8.contains(window.readingLine.details.text(), "2 of 2"))
+    Swag.require(view.slideLabel.text() == Viewer.pageReading(.Slide, 1, 2) and not Utf8.contains(window.readingLine.details.text(), "2 of 2"))
 }
 
 // An embedded slide picture appears inline in the declared slide order.

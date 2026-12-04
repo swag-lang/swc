@@ -165,8 +165,10 @@ impl Document
             result += "/>\n"
         }
 
+        const EndTag = "</svg>\n"
+        result.grow(result.length + .body.length + EndTag.count + 1)
         result += .body.toString()
-        result += "</svg>\n"
+        result += EndTag
         return result
     }
 

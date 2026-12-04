@@ -60,7 +60,7 @@ using Core, Gui, Gui.Testing, Viewers
     var next = KeyEvent{kind: .Pressed, key: .PageDown}
     Swag.require(view.hookOnChildEvent!(view.view, &next) and view.slide == 1)
     view.turn(1)
-    Swag.require(view.slide == 1 and view.slideLabel.text() == "2 / 2")
+    Swag.require(view.slide == 1 and view.slideLabel.text() == Viewer.pageReading(.Slide, 1, 2))
     view.showSlide(999)
     Swag.require(view.slide == 1)
     view.setTextMode(true)

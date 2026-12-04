@@ -34,7 +34,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.drainWork()
     host.pump()
     Swag.require(not view.status.isVisible())
-    Swag.require(view.pageLabel.name.text == "2 / 2")
+    Swag.require(view.pageLabel.text() == Viewer.pageReading(.Page, 1, 2))
 }
 
 // The page readout accepts a one-based page number and rejects values outside the book.
@@ -50,7 +50,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(view.activePage == 1 or view.pendingPage == 1)
     Swag.drainWork()
     host.pump()
-    Swag.require(view.activePage == 1 and view.pageLabel.text() == "2 / 2")
+    Swag.require(view.activePage == 1 and view.pageLabel.text() == Viewer.pageReading(.Page, 1, 2))
 }
 
 // Horizontal keys follow Western order by default and reverse for manga reading.
@@ -117,7 +117,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(view.goToTypedPage("15"))
     Swag.drainWork()
     host.pump()
-    Swag.require(view.activePage == 14 and view.pageLabel.text() == "15 / 15")
+    Swag.require(view.activePage == 14 and view.pageLabel.text() == Viewer.pageReading(.Page, 14, 15))
 }
 
 // A colon and a page number in the lens turn to that page; a page past the last offers nothing.

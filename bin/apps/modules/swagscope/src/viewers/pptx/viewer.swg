@@ -38,6 +38,7 @@ struct Panel
     previews:         Array!{Layer}
 
     using steps: Viewer.PageSteps
+    edges:       Viewer.PageEdges
 
     late
     {
@@ -303,6 +304,9 @@ private impl Panel
         view.applyLayout()
     }
 
+    // Returns the slide as shown, in surface coordinates: the margins beside it turn the slides.
+    internal mtd pageBounds()->Math.Rectangle => .view ? .view.surfaceRect() : {}
+
     mtd handleKey(key: const *KeyEvent)->bool
     {
         if key.kind != .Pressed
@@ -354,13 +358,20 @@ private impl Panel
             .services        = host.services()
         }
 
-        let controls = host.createCommandGroup(Viewer.pageControlWidth(result.themeMetrics()))
-        result.slideLabel = result.steps.create(controls, "scope.pptx.page", .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
+        let controls = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
+        let readings = host.createInfoGroup(Viewer.PageReadoutWidth)
+        result.slideLabel = result.steps.createReading(controls, readings, "scope.pptx.page", .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
 
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
 
+        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)
         {
+            if result.edges.claim(evt)
+            {
+                return true
+            }
+
             if evt is KeyEvent as key
             {
                 return result.handleKey(key)

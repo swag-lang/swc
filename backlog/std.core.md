@@ -294,3 +294,31 @@ outcomes owned by `core` together.
 - Done when: the same operation vocabulary predicts the miss, ownership and mutation
   contract across the audited families, and a miss cannot be consumed as a valid result.
 - Related: language.design.053, language.design.055.
+
+### std.core.056 — Evolve TagBin into a portable, extensible value format
+
+- Evidence: TagBin v1 writes several framing words and eligible raw POD payloads in native
+  byte order, uses process/compiler-derived type CRCs in its shape table, and cannot skip or
+  preserve every unknown scalar because those payloads are not length-delimited. It has no
+  generic owned value representation for forwarding unknown extension types. SCC provides
+  independently addressable opaque chunks around TagBin metadata, but consumers still need a
+  portable value format inside those chunks. Relevant consumers include Swag Capture documents,
+  Swag Scope's SCC inspector, and GUI application state. The independent Python prototype and the
+  experimental Core value model/TagBin2 codec have golden vectors and focused tests for the
+  proposed little-endian envelope, stable IDs, length-delimited values, limits, and unknown-value
+  relay. The format is still a draft, not an approved standard. The repeatable benchmark has a rich
+  dynamic corpus and a TagBin v1-compatible corpus; v1 is 38% smaller and about 2x faster than
+  Swag JSON on the tested static corpus, but 35% larger than the MessagePack and CBOR Python
+  encodings. The TagBin2 prototype is 13% smaller than v1 and 2% smaller than FlatBuffers on that
+  corpus, while its generic Value codec remains about 5.5x slower to encode and 3.9x slower to
+  decode than v1. Cross-language competitor timings are not treated as format rankings.
+- Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.
+  Continue optimizing allocation-heavy paths and benchmark v2 on matching static and dynamic
+  corpora; compare native same-language codecs when their official toolchains are available. Define
+  the limits of “arbitrary” values (registered codecs for user types; no implicit pointer, resource,
+  or object-graph identity), add older/newer-schema compatibility fixtures, and keep v1 readable.
+- Done when: v1 data remains readable, independent implementations pass the same golden and
+  unknown-value round-trip corpus, malformed lengths and resource limits are covered, SCC readers
+  can inspect/preserve unfamiliar payload chunks, and repeatable benchmarks report size plus
+  encode/decode throughput for compact, nested, large-binary, and evolving-schema corpora.
+- Related: std.core.038, app.capture, app.scope.binary

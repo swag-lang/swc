@@ -1,0 +1,4 @@
+cbor2==6.3.0
+msgpack==1.2.1
+protobuf==7.36.2
+flatbuffers==25.12.19

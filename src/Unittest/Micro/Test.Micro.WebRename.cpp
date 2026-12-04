@@ -219,6 +219,41 @@ SWC_TEST_BEGIN(WebRename_PreservesInterleavedRepeatedLocations)
 }
 SWC_TEST_END()
 
+// A location whose every load feeds a commutative update with another register keeps its float
+// loads, which instruction combining reads as memory operands. One subtraction among the
+// readers still needs the loaded value in a register, so the location keeps its integer bits.
+SWC_TEST_BEGIN(WebRename_RepeatedLoadsFoldIntoCommutativeReaders)
+{
+    for (uint32_t variant = 0; variant < 2; ++variant)
+    {
+        MicroBuilder                 builder(ctx);
+        X64Encoder                   encoder(ctx);
+        const MicroReg               base  = MicroReg::virtualIntReg(1);
+        const MicroReg               other = MicroReg::virtualFloatReg(3);
+        std::array<MicroInstrRef, 2> loads;
+        builder.emitLoadRegMem(other, base, 0x10, MicroOpBits::B64);
+        for (uint32_t index = 0; index < 2; ++index)
+        {
+            const MicroReg value = MicroReg::virtualFloatReg(1 + index);
+            builder.emitLoadRegMem(value, base, 0x40, MicroOpBits::B64);
+            loads[index]     = builder.instructions().lastInstructionRef();
+            const MicroOp op = variant == 1 && index == 1 ? MicroOp::FloatSubtract : MicroOp::FloatMultiply;
+            builder.emitOpBinaryRegReg(value, other, op, MicroOpBits::B64);
+        }
+        builder.emitRet();
+
+        SWC_RESULT(renameWebs(builder, encoder));
+        for (const MicroInstrRef load : loads)
+        {
+            const auto reg = builder.instructions().ptr(load)->ops(builder.operands())[0].reg;
+            if (reg.isVirtualInt() != (variant == 1))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

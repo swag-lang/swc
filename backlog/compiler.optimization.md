@@ -896,46 +896,34 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   remaining ones are shown to cost no time, without a slowdown on the bench loops that alignment
   helps.
 
-### compiler.optimization.149 — Keep float values out of integer registers in the vec3 loop
+### compiler.optimization.149 — Keep the vec3 accumulator out of integer registers without losing time
 
-- Evidence: the bench3 `vec3` inner loop (`benchVec3`, 3 cross products, scale, add and dot on
-  `Vec3 {x, y, z: f64}`) runs 12 `vmovq` between general and vector registers per iteration in
-  about 50 instructions; gcc -O2 and clang -O2 run none (gcc keeps every value in XMM and copies
-  with `movapd`). Min of 7 runs: Swag 92 ms, gcc 86.7, clang 86.5. `--print-micro
-  "benchVec3:post-<pass>"` shows two independent sources, 6 moves each.
-- Evidence (A, web-rename): `preserveRepeatedLoads` in
-  [Pass.WebRename.cpp](../src/Backend/Micro/Passes/Pass.WebRename.cpp) renames a repeated
-  scalar double load whose floating destination is destructive (`%f70 = [%62]; %f70 *= ...`)
-  into an integer load plus a copy (`%269 = [%62]; %f70 = %269`), so value numbering shares it.
-  `pts[i].z` and `pts[i].x` are each read three times by `cross` and `dot`, so each becomes one
-  GPR load and three `vmovq gpr, xmm` (`pts[i].x` also pays `vmovsd (%r11), %xmm11;
-  vmovq %xmm11, %r11`, because one use folded the load back into XMM). The destructive form
-  it guards against disappears anyway: instcombine turns `%f = %g; %f *= %h` into the
-  three-operand `%f = %g * %h` when `%g` is a float register, as it does for the scale factor.
-  The rename was added for nbody memory-operand counts (e1f9148fe4).
-- Evidence (B, typeless struct copy then mem-to-reg): `emitMemCopyChunk` in
-  [CodeGenMemoryHelpers.cpp](../src/Compiler/CodeGen/Core/CodeGenMemoryHelpers.cpp) copies a
-  24-byte `Vec3` as one 16-byte XMM chunk and one 8-byte chunk through an integer temporary.
-  The `z` lane of `c`, of `scale(c, 0.001)` and of the `acc = add(...)` result each crosses
-  such a copy: source slot written from `%f139`, read as `%151 = [slot]`, stored to the
-  destination slot, read back as float. Mem-to-reg (the class-disagreement rule near "Determine
-  the slot's register class" in [Pass.MemToReg.cpp](../src/Backend/Micro/Passes/Pass.MemToReg.cpp))
-  promotes each slot with one cross-class move, which leaves `%274 = %f139; %f366 = %274`.
-  Copy elimination forwards only same-class copies (`isForwardableVirtualCopy` in
-  [Pass.CopyElimination.cpp](../src/Backend/Micro/Passes/Pass.CopyElimination.cpp)), so three
-  `vmovq %xmm, %rsi; vmovq %rsi, %xmm` round trips reach the binary. The `acc.z` one sits on
-  that accumulator's loop-carried chain.
-- Next: (B) in copy elimination, rewrite a 64-bit copy `%g = %i` of an integer register that is
-  itself a 64-bit copy `%i = %f` of a float register into `%g = %f`, when every reader of `%g`
-  is a scalar 64-bit float use; drop `%i` when it has no other reader. Unit-test the pair in
-  `src/Unittest/Micro`, with a negative case for a 32-bit link and for an integer reader of `%i`.
-  (A) Then have `preserveRepeatedLoads` name the shared load with a float register when the
-  function's float pressure allows it, or skip it when every destructive reader can take the
-  three-operand form, and check nbody (compiler.optimization.144) does not regress.
-- Done when: `--print-micro benchVec3` shows no integer register holding a `Vec3` lane, the
-  loop has no `vmovq` in `objdump -d`, and bench3 `vec3` with nbody, bench2 and the other
-  bench3 cases flat or better.
-- Related: compiler.optimization.107, compiler.optimization.144.
+- Evidence: the bench3 `vec3` loop (`benchVec3`) still sends the `z` lane of `c`, of
+  `scale(c, 0.001)` and of `acc` through `vmovq %xmm, %rsi; vmovq %rsi, %xmm` round trips.
+  `emitMemCopyChunk` in [CodeGenMemoryHelpers.cpp](../src/Compiler/CodeGen/Core/CodeGenMemoryHelpers.cpp)
+  copies a 24-byte `Vec3` as a 16-byte XMM chunk plus an 8-byte chunk through an integer
+  temporary, and mem-to-reg promotes each slot with one cross-class move
+  (`%274 = %f139; %f366 = %274`), which copy elimination does not forward
+  (`isForwardableVirtualCopy` in [Pass.CopyElimination.cpp](../src/Backend/Micro/Passes/Pass.CopyElimination.cpp)).
+- Evidence (failed attempt): rewriting `%g = %i` into `%g = %f` in copy elimination, when
+  `%i = %f` is a 64-bit float-to-integer copy and no reader of `%g`, followed through phis and
+  through the left operand of scalar three-operand forms, reads its upper lanes, removes all six
+  moves (the loop goes from 41 to 36 instructions on top of the web-rename fix, cachegrind 1052 M to
+  952 M instructions) but runs 90-92 ms against 84-86 on the Granite Rapids host (min of 9,
+  interleaved, `chrt -f 50`, several rounds). Patching the shipped binary shows why: replacing
+  only the `acc.z` round trip by NOPs costs the same 5%, while replacing it by two dependent
+  `vorpd xmm2, xmm2, xmm2` recovers most of it; the other two round trips are free to remove.
+  The `acc.z` recurrence is not on the `acc.x` chain that bounds the loop
+  (`vaddsd` then three FMAs through `dot`), so the effect is a scheduling one that a plain
+  latency model does not predict.
+- Next: find what makes the early `acc.z` value slow on this host (port binding of the `dot`
+  FMAs, or a bypass delay between the fast adder and the FMA units) with a standalone assembly
+  loop, then land the copy-elimination rewrite together with whatever ordering keeps the
+  `acc.x` chain at its latency; or check the rewrite on another microarchitecture before
+  deciding.
+- Done when: `--print-micro benchVec3` shows no integer register holding a `Vec3` lane and
+  bench3 `vec3` runs no slower than gcc -O2, with nbody, bench2 and the other bench3 cases flat.
+- Related: compiler.optimization.107, compiler.optimization.144, compiler.optimization.151.
 
 ### compiler.optimization.150 — Carry struct lanes of the next element in `LoopLoadForward`
 
@@ -980,8 +968,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   two-address `fmul`, so value numbering only records an alias. The minimal case
   `s += p[i].x * p[i + 1].x + p[i].x` (8-byte element) shows the same shape before
   `loop-load-forward`: `%f32 = [%17 + %13 * 0x8]; ...; %f32 *= %f33; ...;
-  %f42 = [%17 + %13 * 0x8]`. `.x` and `.z` of `benchVec3` are shared only because
-  `web-rename`'s `preserveRepeatedLoads` turned them into integer loads plus cross-class copies.
+  %f42 = [%17 + %13 * 0x8]`. `.x` and `.z` of `benchVec3` are also read three times each, as
+  memory operands: `preserveRepeatedLoads` leaves a location alone when every load of it feeds
+  a commutative update, since its integer copy would cost one `vmovq` per reader.
 - Cause: `Pass.ValueNumbering.cpp:1037` gives up on a matching candidate whose register no
   longer holds the value unless the compute is a high multiply into an integer register
   (`isPreservableCompute`); loads are never preserved. `preserveRepeatedLoads`
@@ -991,7 +980,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the `.y` reads end the window.
 - Next: in value numbering, also preserve a same-result load whose earlier register was
   overwritten: insert `kept = earlier` after the first load (the existing `preservations` path),
-  in an integer register for a scalar float load as entry 149 settles, then retire
+  in a float register for a scalar float load (an integer one costs a `vmovq` per float
+  reader), checking nbody (compiler.optimization.144) for XMM spills, then retire
   `preserveRepeatedLoads` if nothing else depends on it.
 - Done when: `benchVec3` reads `pts[i].y` once per iteration and the `s += p[i].x * p[i + 1].x +
   p[i].x` loop reads `p[i].x` once, with bench, bench2 and bench3 not slower.

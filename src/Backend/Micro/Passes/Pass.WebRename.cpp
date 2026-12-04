@@ -68,10 +68,24 @@ namespace
         }
     }
 
+    // `dst op= src` with a commutative scalar double operation and another register as `src`:
+    // instruction combining reads a load into `dst` as the memory operand of `dst = src op [m]`.
+    bool foldsLoadIntoReader(const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg loaded)
+    {
+        if (inst.op != MicroInstrOpcode::OpBinaryRegReg || ops[0].reg != loaded || ops[1].reg == loaded || !ops[1].reg.isVirtualFloat())
+            return false;
+        if (ops[2].opBits != MicroOpBits::B64)
+            return false;
+        return ops[3].microOp == MicroOp::FloatAdd || ops[3].microOp == MicroOp::FloatMultiply;
+    }
+
     // Keep repeated scalar loads out of destructive floating webs. Integer
     // registers hold the unchanged bits without extending XMM interference;
     // value numbering can then share the load before the scalar copies. Only
     // a straight line without stores or address changes supplies candidates.
+    // A location whose every load feeds a commutative update stays as it is: each
+    // load becomes a memory operand, where the integer copy would cost one
+    // general-to-vector move per reader.
     // Also tells whether the function names a virtual float register at all: the renaming that
     // follows only ever splits float webs, so a function without one is left as it is.
     bool preserveRepeatedLoads(MicroPassContext& context, bool& outHasVirtualFloat)
@@ -112,18 +126,26 @@ namespace
         struct LoadCandidate
         {
             MicroInstrRef ref;
+            size_t        firstOfLocation;
             bool          repeatedLocation;
+            bool          foldsIntoReader;
         };
 
         std::optional<FlatKeySet>                                      frameDerived;
         std::unordered_map<MemoryLocation, size_t, MemoryLocationHash> firstLoadByLocation;
         std::vector<LoadCandidate>                                     loads;
         std::vector<MicroInstrRef>                                     preserve;
-        const auto                                                     flush = [&] {
+        // Loaded registers whose first reader is still ahead, with their candidate index.
+        std::vector<std::pair<MicroReg, size_t>> pendingReaders;
+        const auto                               flush = [&] {
             for (const LoadCandidate& load : loads)
-                if (load.repeatedLocation)
+                if (!load.foldsIntoReader)
+                    loads[load.firstOfLocation].foldsIntoReader = false;
+            for (const LoadCandidate& load : loads)
+                if (load.repeatedLocation && !loads[load.firstOfLocation].foldsIntoReader)
                     preserve.push_back(load.ref);
             loads.clear();
+            pendingReaders.clear();
             firstLoadByLocation.clear();
         };
         for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
@@ -146,6 +168,21 @@ namespace
                     break;
                 }
             }
+            for (size_t pending = 0; pending < pendingReaders.size();)
+            {
+                const auto [loaded, index] = pendingReaders[pending];
+                bool touched               = false;
+                for (size_t i = 0; i < modes.size(); ++i)
+                    touched |= modes[i] != MicroInstrRegMode::None && ops[i].reg == loaded;
+                if (!touched)
+                {
+                    ++pending;
+                    continue;
+                }
+                loads[index].foldsIntoReader = foldsLoadIntoReader(*it, ops, loaded);
+                pendingReaders[pending]      = pendingReaders.back();
+                pendingReaders.pop_back();
+            }
             if (it->op == MicroInstrOpcode::LoadRegMem && ops[2].opBits == MicroOpBits::B64 &&
                 ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualInt() &&
                 destructive.contains(ops[0].reg.packed) && !excluded.contains(ops[0].reg.packed))
@@ -159,7 +196,8 @@ namespace
                     const bool repeated          = !inserted;
                     if (repeated)
                         loads[first->second].repeatedLocation = true;
-                    loads.push_back(LoadCandidate{.ref = it.current, .repeatedLocation = repeated});
+                    pendingReaders.emplace_back(ops[0].reg, loads.size());
+                    loads.push_back(LoadCandidate{.ref = it.current, .firstOfLocation = first->second, .repeatedLocation = repeated, .foldsIntoReader = false});
                 }
             }
         }

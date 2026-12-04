@@ -270,6 +270,43 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(window.recent.isEmpty() and window.recentOpened.isEmpty() and window.home.rows.isEmpty())
 }
 
+// Only a picture highlights; clicking an older file's caption still opens that file.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = homeWindow(&host, false)
+    let home   = window.home
+    let place  = home.layout()
+
+    host.moveMouse(home.localToSurface(place.heroText.center()))
+    Swag.require(home.hovered == Swag.U64.Max and not home.removeButton.isLocallyVisible())
+    host.moveMouse(home.localToSurface(home.resumeButton.position.center()))
+    Swag.require(home.hovered == Swag.U64.Max and not home.removeButton.isLocallyVisible())
+
+    const OldImage = 2_u64
+    let picture    = home.pictureRect(OldImage)
+    host.moveMouse(home.localToSurface(picture.center()))
+    Swag.require(home.hovered == OldImage and home.removeButton.isLocallyVisible())
+
+    let caption = Math.Point{picture.center().x, picture.bottom() + FileTile.captionHeight(home) * 0.5}
+    let target  = home.localToSurface(caption)
+    host.moveMouse(target)
+    Swag.require(home.hovered == Swag.U64.Max and not home.removeButton.isLocallyVisible())
+    Swag.require(home.rowRect(OldImage).contains(caption))
+    Swag.require(host.mouseTargetAt(target) == home)
+
+    var file = String.from(home.rows[OldImage].file)
+    host.click(target)
+    Swag.require(home.chosen == OldImage)
+    Swag.require(window.pendingFile == file)
+    completeViewerWindowClassification(&host, window)
+    Swag.require(not home.isLocallyVisible())
+    Path.normalize(&file)
+    Swag.require(window.currentFile == file)
+    completeQueuedViewerFile(&host, window)
+    Swag.require(window.currentView is Picture.Panel)
+}
+
 // Opening a missing home row offers to forget that exact history entry and leaves the home
 // invitation in place whether the reader keeps or removes it.
 #test

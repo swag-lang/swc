@@ -821,6 +821,16 @@ impl ViewerHome
         return Swag.U64.Max
     }
 
+    private mtd pictureAt(pos: Math.Point)->u64
+    {
+        for i in .rows.count where .pictureRect(i).contains(pos)
+        {
+            return i
+        }
+
+        return Swag.U64.Max
+    }
+
     private mtd placeAt(pos: Math.Point)->u64
     {
         for i in .places.count where .placeShown(i) and .placeRect(i).contains(pos)
@@ -1084,11 +1094,11 @@ impl IWnd for ViewerHome
         switch evt.kind
         {
         case .Enter, .Move:
-            let row   = .rowAt(pos)
+            let picture = .pictureAt(pos)
             let place = .placeAt(pos)
-            if row != .hovered or place != .hoveredPlace or not .pointerIn
+            if picture != .hovered or place != .hoveredPlace or not .pointerIn
             {
-                .hovered      = row
+                .hovered      = picture
                 .hoveredPlace = place
                 .pointerIn    = true
                 .layoutRemoveButton()
@@ -1098,10 +1108,10 @@ impl IWnd for ViewerHome
             evt.accepted = false
 
         case .Leave:
-            let row = .rowAt(pos)
-            .hovered      = row
+            let picture = .pictureAt(pos)
+            .hovered      = picture
             .hoveredPlace = .placeAt(pos)
-            .pointerIn    = row < .rows.count
+            .pointerIn    = picture < .rows.count
             .layoutRemoveButton()
             .invalidate()
 

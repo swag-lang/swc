@@ -214,7 +214,9 @@ impl TagBin2
     private mtd openRecord(typeId: Guid128, version: u32, end: u64)->TagBin2RecordFrame fail
     {
         let count = try .readBoundedVarint(end)
-        if count > Serialization.TagBin2.MaxItems or count > (end - .stream.position()) / 3
+        // A field needs at least four bytes: a one-byte ID, one-byte frame length,
+        // and a minimum two-byte encoded value (kind plus its payload length).
+        if count > Serialization.TagBin2.MaxItems or count > (end - .stream.position()) / 4
         {
             fail SerializationError{Errors.mkString(Format.toString("TagBin v2 record count/framing invalid: count [[%]], position [[%]], end [[%]]",
                                                                     count,

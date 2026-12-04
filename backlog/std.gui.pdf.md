@@ -1358,6 +1358,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   1200 by 900 BGRA surface. The Swag triangle route takes 67.37 ms, the scanline
   route 15.18 ms, and AGG 10.09 ms. The stroke workload takes 18.60 ms in Swag
   including 4.29 ms of recording, and 14.68 ms in AGG including stroke preparation.
+- PaintType 2 tiling patterns now cover bounded PaintType 1-shaped cells containing one or two
+  filled rectangles, with inherited DeviceGray or DeviceRGB `scn` colors. `pdf.tiling.swg`
+  checks the Gray tint, two separated RGB bands across two tiles, exact rendered pixels, save and
+  reopen, and rejection of cells with three rectangles. The public PDF.js
+  `tiling_patterns_variations.pdf` now decodes its two-band `P5` pattern; at 1200 px and six
+  interleaved samples, dimensions and sampled ink match PDFium. Swag takes 3.87 ms total against
+  2.58 ms for PDFium on this small page; this campaign expands format coverage, not throughput.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

@@ -497,6 +497,43 @@ impl Encoder
         return true
     }
 
+    func(Dithered: bool) writeQuantizedIndexes(output: [*] u8, image: PalettePixels, mapping: const [*] u8, hasTransparent: bool)
+    {
+        let offsets = pixelChannelOffsets(image.pixelFormat, image.bytesPerPixel)
+        let step    = image.bytesPerPixel
+        var target  = output
+        for y in image.height
+        {
+            var pix = image.firstRow - cast(u64, y) * cast(u64, image.rowStride)
+            for x in image.width
+            {
+                if hasTransparent and pix[offsets.alpha] < 128
+                {
+                    target[x] = 0
+                }
+                else
+                {
+                    var red   = pix[offsets.red]
+                    var green = pix[offsets.green]
+                    var blue  = pix[offsets.blue]
+                    #static if Dithered
+                    {
+                        let shift = Dither[((y & 3) << 2) | (x & 3)]
+                        red   = cast(u8, Math.clamp(cast(s32, red) + shift, 0, 255))
+                        green = cast(u8, Math.clamp(cast(s32, green) + shift, 0, 255))
+                        blue  = cast(u8, Math.clamp(cast(s32, blue) + shift, 0, 255))
+                    }
+
+                    target[x] = mapping[histogramIndex(red, green, blue)]
+                }
+
+                pix += step
+            }
+
+            target += image.width
+        }
+    }
+
     func(T) buildQuantizedPalette(data: *PaletteData, image: PalettePixels, hasTransparent, dither: bool)
     {
         let pixelCount = cast(u64, image.width) * cast(u64, image.height)
@@ -678,28 +715,13 @@ impl Encoder
             }
         }
 
-        var destination = 0_u64
-        for y in image.height
+        if dither
         {
-            var pix = image.firstRow - cast(u64, y) * cast(u64, image.rowStride)
-            for x in image.width
-            {
-                if hasTransparent and pix[offsets.alpha] < 128
-                {
-                    data.indexes[destination] = 0
-                }
-                else
-                {
-                    let shift = dither ? Dither[((y & 3) << 2) | (x & 3)] : 0
-                    let red   = cast(u8, Math.clamp(cast(s32, pix[offsets.red]) + shift, 0, 255))
-                    let green = cast(u8, Math.clamp(cast(s32, pix[offsets.green]) + shift, 0, 255))
-                    let blue  = cast(u8, Math.clamp(cast(s32, pix[offsets.blue]) + shift, 0, 255))
-                    data.indexes[destination] = mapping[histogramIndex(red, green, blue)]
-                }
-
-                destination += 1
-                pix         += image.bytesPerPixel
-            }
+            writeQuantizedIndexes!{true}(data.indexes.storage(), image, mapping.storage(), hasTransparent)
+        }
+        else
+        {
+            writeQuantizedIndexes!{false}(data.indexes.storage(), image, mapping.storage(), hasTransparent)
         }
 
         finishPaletteResult(data)

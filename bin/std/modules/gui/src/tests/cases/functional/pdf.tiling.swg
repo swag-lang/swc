@@ -50,13 +50,14 @@ using Core, Pixel, Pdf
         /Pattern cs /Overlap scn 0 0 100 80 re f
         /Pattern cs /Rotated scn 0 0 100 80 re f
         /Tinted cs 0.5 /Stencil scn 0 0 100 80 re f
+        /Tinted cs 0.5 /TooMany scn 0 0 100 80 re f
         /Pattern cs /Many scn 0 0 100 80 re f
         /Pattern cs /Complex scn 0 0 100 80 re f
         /Pattern cs /Empty scn 0 0 100 80 re f
         """
     const Resources = """
         /ColorSpace << /Tinted [/Pattern /DeviceGray] >>
-        /Pattern << /Overlap 5 0 R /Rotated 6 0 R /Stencil 7 0 R /Many 8 0 R /Complex 9 0 R /Empty 10 0 R >>
+        /Pattern << /Overlap 5 0 R /Rotated 6 0 R /Stencil 7 0 R /Many 8 0 R /Complex 9 0 R /Empty 10 0 R /TooMany 11 0 R >>
         """
     var extra: Array!{u8}
     addStreamObject(&extra, 5, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 10 10] /XStep 5 /YStep 5").toString(), Cell)
@@ -65,9 +66,38 @@ using Core, Pixel, Pdf
     addStreamObject(&extra, 8, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1").toString(), cast(const [..] u8, "0 g 0 0 1 1 re f"))
     addStreamObject(&extra, 9, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(), cast(const [..] u8, "0 g 0 0 10 10 re f 1 1 m 5 5 l S"))
     addStreamObject(&extra, 10, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(), cast(const [..] u8, ""))
+    addStreamObject(&extra, 11, Format.toString("% %", Base, "/PaintType 2 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(),
+                    cast(const [..] u8, "0 0 2 10 re f 4 0 2 10 re f 8 0 2 10 re f"))
     let input    = singlePagePdf(Resources, cast(const [..] u8, Content), extra.toSlice(), "[0 0 100 80]")
     let document = #move expect Document.decode(input.toSlice())
-    Swag.require(not document.pages[0].items.count)
+    Swag.require(document.pages[0].items.count == 1)
+    Swag.require(document.pages[0].items[0].fillColor.r == 128)
+}
+
+// An uncolored RGB cell inherits its tint and keeps separate bands in each tile.
+#test
+{
+    const Resources = "/ColorSpace << /Cs [/Pattern /DeviceRGB] >> /Pattern << /Bands 5 0 R >>"
+    const Content   = "/Cs cs 0.8 0.2 0.2 /Bands scn 0 0 60 30 re f"
+    var extra: Array!{u8}
+    addStreamObject(&extra, 5, "/Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 30 30] /XStep 30 /YStep 30 /Resources << >>",
+                    cast(const [..] u8, "0 0 10 30 re f 20 0 10 30 re f"))
+    let input    = singlePagePdf(Resources, cast(const [..] u8, Content), extra.toSlice(), "[0 0 60 30]")
+    let document = #move expect Document.decode(input.toSlice())
+    let page     = document.editPage(0)
+    Swag.require(page.items.count == 1)
+    let fill = page.items[0].fillColor
+    Swag.require(fill.r == 204 and fill.g == 51,
+                 Format.toString("Unexpected RGB tint %, %, %", fill.r, fill.g, fill.b).toString())
+    let image = expect page.render()
+    let red   = Color.fromRgb(204, 51, 51).argb
+    Swag.require(image.pixelColor(5, 15).argb == red and image.pixelColor(25, 15).argb == red)
+    Swag.require(image.pixelColor(15, 15).argb == Argb.White and image.pixelColor(45, 15).argb == Argb.White)
+    Swag.require(image.pixelColor(35, 15).argb == red and image.pixelColor(55, 15).argb == red)
+
+    let saved = #move expect Document.decode((expect document.encode()).toSlice())
+    let again = expect saved.editPage(0).render()
+    Swag.require(Slice.equals(image.pixels.toSlice(), again.pixels.toSlice()))
 }
 
 // Overflowing transformed steps cannot paint or consume any of the valid tiles' budget.

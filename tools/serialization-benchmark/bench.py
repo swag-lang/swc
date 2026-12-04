@@ -53,10 +53,10 @@ def make_proto_classes():
     )
     row = file.message_type.add(name="Row")
     fields = [
-        ("id", 1, 3, 1, ""),
+        ("id", 1, 18, 1, ""),
         ("name", 2, 9, 1, ""),
         ("active", 3, 8, 1, ""),
-        ("scores", 4, 5, 3, ""),
+        ("scores", 4, 17, 3, ""),
         ("payload", 6, 12, 1, ""),
         ("unknown", 7, 11, 1, ".google.protobuf.Struct"),
     ]
@@ -72,14 +72,16 @@ def make_proto_classes():
     entry.field.add(name="value", number=2, label=1, type=9)
     row.field.add(name="attrs", number=5, label=3, type=11, type_name=".swag.serialization.benchmark.Row.AttrsEntry")
     corpus = file.message_type.add(name="Corpus")
-    corpus.field.add(name="rows", number=1, label=3, type=11, type_name=".swag.serialization.benchmark.Row")
+    corpus.field.add(name="format", number=1, label=1, type=9)
+    corpus.field.add(name="version", number=2, label=1, type=4)
+    corpus.field.add(name="rows", number=3, label=3, type=11, type_name=".swag.serialization.benchmark.Row")
 
     static_row = file.message_type.add(name="StaticRow")
     for name, number, field_type, label in [
-        ("id", 1, 3, 1),
+        ("id", 1, 18, 1),
         ("name", 2, 9, 1),
         ("active", 3, 8, 1),
-        ("scores", 4, 5, 3),
+        ("scores", 4, 17, 3),
         ("payload", 5, 12, 1),
     ]:
         field = static_row.field.add(name=name, number=number, type=field_type, label=label)
@@ -101,6 +103,8 @@ def make_proto_classes():
 
 def to_proto_object(data, corpus_class):
     message = corpus_class()
+    message.format = data["format"]
+    message.version = data["version"]
     for item in data["rows"]:
         row = message.rows.add(
             id=item["id"],
@@ -126,7 +130,7 @@ def from_proto_object(message):
             "payload": bytes_to_marker(bytes(row.payload)),
             "unknown": json_format.MessageToDict(row.unknown, preserving_proto_field_name=True),
         })
-    return {"format": "swag.serialization.benchmark.corpus", "version": 1, "rows": rows}
+    return {"format": message.format, "version": message.version, "rows": rows}
 
 
 def median_ms(function, argument, iterations, rounds):

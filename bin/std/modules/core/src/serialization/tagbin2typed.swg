@@ -1,0 +1,713 @@
+#global public
+#global namespace Serialization
+#global namespace TagBin2
+
+using Swag, Core.Errors
+
+private const TagBin2TypedMaxDepth = 128_u64
+
+private func tagBin2SchemaVersion(type: const *Swag.TypeInfoStruct)->u32
+{
+    let value = Reflection.attributeValue(type, Serialization.Version, "v")
+    if value == null
+    {
+        return 0
+    }
+
+    return assume cast(u32, value)
+}
+
+private func tagBin2FieldId(field: const *Swag.TypeValue)->u32 fail
+{
+    let value = Reflection.attributeValue(field, Serialization.TagBinFieldId, "value")
+    if value == null
+    {
+        fail SerializationError{"TagBin v2 serialized field is missing Serialization.TagBinFieldId", field: field}
+    }
+
+    let id = assume cast(u32, value)
+    if not id
+    {
+        fail SerializationError{"TagBin v2 field ID cannot be zero", field: field}
+    }
+
+    return id
+}
+
+private func tagBin2UnknownFieldsField(type: const *Swag.TypeInfoStruct)->const *Swag.TypeValue?
+{
+    for field in type.fields
+    {
+        if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
+        {
+            return field
+        }
+    }
+    return null
+}
+
+private func tagBin2CheckEnum(type: typeinfo?, data: const [*] u8) fail
+{
+    if Reflection.isEnum(type) and
+       not Reflection.hasAttribute(type, Serialization.EnumFlags) and
+       not Reflection.hasAttribute(type, Serialization.Incomplete) and
+       not Reflection.hasDeclaredValue(type, data)
+    {
+        fail SerializationError{"TagBin v2 enum value is not declared by its schema"}
+    }
+}
+
+private func tagBin2IsBorrowedString(type: typeinfo?)->bool
+{
+    if not type
+    {
+        return false
+    }
+    let resolved = Reflection.resolveAliases(type)
+    return Reflection.isString(resolved) and not Reflection.isEnum(resolved)
+}
+
+// Select the direct serializer only when every nested type has the same supported
+// reflected shape. Tuples and unsupported native/interface values keep the Value path.
+private func tagBin2DirectTypedCompatible(dataType: typeinfo?, depth: u64)->bool
+{
+    if not dataType or depth > TagBin2TypedMaxDepth
+    {
+        return false
+    }
+
+    let resolved = Reflection.resolveAliases(dataType)
+    let type = Reflection.enumUnderlyingType(resolved)
+    if type.kind == .Native
+    {
+        let native = assume cast(const *Swag.TypeInfoNative, type)
+        switch native.nativeKind
+        {
+        case .Bool, .U8, .U16, .U32, .Rune, .U64,
+             .S8, .S16, .S32, .S64, .F32, .F64, .String:
+            return true
+        default:
+            return false
+        }
+    }
+
+    if Reflection.isStaticArray(type)
+    {
+        let arrayType = assume cast(const *Swag.TypeInfoArray, type)
+        return arrayType.pointedType == #typeof(u8) or
+               tagBin2DirectTypedCompatible(arrayType.pointedType, depth + 1)
+    }
+
+    if not Reflection.isStruct(type) or Reflection.isTuple(type)
+    {
+        return false
+    }
+
+    if type == Core.String
+    {
+        return true
+    }
+
+    let elementType = Reflection.dynamicArrayElementType(type)
+    if elementType
+    {
+        if elementType == #typeof(u8)
+        {
+            return true
+        }
+        if tagBin2IsBorrowedString(elementType)
+        {
+            return false
+        }
+
+        return tagBin2DirectTypedCompatible(elementType, depth + 1)
+    }
+
+    // Preserve custom serialization behavior by routing such records through the
+    // existing Value conversion path.
+    if Swag.makeInterface(null, type, Serialization.ISerialize) != null
+    {
+        return false
+    }
+
+    let structType = assume cast(const *Swag.TypeInfoStruct, type)
+    for field in structType.fields
+    {
+        if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) or
+           Reflection.hasAttribute(field, Serialization.NoSerialize) or
+           Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+        {
+            continue
+        }
+
+        if not tagBin2DirectTypedCompatible(field.pointedType, depth + 1)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+private func encodeTypedDirect(data: const *void, type: const *Swag.TypeInfoStruct)->Array!{u8} fail
+{
+    var buffer: ConcatBuffer
+    var encoder: Encoder!{Write.TagBin2}
+    try encoder.start(&buffer, cast(typeinfo, type))
+    try encoder.writeValue(cast(const [*] void, data), type)
+    try encoder.end()
+    buffer.makeLinear()
+
+    var result: Array!{u8}
+    result.add(unwrap buffer.toSlice())
+    return result
+}
+
+private func decodeTypedDirect(bytes: const [..] u8, destination: *void, type: const *Swag.TypeInfoStruct) fail
+{
+    var decoder: Decoder!{Read.TagBin2}
+    try decoder.start(bytes, cast(typeinfo, type))
+    let idecoder: IDecoder = decoder
+    try idecoder.read(cast(*void, destination), cast(typeinfo, type))
+    try decoder.end()
+}
+
+private func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u64)->Value fail
+{
+    if not dataType or depth > TagBin2TypedMaxDepth
+    {
+        fail SerializationError{"TagBin v2 typed value has an invalid type or exceeds the nesting limit"}
+    }
+
+    let resolved = Reflection.resolveAliases(dataType)
+    let type     = Reflection.enumUnderlyingType(resolved)
+    try tagBin2CheckEnum(resolved, data)
+    if type.kind == .Native
+    {
+        let native = assume cast(const *Swag.TypeInfoNative, type)
+        switch native.nativeKind
+        {
+        case .Bool: return Value.fromBool(cast(const *bool, data)[])
+        case .U8: return Value.fromU64(cast(const *u8, data)[])
+        case .U16: return Value.fromU64(cast(const *u16, data)[])
+        case .U32: return Value.fromU64(cast(const *u32, data)[])
+        case .Rune:
+            let runeValue = cast(rune, cast(const *u32, data)[])
+            if not Utf8.isValidRune(runeValue)
+            {
+                fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
+            }
+            return Value.fromU64(cast(u32, runeValue))
+        case .U64: return Value.fromU64(cast(const *u64, data)[])
+        case .S8: return Value.fromS64(cast(const *s8, data)[])
+        case .S16: return Value.fromS64(cast(const *s16, data)[])
+        case .S32: return Value.fromS64(cast(const *s32, data)[])
+        case .S64: return Value.fromS64(cast(const *s64, data)[])
+        case .F32: return Value.fromF32(cast(const *f32, data)[])
+        case .F64: return Value.fromF64(cast(const *f64, data)[])
+        case .String:
+            if Reflection.isEnum(resolved)
+            {
+                fail SerializationError{"TagBin v2 typed string enums are not supported yet"}
+            }
+            if type.flags & .Nullable
+            {
+                let text = cast(const *(string?), data)[]
+                if not text
+                {
+                    return Value.nullValue()
+                }
+                return try Value.fromText(text)
+            }
+            return try Value.fromText(cast(const *string, data)[])
+        default:
+            fail SerializationError{Errors.mkString(Format.toString("TagBin v2 does not support native type [[%]]", type.name))}
+        }
+    }
+
+    if Reflection.isStaticArray(type)
+    {
+        let arrayType = assume cast(const *Swag.TypeInfoArray, type)
+        if arrayType.pointedType == #typeof(u8)
+        {
+            return Value.fromBytes(Swag.makeSlice(data, arrayType.count))
+        }
+        if tagBin2IsBorrowedString(arrayType.pointedType)
+        {
+            fail SerializationError{"TagBin v2 borrowed string arrays are unsupported; use Array!{Core.String}"}
+        }
+        var result = Value.array()
+        var itemData = data
+        for arrayType.count
+        {
+            expect result.appendMove(try encodeTypedValue(itemData, arrayType.pointedType, depth + 1))
+            itemData += arrayType.pointedType.sizeof
+        }
+        return result
+    }
+
+    if Reflection.isStruct(type)
+    {
+        if type == Core.String
+        {
+            let text = cast(const *String, data).toString()
+            return try Value.fromText(text)
+        }
+
+        let elementType = Reflection.dynamicArrayElementType(type)
+        if elementType
+        {
+            let array = cast(const *Array!{u8}, data)
+            if elementType == #typeof(u8)
+            {
+                return Value.fromBytes(array.toSlice())
+            }
+            if tagBin2IsBorrowedString(elementType)
+            {
+                fail SerializationError{"TagBin v2 borrowed string arrays are unsupported; use Array!{Core.String}"}
+            }
+            var result = Value.array()
+            if array.count
+            {
+                var itemData = assume cast(const [*] u8, array.buffer)
+                for array.count
+                {
+                    expect result.appendMove(try encodeTypedValue(itemData, elementType, depth + 1))
+                    itemData += elementType.sizeof
+                }
+            }
+            return result
+        }
+
+        if Reflection.isTuple(type)
+        {
+            let tupleType = assume cast(const *Swag.TypeInfoStruct, type)
+            var result = Value.array()
+            for field in tupleType.fields
+            {
+                if tagBin2IsBorrowedString(field.pointedType)
+                {
+                    fail SerializationError{"TagBin v2 borrowed strings in tuples are unsupported; use Core.String"}
+                }
+                expect result.appendMove(try encodeTypedValue(data + field.offset, field.pointedType, depth + 1))
+            }
+            return result
+        }
+
+        let structType = assume cast(const *Swag.TypeInfoStruct, type)
+        let typeId = try validateTagBin2Schema(structType)
+        var result = try Value.record(typeId, tagBin2SchemaVersion(structType))
+        for field in structType.fields
+        {
+            if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
+            {
+                continue
+            }
+            if Reflection.hasAttribute(field, Serialization.NoSerialize) or
+               Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+            {
+                continue
+            }
+
+            let fieldId = try tagBin2FieldId(field)
+            let fieldData = data + field.offset
+            var fieldValue = try encodeTypedValue(fieldData, field.pointedType, depth + 1)
+            expect result.addFieldMove(fieldId, #move fieldValue)
+        }
+
+        let sidecarField = tagBin2UnknownFieldsField(structType)
+        if sidecarField
+        {
+            let sidecar = cast(const *Array!{Serialization.UnknownField}, data + sidecarField.offset)
+            for &unknown in sidecar.toSlice()
+            {
+                if unknown.ownsStringView
+                {
+                    continue
+                }
+                if result.hasField(unknown.id)
+                {
+                    fail SerializationError{"TagBin v2 unknown field ID collides with a known field"}
+                }
+                expect result.addField(unknown.id, unknown.value)
+            }
+        }
+        return result
+    }
+
+    fail SerializationError{Errors.mkString(Format.toString("TagBin v2 does not support type [[%]]", type.name))}
+}
+
+private func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: const *Value, depth: u64) fail
+{
+    if not dataType or depth > TagBin2TypedMaxDepth
+    {
+        fail SerializationError{"TagBin v2 typed value has an invalid type or exceeds the nesting limit"}
+    }
+
+    let resolved = Reflection.resolveAliases(dataType)
+    let type     = Reflection.enumUnderlyingType(resolved)
+    if type.kind == .Native
+    {
+        let native = assume cast(const *Swag.TypeInfoNative, type)
+        switch native.nativeKind
+        {
+        case .Bool: cast(*bool, destination)[] = try value.asBool()
+        case .U8:
+            let decoded = try value.asU64()
+            if decoded > Swag.U8.Max { fail SerializationError{"TagBin v2 unsigned value does not fit u8"} }
+            cast(*u8, destination)[] = cast(u8, decoded)
+        case .U16:
+            let decoded = try value.asU64()
+            if decoded > Swag.U16.Max { fail SerializationError{"TagBin v2 unsigned value does not fit u16"} }
+            cast(*u16, destination)[] = cast(u16, decoded)
+        case .U32:
+            let decoded = try value.asU64()
+            if decoded > Swag.U32.Max { fail SerializationError{"TagBin v2 unsigned value does not fit u32"} }
+            cast(*u32, destination)[] = cast(u32, decoded)
+        case .Rune:
+            let decoded = try value.asU64()
+            if decoded > Swag.U32.Max { fail SerializationError{"TagBin v2 rune value does not fit u32"} }
+            let runeValue = cast(rune, cast(u32, decoded))
+            if not Utf8.isValidRune(runeValue)
+            {
+                fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
+            }
+            cast(*rune, destination)[] = runeValue
+        case .U64: cast(*u64, destination)[] = try value.asU64()
+        case .S8:
+            let decoded = try value.asS64()
+            if decoded < Swag.S8.Min or decoded > Swag.S8.Max { fail SerializationError{"TagBin v2 signed value does not fit s8"} }
+            cast(*s8, destination)[] = cast(s8, decoded)
+        case .S16:
+            let decoded = try value.asS64()
+            if decoded < Swag.S16.Min or decoded > Swag.S16.Max { fail SerializationError{"TagBin v2 signed value does not fit s16"} }
+            cast(*s16, destination)[] = cast(s16, decoded)
+        case .S32:
+            let decoded = try value.asS64()
+            if decoded < Swag.S32.Min or decoded > Swag.S32.Max { fail SerializationError{"TagBin v2 signed value does not fit s32"} }
+            cast(*s32, destination)[] = cast(s32, decoded)
+        case .S64: cast(*s64, destination)[] = try value.asS64()
+        case .F32: cast(*f32, destination)[] = try value.asF32()
+        case .F64: cast(*f64, destination)[] = try value.asF64()
+        case .String:
+            if type.flags & .Nullable
+            {
+                if value.valueKind() == .Null
+                {
+                    cast(*(string?), destination)[] = null
+                    return
+                }
+                fail SerializationError{"TagBin v2 nullable borrowed string decode requires a TagBinUnknownFields owner sidecar"}
+            }
+            fail SerializationError{"TagBin v2 borrowed string decode requires a TagBinUnknownFields owner sidecar"}
+        default:
+            fail SerializationError{Errors.mkString(Format.toString("TagBin v2 does not support native type [[%]]", type.name))}
+        }
+        try tagBin2CheckEnum(resolved, destination)
+        return
+    }
+
+    if Reflection.isStaticArray(type)
+    {
+        let arrayType = assume cast(const *Swag.TypeInfoArray, type)
+        if arrayType.pointedType == #typeof(u8)
+        {
+            if value.valueKind() != .Bytes
+            {
+                fail SerializationError{"TagBin v2 static byte array has a non-byte-string value"}
+            }
+            let bytes = try value.asBytes()
+            if bytes.count != arrayType.count
+            {
+                fail SerializationError{"TagBin v2 static byte array length does not match its schema"}
+            }
+            if bytes.count
+            {
+                Memory.copy(destination, unwrap bytes.buffer, bytes.count)
+            }
+            return
+        }
+        if value.valueKind() != .Array
+        {
+            fail SerializationError{"TagBin v2 array field has a non-array value"}
+        }
+        if value.count() != arrayType.count
+        {
+            fail SerializationError{"TagBin v2 static array length does not match its schema"}
+        }
+        var itemData = destination
+        let items = try value.arrayItems()
+        for index in arrayType.count
+        {
+            try decodeTypedValue(itemData, arrayType.pointedType, &items[index], depth + 1)
+            itemData += arrayType.pointedType.sizeof
+        }
+        return
+    }
+
+    if Reflection.isStruct(type)
+    {
+        if type == Core.String
+        {
+            var decoded = try value.asText()
+            let text = cast(*String, destination)
+            Swag.drop(text, 1)
+            text[] = #nodrop #move decoded
+            return
+        }
+
+        let elementType = Reflection.dynamicArrayElementType(type)
+        if elementType
+        {
+            if elementType == #typeof(u8)
+            {
+                if value.valueKind() != .Bytes
+                {
+                    fail SerializationError{"TagBin v2 byte array field has a non-byte-string value"}
+                }
+                let bytes = try value.asBytes()
+                Reflection.clearDynamicArray(destination, elementType)
+                let array = cast(*Array!{u8}, destination)
+                array.add(bytes.toSlice())
+                return
+            }
+            if value.valueKind() != .Array
+            {
+                fail SerializationError{"TagBin v2 dynamic array field has a non-array value"}
+            }
+            if not Reflection.canDefaultInit(elementType)
+            {
+                fail SerializationError{"TagBin v2 dynamic array element type cannot be default-initialized"}
+            }
+            Reflection.clearDynamicArray(destination, elementType)
+            let items = try value.arrayItems()
+            for index in value.count()
+            {
+                let slot = Reflection.appendDynamicArrayElement(destination, elementType, true)
+                try decodeTypedValue(cast([*] u8, slot), elementType, &items[index], depth + 1)
+            }
+            return
+        }
+
+        if Reflection.isTuple(type)
+        {
+            if value.valueKind() != .Array
+            {
+                fail SerializationError{"TagBin v2 tuple field has a non-array value"}
+            }
+            let tupleType = assume cast(const *Swag.TypeInfoStruct, type)
+            if value.count() != tupleType.fields.count
+            {
+                fail SerializationError{"TagBin v2 tuple length does not match its schema"}
+            }
+            let items = try value.arrayItems()
+            for field, index in tupleType.fields
+            {
+                try decodeTypedValue(destination + field.offset, field.pointedType, &items[index], depth + 1)
+            }
+            return
+        }
+        if value.valueKind() != .Record
+        {
+            fail SerializationError{"TagBin v2 struct field has a non-record value"}
+        }
+
+        let structType = assume cast(const *Swag.TypeInfoStruct, type)
+        let expectedTypeId = try validateTagBin2Schema(structType)
+        if try value.getTypeId() != expectedTypeId
+        {
+            fail SerializationError{"TagBin v2 record type ID does not match the requested struct"}
+        }
+        let wireFields = try value.recordFields()
+
+        let sidecarField = tagBin2UnknownFieldsField(structType)
+        let sidecar = sidecarField ?
+            cast(*Array!{Serialization.UnknownField}, destination + sidecarField.offset) : null
+
+        // Remove prior unknown fields before replacing them with this document's unknowns.
+        // Keep string owners so any borrowed field views that are absent in this document stay valid.
+        if sidecar
+        {
+            var index = 0_u64
+            while index < sidecar.count
+            {
+                let existing = sidecar.opIndexPtr(index)
+                if not existing.ownsStringView
+                {
+                    sidecar.removeAtOrdered(index)
+                    continue
+                }
+                index += 1
+            }
+        }
+
+        // Missing fields keep caller-initialized defaults. Unknown wire fields can be retained
+        // by the optional sidecar instead of being discarded.
+        for field in structType.fields
+        {
+            if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
+            {
+                continue
+            }
+            if Reflection.hasAttribute(field, Serialization.NoSerialize) or
+               Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+            {
+                continue
+            }
+            let fieldId = try tagBin2FieldId(field)
+            var lower = 0_u64
+            var upper = wireFields.count
+            var fieldValue: const *Value?
+            while lower < upper
+            {
+                let middle = lower + (upper - lower) / 2
+                if wireFields[middle].id < fieldId
+                {
+                    lower = middle + 1
+                }
+                else
+                {
+                    upper = middle
+                }
+            }
+            if lower < wireFields.count and wireFields[lower].id == fieldId
+            {
+                fieldValue = &wireFields[lower].value
+            }
+            if not fieldValue
+            {
+                continue
+            }
+            let fieldType = Reflection.resolveAliases(unwrap field.pointedType)
+            if Reflection.isString(fieldType) and not Reflection.isEnum(fieldType)
+            {
+                if fieldType.flags & .Nullable and fieldValue.valueKind() == .Null
+                {
+                    cast(*(string?), destination + field.offset)[] = null
+                    if sidecar
+                    {
+                        var ownerIndex = 0_u64
+                        while ownerIndex < sidecar.count
+                        {
+                            let oldOwner = sidecar.opIndexPtr(ownerIndex)
+                            if oldOwner.id == fieldId and oldOwner.ownsStringView
+                            {
+                                sidecar.removeAtOrdered(ownerIndex)
+                            }
+                            else
+                            {
+                                ownerIndex += 1
+                            }
+                        }
+                    }
+                    continue
+                }
+                if not sidecar
+                {
+                    fail SerializationError{"TagBin v2 borrowed string field needs a TagBinUnknownFields sidecar"}
+                }
+                var owner = try fieldValue.asText()
+                // Force heap backing so the borrowed view stays valid if the sidecar array moves.
+                owner.reserve(Math.max(owner.count + 1, 17))
+                sidecar.add({id: fieldId, value: Value.nullValue(), ownsStringView: true, stringOwner: #move owner})
+                if fieldType.flags & .Nullable
+                {
+                    cast(*(string?), destination + field.offset)[] = sidecar.backPtr().stringOwner.toString()
+                }
+                else
+                {
+                    cast(*string, destination + field.offset)[] = sidecar.backPtr().stringOwner.toString()
+                }
+                // The new owner is last. Remove only earlier owners for this field after the
+                // destination view points at the replacement; owners for absent fields stay alive.
+                var newOwnerIndex = sidecar.count - 1
+                var ownerIndex = 0_u64
+                while ownerIndex < newOwnerIndex
+                {
+                    let oldOwner = sidecar.opIndexPtr(ownerIndex)
+                    if oldOwner.id == fieldId and oldOwner.ownsStringView
+                    {
+                        sidecar.removeAtOrdered(ownerIndex)
+                        newOwnerIndex -= 1
+                    }
+                    else
+                    {
+                        ownerIndex += 1
+                    }
+                }
+                continue
+            }
+            try decodeTypedValue(destination + field.offset, field.pointedType, fieldValue, depth + 1)
+        }
+
+        if sidecar
+        {
+            for entry in wireFields
+            {
+                var known = false
+                for field in structType.fields
+                {
+                    if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) or
+                       Reflection.hasAttribute(field, Serialization.NoSerialize) or
+                       Reflection.hasAttribute(field.pointedType, Serialization.NoSerialize)
+                    {
+                        continue
+                    }
+                    if try tagBin2FieldId(field) == entry.id
+                    {
+                        known = true
+                        break
+                    }
+                }
+                if not known
+                {
+                    sidecar.add({id: entry.id, value: entry.value})
+                }
+            }
+        }
+        return
+    }
+
+    fail SerializationError{Errors.mkString(Format.toString("TagBin v2 does not support type [[%]]", type.name))}
+}
+
+// Encodes a reflected struct using its explicit TagBin v2 type and field IDs.
+//
+// The struct must declare a nonzero [[Core.Serialization.TagBinTypeId]] and each serialized
+// field must declare a unique nonzero [[Core.Serialization.TagBinFieldId]]. Borrowed strings,
+// including nullable `string?`, are copied into the encoded value. Unsupported field types,
+// invalid schemas, and values beyond TagBin v2 limits fail with
+// [[Core.Errors.SerializationError]].
+public func encodeTyped(data: const *void, type: const *Swag.TypeInfoStruct)->Array!{u8} fail
+{
+    discard try validateTagBin2Schema(type)
+    if tagBin2DirectTypedCompatible(type, 0)
+    {
+        return try encodeTypedDirect(data, type)
+    }
+
+    let root = try encodeTypedValue(cast(const [*] u8, data), type, 0)
+    return try TagBin2.encode(&root)
+}
+
+// Decodes known fields into a caller-initialized reflected struct.
+//
+// Missing fields retain their current values. Unknown fields are retained in a field marked
+// [[Core.Serialization.TagBinUnknownFields]] when present. `String` fields own their decoded
+// text; borrowed `string` and nullable `string?` fields require that sidecar to keep their text
+// storage alive. A nullable field can decode `null` without an owner. The input slice is borrowed
+// only for the call. Malformed documents, schema mismatches, and unsupported values fail with
+// [[Core.Errors.SerializationError]].
+public func decodeTyped(bytes: const [..] u8, destination: *void, type: const *Swag.TypeInfoStruct) fail
+{
+    discard try validateTagBin2Schema(type)
+    if tagBin2DirectTypedCompatible(type, 0)
+    {
+        try decodeTypedDirect(bytes, destination, type)
+        return
+    }
+
+    let root = try TagBin2.decode(bytes)
+    try decodeTypedValue(cast([*] u8, destination), type, &root, 0)
+}

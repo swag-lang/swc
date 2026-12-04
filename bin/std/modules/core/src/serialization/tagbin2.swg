@@ -3,27 +3,99 @@
 
 using Core.Errors
 
-// Encodes and decodes the experimental TagBin v2 generic value envelope.
-// The v2 wire format is a draft and is independent of the existing v1 format. All-zero type IDs are reserved.
+// Encodes and decodes TagBin v2 documents and their generic values.
+//
+// TagBin v2 uses stable nonzero UUID type IDs, stable field IDs, length-delimited values,
+// canonical varints, UTF-8 text, and CRC-32C document checksums. The memory API validates
+// complete documents and preserves untouched value wire bytes when they are relayed. TagBin v1
+// remains available unchanged for existing documents.
 namespace TagBin2
 {
-    const HeaderSize           = 48_u64
-    const MaxDocumentBytes     = 256_u64 * 1024 * 1024
-    const MaxValueBytes        = 64_u64 * 1024 * 1024
-    const MaxStringBytes       = 16_u64 * 1024 * 1024
-    const MaxItems             = 1_000_000_u64
-    const MaxNodes             = 4_000_000_u64
-    const MaxDepth             = 128_u64
-    const TemporaryPrefixBytes = (MaxDepth * 2 + 1) * 10
+    #[Swag.NoDoc]
+    public const HeaderSize = 48_u64
+    #[Swag.NoDoc]
+    public const MaxDocumentBytes = 256_u64 * 1024 * 1024
+    #[Swag.NoDoc]
+    public const MaxValueBytes = 64_u64 * 1024 * 1024
+    #[Swag.NoDoc]
+    public const MaxStringBytes = 16_u64 * 1024 * 1024
+    #[Swag.NoDoc]
+    public const MaxItems = 1_000_000_u64
+    #[Swag.NoDoc]
+    public const MaxNodes = 4_000_000_u64
+    #[Swag.NoDoc]
+    public const MaxDecodedAllocationBytes = 512_u64 * 1024 * 1024
+    #[Swag.NoDoc]
+    public const MaxDepth = 128_u64
+    #[Swag.NoDoc]
+    public const TemporaryPrefixBytes = (MaxDepth * 2 + 1) * 10
+    #[Swag.NoDoc]
+    public const PackedArrayKind = 14_u8
+    #[Swag.NoDoc]
+    public const PackedBool = 0_u8
+    #[Swag.NoDoc]
+    public const PackedSigned = 1_u8
+    #[Swag.NoDoc]
+    public const PackedUnsigned = 2_u8
+    #[Swag.NoDoc]
+    public const PackedFloat32 = 3_u8
+    #[Swag.NoDoc]
+    public const PackedFloat64 = 4_u8
+    #[Swag.NoDoc]
+    public const PackedText = 5_u8
+    #[Swag.NoDoc]
+    public const PackedUnsupported = 0xFF_u8
 
     private struct DecodeState
     {
-        nodes: u64
+        nodes:               u64
+        maxNodes:            u64
+        allocationBytes:     u64
+        maxAllocationBytes:  u64
     }
 
     private struct EncodeState
     {
-        nodes: u64
+        nodes:    u64
+        maxNodes: u64
+    }
+
+    // Charge twice the requested bytes plus a fixed per-allocation allowance. This
+    // intentionally overcounts payload/capacity requests to cover allocator metadata
+    // and modest capacity rounding without pretending to know runtime heap overhead.
+    private func chargeDecodedAllocation(state: *DecodeState, requestedBytes: u64) fail
+    {
+        try chargeDecodedAllocationBudget(&state.allocationBytes, requestedBytes, state.maxAllocationBytes)
+    }
+
+    // Shared by the direct reflected reader and unknown-value validator so every
+    // allocation in a document consumes the same conservative budget.
+    internal func chargeDecodedAllocationBudget(allocationBytes: *u64, requestedBytes: u64, maxAllocationBytes: u64 = MaxDecodedAllocationBytes) fail
+    {
+        const AllocationOverheadBytes = 64_u64
+        if requestedBytes > (Swag.U64.Max - AllocationOverheadBytes) / 2
+        {
+            fail SerializationError{"TagBin v2 decoded allocation budget exceeded"}
+        }
+
+        let charge = requestedBytes * 2 + AllocationOverheadBytes
+        if allocationBytes[] > maxAllocationBytes or
+           charge > maxAllocationBytes - allocationBytes[]
+        {
+            fail SerializationError{"TagBin v2 decoded allocation budget exceeded"}
+        }
+
+        allocationBytes[] += charge
+    }
+
+    private func chargeDecodedElements(state: *DecodeState, count, elementSize: u64) fail
+    {
+        if elementSize and count > Swag.U64.Max / elementSize
+        {
+            fail SerializationError{"TagBin v2 decoded allocation budget exceeded"}
+        }
+
+        try chargeDecodedAllocation(state, count * elementSize)
     }
 
     private struct EncodedEntry
@@ -35,6 +107,12 @@ namespace TagBin2
     private struct EncodedMapEntry
     {
         key:   Array!{u8}
+        index: u64
+    }
+
+    private struct TextKeyRef
+    {
+        bytes: const [..] u8
         index: u64
     }
 
@@ -67,12 +145,52 @@ namespace TagBin2
         return 0
     }
 
+    // Compares the canonical wire bytes of two varints without materializing them.
+    private func compareEncodedVarints(left, right: u64)->s32
+    {
+        var leftValue  = left
+        var rightValue = right
+        while true
+        {
+            let leftMore  = leftValue >= 0x80
+            let rightMore = rightValue >= 0x80
+            let leftByte  = cast(u8, (leftValue & 0x7F) | (leftMore ? 0x80 : 0))
+            let rightByte = cast(u8, (rightValue & 0x7F) | (rightMore ? 0x80 : 0))
+            if leftByte < rightByte
+            {
+                return -1
+            }
+            if leftByte > rightByte
+            {
+                return 1
+            }
+            if not leftMore and not rightMore
+            {
+                return 0
+            }
+            leftValue >>= 7
+            rightValue >>= 7
+        }
+    }
+
+    // Text key wire nodes all start with kind 7; compare their encoded length varint
+    // and UTF-8 bytes directly, matching compareBytes over the complete node.
+    private func compareTextKeyRefs(left, right: TextKeyRef)->s32
+    {
+        let lengthOrder = compareEncodedVarints(left.bytes.count, right.bytes.count)
+        if lengthOrder != 0
+        {
+            return lengthOrder
+        }
+        return compareBytes(left.bytes, right.bytes)
+    }
+
     private func appendVarint(destination: *Array!{u8}, value: u64)
     {
         var current = value
         while current >= 0x80
         {
-            destination.add(cast(u8, current | 0x80))
+            destination.add(cast(u8, (current & 0x7F) | 0x80))
             current >>= 7
         }
 
@@ -123,40 +241,184 @@ namespace TagBin2
         output.add(bytes)
     }
 
-    private func readVarint(source: *ByteStream)->u64 fail
+    private func appendPayloadVarint(output: *Array!{u8}, payloadStart, value: u64) fail
     {
-        let start     = source.position()
-        let value     = try source.readVarint()
-        let width     = source.position() - start
-        var expected  = 1_u64
-        var remaining = value
-        while remaining >= 0x80
-        {
-            expected  += 1
-            remaining >>= 7
-        }
-
-        if width != expected
-        {
-            fail SerializationError{"TagBin v2 contains a noncanonical varint"}
-        }
-
-        return value
+        let width = varintWidth(value)
+        try ensureOutputCapacity(output, width)
+        try ensurePayloadCapacity(output, payloadStart, width)
+        appendVarint(output, value)
     }
 
-    private func preserveNode(value: Value, kind: u8, payload: const [..] u8)->Value
+    private func packedArraySubtype(value: const *Value)->u8 fail
     {
-        var result = #move value
-        if kind == 5 or kind == 6
+        if not value.count()
         {
-            var wire: Array!{u8}
-            wire.add(kind)
-            appendVarint(&wire, payload.count)
-            wire.add(payload)
-            result.setPreservedWire(wire.toSlice())
+            return PackedUnsupported
         }
 
-        return #move result
+        let items = try value.arrayItems()
+        let first = items[0].valueKind()
+        var subtype: u8
+        switch first
+        {
+        case .Boolean:  subtype = PackedBool
+        case .Signed:   subtype = PackedSigned
+        case .Unsigned: subtype = PackedUnsigned
+        case .Float32:  subtype = PackedFloat32
+        case .Float64:  subtype = PackedFloat64
+        case .Text:     subtype = PackedText
+        default:        return PackedUnsupported
+        }
+
+        for index in items.count
+        {
+            if items[index].valueKind() != first
+            {
+                return PackedUnsupported
+            }
+        }
+
+        return subtype
+    }
+
+    private func writePackedArrayPayload(output: *Array!{u8}, value: const *Value, state: *EncodeState, depth, payloadStart: u64, subtype: u8) fail
+    {
+        let count = value.count()
+        if not count or count > MaxItems
+        {
+            fail SerializationError{"TagBin v2 packed array count is invalid"}
+        }
+
+        if depth + 1 > MaxDepth
+        {
+            fail SerializationError{"TagBin v2 nesting depth exceeds the limit"}
+        }
+
+        let nodeLimit = state.maxNodes ? state.maxNodes : MaxNodes
+        if state.nodes > nodeLimit or count > nodeLimit - state.nodes
+        {
+            fail SerializationError{"TagBin v2 node count exceeds the limit"}
+        }
+
+        state.nodes += count
+
+        try appendValueBytes(output, payloadStart, [subtype])
+        try appendPayloadVarint(output, payloadStart, count)
+        let items = try value.arrayItems()
+        switch subtype
+        {
+        case PackedBool:
+            var packed = 0_u8
+            var index  = 0_u64
+            while index < count
+            {
+                if expect items[index].asBool()
+                {
+                    packed |= cast(u8, 1_u32 << cast(u32, index % 8))
+                }
+
+                if index % 8 == 7 or index + 1 == count
+                {
+                    try ensureOutputCapacity(output, 1)
+                    try ensurePayloadCapacity(output, payloadStart, 1)
+                    output.add(packed)
+                    packed = 0
+                }
+
+                index += 1
+            }
+
+        case PackedSigned:
+            for index in items.count
+            {
+                let signed = expect items[index].asS64()
+                var zigzag: u64
+                if signed >= 0
+                {
+                    zigzag = cast(u64, signed) * 2
+                }
+                else
+                {
+                    zigzag = cast(u64, -(signed + 1)) * 2 + 1
+                }
+
+                try appendPayloadVarint(output, payloadStart, zigzag)
+            }
+
+        case PackedUnsigned:
+            for index in items.count
+            {
+                try appendPayloadVarint(output, payloadStart, expect items[index].asU64())
+            }
+
+        case PackedFloat32:
+            for index in items.count
+            {
+                let item = &items[index]
+                if item.hasPreservedWire()
+                {
+                    let wire = item.preservedWireBytes()
+                    if wire.count != 6 or wire[0] != 5 or wire[1] != 4
+                    {
+                        fail SerializationError{"TagBin v2 preserved binary32 wire is invalid"}
+                    }
+
+                    try appendValueBytes(output, payloadStart, wire[2 to])
+                }
+                else
+                {
+                    let bits = cast #bit (u32, expect item.asF32())
+                    try ensureOutputCapacity(output, 4)
+                    try ensurePayloadCapacity(output, payloadStart, 4)
+                    var stream = ByteStream.openWrite(output)
+                    stream.setPosition(output.count)
+                    stream.writeLittleEndian(bits)
+                }
+            }
+
+        case PackedFloat64:
+            for index in items.count
+            {
+                let item = &items[index]
+                if item.hasPreservedWire()
+                {
+                    let wire = item.preservedWireBytes()
+                    if wire.count != 10 or wire[0] != 6 or wire[1] != 8
+                    {
+                        fail SerializationError{"TagBin v2 preserved binary64 wire is invalid"}
+                    }
+
+                    try appendValueBytes(output, payloadStart, wire[2 to])
+                }
+                else
+                {
+                    let bits = cast #bit (u64, expect item.asF64())
+                    try ensureOutputCapacity(output, 8)
+                    try ensurePayloadCapacity(output, payloadStart, 8)
+                    var stream = ByteStream.openWrite(output)
+                    stream.setPosition(output.count)
+                    stream.writeLittleEndian(bits)
+                }
+            }
+
+        case PackedText:
+            for index in items.count
+            {
+                let bytes = try items[index].textBytes()
+                if bytes.count > MaxStringBytes or not Utf8.isValid(bytes)
+                {
+                    fail SerializationError{"TagBin v2 packed text is invalid or exceeds the string limit"}
+                }
+
+                try appendPayloadVarint(output, payloadStart, bytes.count)
+                try appendValueBytes(output, payloadStart, bytes)
+            }
+
+        default:
+            fail SerializationError{"TagBin v2 packed array subtype is unsupported"}
+        }
+
+        try ensurePayloadCapacity(output, payloadStart, 0)
     }
 
     private func reserveVarint(output: *Array!{u8}) fail
@@ -182,7 +444,7 @@ namespace TagBin2
         var remaining = value
         while remaining >= 0x80
         {
-            prefix[width] = cast(u8, remaining | 0x80)
+            prefix[width] = cast(u8, (remaining & 0x7F) | 0x80)
             width         += 1
             remaining     >>= 7
         }
@@ -201,6 +463,65 @@ namespace TagBin2
         Memory.copy(output.storage() + offset, &prefix, width)
     }
 
+    private func readVarint(source: *ByteStream)->u64 fail
+    {
+        var value = 0_u64
+        var index = 0_u32
+        while index < 10
+        {
+            if source.position() >= source.length()
+            {
+                fail SerializationError{"TagBin v2 varint is truncated"}
+            }
+
+            let byte = source.readU8()
+            if index == 9 and byte > 1
+            {
+                fail SerializationError{"TagBin v2 varint exceeds u64"}
+            }
+
+            value |= cast(u64, byte & 0x7F) << (index * 7)
+            if byte < 0x80
+            {
+                if index > 0 and byte == 0
+                {
+                    fail SerializationError{"TagBin v2 contains a noncanonical varint"}
+                }
+
+                return value
+            }
+
+            index += 1
+        }
+
+        fail SerializationError{"TagBin v2 varint is too long"}
+    }
+
+    private func preserveNode(value: Value, kind: u8, payload: const [..] u8, state: *DecodeState)->Value fail
+    {
+        var shouldPreserve = kind == 5 or kind == 6
+        if kind == 9 and try packedArraySubtype(&value) != PackedUnsupported
+        {
+            shouldPreserve = true
+        }
+
+        if not shouldPreserve
+        {
+            return #move value
+        }
+
+        // The retained wire node duplicates the input slice into owned storage.
+        try chargeDecodedAllocation(state, 1 + varintWidth(payload.count) + payload.count)
+        var result = value
+        var wire: Array!{u8}
+        wire.add(kind)
+        appendVarint(&wire, payload.count)
+        wire.add(payload)
+        result.setPreservedWire(wire.toSlice())
+
+        return #move result
+    }
+
     private func writeRecordBody(output: *Array!{u8}, value: const *Value, state: *EncodeState, depth: u64, enclosingPayloadStart: u64 = Swag.U64.Max) fail
     {
         if value.count() > MaxItems
@@ -209,7 +530,8 @@ namespace TagBin2
         }
 
         let fields = try value.recordFields()
-        var order: Array!{EncodedEntry}
+        var isSorted = true
+        var previousId = 0_u32
         for index in fields.count
         {
             if not fields[index].id
@@ -217,16 +539,29 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 record field ID cannot be zero"}
             }
 
-            order.add({id: fields[index].id, index: index})
+            if index and fields[index].id <= previousId
+            {
+                isSorted = false
+            }
+            previousId = fields[index].id
         }
 
-        order.sort(func(left, right: EncodedEntry)->s32 => left.id <=> right.id)
-
-        try appendBoundedVarint(output, order.count)
-        var previous = 0_u32
-        for index in order.count
+        var order: Array!{EncodedEntry}
+        if not isSorted
         {
-            let field = &fields[order[index].index]
+            for index in fields.count
+            {
+                order.add({id: fields[index].id, index: index})
+            }
+            order.sort(func(left, right: EncodedEntry)->s32 => left.id <=> right.id)
+        }
+
+        try appendBoundedVarint(output, fields.count)
+        var previous = 0_u32
+        for index in fields.count
+        {
+            let fieldIndex = isSorted ? index : order[index].index
+            let field = &fields[fieldIndex]
             if field.id == previous
             {
                 fail SerializationError{"TagBin v2 record field IDs must be unique"}
@@ -266,13 +601,31 @@ namespace TagBin2
         }
 
         state.nodes += 1
-        if state.nodes > MaxNodes
+        let nodeLimit = state.maxNodes ? state.maxNodes : MaxNodes
+        if state.nodes > nodeLimit
         {
             fail SerializationError{"TagBin v2 node count exceeds the limit"}
         }
 
         if value.hasPreservedWire()
         {
+            if value.valueKind() == .Array
+            {
+                let count = value.count()
+                if count > MaxItems or depth + 1 > MaxDepth
+                {
+                    fail SerializationError{"TagBin v2 preserved array exceeds item or depth limits"}
+                }
+
+                let preservedNodeLimit = state.maxNodes ? state.maxNodes : MaxNodes
+                if state.nodes > preservedNodeLimit or count > preservedNodeLimit - state.nodes
+                {
+                    fail SerializationError{"TagBin v2 node count exceeds the limit"}
+                }
+
+                state.nodes += count
+            }
+
             let preserved = value.preservedWireBytes()
             try ensureOutputCapacity(output, preserved.count)
             output.add(preserved)
@@ -307,7 +660,7 @@ namespace TagBin2
             kind = 8
 
         case .Array:
-            kind = 9
+            kind = try packedArraySubtype(value) != PackedUnsupported ? PackedArrayKind : 9
 
         case .Map:
             kind = 10
@@ -338,7 +691,17 @@ namespace TagBin2
 
         case .Signed:
             let signed = expect value.asS64()
-            try appendBoundedVarint(output, (cast(u64, signed) << 1) ^ cast(u64, signed >> 63))
+            var zigzag: u64
+            if signed >= 0
+            {
+                zigzag = cast(u64, signed) * 2
+            }
+            else
+            {
+                zigzag = cast(u64, -(signed + 1)) * 2 + 1
+            }
+
+            try appendBoundedVarint(output, zigzag)
 
         case .Unsigned:
             try appendBoundedVarint(output, expect value.asU64())
@@ -377,13 +740,20 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 array exceeds the item limit"}
             }
 
-            try appendBoundedVarint(output, value.count())
-            try ensurePayloadCapacity(output, payloadStart, 0)
-            let items = try value.arrayItems()
-            for index in items.count
+            if kind == PackedArrayKind
             {
-                try writeValue(output, &items[index], state, depth + 1)
+                try writePackedArrayPayload(output, value, state, depth, payloadStart, try packedArraySubtype(value))
+            }
+            else
+            {
+                try appendBoundedVarint(output, value.count())
                 try ensurePayloadCapacity(output, payloadStart, 0)
+                let items = try value.arrayItems()
+                for index in items.count
+                {
+                    try writeValue(output, &items[index], state, depth + 1)
+                    try ensurePayloadCapacity(output, payloadStart, 0)
+                }
             }
 
         case .Map:
@@ -393,6 +763,45 @@ namespace TagBin2
             }
 
             let mapEntries      = try value.mapEntries()
+            var textOnly = true
+            for index in mapEntries.count
+            {
+                if mapEntries[index].key.valueKind() != .Text
+                {
+                    textOnly = false
+                    break
+                }
+            }
+
+            if textOnly
+            {
+                var order: Array!{TextKeyRef}
+                for index in mapEntries.count
+                {
+                    order.add({bytes: expect mapEntries[index].key.textBytes(), index: index})
+                }
+                order.sort(func||(left, right: TextKeyRef)->s32 => compareTextKeyRefs(left, right))
+                try appendBoundedVarint(output, mapEntries.count)
+                var hasPrevious   = false
+                var previousKey: TextKeyRef = {bytes: cast(const [..] u8, ""), index: 0_u64}
+                for index in order.count
+                {
+                    let keyRef = order[index]
+                    if hasPrevious and compareTextKeyRefs(previousKey, keyRef) == 0
+                    {
+                        fail SerializationError{"TagBin v2 map contains duplicate encoded keys"}
+                    }
+
+                    try writeValue(output, &mapEntries[keyRef.index].key, state, depth + 1)
+                    try ensurePayloadCapacity(output, payloadStart, 0)
+                    try writeValue(output, &mapEntries[keyRef.index].value, state, depth + 1)
+                    try ensurePayloadCapacity(output, payloadStart, 0)
+                    previousKey = keyRef
+                    hasPrevious   = true
+                }
+            }
+            else
+            {
             var entries: Array!{EncodedMapEntry}
             var order:   Array!{u64}
             var encodedKeyBytes = 0_u64
@@ -430,6 +839,7 @@ namespace TagBin2
                 try writeValue(output, &mapEntry.value, state, depth + 1)
                 try ensurePayloadCapacity(output, payloadStart, 0)
             }
+            }
 
         case .Record:
             let typeId = try value.getTypeId()
@@ -446,7 +856,41 @@ namespace TagBin2
             try appendValueBytes(output, payloadStart, try value.extensionPayload().toSlice())
 
         case .Opaque:
-            try appendValueBytes(output, payloadStart, try value.opaquePayload().toSlice())
+            let payload = try value.opaquePayload().toSlice()
+            if kind == PackedArrayKind
+            {
+                var packedInput = ByteStream.openRead(payload)
+                if packedInput.length() < 2
+                {
+                    fail SerializationError{"TagBin v2 opaque packed array header is truncated"}
+                }
+
+                let subtype = packedInput.readU8()
+                if subtype <= PackedText
+                {
+                    fail SerializationError{"TagBin v2 opaque packed subtype is assigned"}
+                }
+
+                let count = try readVarint(&packedInput)
+                if not count or count > MaxItems
+                {
+                    fail SerializationError{"TagBin v2 opaque packed array count is invalid"}
+                }
+
+                if depth + 1 > MaxDepth
+                {
+                    fail SerializationError{"TagBin v2 nesting depth exceeds the limit"}
+                }
+
+                if state.nodes > nodeLimit or count > nodeLimit - state.nodes
+                {
+                    fail SerializationError{"TagBin v2 node count exceeds the limit"}
+                }
+
+                state.nodes += count
+            }
+
+            try appendValueBytes(output, payloadStart, payload)
         }
 
         let payloadLength = output.count - payloadStart
@@ -466,6 +910,7 @@ namespace TagBin2
             fail SerializationError{"TagBin v2 record count or framing is invalid"}
         }
 
+        try chargeDecodedElements(state, count, #sizeof(ValueField))
         var result = try Value.record(typeId, schemaVersion)
         try result.reserveRecordFields(count)
         var previous = 0_u64
@@ -500,6 +945,160 @@ namespace TagBin2
         return result
     }
 
+    private func decodePackedArray(input: *ByteStream, state: *DecodeState, depth: u64, payload: const [..] u8)->Value fail
+    {
+        if not input.length()
+        {
+            fail SerializationError{"TagBin v2 packed array header is truncated"}
+        }
+
+        let subtype = input.readU8()
+        let count = try readVarint(input)
+        if not count or count > MaxItems
+        {
+            fail SerializationError{"TagBin v2 packed array count is invalid"}
+        }
+
+        if depth + 1 > MaxDepth
+        {
+            fail SerializationError{"TagBin v2 nesting depth exceeds the limit"}
+        }
+
+        let nodeLimit = state.maxNodes ? state.maxNodes : MaxNodes
+        if state.nodes > nodeLimit or count > nodeLimit - state.nodes
+        {
+            fail SerializationError{"TagBin v2 node count exceeds the limit"}
+        }
+
+        state.nodes += count
+
+        if subtype > PackedText
+        {
+            // Validate the shared header and budgets, then retain future item payloads opaquely.
+            try chargeDecodedAllocation(state, payload.count)
+            return try Value.opaque(PackedArrayKind, payload)
+        }
+
+        try chargeDecodedElements(state, count, #sizeof(Value))
+        var result = Value.array()
+        try result.reserveArrayItems(count)
+        switch subtype
+        {
+        case PackedBool:
+            let byteCount = count / 8 + (count % 8 ? 1 : 0)
+            if byteCount != input.length() - input.position()
+            {
+                fail SerializationError{"TagBin v2 packed boolean array length is invalid"}
+            }
+
+            let dataStart = input.position()
+            if count % 8
+            {
+                let lastByte  = payload[dataStart + byteCount - 1]
+                let validBits = cast(u8, (1_u32 << cast(u32, count % 8)) - 1)
+                if lastByte & (0xFF_u8 ^ validBits)
+                {
+                    fail SerializationError{"TagBin v2 packed boolean array has nonzero padding bits"}
+                }
+            }
+
+            var index = 0_u64
+            while index < count
+            {
+                let byte = payload[dataStart + index / 8]
+                let mask = cast(u8, 1_u32 << cast(u32, index % 8))
+                try result.appendMove(Value.fromBool((byte & mask) != 0))
+                index += 1
+            }
+
+            input.advance(byteCount)
+
+        case PackedSigned:
+            var index = 0_u64
+            while index < count
+            {
+                let encoded = try readVarint(input)
+                let decoded = cast(s64, encoded >> 1) ^ -cast(s64, encoded & 1)
+                try result.appendMove(Value.fromS64(decoded))
+                index += 1
+            }
+
+        case PackedUnsigned:
+            var index = 0_u64
+            while index < count
+            {
+                try result.appendMove(Value.fromU64(try readVarint(input)))
+                index += 1
+            }
+
+        case PackedFloat32:
+            if count > (input.length() - input.position()) / 4 or
+               count * 4 != input.length() - input.position()
+            {
+                fail SerializationError{"TagBin v2 packed binary32 array length is invalid"}
+            }
+
+            var index = 0_u64
+            while index < count
+            {
+                let start = input.position()
+                let bits  = try input.readLittleEndian!{u32}()
+                var item  = try preserveNode(Value.fromF32(cast #bit (f32, bits)), 5, payload[start until start + 4], state)
+                try result.appendMove(#move item)
+                index += 1
+            }
+
+        case PackedFloat64:
+            if count > (input.length() - input.position()) / 8 or
+               count * 8 != input.length() - input.position()
+            {
+                fail SerializationError{"TagBin v2 packed binary64 array length is invalid"}
+            }
+
+            var index = 0_u64
+            while index < count
+            {
+                let start = input.position()
+                let bits  = try input.readLittleEndian!{u64}()
+                var item  = try preserveNode(Value.fromF64(cast #bit (f64, bits)), 6, payload[start until start + 8], state)
+                try result.appendMove(#move item)
+                index += 1
+            }
+
+        case PackedText:
+            var index = 0_u64
+            while index < count
+            {
+                let stringLength = try readVarint(input)
+                if stringLength > MaxStringBytes or stringLength > input.length() - input.position()
+                {
+                    fail SerializationError{"TagBin v2 packed text length is invalid"}
+                }
+
+                let bytes = input.remainingBytes()[until stringLength]
+                if not Utf8.isValid(bytes)
+                {
+                    fail SerializationError{"TagBin v2 packed text is invalid UTF-8"}
+                }
+
+                try chargeDecodedAllocation(state, stringLength)
+                try result.appendMove(try Value.fromText(cast(string, bytes)))
+                input.advance(stringLength)
+                index += 1
+            }
+
+        default:
+            fail SerializationError{"TagBin v2 packed array subtype is unsupported"}
+        }
+
+        if input.position() != input.length()
+        {
+            fail SerializationError{"TagBin v2 packed array payload contains trailing bytes"}
+        }
+
+        return result
+    }
+
     private func decodeValue(stream: *ByteStream, state: *DecodeState, depth: u64)->Value fail
     {
         if depth > MaxDepth
@@ -508,7 +1107,8 @@ namespace TagBin2
         }
 
         state.nodes += 1
-        if state.nodes > MaxNodes
+        let nodeLimit = state.maxNodes ? state.maxNodes : MaxNodes
+        if state.nodes > nodeLimit
         {
             fail SerializationError{"TagBin v2 node count exceeds the limit"}
         }
@@ -531,7 +1131,7 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 null payload must be empty"}
             }
 
-            return preserveNode(Value.nullValue(), kind, payload)
+            return try preserveNode(Value.nullValue(), kind, payload, state)
 
         case 1, 2:
             if length
@@ -539,7 +1139,7 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 boolean payload must be empty"}
             }
 
-            return preserveNode(Value.fromBool(kind == 2), kind, payload)
+            return try preserveNode(Value.fromBool(kind == 2), kind, payload, state)
 
         case 3:
             let encoded = try readVarint(&input)
@@ -549,7 +1149,7 @@ namespace TagBin2
             }
 
             let decoded = cast(s64, encoded >> 1) ^ -cast(s64, encoded & 1)
-            return preserveNode(Value.fromS64(decoded), kind, payload)
+            return try preserveNode(Value.fromS64(decoded), kind, payload, state)
 
         case 4:
             let decoded = try readVarint(&input)
@@ -558,7 +1158,7 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 integer payload has trailing bytes"}
             }
 
-            return preserveNode(Value.fromU64(decoded), kind, payload)
+            return try preserveNode(Value.fromU64(decoded), kind, payload, state)
 
         case 5:
             if length != 4
@@ -567,7 +1167,7 @@ namespace TagBin2
             }
 
             let bits = try input.readLittleEndian!{u32}()
-            return preserveNode(Value.fromF32(cast #bit (f32, bits)), kind, payload)
+            return try preserveNode(Value.fromF32(cast #bit (f32, bits)), kind, payload, state)
 
         case 6:
             if length != 8
@@ -576,7 +1176,7 @@ namespace TagBin2
             }
 
             let bits = try input.readLittleEndian!{u64}()
-            return preserveNode(Value.fromF64(cast #bit (f64, bits)), kind, payload)
+            return try preserveNode(Value.fromF64(cast #bit (f64, bits)), kind, payload, state)
 
         case 7:
             if length > MaxStringBytes or not Utf8.isValid(payload)
@@ -584,10 +1184,12 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 text is invalid or exceeds the string limit"}
             }
 
-            return preserveNode(try Value.fromText(cast(string, payload)), kind, payload)
+            try chargeDecodedAllocation(state, length)
+            return try preserveNode(try Value.fromText(cast(string, payload)), kind, payload, state)
 
         case 8:
-            return preserveNode(Value.fromBytes(payload), kind, payload)
+            try chargeDecodedAllocation(state, length)
+            return try preserveNode(Value.fromBytes(payload), kind, payload, state)
 
         case 9:
             let count = try readVarint(&input)
@@ -597,6 +1199,7 @@ namespace TagBin2
             }
 
             var result = Value.array()
+            try chargeDecodedElements(state, count, #sizeof(Value))
             try result.reserveArrayItems(count)
             var index = 0_u64
             while index < count
@@ -611,7 +1214,7 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 array payload has trailing bytes"}
             }
 
-            return preserveNode(result, kind, payload)
+            return try preserveNode(result, kind, payload, state)
 
         case 10:
             let count = try readVarint(&input)
@@ -621,6 +1224,7 @@ namespace TagBin2
             }
 
             var result = Value.map()
+            try chargeDecodedElements(state, count, #sizeof(ValueMapEntry))
             try result.reserveMapEntries(count)
             var previousKeyStart  = 0_u64
             var previousKeyLength = 0_u64
@@ -655,7 +1259,7 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 map payload has trailing bytes"}
             }
 
-            return preserveNode(result, kind, payload)
+            return try preserveNode(result, kind, payload, state)
 
         case 11:
             if length < 16
@@ -672,7 +1276,13 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 schema version exceeds u32"}
             }
 
-            return preserveNode(try decodeRecordBody(&input, state, depth, typeId, cast(u32, version)), kind, payload)
+            var result = try decodeRecordBody(&input, state, depth, typeId, cast(u32, version))
+            if input.position() != length
+            {
+                fail SerializationError{"TagBin v2 nested record payload contains trailing bytes"}
+            }
+
+            return try preserveNode(#move result, kind, payload, state)
 
         case 12:
             if length < 16
@@ -689,14 +1299,124 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 schema version exceeds u32"}
             }
 
-            return preserveNode(try Value.extension(typeId, cast(u32, version), input.remainingBytes()), kind, payload)
+            let extensionBytes = input.remainingBytes()
+            try chargeDecodedAllocation(state, extensionBytes.count)
+            return try preserveNode(try Value.extension(typeId, cast(u32, version), extensionBytes), kind, payload, state)
+
+        case PackedArrayKind:
+            return try decodePackedArray(&input, state, depth, payload)
 
         default:
-            return preserveNode(try Value.opaque(kind, payload), kind, payload)
+            try chargeDecodedAllocation(state, length)
+            return try preserveNode(try Value.opaque(kind, payload), kind, payload, state)
         }
     }
 
-    // Encodes a root record as a canonical 48-byte TagBin v2 document.
+    // Decodes one self-delimiting value node. Typed readers use this only to validate or retain
+    // fields unknown to their schema; known values use direct cursor reads into the destination.
+    internal func decodeValueBytes(bytes: const [..] u8, maxDecodedAllocationBytes: u64 = MaxDecodedAllocationBytes)->Value fail
+    {
+        if not bytes.count or bytes.count > MaxValueBytes
+        {
+            fail SerializationError{"TagBin v2 value length is invalid"}
+        }
+
+        var stream = ByteStream.openRead(bytes)
+        var state: DecodeState
+        state.maxNodes           = MaxNodes
+        state.maxAllocationBytes = maxDecodedAllocationBytes
+        let value  = try decodeValue(&stream, &state, 0)
+        if stream.position() != stream.length()
+        {
+            fail SerializationError{"TagBin v2 value contains trailing bytes"}
+        }
+
+        return value
+    }
+
+    // Validates an unknown value while sharing the document node budget with the direct reader.
+    internal func decodeValueBytesWithBudget(bytes: const [..] u8, nodeCount: *u64, depth: u64, maxNodes: u64 = MaxNodes, maxDecodedAllocationBytes: u64 = MaxDecodedAllocationBytes)->Value fail
+    {
+        if not bytes.count or bytes.count > MaxValueBytes
+        {
+            fail SerializationError{"TagBin v2 value length is invalid"}
+        }
+
+        var stream = ByteStream.openRead(bytes)
+        var state: DecodeState
+        state.nodes              = nodeCount[]
+        state.maxNodes           = maxNodes
+        state.maxAllocationBytes = maxDecodedAllocationBytes
+        let value = try decodeValue(&stream, &state, depth)
+        nodeCount[] = state.nodes
+        if stream.position() != stream.length()
+        {
+            fail SerializationError{"TagBin v2 value contains trailing bytes"}
+        }
+
+        return value
+    }
+
+    // Direct readers pass a document-wide allocation ledger so unknown fields add
+    // to allocations already made while decoding known fields.
+    internal func decodeValueBytesWithSharedBudget(bytes: const [..] u8, nodeCount: *u64, allocationBytes: *u64, depth: u64, maxNodes: u64 = MaxNodes, maxDecodedAllocationBytes: u64 = MaxDecodedAllocationBytes)->Value fail
+    {
+        if not bytes.count or bytes.count > MaxValueBytes
+        {
+            fail SerializationError{"TagBin v2 value length is invalid"}
+        }
+
+        var stream = ByteStream.openRead(bytes)
+        var state: DecodeState
+        state.nodes              = nodeCount[]
+        state.maxNodes           = maxNodes
+        state.allocationBytes    = allocationBytes[]
+        state.maxAllocationBytes = maxDecodedAllocationBytes
+        let value = try decodeValue(&stream, &state, depth)
+        nodeCount[]       = state.nodes
+        allocationBytes[] = state.allocationBytes
+        if stream.position() != stream.length()
+        {
+            fail SerializationError{"TagBin v2 value contains trailing bytes"}
+        }
+
+        return value
+    }
+
+    // Encodes a single value node for preservation of typed-reader unknown fields.
+    internal func encodeValueBytes(value: const *Value)->Array!{u8}
+    {
+        var result:  Array!{u8}
+        var state:   EncodeState
+        var outcome: Swag.Error
+        catch writeValue(&result, value, &state, 0) as outcome
+        if outcome.value() != null
+        {
+            result.clear()
+        }
+
+        return result
+    }
+
+    // Encodes a retained unknown value while sharing the document node budget with the direct writer.
+    internal func encodeValueBytesWithBudget(value: const *Value, nodeCount: *u64, depth: u64, maxNodes: u64 = MaxNodes)->Array!{u8}
+    {
+        var result: Array!{u8}
+        var state:  EncodeState
+        state.nodes    = nodeCount[]
+        state.maxNodes = maxNodes
+        var outcome: Swag.Error
+        catch writeValue(&result, value, &state, depth) as outcome
+        nodeCount[] = state.nodes
+        if outcome.value() != null
+        {
+            result.clear()
+        }
+
+        return result
+    }
+
+    // Encodes a root record as a canonical TagBin v2 document.
     //
     // The returned [[Core.Array]] owns the complete document. Records use ascending stable
     // field IDs, maps use encoded-key byte order, and all varints use shortest form. Numeric
@@ -763,7 +1483,10 @@ namespace TagBin2
         let major = try stream.readLittleEndian!{u16}()
         let minor = try stream.readLittleEndian!{u16}()
         let flags = try stream.readLittleEndian!{u32}()
-        if major != 2 or minor > 0 or flags
+        // Major-2 minor versions are additive-only and retain this core framing grammar.
+        // Unknown header flags remain reserved and invalid for major 2.
+        discard minor
+        if major != 2 or flags
         {
             fail SerializationError{"TagBin v2 version or flags are unsupported"}
         }
@@ -792,6 +1515,8 @@ namespace TagBin2
 
         var payloadStream = ByteStream.openRead(payload)
         var state: DecodeState
+        state.maxNodes           = MaxNodes
+        state.maxAllocationBytes = MaxDecodedAllocationBytes
         let result        = try decodeRecordBody(&payloadStream, &state, 0, typeId, version)
         if payloadStream.position() != payloadStream.length()
         {

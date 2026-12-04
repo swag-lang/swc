@@ -1,0 +1,14 @@
+{
+  "name": "kind14-all-subtypes-and-integer-boundaries",
+  "root_type_id_hex": "000102030405060708090a0b0c0d0e0f",
+  "root_schema_version": 1,
+  "document_hex": "53574147544232000200000000000000000102030405060708090a0b0c0d0e0f010000006f0000000000000071f6e1410601050e03000305021b0e190105ffffffffffffffffff01010002feffffffffffffffff0103110e0f0203008001ffffffffffffffffff01040c0e0a030200000080efbec07f05140e1204020000000000000080efbe00000000f87f06110e0f0503000568656c6c6f05636166c3a9",
+  "fields": [
+    "bool",
+    "s64",
+    "u64",
+    "f32",
+    "f64",
+    "utf8"
+  ]
+}

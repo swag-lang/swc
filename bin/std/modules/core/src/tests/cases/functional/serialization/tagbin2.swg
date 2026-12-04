@@ -3,6 +3,226 @@
 
 using Swag, Core.Errors
 
+// Build a checksummed wire document without asking the encoder to produce malformed values.
+func tagBin2Document(payload: const [..] u8)->Array!{u8}
+{
+    let header = [
+        0x53_u8, 0x57, 0x41, 0x47, 0x54, 0x42, 0x32, 0x00,
+        0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    var document: Array!{u8}
+    document.add(header)
+    document.add(payload)
+    var stream = ByteStream.openWrite(&document)
+    stream.setPosition(36)
+    stream.writeLittleEndian(payload.count)
+    stream.writeLittleEndian(Hash.crc32c(payload))
+    return document
+}
+func rejectTagBin2(document: const [..] u8, message: string)
+{
+    var outcome: Swag.Error
+    discard catch Serialization.TagBin2.decode(document) as outcome
+    let error = outcome.value()
+    Swag.require(error is SerializationError, message)
+    Swag.require(Errors.message(error) == message, message)
+}
+
+func rejectTagBin2ValueAllocation(valueBytes: const [..] u8, maxAllocationBytes: u64)
+{
+    var outcome: Swag.Error
+    discard catch Serialization.TagBin2.decodeValueBytes(valueBytes, maxAllocationBytes) as outcome
+    let error = outcome.value()
+    Swag.require(error is SerializationError, "allocation budget failure must be a serialization error")
+    Swag.require(Errors.message(error) == "TagBin v2 decoded allocation budget exceeded", Errors.message(error))
+}
+
+func tagBin2Node(kind: u8, payload: const [..] u8)->Array!{u8}
+{
+    var node: Array!{u8}
+    var stream = ByteStream.openWrite(&node)
+    stream.writeNative!{u8}(kind)
+    stream.writeVarint(payload.count)
+    stream.writeBytes(payload)
+    return node
+}
+
+func tagBin2SingleFieldDocument(node: const [..] u8)->Array!{u8}
+{
+    var body: Array!{u8}
+    var stream = ByteStream.openWrite(&body)
+    stream.writeBytes([1_u8, 1])     // One field, with ID 1.
+    stream.writeVarint(node.count)
+    stream.writeBytes(node)
+    return tagBin2Document(body.toSlice())
+}
+
+#test
+{
+    // Both documents have a valid outer length and checksum.
+    let truncated = tagBin2Document([1_u8, 1, 3, 4, 1, 0x80])
+    let trailing  = tagBin2Document([
+        1_u8, 1, 21, 11, 19,
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+        1, 0, 0])
+
+    var integerError, recordError: Swag.Error
+    discard catch Serialization.TagBin2.decode(truncated.toSlice()) as integerError
+    discard catch Serialization.TagBin2.decode(trailing.toSlice()) as recordError
+    let recordFailure = recordError.value()
+    Swag.check(integerError.value() is SerializationError, "a truncated integer varint must report a serialization error")
+    Swag.check(recordFailure is SerializationError and Errors.message(recordFailure) == "TagBin v2 nested record payload contains trailing bytes",
+               "a nested record must consume its complete payload")
+}
+
+// Every cut of a complete document fails at the envelope boundary before payload decoding.
+#test
+{
+    let document = tagBin2Document([1_u8, 1, 5, 8, 3, 0x00, 0x80, 0xFF])
+    let bytes    = document.toSlice()
+    Swag.require((expect Serialization.TagBin2.decode(bytes)).count() == 1)
+    for length in bytes.count
+    {
+        let message = length < 48 ? "TagBin v2 document length is invalid" : "TagBin v2 payload length does not match the document"
+        rejectTagBin2(bytes[until length], message)
+    }
+
+    struct HeaderMutation
+    {
+        offset:  u64
+        message: string
+    }
+
+    const Unsupported = "TagBin v2 version or flags are unsupported"
+    for mutation in [HeaderMutation{0, "TagBin v2 magic is invalid"},
+                     HeaderMutation{8, Unsupported},
+                     HeaderMutation{12, Unsupported},
+                     HeaderMutation{15, Unsupported},
+                     HeaderMutation{43, "TagBin v2 payload length does not match the document"},
+                     HeaderMutation{47, "TagBin v2 payload checksum does not match"}]
+    {
+        var damaged = document
+        damaged[mutation.offset] ^= 0x80
+        rejectTagBin2(damaged.toSlice(), mutation.message)
+    }
+}
+
+#test
+{
+    // Major-2 minor versions only add compatible, length-delimited values/fields. A current
+    // reader accepts a future minor, while a future major or nonzero flags remain invalid.
+    let document = tagBin2Document([1_u8, 1, 2, 0, 0])
+    var futureMinor = document
+    futureMinor[10] = 1
+    Swag.require((expect Serialization.TagBin2.decode(futureMinor.toSlice())).count() == 1)
+}
+
+// CRC-valid payloads still have to respect each child stream's declared bounds.
+#test
+{
+    struct InvalidPayload
+    {
+        bytes:   const [..] u8
+        message: string
+    }
+
+    const InvalidField = "TagBin v2 record field framing is invalid"
+    const InvalidValue = "TagBin v2 value length is invalid"
+    const Cases        = [
+        InvalidPayload{[0_u8, 0], "TagBin v2 root payload contains trailing bytes"},
+        InvalidPayload{[2_u8, 1, 2, 0, 0], "TagBin v2 record count or framing is invalid"},
+        InvalidPayload{[1_u8, 1, 3, 0, 0], InvalidField},
+        InvalidPayload{[2_u8, 2, 2, 0, 0, 2, 2, 0, 0], InvalidField},
+        InvalidPayload{[1_u8, 1, 3, 0, 0, 0], "TagBin v2 field contains trailing value bytes"},
+        InvalidPayload{[1_u8, 1, 3, 0, 1, 0xA5], "TagBin v2 null payload must be empty"},
+        InvalidPayload{[1_u8, 1, 3, 2, 1, 0xA5], "TagBin v2 boolean payload must be empty"},
+        InvalidPayload{[1_u8, 1, 4, 4, 2, 1, 0], "TagBin v2 integer payload has trailing bytes"},
+        InvalidPayload{[1_u8, 1, 3, 5, 1, 0], "TagBin v2 binary32 payload must contain four bytes"},
+        InvalidPayload{[1_u8, 1, 3, 6, 1, 0], "TagBin v2 binary64 payload must contain eight bytes"},
+        InvalidPayload{[1_u8, 1, 3, 7, 1, 0xFF], "TagBin v2 text is invalid or exceeds the string limit"},
+        InvalidPayload{[1_u8, 1, 2, 14, 0], "TagBin v2 packed array header is truncated"},
+        InvalidPayload{[1_u8, 1, 4, 14, 2, 0, 0], "TagBin v2 packed array count is invalid"},
+        InvalidPayload{[1_u8, 1, 4, 14, 2, 0, 1], "TagBin v2 packed boolean array length is invalid"},
+        InvalidPayload{[1_u8, 1, 5, 14, 3, 0, 1, 2], "TagBin v2 packed boolean array has nonzero padding bits"},
+        InvalidPayload{[1_u8, 1, 6, 14, 4, 1, 1, 1, 0], "TagBin v2 packed array payload contains trailing bytes"},
+        InvalidPayload{[1_u8, 1, 6, 14, 4, 5, 1, 1, 0xFF], "TagBin v2 packed text is invalid UTF-8"},
+        InvalidPayload{[1_u8, 1, 4, 9, 2, 0, 0], "TagBin v2 array payload has trailing bytes"},
+        InvalidPayload{[1_u8, 1, 4, 0x0A, 2, 0, 0], "TagBin v2 map payload has trailing bytes"},
+        InvalidPayload{[1_u8, 1, 0x0B, 0x0A, 9, 2, 0, 0, 0, 0, 0, 0, 0, 0], "TagBin v2 map keys are duplicate or unsorted"},
+        InvalidPayload{[1_u8, 1, 2, 0x0B, 0], "TagBin v2 nested record header is truncated"},
+        InvalidPayload{[1_u8, 1, 2, 0x0C, 0], "TagBin v2 extension header is truncated"},
+        // A byte string inside either container cannot read into the next root field.
+        InvalidPayload{[2_u8, 1, 5, 9, 3, 1, 8, 1, 2, 2, 0, 0], InvalidValue},
+        InvalidPayload{[2_u8, 1, 7, 0x0A, 5, 1, 0, 0, 8, 1, 2, 2, 0, 0], InvalidValue}]
+
+    for invalid in Cases
+    {
+        let document = tagBin2Document(invalid.bytes)
+        rejectTagBin2(document.toSlice(), invalid.message)
+    }
+}
+
+// Test both sides of the depth limit with independent wire frames.
+#test
+{
+    const Limit = Serialization.TagBin2.MaxDepth
+    const Error = "TagBin v2 nesting depth exceeds the limit"
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    for depth in Limit to Limit + 1
+    {
+        var value = Serialization.Value.nullValue()
+        var node: Array!{u8}
+        node.add([0_u8, 0])
+        for depth - 1
+        {
+            var parent = Serialization.Value.array()
+            expect parent.append(value)
+            value = #move parent
+
+            var body: Array!{u8}
+            body.add(1)
+            body.add(node.toSlice())
+            node = tagBin2Node(9, body.toSlice())
+        }
+
+        var root = expect Serialization.Value.record(typeId, 1)
+        expect root.addField(1, value)
+        let document = tagBin2SingleFieldDocument(node.toSlice())
+        if depth == Limit
+        {
+            let encoded = expect Serialization.TagBin2.encode(&root)
+            Swag.require(Slice.equals(encoded.toSlice(), document.toSlice()))
+            let decoded = expect Serialization.TagBin2.decode(document.toSlice())
+            Swag.require(Slice.equals((expect Serialization.TagBin2.encode(&decoded)).toSlice(), document.toSlice()))
+        }
+        else
+        {
+            var outcome: Swag.Error
+            discard catch Serialization.TagBin2.encode(&root) as outcome
+            let error = outcome.value()
+            Swag.require(error is SerializationError and Errors.message(error) == Error)
+            rejectTagBin2(document.toSlice(), Error)
+        }
+    }
+}
+
+// There are enough bytes for every declared member, so rejection requires the item cap.
+#test
+{
+    const Count = Serialization.TagBin2.MaxItems + 1
+    var body: Array!{u8}
+    var stream = ByteStream.openWrite(&body)
+    stream.writeVarint(Count)
+    body.resize(body.count + Count * 2)     // Every item is a two-byte null node.
+    let node     = tagBin2Node(9, body.toSlice())
+    let document = tagBin2SingleFieldDocument(node.toSlice())
+    rejectTagBin2(document.toSlice(), "TagBin v2 array count or framing is invalid")
+}
+
 #test
 {
     let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
@@ -25,6 +245,81 @@ using Swag, Core.Errors
     Swag.require(expect decoded.getTypeId() == typeId)
     Swag.require(expect decoded.getSchemaVersion() == 1)
     Swag.require(Slice.equals(expect Serialization.TagBin2.encode(&decoded).toSlice(), expected))
+}
+
+// The golden document fixes nested framing, numeric and field varints, and encoded key order.
+#test
+{
+    let expected = [
+        0x53_u8, 0x57, 0x41, 0x47, 0x54, 0x42, 0x32, 0x00,
+        0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+        0x01, 0x00, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x29, 0x3A, 0x8F, 0x55,
+        0x02, 0x02, 0x0F, 0x09, 0x0D, 0x03, 0x08, 0x03,
+        0x00, 0xFF, 0x80, 0x04, 0x02, 0x80, 0x01, 0xD0,
+        0x01, 0x01, 0x81, 0x01, 0x0F, 0x0A, 0x0D, 0x02,
+        0x01, 0x00, 0x07, 0x02, 0xC3, 0xA9, 0x04, 0x02,
+        0x80, 0x01, 0x00, 0x00]
+
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var array  = Serialization.Value.array()
+    expect array.append(Serialization.Value.fromBytes([0_u8, 0xFF, 0x80]))
+    expect array.append(Serialization.Value.fromU64(128))
+    expect array.append(expect Serialization.Value.opaque(0xD0, [1_u8]))
+    var map = Serialization.Value.map()
+    expect map.addEntry(Serialization.Value.fromU64(128), Serialization.Value.nullValue())
+    expect map.addEntry(Serialization.Value.fromBool(false), expect Serialization.Value.fromText("é"))
+    var root = expect Serialization.Value.record(typeId, 1)
+    expect root.addField(129, map)
+    expect root.addField(2, array)
+    Swag.require(Slice.equals((expect Serialization.TagBin2.encode(&root)).toSlice(), expected))
+
+    let decoded = expect Serialization.TagBin2.decode(expected)
+    let rows    = unwrap decoded.findField(2)
+    let entries = unwrap decoded.findField(129)
+    Swag.require(rows.count() == 3 and entries.count() == 2)
+    Swag.require((expect (try rows.item(1)).asU64()) == 128)
+    Swag.require((expect (try entries.entry(0)).value.asText()) == "é")
+    Swag.require(Slice.equals((expect Serialization.TagBin2.encode(&decoded)).toSlice(), expected))
+}
+
+// Borrowed input slices can start between aligned addresses and end before the enclosing stream.
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    for length in [127_u64, 128, 16_383, 16_384, 65_539]
+    {
+        var source: Array!{u8}
+        source.resize(length)
+        for &element, index in source
+        {
+            element[] = cast(u8, (index ^ (index >> 8)) & 0xFF)
+        }
+
+        var root = expect Serialization.Value.record(typeId, 1)
+        expect root.addField(1, Serialization.Value.fromBytes(source.toSlice()))
+        let encoded = expect Serialization.TagBin2.encode(&root)
+
+        var storage: Array!{u8}
+        var stream = ByteStream.openWrite(&storage)
+        stream.writeNative!{u8}(0xA5)
+        stream.writeLittleEndian(cast(u32, encoded.count))
+        stream.writeBytes(encoded.toSlice())
+        stream.writeNative!{u8}(0x5A)
+        stream.setPosition(1)
+        let size    = expect stream.readLittleEndian!{u32}()
+        let decoded = expect Serialization.TagBin2.decode(stream.remainingBytes()[until size])
+        stream.advance(size)
+        Swag.require(stream.position() == 5 + encoded.count and stream.peekU8() == 0x5A)
+
+        // The returned Value owns the decoded bytes independently of the borrowed input.
+        storage[stream.position() - 1] ^= 0xFF
+        let body = expect (unwrap decoded.findField(1)).asBytes()
+        Swag.require(Slice.equals(body.toSlice(), source.toSlice()))
+        Swag.require(Slice.equals((expect Serialization.TagBin2.encode(&decoded)).toSlice(), encoded.toSlice()))
+    }
 }
 
 #test
@@ -52,11 +347,13 @@ using Swag, Core.Errors
     expect root.addField(16, Serialization.Value.fromBytes([0_u8, 0x7F, 0x80, 0xFF]))
     expect root.addField(19, Serialization.Value.fromF32(cast #bit (f32, 0x7FC0BEEF_u32)))
     var values = Serialization.Value.array()
+    expect values.append(Serialization.Value.fromS64(-1))
     expect values.append(Serialization.Value.fromS64(-7))
     for index in 23
     {
-        expect values.append(Serialization.Value.fromS64(cast(s64, index * 7 - 160)))
+        expect values.append(Serialization.Value.fromS64(cast(s64, index) * 7 - 160))
     }
+
     expect root.addField(17, values)
     expect root.addField(18, nestedRows)
     let bytes = expect Serialization.TagBin2.encode(&root)
@@ -79,8 +376,9 @@ using Swag, Core.Errors
     Swag.require(expect (unwrap decodedAgain.findField(14)).asS64() == 0x7FFF_FFFF_FFFF_FFFF)
     Swag.require(Slice.equals(expect (unwrap decodedAgain.findField(16)).asBytes().toSlice(), [0_u8, 0x7F, 0x80, 0xFF]))
     let valuesAgain = unwrap decodedAgain.findField(17)
-    Swag.require(valuesAgain.valueKind() == .Array and valuesAgain.count() == 24)
-    Swag.require(expect (try valuesAgain.item(0)).asS64() == -7)
+    Swag.require(valuesAgain.valueKind() == .Array and valuesAgain.count() == 25)
+    Swag.require(expect (try valuesAgain.item(0)).asS64() == -1)
+    Swag.require(expect (try valuesAgain.item(1)).asS64() == -7)
     let rowsAgain = unwrap decodedAgain.findField(18)
     Swag.require(rowsAgain.valueKind() == .Array and rowsAgain.count() == 1)
     let rowAgain = expect rowsAgain.item(0)
@@ -88,16 +386,16 @@ using Swag, Core.Errors
     Swag.require(Slice.equals(expect (unwrap rowAgain.findField(9)).asBytes().toSlice(), [0_u8, 0x7F, 0x80, 0xFF]))
     Swag.require(Slice.equals((unwrap decodedAgain.findField(15)).preservedWireBytes(), originalFloatWire.toSlice()))
     Swag.require(Slice.equals((unwrap decodedAgain.findField(19)).preservedWireBytes(), originalNanWire.toSlice()))
-    let opaque         = unwrap decodedAgain.findField(99)
+    let opaque = unwrap decodedAgain.findField(99)
     Swag.require(expect opaque.getOpaqueKind() == 0xD0)
     Swag.require(Slice.equals(expect opaque.opaquePayload().toSlice(), "future"))
-    let decodedMap  = unwrap decodedAgain.findField(7)
+    let decodedMap = unwrap decodedAgain.findField(7)
     Swag.require(decodedMap.valueKind() == .Map and decodedMap.count() == 2)
     let nestedAgain = expect decodedMap.entry(1)
     Swag.require(expect nestedAgain.key.asU64() == 9)
     Swag.require(nestedAgain.value.valueKind() == .Record and nestedAgain.value.count() == 3)
     Swag.require(Slice.equals(expect (unwrap nestedAgain.value.findField(9)).asBytes().toSlice(), [0_u8, 0x7F, 0x80, 0xFF]))
-    let extensionAgain    = unwrap nestedAgain.value.findField(11)
+    let extensionAgain = unwrap nestedAgain.value.findField(11)
     Swag.require(expect extensionAgain.getSchemaVersion() == 2)
     Swag.require(Slice.equals(expect extensionAgain.extensionPayload().toSlice(), [0xAA_u8, 0x55]))
     Swag.require(nested.count() == 3 and root.count() == 10)
@@ -149,18 +447,58 @@ using Swag, Core.Errors
 
 #test
 {
+    // Unknown homogeneous kind-9 fields stay byte-exact while another field is edited.
+    let legacyArray = tagBin2Node(9, [1_u8, 3, 1, 2])
+    var body: Array!{u8}
+    body.add([2_u8, 1, cast(u8, legacyArray.count)])
+    body.add(legacyArray.toSlice())
+    body.add([2_u8, 3, 3, 1, 10])
+    let document = tagBin2Document(body.toSlice())
+    var decoded  = expect Serialization.TagBin2.decode(document.toSlice())
+    expect decoded.setField(2, Serialization.Value.fromS64(7))
+
+    let rewritten = expect Serialization.TagBin2.encode(&decoded)
+    Swag.require(Slice.equals(rewritten.toSlice()[51 until 57], legacyArray.toSlice()))
+    let reopened = expect Serialization.TagBin2.decode(rewritten.toSlice())
+    Swag.require(expect (unwrap reopened.findField(2)).asS64() == 7)
+
+    let arrayField = expect reopened.field(0)
+    var changedArray = arrayField.value
+    expect changedArray.setItem(0, Serialization.Value.fromS64(2))
+    expect reopened.setField(1, changedArray)
+    let repacked = expect Serialization.TagBin2.encode(&reopened)
+    Swag.require(repacked[51] == Serialization.TagBin2.PackedArrayKind)
+    Swag.require(repacked[53] == Serialization.TagBin2.PackedSigned)
+}
+
+#test
+{
+    let futureNode = tagBin2Node(Serialization.TagBin2.PackedArrayKind,
+                                 [0x9A_u8, 1, 0xDE, 0xAD, 0xBE, 0xEF])
+    let document = tagBin2SingleFieldDocument(futureNode.toSlice())
+    let decoded = expect Serialization.TagBin2.decode(document.toSlice())
+    let future = unwrap decoded.findField(1)
+    Swag.require(future.valueKind() == .Opaque)
+    Swag.require(expect future.getOpaqueKind() == Serialization.TagBin2.PackedArrayKind)
+    Swag.require(Slice.equals(expect Serialization.TagBin2.encode(&decoded).toSlice(), document.toSlice()))
+}
+
+#test
+{
     let rootTypeId = expect Guid128.parse("e75d4d11-2a54-4b6f-8e10-f1a8b7ce0d31")
-    let rowTypeId = expect Guid128.parse("095eef32-48a1-4d7e-9dc1-ae8f644fc209")
-    var scores = Serialization.Value.array()
+    let rowTypeId  = expect Guid128.parse("095eef32-48a1-4d7e-9dc1-ae8f644fc209")
+    var scores     = Serialization.Value.array()
     for index in 24
     {
-        expect scores.append(Serialization.Value.fromS64(cast(s64, index * 7 - 160)))
+        expect scores.append(Serialization.Value.fromS64(cast(s64, index) * 7 - 160))
     }
+
     var payload: Array!{u8}
     for 48
     {
         payload.add(0)
     }
+
     var row = expect Serialization.Value.record(rowTypeId, 1)
     expect row.addField(1, Serialization.Value.fromS64(0))
     expect row.addField(2, expect Serialization.Value.fromText("capture-00000"))
@@ -174,10 +512,10 @@ using Swag, Core.Errors
 
     let encoded = expect Serialization.TagBin2.encode(&root)
     let decoded = expect Serialization.TagBin2.decode(encoded.toSlice())
-    let stable = expect Serialization.TagBin2.encode(&decoded)
+    let stable  = expect Serialization.TagBin2.encode(&decoded)
     Swag.require(Slice.equals(stable.toSlice(), encoded.toSlice()))
     let decodedRows = unwrap decoded.findField(1)
-    let decodedRow = expect decodedRows.item(0)
+    let decodedRow  = expect decodedRows.item(0)
     Swag.require((expect (unwrap decodedRow.findField(5)).asBytes()).count == 48)
     Swag.require((unwrap decodedRow.findField(4)).count() == 24)
 }
@@ -277,4 +615,196 @@ using Swag, Core.Errors
     var error: Swag.Error
     discard catch Serialization.TagBin2.decode(bytes.toSlice()) as error
     Swag.require(error.value() is Errors.SerializationError)
+}
+
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var root   = expect Serialization.Value.record(typeId, 1)
+    expect root.addField(1, Serialization.Value.nullValue())
+    expect root.addField(2, Serialization.Value.nullValue())
+    var bytes = expect Serialization.TagBin2.encode(&root)
+
+    // The first field ends after the node kind. Its length varint is still physically
+    // present before the second field, but must not be read across the field boundary.
+    bytes[50] = 1
+    var header = ByteStream.openWrite(&bytes)
+    header.setPosition(44)
+    header.writeLittleEndian(Hash.crc32c(bytes.toSlice()[48 until bytes.count]))
+    var error: Swag.Error
+    discard catch Serialization.TagBin2.decode(bytes.toSlice()) as error
+    Swag.require(error.value() is Errors.SerializationError)
+}
+#test
+{
+    // Shared Python golden: six packed subtypes plus signed/unsigned and raw IEEE boundaries.
+    const Expected = [
+        0x53_u8, 0x57, 0x41, 0x47, 0x54, 0x42, 0x32, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x01, 0x00, 0x00, 0x00, 0x6f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x71, 0xf6, 0xe1, 0x41, 0x06, 0x01, 0x05, 0x0e, 0x03, 0x00, 0x03, 0x05, 0x02, 0x1b, 0x0e, 0x19, 0x01, 0x05, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x01, 0x00, 0x02, 0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x03, 0x11, 0x0e, 0x0f, 0x02, 0x03, 0x00, 0x80, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x04, 0x0c, 0x0e, 0x0a, 0x03, 0x02, 0x00, 0x00, 0x00, 0x80, 0xef, 0xbe, 0xc0, 0x7f, 0x05, 0x14, 0x0e, 0x12, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xef, 0xbe, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x7f, 0x06, 0x11, 0x0e, 0x0f, 0x05, 0x03, 0x00, 0x05, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x05, 0x63, 0x61, 0x66, 0xc3, 0xa9]
+
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var booleans = Serialization.Value.array()
+    expect booleans.append(Serialization.Value.fromBool(true))
+    expect booleans.append(Serialization.Value.fromBool(false))
+    expect booleans.append(Serialization.Value.fromBool(true))
+    var signed = Serialization.Value.array()
+    expect signed.append(Serialization.Value.fromS64(Swag.S64.Min))
+    expect signed.append(Serialization.Value.fromS64(-1))
+    expect signed.append(Serialization.Value.fromS64(0))
+    expect signed.append(Serialization.Value.fromS64(1))
+    expect signed.append(Serialization.Value.fromS64(Swag.S64.Max))
+    var unsigned = Serialization.Value.array()
+    expect unsigned.append(Serialization.Value.fromU64(0))
+    expect unsigned.append(Serialization.Value.fromU64(128))
+    expect unsigned.append(Serialization.Value.fromU64(Swag.U64.Max))
+    var floats32 = Serialization.Value.array()
+    expect floats32.append(Serialization.Value.fromF32(cast #bit (f32, 0x80000000_u32)))
+    expect floats32.append(Serialization.Value.fromF32(cast #bit (f32, 0x7FC0BEEF_u32)))
+    var floats64 = Serialization.Value.array()
+    expect floats64.append(Serialization.Value.fromF64(cast #bit (f64, 0x8000000000000000_u64)))
+    expect floats64.append(Serialization.Value.fromF64(cast #bit (f64, 0x7FF800000000BEEF_u64)))
+    var text = Serialization.Value.array()
+    expect text.append(expect Serialization.Value.fromText(""))
+    expect text.append(expect Serialization.Value.fromText("hello"))
+    expect text.append(expect Serialization.Value.fromText("café"))
+
+    var root = expect Serialization.Value.record(typeId, 1)
+    expect root.addField(1, booleans)
+    expect root.addField(2, signed)
+    expect root.addField(3, unsigned)
+    expect root.addField(4, floats32)
+    expect root.addField(5, floats64)
+    expect root.addField(6, text)
+    let encoded = expect Serialization.TagBin2.encode(&root)
+    Swag.require(Slice.equals(encoded.toSlice(), Expected))
+
+    let decoded = expect Serialization.TagBin2.decode(Expected)
+    let stable = expect Serialization.TagBin2.encode(&decoded)
+    Swag.require(Slice.equals(stable.toSlice(), Expected))
+}
+
+// Text-only map keys are ordered by their canonical encoded nodes, independent of
+// insertion order. This covers empty, equal-byte-length, and multibyte UTF-8 keys.
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var first = Serialization.Value.map()
+    expect first.addEntry(expect Serialization.Value.fromText("é"), Serialization.Value.fromU64(5))
+    expect first.addEntry(expect Serialization.Value.fromText("z"), Serialization.Value.fromU64(3))
+    expect first.addEntry(expect Serialization.Value.fromText(""), Serialization.Value.fromU64(0))
+    expect first.addEntry(expect Serialization.Value.fromText("aa"), Serialization.Value.fromU64(4))
+    expect first.addEntry(expect Serialization.Value.fromText("a"), Serialization.Value.fromU64(2))
+
+    var second = Serialization.Value.map()
+    expect second.addEntry(expect Serialization.Value.fromText("a"), Serialization.Value.fromU64(2))
+    expect second.addEntry(expect Serialization.Value.fromText("aa"), Serialization.Value.fromU64(4))
+    expect second.addEntry(expect Serialization.Value.fromText(""), Serialization.Value.fromU64(0))
+    expect second.addEntry(expect Serialization.Value.fromText("é"), Serialization.Value.fromU64(5))
+    expect second.addEntry(expect Serialization.Value.fromText("z"), Serialization.Value.fromU64(3))
+
+    var firstRoot = expect Serialization.Value.record(typeId, 1)
+    var secondRoot = expect Serialization.Value.record(typeId, 1)
+    expect firstRoot.addField(1, first)
+    expect secondRoot.addField(1, second)
+    let firstBytes = expect Serialization.TagBin2.encode(&firstRoot)
+    let secondBytes = expect Serialization.TagBin2.encode(&secondRoot)
+    Swag.require(Slice.equals(firstBytes.toSlice(), secondBytes.toSlice()))
+
+    let decoded = expect Serialization.TagBin2.decode(firstBytes.toSlice())
+    let map = unwrap decoded.findField(1)
+    Swag.require((expect (try map.entry(0)).key.asText()) == "")
+    Swag.require((expect (try map.entry(1)).key.asText()) == "a")
+    Swag.require((expect (try map.entry(2)).key.asText()) == "z")
+    Swag.require((expect (try map.entry(3)).key.asText()) == "aa")
+    Swag.require((expect (try map.entry(4)).key.asText()) == "é")
+}
+
+// A record inserted in field-ID order stays byte-identical to one needing canonical sort.
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var sorted = expect Serialization.Value.record(typeId, 1)
+    var unsorted = expect Serialization.Value.record(typeId, 1)
+    expect sorted.addField(1, Serialization.Value.fromU64(10))
+    expect sorted.addField(2, Serialization.Value.fromU64(20))
+    expect sorted.addField(3, Serialization.Value.fromU64(30))
+    expect unsorted.addField(3, Serialization.Value.fromU64(30))
+    expect unsorted.addField(1, Serialization.Value.fromU64(10))
+    expect unsorted.addField(2, Serialization.Value.fromU64(20))
+    let sortedBytes = expect Serialization.TagBin2.encode(&sorted)
+    let unsortedBytes = expect Serialization.TagBin2.encode(&unsorted)
+    Swag.require(Slice.equals(sortedBytes.toSlice(), unsortedBytes.toSlice()))
+}
+
+// Duplicate text keys remain an encoding error on the direct text-key path.
+#test
+{
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var map = Serialization.Value.map()
+    expect map.addEntry(expect Serialization.Value.fromText("same"), Serialization.Value.nullValue())
+    expect map.addEntry(expect Serialization.Value.fromText("same"), Serialization.Value.nullValue())
+    var root = expect Serialization.Value.record(typeId, 1)
+    expect root.addField(1, map)
+    var outcome: Swag.Error
+    discard catch Serialization.TagBin2.encode(&root) as outcome
+    let error = outcome.value()
+    Swag.require(error is SerializationError and Errors.message(error) == "TagBin v2 map contains duplicate encoded keys")
+}
+
+// Announced container counts are charged before reserving child storage.
+#test
+{
+    // Two null nodes form a valid array body; a zero-byte budget must fail on the
+    // announced two-slot reservation before `reserveArrayItems` is reached.
+    let arrayNode = tagBin2Node(9, [2_u8, 0, 0, 0, 0])
+    rejectTagBin2ValueAllocation(arrayNode.toSlice(), 0)
+}
+
+#test
+{
+    // One null key and one null value form a valid map body and exercise the map-entry
+    // reservation budget independently of the array path.
+    let mapNode = tagBin2Node(10, [1_u8, 0, 0, 0, 0])
+    rejectTagBin2ValueAllocation(mapNode.toSlice(), 0)
+}
+
+#test
+{
+    // A nested record with one valid null field exercises ValueField reservation.
+    let typeId = expect Guid128.parse("00010203-0405-0607-0809-0a0b0c0d0e0f")
+    var recordPayload: Array!{u8}
+    recordPayload.add(typeId.bytes)
+    var stream = ByteStream.openWrite(&recordPayload)
+    stream.setPosition(recordPayload.count)
+    stream.writeVarint(1)    // Schema version.
+    stream.writeVarint(1)    // Field count.
+    stream.writeVarint(1)    // Field ID.
+    stream.writeVarint(2)    // One complete null node.
+    stream.writeBytes([0_u8, 0])
+    let recordNode = tagBin2Node(11, recordPayload.toSlice())
+    rejectTagBin2ValueAllocation(recordNode.toSlice(), 0)
+}
+
+// Decoded string copies share one cumulative budget rather than resetting per node.
+#test
+{
+    var textPayload: Array!{u8}
+    textPayload.resize(128)
+    for &byte in textPayload
+    {
+        byte[] = 0x61
+    }
+    let textNode = tagBin2Node(7, textPayload.toSlice())
+
+    var arrayPayload: Array!{u8}
+    var stream = ByteStream.openWrite(&arrayPayload)
+    stream.writeVarint(2)
+    stream.writeBytes(textNode.toSlice())
+    stream.writeBytes(textNode.toSlice())
+    let arrayNode = tagBin2Node(9, arrayPayload.toSlice())
+
+    // The limit funds the two Value slots and first copied string, but is one byte
+    // short of also funding the second sibling's retained text allocation.
+    let slotsCharge = 2_u64 * (2_u64 * #sizeof(Serialization.Value)) + 64
+    let textCharge  = 2_u64 * 128 + 64
+    rejectTagBin2ValueAllocation(arrayNode.toSlice(), slotsCharge + 2 * textCharge - 1)
 }

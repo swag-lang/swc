@@ -173,6 +173,52 @@ struct Settings
 Keys are canonical rather than aliases: a field or struct type accepts one identity,
 and stored documents should be rewritten deliberately when that identity changes.
 
+## TagBin v2 documents
+
+[[Core.Serialization.TagBin2]] encodes a versioned binary document with a stable UUID for each
+record type and a stable nonzero integer ID for each serialized field. Its fixed header includes
+the format version, schema version, payload size, and CRC-32C checksum. Values are length-delimited,
+so readers can skip and retain fields whose kinds they do not understand. The v1 TagBin reader and
+writer remain available for existing files.
+
+Major-version 2 minor versions are additive: readers accept newer minor versions with the same
+framing rules, while nonzero header flags remain invalid. CRC-32C detects accidental corruption,
+not tampering; both TagBin2 decoders validate it before exposing values. Generic and direct
+decoders enforce document, value, string, depth, node, and decoded-allocation limits; the current
+decoded-allocation budget is 512 MiB per document.
+
+Use the typed entry points for reflected structs. Give every persisted record a
+[[Core.Serialization.TagBinTypeId]] and each serialized field a unique
+[[Core.Serialization.TagBinFieldId]]. Add [[Core.Serialization.TagBinUnknownFields]] to an
+`Array!{Serialization.UnknownField}` field when edits must preserve fields from newer schemas.
+
+```swag
+using Core
+
+#[Serialization.TagBinTypeId("10213243-5465-7687-98a9-bacbdcedfe0f")]
+struct Preferences
+{
+    #[Serialization.TagBinFieldId(1)]
+    theme: String
+
+    #[Serialization.TagBinUnknownFields]
+    unknown: Array!{Serialization.UnknownField}
+}
+
+let original = Preferences{theme: String.from("paper")}
+let bytes = try Serialization.TagBin2.encodeTyped(&original, #typeof(Preferences))
+
+var restored: Preferences
+try Serialization.TagBin2.decodeTyped(bytes.toSlice(), &restored, #typeof(Preferences))
+```
+
+[[Core.Serialization.TagBin2.encode]] and [[Core.Serialization.TagBin2.decode]] work with generic
+[[Core.Serialization.Value]] record graphs. Both APIs reject invalid checksums, malformed or
+noncanonical lengths, invalid UTF-8, unsorted or duplicate field IDs, and documents beyond their
+resource limits. Unknown values keep their original wire bytes while they remain unchanged.
+Borrowed `string` fields need the unknown-field sidecar to own the backing text; [[Core.String]]
+fields own their text directly.
+
 Treat external input as untrusted. Keep parsing errors at the boundary, add the
 filename or protocol context there, and only pass validated values into the rest
 of the program.

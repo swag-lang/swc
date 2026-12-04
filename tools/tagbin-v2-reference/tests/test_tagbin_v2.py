@@ -29,6 +29,34 @@ class TagBinV2ReferenceTests(unittest.TestCase):
         self.assertEqual(decoded.get(2), "hi")
         self.assertEqual(t.encode_document(decoded), expected)
 
+    def test_packed_array_cross_language_golden(self):
+        vector = json.loads((ROOT / "packed_golden_vectors.json").read_text())
+        expected = bytes.fromhex(vector["document_hex"])
+        doc = t.Document(bytes.fromhex(vector["root_type_id_hex"]), vector["root_schema_version"], [
+            t.RecordField(1, [True, False, True]),
+            t.RecordField(2, [-(1 << 63), -1, 0, 1, (1 << 63) - 1]),
+            t.RecordField(3, [t.UInt(0), t.UInt(128), t.UInt((1 << 64) - 1)]),
+            t.RecordField(4, [t.Float32(-0.0, 0x80000000), t.Float32(float("nan"), 0x7FC0BEEF)]),
+            t.RecordField(5, [t.Float64(-0.0, 0x8000000000000000), t.Float64(float("nan"), 0x7FF800000000BEEF)]),
+            t.RecordField(6, ["", "hello", "café"]),
+        ])
+        self.assertEqual(t.encode_document(doc), expected)
+        reopened = t.decode_document(expected)
+        self.assertEqual(t.encode_document(reopened), expected)
+
+    def test_legacy_array_map_keys_relay_wire_until_mutated(self):
+        legacy_key = t._node(t.ARRAY, t.encode_varuint(1) + t.encode_value(1))
+        wire = t._node(t.MAP, t.encode_varuint(1) + legacy_key + t.encode_value("value"))
+        decoded = t.decode_value(wire)
+        self.assertEqual(t.encode_value(decoded), wire)
+        self.assertIsInstance(decoded.entries[0][0], t.ArrayValue)
+
+        decoded.entries[0][0].append(2)
+        rewritten = t.encode_value(decoded)
+        reopened = t.decode_value(rewritten)
+        self.assertEqual(reopened.entries[0][0], [1, 2])
+        self.assertEqual(t.encode_value(reopened), rewritten)
+
     def test_all_value_kinds_round_trip(self):
         nested_type = bytes.fromhex("102132435465768798a9bacbdcedfe0f")
         extension_type = bytes.fromhex("ffeeddccbbaa99887766554433221100")
@@ -51,6 +79,85 @@ class TagBinV2ReferenceTests(unittest.TestCase):
         ]
         encoded = t.encode_value(value)
         self.assertEqual(t.encode_value(t.decode_value(encoded)), encoded)
+
+    def test_packed_array_subtypes_and_fallback(self):
+        golden = [
+            ([True, False, True], "0e03000305"),
+            ([-1, 0, 1], "0e050103010002"),
+            ([t.UInt(1), t.UInt(128)], "0e050202018001"),
+            ([t.Float32(1.0)], "0e0603010000803f"),
+            ([1.0], "0e0a0401000000000000f03f"),
+            (["a", "bc"], "0e0705020161026263"),
+        ]
+        for value, expected_hex in golden:
+            with self.subTest(golden=expected_hex):
+                self.assertEqual(t.encode_value(value).hex(), expected_hex)
+
+        cases = [
+            [True, False, True, True, False, False, True, False, True],
+            [-(1 << 63), -1, 0, 1, (1 << 63) - 1],
+            [t.UInt(0), t.UInt(127), t.UInt(128), t.UInt((1 << 64) - 1)],
+            [t.Float32(-0.0), t.Float32(1.5)],
+            [-0.0, 1.5],
+            ["", "hello", "café 🦀"],
+        ]
+        for value in cases:
+            with self.subTest(value=value):
+                encoded = t.encode_value(value)
+                self.assertEqual(encoded[0], t.PACKED_ARRAY)
+                reopened = t.decode_value(encoded)
+                self.assertEqual(t.encode_value(reopened), encoded)
+                self.assertEqual(reopened, value)
+
+        self.assertEqual(t.encode_value([])[0], t.ARRAY)
+        self.assertEqual(t.encode_value([1, "one"])[0], t.ARRAY)
+        self.assertEqual(t.encode_value([t.UInt(1), 1])[0], t.ARRAY)
+
+    def test_packed_unknown_subtype_survives_opaque(self):
+        raw = t._node(t.PACKED_ARRAY, b"\x9a\x01future packed payload")
+        decoded = t.decode_value(raw)
+        self.assertIsInstance(decoded, t.OpaqueValue)
+        self.assertEqual(decoded.kind, t.PACKED_ARRAY)
+        self.assertEqual(t.encode_value(decoded), raw)
+        for invalid_payload in (b"\x9a", b"\x9a\x00", b"\x9a\x81\x00", b"\x9a\x80"):
+            with self.subTest(payload=invalid_payload), self.assertRaises(t.FormatError):
+                t.decode_value(t._node(t.PACKED_ARRAY, invalid_payload))
+        with self.assertRaises(ValueError):
+            t.encode_value(t.OpaqueValue(t.PACKED_ARRAY, b"\x00\x01\x00"))
+        with self.assertRaises(ValueError):
+            t.encode_value(t.OpaqueValue(t.PACKED_ARRAY, b"\x9a\x00"))
+
+    def test_malformed_packed_arrays_fail(self):
+        malformed = [
+            t._node(t.PACKED_ARRAY, b""),  # no subtype or count
+            t._node(t.PACKED_ARRAY, b"\x00\x00"),  # empty packed arrays are noncanonical
+            t._node(t.PACKED_ARRAY, b"\x00\x01"),  # missing bool bitset
+            t._node(t.PACKED_ARRAY, b"\x00\x01\x02"),  # nonzero bool padding
+            t._node(t.PACKED_ARRAY, b"\x01\x01\x80"),  # truncated signed varint
+            t._node(t.PACKED_ARRAY, b"\x03\x01\x00"),  # wrong f32 width
+            t._node(t.PACKED_ARRAY, b"\x05\x01\x01\xff"),  # invalid UTF-8
+            t._node(t.PACKED_ARRAY, b"\x05\x01\x00\x00"),  # trailing bytes
+            t._node(t.PACKED_ARRAY, b"\x9a\x00"),  # unknown subtype still needs a nonzero count
+        ]
+        for wire in malformed:
+            with self.subTest(wire=wire), self.assertRaises(t.FormatError):
+                t.decode_value(wire)
+
+        valid = t.encode_value([True, False])
+        with self.assertRaises(t.FormatError):
+            t.decode_value(valid, t.Limits(max_items=1))
+        with self.assertRaises(t.FormatError):
+            t.decode_value(valid, t.Limits(max_nodes=2))
+
+    def test_packed_float_ieee_payload_bits_survive(self):
+        cases = [
+            t._node(t.PACKED_ARRAY, bytes.fromhex("03 02 0100807f efbec07f")),
+            t._node(t.PACKED_ARRAY, bytes.fromhex("04 02 010000000000f07f efbe00000000f87f")),
+        ]
+        for wire in cases:
+            with self.subTest(wire=wire):
+                decoded = t.decode_value(wire)
+                self.assertEqual(t.encode_value(decoded), wire)
 
     def test_unknown_fields_and_extensions_survive_edit(self):
         root_type = bytes(range(16))
@@ -159,6 +266,12 @@ class TagBinV2ReferenceTests(unittest.TestCase):
         for document in cases:
             with self.subTest(document=bytes(document)), self.assertRaises(t.FormatError):
                 t.decode_document(document)
+
+    def test_future_minor_version_is_accepted_under_major_two(self):
+        expected = t.Document(bytes(range(16)), 1, [t.RecordField(1, "ok")])
+        encoded = bytearray(t.encode_document(expected))
+        encoded[10] = 1
+        self.assertEqual(t.decode_document(encoded), expected)
 
     def test_resource_limits_are_checked(self):
         nested = [1]

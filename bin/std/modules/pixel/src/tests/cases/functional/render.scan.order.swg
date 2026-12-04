@@ -57,3 +57,30 @@ using Core
         }
     }
 }
+
+// Small stroke interval rows use a fixed comparison network before the coverage union.
+#test
+{
+    const Cases: [3] [4] ScanInterval = [
+        [{2, 3}, {0, 1}, {0, 0}, {0, 0}],
+        [{2.5, 4}, {0, 2}, {1.5, 3}, {0, 0}],
+        [{2, 3}, {0, 1}, {0.5, 2.5}, {3.5, 4}]]
+    const Counts: [3] u64 = [2, 3, 4]
+    const Expected: [3] [4] f32 = [
+        [1, 0, 1, 0],
+        [1, 1, 1, 1],
+        [1, 1, 1, 0.5]]
+
+    var scratch: ScanScratch
+    let rows = scratch.startIntervalRows(1)
+    for index in 3
+    {
+        rows[0].count = Counts[index]
+        rows[0].local = Cases[index]
+        let result = scratch.resolveIntervals(rows, 0, 4)
+        for column in 4
+        {
+            Swag.require(result.values[column] == Expected[index][column])
+        }
+    }
+}

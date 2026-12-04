@@ -100,6 +100,38 @@ private func dctColorKeyPdf(width, height: s32, colorName, mask, decode: string,
     Swag.require(maskedImage.pixelColor(10, 0) == Color.fromArgb(137, key.r, key.g, key.b))
 }
 
+// DeviceCMYK keys compare the ink samples before the PDF Decode ranges are applied.
+#test
+{
+    let jpeg = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let ranges: [4] Math.Vector2 = [{1, 0}, {0, 1}, {0.3, 0.7}, {1, 0}]
+    let mapped = expect Jpg.decodeCmyk(jpeg.toSlice(), ranges)
+    let key    = "20 20 80 80 140 140 50 50"
+    let keyed  = dctColorKeyPdf(11, 13, "CMYK", key, "/Decode [1 0 0 1 0.3 0.7 1 0]", jpeg.toSlice())
+    let image  = unwrap onlyItem(keyed.pages[0], .Image).imageValue()
+    Swag.require(image.pixelFormat == .BGRA8)
+    for y in 13_s32
+    {
+        for x in 11_s32
+        {
+            let color = mapped.pixelColor(x, y)
+            Swag.require(image.pixelColor(x, y) == Color.fromArgb(0, color.r, color.g, color.b))
+        }
+    }
+
+    let miss   = dctColorKeyPdf(11, 13, "CMYK", "20 20 80 80 140 140 51 51", "/Decode [1 0 0 1 0.3 0.7 1 0]", jpeg.toSlice())
+    let opaque = unwrap onlyItem(miss.pages[0], .Image).imageValue()
+    Swag.require(opaque.pixelFormat == .BGRA8)
+    for y in 13_s32
+    {
+        for x in 11_s32
+        {
+            let color = mapped.pixelColor(x, y)
+            Swag.require(opaque.pixelColor(x, y) == Color.fromArgb(255, color.r, color.g, color.b))
+        }
+    }
+}
+
 // Packed RGB compares raw samples, including the scalar tail and impossible bounds.
 #test
 {

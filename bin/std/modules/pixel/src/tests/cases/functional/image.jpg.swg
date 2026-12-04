@@ -335,7 +335,9 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let direct   = expect Jpg.decodeCmyk(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}])
     let reversed = expect Jpg.decodeCmyk(bytes.toSlice(), [{1, 0}, {1, 0}, {1, 0}, {1, 0}])
     let remapped = expect Jpg.decodeCmyk(bytes.toSlice(), [{1, 1}, {0, 0}, {0, 0}, {0.25, 0.25}])
+    let keyed    = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], [20, 20, 80, 80, 140, 140, 50, 50])
     Swag.require(direct.pixelFormat == .BGR8)
+    Swag.require(keyed.pixelFormat == .BGRA8)
     for y in 13_s32
     {
         for x in 11_s32
@@ -343,6 +345,25 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
             Swag.require(direct.pixelColor(x, y) == Color.fromRgb(189, 141, 92))
             Swag.require(reversed.pixelColor(x, y) == Color.fromRgb(4, 16, 27))
             Swag.require(remapped.pixelColor(x, y) == Color.fromRgb(0, 191, 191))
+            Swag.require(keyed.pixelColor(x, y).a == 0)
+            Swag.require(keyed.pixelColor(x, y).r == 189)
+            Swag.require(keyed.pixelColor(x, y).g == 141)
+            Swag.require(keyed.pixelColor(x, y).b == 92)
+        }
+    }
+
+    for channel in 4
+    {
+        var colorKey: [8] s64 = [20, 20, 80, 80, 140, 140, 50, 50]
+        colorKey[channel * 2] += 1
+        colorKey[channel * 2 + 1] += 1
+        let opaque = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], colorKey)
+        for y in 13_s32
+        {
+            for x in 11_s32
+            {
+                Swag.require(opaque.pixelColor(x, y).a == 255)
+            }
         }
     }
 }
@@ -351,9 +372,29 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Channel c of pixel (x, y) is (23*x + 17*y + c*(7*x + 3*y + 43)) % 256.
 #test
 {
+    let bytes = expect File.readAllBytes(getTestDataPath("ycck-odd-grid.jpg"))
     let image = expect Image.load(getTestDataPath("ycck-odd-grid.jpg"))
     Swag.require(image.width == 13 and image.height == 11 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 12978266227832538400_u64)
+
+    let color = expect Jpg.decodeCmyk(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}])
+    let keyed = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], [0, 255, 0, 255, 0, 255, 0, 255])
+    Swag.require(keyed.pixelFormat == .BGRA8)
+    let impossible = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], [256, 257, 0, 255, 0, 255, 0, 255])
+    Swag.require(impossible.pixelFormat == .BGRA8)
+    for y in 11_s32
+    {
+        for x in 13_s32
+        {
+            let expected = color.pixelColor(x, y)
+            let transparent = keyed.pixelColor(x, y)
+            let opaque = impossible.pixelColor(x, y)
+            Swag.require(transparent.a == 0)
+            Swag.require(opaque.a == 255)
+            Swag.require(transparent.r == expected.r and transparent.g == expected.g and transparent.b == expected.b)
+            Swag.require(opaque.r == expected.r and opaque.g == expected.g and opaque.b == expected.b)
+        }
+    }
 }
 
 // Decode from preloaded bytes and verify .jpeg extension routing.

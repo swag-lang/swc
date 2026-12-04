@@ -70,6 +70,19 @@ the fixtures and is not a build or runtime dependency.
 - `eac3-5.1-48000.eac3` SHA-256: `828691e88bdacef3ce7ea18147463a7dfb4b5b6f52b6a7234d4ca5aa6e7fe21d`
 - License: same as this repository.
 
+`ac3-5.0-48000.ac3` and `eac3-5.0-48000.eac3` contain the first three frames of
+synthetic 48 kHz 5.0 tracks. For source frame `n` and WAVE-order channel `c`, the PCM16 input is
+`round(12,000 * sin(2*pi*frequency[c]*n/48,000 + 0.37*c))`, with frequencies
+`[167, 199, 241, 313, 337]` Hz. FFmpeg 7.1.5 encodes each two-second track at 384 kbit/s.
+The accompanying `.pcm` references are the corresponding 4,608 interleaved frames decoded from
+the complete streams by FFmpeg 9.1. They contain no third-party recording.
+
+- `ac3-5.0-48000.ac3` SHA-256: `dec6c0aaaaea20a93c368c089fab4a6bb0dacd0db8da6c839db5e301da79a267`
+- `ac3-5.0-48000.pcm` SHA-256: `42319d5ca4b7a148fa61f39971c0249613661320b177a5a7b1ed26cfd6aaa3d7`
+- `eac3-5.0-48000.eac3` SHA-256: `c866e875206a3e9e925c1d345cc31dd86c95ca34fdd1cf5b96596aa3bebd92e0`
+- `eac3-5.0-48000.pcm` SHA-256: `d5a3c5afdc00f115eb1ad01d1dd22f3bb634ddc60012e32ddd7ec2716046a6b6`
+- License: same as this repository.
+
 The reduced-rate `ac3-mono-12000`, `ac3-mono-24000`, and `ac3-stereo-22050` fixtures
 hold four synthetic sinusoidal frames each. FFmpeg 9.1's AC-3 encoder was adapted
 for fixture generation to write legacy bitstream IDs 9 and 10 and use their

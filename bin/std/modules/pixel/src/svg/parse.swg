@@ -448,11 +448,12 @@ private struct GroupState
     // somewhere it was never meant to be.
     transform: Math.Transform2 = Math.Transform2.Identity
 
-    fillColor:   Color  = Color.fromArgb(Argb.Black)     // Inherited fill color.
-    fillPaintId: string = ""       // Inherited fill paint server.
-    fillOpacity: f32    = 1        // Inherited fill-only opacity.
-    hasFill:     bool   = true     // Whether fill is enabled.
-    evenOdd:     bool              // Inherited fill rule.
+    fillColor:            Color  = Color.fromArgb(Argb.Black)     // Inherited fill color.
+    fillPaintId:          string = ""       // Inherited fill paint server.
+    fillOpacity:          f32    = 1        // Inherited fill-only opacity.
+    hasFill:              bool   = true     // Whether fill is enabled.
+    evenOdd:              bool              // Inherited fill rule.
+    fillUsesCurrentColor: bool
 
     strokeColor:   Color                    // Inherited stroke color.
     strokePaintId: string       = ""        // Inherited stroke paint server.
@@ -462,6 +463,7 @@ private struct GroupState
     strokeOffset:  SvgLength                // Inherited offset into the dash sequence.
     strokeMiter:   f32          = 3         // Inherited miter limit.
     hasStroke:     bool                     // Whether stroke is enabled.
+    strokeUsesCurrentColor: bool
     capStyle:      LineCapStyle = None      // Inherited stroke cap.
     joinStyle:     JoinStyle    = Miter     // Inherited stroke join.
 
@@ -483,8 +485,8 @@ private struct GroupState
 
     fontSize:      f32    = 16
     fontFamily:    FontFamilyKind
-    letterSpacing: f32     // Extra space between glyphs, in the user units of this scope.
-    wordSpacing:   f32     // Extra space added to each blank, in the user units of this scope.
+    letterSpacing: FontSpacing     // Extra space between glyphs.
+    wordSpacing:   FontSpacing     // Extra space added to each blank.
     textAnchor:    TextAnchor
     forceBold:     bool
     forceItalic:   bool
@@ -1201,25 +1203,22 @@ private func parseFontFamily(value: string)->{ kind: FontFamilyKind, matched: bo
     return result
 }
 
-// Parses a `letter-spacing` or `word-spacing` value into user units.
-//
-// `normal` states the absence of extra spacing. A percentage and the `em` unit both
-// resolve against the current font size, the only relative reference these properties
-// have; every other unit is read as a plain user-unit length.
-private func spacingLength(value: string, fontSize: f32)->f32
+private struct FontSpacing
+{
+    value:          f32
+    relativeToFont: bool
+}
+
+// A percentage or `em` length needs the cascaded font size before it can be resolved.
+private func spacingLength(value: string)->FontSpacing
 {
     let text = Latin1.trim(value)
-    if not Latin1.compare(text, "normal", ignoreCase: true)
+    if not text.count or not isNumberStart(text[0])
     {
-        return 0
+        return {}
     }
 
-    var pos = 0_u64
-    if text.count == 0 or not isNumberStart(text[0])
-    {
-        return 0
-    }
-
+    var pos    = 0_u64
     let amount = readNumber(text, &pos)
     while pos < text.count and text[pos] == ' '
     {
@@ -1228,21 +1227,21 @@ private func spacingLength(value: string, fontSize: f32)->f32
 
     if pos >= text.count
     {
-        return amount
+        return {value: amount}
     }
 
     let unit = text[pos until text.count]
     if unit[0] == '%'
     {
-        return amount * 0.01 * fontSize
+        return {value: amount * 0.01, relativeToFont: true}
     }
 
     if not Latin1.compare(unit, "em", ignoreCase: true) or not Latin1.compare(unit, "rem", ignoreCase: true)
     {
-        return amount * fontSize
+        return {value: amount, relativeToFont: true}
     }
 
-    return amount
+    return {value: amount}
 }
 
 // Reads a predefined XML entity or character reference after '&'.
@@ -1569,27 +1568,27 @@ private func parseDashPattern(value: string)->Array!{SvgLength}
 
 // Group attributes /////////////////////////////////////////////////////////////
 
-private func readStylePaint(value: string, currentColor, previousColor: Color)->{ id: string, color: Color, enabled: bool }
+private func readStylePaint(value: string, previousColor: Color)->{ id: string, color: Color, enabled: bool, usesCurrentColor: bool }
 {
     let text = Latin1.trim(value)
     if text.count and text[0] == '#'
     {
-        return {id: "", color: readHexPaint(text), enabled: true}
+        return {id: "", color: readHexPaint(text), enabled: true, usesCurrentColor: false}
     }
 
     let reference = readPaintId(text)
     if reference.count
     {
-        return {id: reference, color: previousColor, enabled: true}
+        return {id: reference, color: previousColor, enabled: true, usesCurrentColor: false}
     }
 
     if not Latin1.compare(text, "currentColor", ignoreCase: true)
     {
-        return {id: "", color: currentColor, enabled: true}
+        return {id: "", color: previousColor, enabled: true, usesCurrentColor: true}
     }
 
     let {color, enabled} = readColor(text)
-    return {id: "", color: enabled ? color : previousColor, enabled: enabled}
+    return {id: "", color: enabled ? color : previousColor, enabled: enabled, usesCurrentColor: false}
 }
 
 private func applyStyleProperty(state: *GroupState, name, value: string)
@@ -1597,16 +1596,18 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     switch name
     {
     case "fill":
-        let paint = readStylePaint(value, state.currentColor, state.fillColor)
-        state.fillPaintId = paint.id
-        state.fillColor   = paint.color
-        state.hasFill     = paint.enabled
+        let paint = readStylePaint(value, state.fillColor)
+        state.fillPaintId          = paint.id
+        state.fillColor            = paint.color
+        state.hasFill              = paint.enabled
+        state.fillUsesCurrentColor = paint.usesCurrentColor
 
     case "stroke":
-        let paint = readStylePaint(value, state.currentColor, state.strokeColor)
-        state.strokePaintId = paint.id
-        state.strokeColor   = paint.color
-        state.hasStroke     = paint.enabled
+        let paint = readStylePaint(value, state.strokeColor)
+        state.strokePaintId          = paint.id
+        state.strokeColor            = paint.color
+        state.hasStroke              = paint.enabled
+        state.strokeUsesCurrentColor = paint.usesCurrentColor
 
     case "color":
         state.currentColor = parseColor(value).color
@@ -1629,7 +1630,7 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         state.strokeOpacity = Math.saturate(parseLength(value).value)
 
     case "opacity":
-        state.opacity *= Math.saturate(parseLength(value).value)
+        state.opacity = Math.saturate(parseLength(value).value)
 
     case "filter":
         state.filterId = parsePaintId(value)
@@ -1663,13 +1664,11 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     case "font-size":
         state.fontSize = Math.max(parseLength(value, SvgLength{state.fontSize, false}).value, 1)
 
-    // `normal` is the absence of extra spacing, and a percentage is relative to the
-    // font size, which is what `em` already resolves against here.
     case "letter-spacing":
-        state.letterSpacing = spacingLength(value, state.fontSize)
+        state.letterSpacing = spacingLength(value)
 
     case "word-spacing":
-        state.wordSpacing = spacingLength(value, state.fontSize)
+        state.wordSpacing = spacingLength(value)
 
     case "font-weight":
         let weight = Latin1.trim(value)
@@ -3035,7 +3034,7 @@ private impl Parser
     mtd storeStroke(state: const *GroupState)->u64
     {
         var stroke: ShapeStroke
-        stroke.color   = state.strokeColor
+        stroke.color   = state.strokeUsesCurrentColor ? state.currentColor : state.strokeColor
         stroke.paintId = .internReference(state.strokePaintId)
         stroke.opacity = state.strokeOpacity * state.opacity
 
@@ -3112,7 +3111,8 @@ private impl Parser
             }
             else
             {
-                shape.fillColor = applyPaintOpacity(state.fillColor, opacity)
+                let color = state.fillUsesCurrentColor ? state.currentColor : state.fillColor
+                shape.fillColor = applyPaintOpacity(color, opacity)
             }
         }
 
@@ -3722,9 +3722,25 @@ private impl Parser
             .styles.apply(elementName, geo, state)
         }
 
+        .finishStyles(geo, state)
+    }
+
+    mtd finishStyles(geo: *AttributeMap, state: *GroupState)
+    {
         if let inlineStyle = geo.tryFind(.Style)
         {
             .applyInlineStyle(state, inlineStyle.value)
+        }
+
+        // Children inherit the computed spacing length, even if they change the font size.
+        if state.letterSpacing.relativeToFont
+        {
+            state.letterSpacing = {value: state.letterSpacing.value * state.fontSize}
+        }
+
+        if state.wordSpacing.relativeToFont
+        {
+            state.wordSpacing = {value: state.wordSpacing.value * state.fontSize}
         }
     }
 
@@ -3846,10 +3862,6 @@ private impl Parser
             {
             case .Unknown:
                 applyAttribute(state, name, value)
-
-            case .Style:
-                geo.add(kind, value)
-                .applyInlineStyle(state, value)
 
             case .Transform:
                 .applyTransform(state, value)
@@ -4416,10 +4428,10 @@ private impl Parser
         run.dy = offset.y
         let scale = state.transform.axisScale()
         run.fontSize      = state.fontSize * scale.y
-        run.letterSpacing = state.letterSpacing * scale.x
-        run.wordSpacing   = state.wordSpacing * scale.x
+        run.letterSpacing = state.letterSpacing.value * scale.x
+        run.wordSpacing   = state.wordSpacing.value * scale.x
         run.rotation      = transformRotation(state.transform)
-        run.color         = state.fillColor
+        run.color         = state.fillUsesCurrentColor ? state.currentColor : state.fillColor
         run.opacity       = state.fillOpacity * state.opacity
         run.anchor        = state.textAnchor
         run.forceBold     = state.forceBold
@@ -4508,8 +4520,10 @@ private impl Parser
             let name = .text[nameStart until .pos]
 
             var childState = state
+            childState.opacity = 1
             let {selfClosed: childClosed} = .scanAttributes(&childState, &childGeo)
             .applyStyles(name, &childGeo, &childState)
+            childState.opacity *= state.opacity
             if name != "tspan"
             {
                 if not childClosed
@@ -4653,6 +4667,7 @@ private impl Parser
 
                 if not childClosed
                 {
+                    .finishStyles(&attrs, &state)
                     try .parseContent(state)
                 }
             }
@@ -4726,8 +4741,10 @@ private impl Parser
             // The property is not inherited. Ancestor clips are applied to the completed
             // subtree below, after any clip that a descendant declares for itself.
             state.clipPathId = ""
+            state.opacity    = 1
             let {selfClosed} = .scanAttributes(&state, &geo)
             .applyStyles(name, &geo, &state)
+            state.opacity *= inherited.opacity
 
             // A clip is stated in the user space of the element that names it, and children may
             // add transforms of their own; remembering that space here is what keeps an

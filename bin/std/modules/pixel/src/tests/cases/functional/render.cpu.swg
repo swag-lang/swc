@@ -1354,6 +1354,33 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     Swag.require(image.pixelColor(4, 4).a == 128)
 }
 
+// Alpha replay honours the clipping rectangle the color pass was cut by: a clipped mark leaves
+// neither color nor coverage, or a fading layer composites a dark rim where the clip fell.
+#test
+{
+    var renderer: RenderCpu
+    let render:   IRenderer = &renderer
+    var target = render.createRenderTarget(8, 8)
+    defer render.deleteRenderTarget(&target)
+    var painter = Painter.create(render)
+    painter.begin()
+    painter.bindRenderTarget(&target, paintAlpha: true)
+    painter.setColorMaskFull()
+    painter.clear(Argb.Zero)
+    painter.setColorMaskColor()
+    painter.setBlendingMode(.Alpha)
+    painter.setClippingRect({2, 2, 4, 4})
+    painter.fillRect(0, 0, 8, 8, Color.fromArgb(Argb.White))
+    painter.resetClippingRect()
+    painter.unbindRenderTarget()
+    painter.end()
+    expect render.draw(&painter)
+    let image = render.readRenderTarget(&target, 0, 0, 8, 8)
+    Swag.require(image.pixelColor(4, 4).a == 255)
+    Swag.require(image.pixelColor(0, 0).a == 0)
+    Swag.require(image.pixelColor(7, 4).a == 0)
+}
+
 // The built-in blur program is interpreted directly by the CPU backend.
 #test
 {

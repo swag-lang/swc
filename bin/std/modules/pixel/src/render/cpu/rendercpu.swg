@@ -7662,6 +7662,11 @@ private impl RenderCpu
             return
         }
 
+        // The clipping rectangles are replayed too: a mark the color pass clipped would otherwise
+        // leave coverage with no color under it, a dark rim wherever a clip cut a fractional edge.
+        // The layer starts without one, as the painter resets its state when it binds the target.
+        .scissorOn = false
+
         // The replay rebuilds the whole alpha plane rather than one batch's scratch, so it starts
         // from the whole clipped region and not from any batch's bounds.
         .clearAlpha(image, .clipBounds(image))
@@ -7681,9 +7686,10 @@ private impl RenderCpu
             let replay = &painter.commandBuffer[i]
             switch replay.op
             {
-            case .Transform, .StartFont, .StartMsdfFont, .EndFont, .ResetTexture0, .BindTexture0,
-                 .ResetTextureFont, .BindTextureFont, .SetFontEffect, .StartClippingRegion,
-                 .SetClippingRegionMode, .EndClippingRegion, .ResetClippingRegion, .DrawTriangles:
+            case .Transform, .StartFont, .StartMsdfFont, .EndFont, .ResetTexture0,
+                 .BindTexture0, .ResetTextureFont, .BindTextureFont, .SetFontEffect,
+                 .StartClippingRegion, .SetClippingRegionMode, .EndClippingRegion,
+                 .ResetClippingRegion, .DrawTriangles, .SetClippingRect, .ResetClippingRect:
                 .executeCommand(painter, replay, i)
 
             default: break

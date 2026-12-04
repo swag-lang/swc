@@ -2615,6 +2615,11 @@ impl RenderOgl
             let curRT = .curRT
             if curRT.paintAlpha
             {
+                // The clipping rectangles are replayed with the geometry: a mark the color pass
+                // clipped would otherwise leave coverage with no color under it, a dark rim
+                // wherever a clip cut a fractional edge. The layer starts without
+                // one, and the clear has to reach the whole target.
+                .clearScissor()
                 glEnable(GL_BLEND)
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE)
                 glClearColor(0, 0, 0, 0)
@@ -2629,9 +2634,9 @@ impl RenderOgl
                     let cmd1 = dc.commandBuffer[i]
                     switch cmd1.op
                     {
-                    case .Transform, .StartFont, .StartMsdfFont, .EndFont,
-                         .ResetTexture0, .BindTexture0, .ResetTextureFont,
-                         .BindTextureFont, .SetFontEffect, .DrawTriangles:
+                    case .Transform, .StartFont, .StartMsdfFont, .EndFont, .ResetTexture0,
+                         .BindTexture0, .ResetTextureFont, .BindTextureFont, .SetFontEffect,
+                         .DrawTriangles, .SetClippingRect, .ResetClippingRect:
                         try .executeCommand(dc, cmd1, cast(u64, i))
 
                     default: break

@@ -359,6 +359,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Hoisting `next.buffer` by hand out of the Life step measured no gain (87.4 vs 87.7 ms): the
   reload hits L1 beside a store, so the case for noncapture rests on what it unlocks (LICM of
   loads that feed addresses, vectorization), not on the reload itself.
+  Noncapture would also end a relocated local's lifetime at its relocation: `insertionSort`
+  resets and drops the string it holds aside after each insertion, because passing it to
+  `compare` or to a user `<=>` counts as an escape. Ignoring the operator escape measured within
+  noise on a 200k-string sort, so this alone does not justify the work.
 - Next: summarize reads/writes by parameter-derived/global region, capture, allocation/release,
   ambient-state access, callback effects, and return ranges/nullability/alignment/argument relations.
   Compute transitive facts over recursive components and serialize them with their body/configuration.

@@ -171,6 +171,9 @@ namespace MicroOptimizationLimits
 
         // [profitability-policy] Charge one instruction for starting a vector with a clear.
         inline constexpr uint32_t K_VECTOR_CLEAR_COST = 1;
+
+        // [analysis-budget] Bound the scalar operation pairs packed under one interleave.
+        inline constexpr uint32_t K_MAX_LANE_TREE_NODES = 16;
     }
 
     namespace InstructionCombineCommon

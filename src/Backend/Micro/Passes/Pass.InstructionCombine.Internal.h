@@ -276,6 +276,7 @@ namespace InstructionCombine
     bool tryFoldVecLoadIntoFullUnary(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryScalarizeVectorLoad(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryBuildVectorFromStores(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
+    bool tryPackLaneTrees(Context& ctx, MicroInstrRef unpackRef, const MicroInstr& unpackInst);
     bool tryFoldAmcLoadIntoSignExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryFoldAmcLoadIntoZeroExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);
     bool tryFoldZeroExtAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst);

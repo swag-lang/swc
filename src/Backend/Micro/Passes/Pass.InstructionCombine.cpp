@@ -103,6 +103,7 @@ namespace
         r.add(MicroInstrOpcode::CmpMemImm, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::CmpMemReg, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryCommuteFloatConstantLhs);
+        r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryPackLaneTrees);
         r.add(MicroInstrOpcode::LoadRegMem, tryLoadDirectlyIntoFloat);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryLoadDirectlyIntoFloat);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoExtend);

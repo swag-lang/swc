@@ -3,6 +3,7 @@
 #if SWC_HAS_UNITTEST
 
 #include "Backend/ABI/CallConv.h"
+#include "Backend/Encoder/Encoder.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -7459,6 +7460,83 @@ SWC_TEST_BEGIN(InstCombine_ByteRetestOfOneSetcc_Kept)
 
     if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 0)
         return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(InstCombine_PacksMatchingLaneTreesUnderAnInterleave)
+{
+    // t0 = x0 * x0 + y0 * y0 + c and t1 = x1 * x1 + y1 * y1 + c, interleaved into one
+    // vector, the paired distances of an n-body step. Variants:
+    //   0 - packed: two multiplies and two additions, the interleave moved to x, y and c.
+    //   1 - the partial sum s0 is also stored: only the last addition would pack, kept.
+    //   2 - lane 1 subtracts its squares: the trees differ, kept.
+    //   3 - the build does not vectorize: kept.
+    //   4 - x1 is reloaded between its square and the interleave: kept.
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    for (uint32_t variant = 0; variant < 5; ++variant)
+    {
+        MicroBuilder             builder(ctx);
+        X64Encoder               encoder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+        config.vectorize  = variant != 3;
+        builder.setBackendBuildCfg(config);
+
+        const auto reg = [](uint32_t index) { return MicroReg::virtualFloatReg(index); };
+        builder.emitLoadRegMem(reg(1), base, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(2), base, 8, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(3), base, 16, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(4), base, 24, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(5), base, 32, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(10), reg(1), reg(1), MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(11), reg(2), reg(2), MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(12), reg(10), reg(11), MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(13), reg(12), reg(5), MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(20), reg(3), reg(3), MicroOp::FloatMultiply, MicroOpBits::B64);
+        if (variant == 4)
+            builder.emitLoadRegMem(reg(3), base, 40, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(21), reg(4), reg(4), MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(22), reg(20), reg(21), variant == 2 ? MicroOp::FloatSubtract : MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(23), reg(22), reg(5), MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(30), reg(13), reg(23), MicroOp::VecUnpackLo64, MicroOpBits::B128);
+        builder.emitLoadMemReg(base, 48, reg(30), MicroOpBits::B128);
+        if (variant == 1)
+            builder.emitLoadMemReg(base, 64, reg(12), MicroOpBits::B64);
+        if (variant == 4)
+            builder.emitLoadMemReg(base, 64, reg(3), MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind = CallConvKind::Swag;
+        SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+        uint32_t packedMultiplies = 0;
+        uint32_t packedAdditions  = 0;
+        uint32_t interleaves      = 0;
+        MicroOp  result           = MicroOp::VecUnpackLo64;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || ops[3].opBits != MicroOpBits::B128)
+                continue;
+            packedMultiplies += ops[4].microOp == MicroOp::VecMulF64;
+            packedAdditions += ops[4].microOp == MicroOp::VecAddF64;
+            interleaves += ops[4].microOp == MicroOp::VecUnpackLo64;
+            if (ops[0].reg == reg(30))
+                result = ops[4].microOp;
+        }
+        const bool packed = variant == 0;
+        if (packed != (result == MicroOp::VecAddF64))
+            return Result::Error;
+        if (packed && (packedMultiplies != 2 || packedAdditions != 2 || interleaves != 3))
+            return Result::Error;
+        if (!packed && (packedMultiplies || packedAdditions || interleaves != 1))
+            return Result::Error;
+    }
     return Result::Continue;
 }
 SWC_TEST_END()

@@ -28,6 +28,65 @@ using Core
     Swag.require(second.first == 4 and second.end == 5 and second.values[4] == VerticalSamples)
 }
 
+// Short and long stroke edges match direct interpolation at the final pixel alpha.
+#test
+{
+    const Width  = 16
+    const Height = 4
+    let transform = Math.Transform2.Identity
+    let short: [4] Math.Vector2 = [{2.125, 0.125}, {4.125, 0.125},
+                                   {4.875, 0.625}, {2.875, 0.625}]
+    let long: [4] Math.Vector2 = [{2.125, 0.125}, {4.125, 0.125},
+                                  {8.375, 3.125}, {6.375, 3.125}]
+    var actual, reference: ScanScratch
+    let rows          = actual.startIntervalRows(Height)
+    let expectedRows  = reference.startIntervalRows(Height)
+
+    func compareQuad(quad: const [4] Math.Vector2, rows, expectedRows: [..] StrokeIntervalRow,
+                     transform: const *Math.Transform2, width: s32)
+    {
+        Swag.require(addStrokeIntervals(rows, quad, transform, {}, true, 0, 0, width))
+
+        let leftY      = cast(f64, quad[0].y)
+        let leftX      = cast(f64, quad[0].x)
+        let leftDx     = cast(f64, quad[3].x) - leftX
+        let leftInvDy  = 1.0 / (cast(f64, quad[3].y) - leftY)
+        let rightY     = cast(f64, quad[1].y)
+        let rightX     = cast(f64, quad[1].x)
+        let rightDx    = cast(f64, quad[2].x) - rightX
+        let rightInvDy = 1.0 / (cast(f64, quad[2].y) - rightY)
+        let first      = cast(s32, Math.ceil(quad[0].y * VerticalSamples - 0.5))
+        let end        = cast(s32, Math.ceil(quad[2].y * VerticalSamples - 0.5))
+        for sample in first until end
+        {
+            let y        = (cast(f64, sample) + 0.5) / VerticalSamples
+            let left     = cast(f32, leftX + leftDx * ((y - leftY) * leftInvDy))
+            let right    = cast(f32, rightX + rightDx * ((y - rightY) * rightInvDy))
+            let expected = &expectedRows[sample]
+            expected.local[expected.count] = {left, right}
+            expected.count += 1
+        }
+    }
+
+    func pixelAlpha(coverage: f32)->u8 => cast(u8, Math.clamp(Math.round(255.0_f32 * coverage), 0.0, 255.0))
+
+    compareQuad(short, rows, expectedRows, &transform, Width)
+    compareQuad(long, rows, expectedRows, &transform, Width)
+    for row in Height
+    {
+        let actualCoverage    = actual.resolveIntervals(rows, row, Width)
+        let expectedCoverage = reference.resolveIntervals(expectedRows, row, Width)
+        Swag.require(actualCoverage.first == expectedCoverage.first and
+                     actualCoverage.end == expectedCoverage.end)
+        for x in actualCoverage.first until actualCoverage.end
+        {
+            let actualAlpha   = pixelAlpha(actualCoverage.values[x] / VerticalSamples)
+            let expectedAlpha = pixelAlpha(expectedCoverage.values[x] / VerticalSamples)
+            Swag.require(actualAlpha == expectedAlpha)
+        }
+    }
+}
+
 // Pending fills own their contours, and their stencil coverage cuts subsequent commands.
 #test
 {

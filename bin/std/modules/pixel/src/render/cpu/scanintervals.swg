@@ -302,31 +302,72 @@ internal func addStrokeIntervals(rows: [..] StrokeIntervalRow, source: const [..
         let stop  = Math.min(edges[0].end, edges[1].end)
         let right = edges[forwardRight ? 0 : 1]
         let left  = edges[forwardRight ? 1 : 0]
-        for row in cursor until stop
+        if stop - cursor < 4
         {
-            let y = (cast(f64, row) + 0.5) / VerticalSamples
-            let a = Math.clamp(cast(f32, left.x + left.dx * ((y - left.y) * left.invDy)), minX, maxX)
-            let b = Math.clamp(cast(f32, right.x + right.dx * ((y - right.y) * right.invDy)), minX, maxX)
-            if b < a
+            for row in cursor until stop
             {
-                return false
-            }
-
-            if a < b
-            {
-                let list = &rows[row]
-                if list.count
+                let y = (cast(f64, row) + 0.5) / VerticalSamples
+                let a = Math.clamp(cast(f32, left.x + left.dx * ((y - left.y) * left.invDy)), minX, maxX)
+                let b = Math.clamp(cast(f32, right.x + right.dx * ((y - right.y) * right.invDy)), minX, maxX)
+                if b < a
                 {
-                    let previous = list.storage() + list.count - 1
-                    if a <= previous.right and b >= previous.left
-                    {
-                        previous.left  = Math.min(previous.left, a)
-                        previous.right = Math.max(previous.right, b)
-                        continue
-                    }
+                    return false
                 }
 
-                list.add({a, b})
+                if a < b
+                {
+                    let list = &rows[row]
+                    if list.count
+                    {
+                        let previous = list.storage() + list.count - 1
+                        if a <= previous.right and b >= previous.left
+                        {
+                            previous.left  = Math.min(previous.left, a)
+                            previous.right = Math.max(previous.right, b)
+                            continue
+                        }
+                    }
+
+                    list.add({a, b})
+                }
+            }
+        }
+        else
+        {
+            let y       = (cast(f64, cursor) + 0.5) / VerticalSamples
+            var xLeft   = left.x + left.dx * ((y - left.y) * left.invDy)
+            var xRight  = right.x + right.dx * ((y - right.y) * right.invDy)
+            let leftStep  = left.dx * left.invDy / cast(f64, VerticalSamples)
+            let rightStep = right.dx * right.invDy / cast(f64, VerticalSamples)
+            for row in cursor until stop
+            {
+                let a = Math.clamp(cast(f32, xLeft), minX, maxX)
+                let b = Math.clamp(cast(f32, xRight), minX, maxX)
+                if b < a
+                {
+                    return false
+                }
+
+                if a < b
+                {
+                    let list = &rows[row]
+                    if list.count
+                    {
+                        let previous = list.storage() + list.count - 1
+                        if a <= previous.right and b >= previous.left
+                        {
+                            previous.left  = Math.min(previous.left, a)
+                            previous.right = Math.max(previous.right, b)
+                            xLeft += leftStep
+                            xRight += rightStep
+                            continue
+                        }
+                    }
+
+                    list.add({a, b})
+                }
+                xLeft += leftStep
+                xRight += rightStep
             }
         }
 

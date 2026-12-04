@@ -285,8 +285,8 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     videoAssertColor(frame.pixelColor(1, 1), 0, 255, 255, tolerance: 0)
 }
 
-// BI_BITFIELDS 16-bit frames with the standard RGB565 masks use DWORD-padded bottom-up rows.
-// Every output channel is compared with FFmpeg's RGB24 decode, including after backward seeks.
+// BI_BITFIELDS RGB565 frames use DWORD-padded bottom-up rows. Both the 40-byte header with
+// trailing masks and the 52-byte BITMAPV2INFOHEADER are checked against FFmpeg's RGB24 output.
 #test
 {
     const Width      = 17_s32
@@ -294,29 +294,34 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     const FrameCount = 3_u64
     const FrameBytes = cast(u64, Width * Height * 3)
     const Ranks      = [2_u64, 0, 1]
+    const Files      = ["synthetic-rgb565-bitfields-odd-bottom-up.avi",
+                        "synthetic-rgb565-bitfields-v2-odd-bottom-up.avi"]
 
     let reference = expect File.readAllBytes(
         videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.rgb").toString())
     Swag.require(reference.count == FrameBytes * FrameCount)
 
-    var reader = expect Reader.open(videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.avi"))
-    Swag.require(reader.width() == Width and reader.height() == Height)
-    Swag.require(reader.frameCount() == FrameCount)
-    Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
-
-    for rank in Ranks
+    for file in Files
     {
-        let frame = expect reader.decodeFrame(rank)
-        Swag.require(frame.width == Width and frame.height == Height and frame.pixelFormat == .RGB8)
-        Swag.require(frame.pixels.count == FrameBytes)
-        Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
+        var reader = expect Reader.open(videoFixturePath(file))
+        Swag.require(reader.width() == Width and reader.height() == Height)
+        Swag.require(reader.frameCount() == FrameCount)
+        Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
 
-        let frameBase = rank * FrameBytes
-        for channel, position in frame.pixels
+        for rank in Ranks
         {
-            let expected   = cast(s32, reference[frameBase + position])
-            let difference = Math.abs(cast(s32, channel) - expected)
-            Swag.require(difference <= 4)
+            let frame = expect reader.decodeFrame(rank)
+            Swag.require(frame.width == Width and frame.height == Height and frame.pixelFormat == .RGB8)
+            Swag.require(frame.pixels.count == FrameBytes)
+            Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
+
+            let frameBase = rank * FrameBytes
+            for channel, position in frame.pixels
+            {
+                let expected   = cast(s32, reference[frameBase + position])
+                let difference = Math.abs(cast(s32, channel) - expected)
+                Swag.require(difference <= 4)
+            }
         }
     }
 }

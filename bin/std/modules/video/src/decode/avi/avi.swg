@@ -456,11 +456,13 @@ private impl Layout
                 let format = try source.readNative!{Bmp.Header}()
                 if format.biCompression == Bmp.BI_BITFIELDS
                 {
+                    let headerSize = cast(u32, #sizeof(Bmp.Header))
+                    let hasMasks   = format.biSize == headerSize or format.biSize == headerSize + 12
                     if format.biBitCount != 16 or
-                       format.biSize != cast(u32, #sizeof(Bmp.Header)) or
+                       not hasMasks or
                        chunk.size < #sizeof(Bmp.Header) + 12
                     {
-                        fail UnsupportedFormatError{"AVI decoder only supports BI_BITFIELDS with a 40-byte 16-bit header and three trailing masks"}
+                        fail UnsupportedFormatError{"AVI decoder only supports BI_BITFIELDS with a 40- or 52-byte 16-bit header and three RGB555 or RGB565 masks"}
                     }
 
                     let redMask   = try source.readLittleEndian!{u32}()

@@ -416,6 +416,11 @@ stride, and wraps the pixels in an AVI `BI_BITFIELDS` header with masks `0xF800`
 reversed to match `Pixel.Image` storage order. The source and decoded references differ by at most
 four channel levels. Both files are synthetic and contain no third-party media.
 
+`synthetic-rgb565-bitfields-v2-odd-bottom-up.avi` changes only the bitmap header size to 52 bytes,
+so the same three masks form the extension of a `BITMAPV2INFOHEADER`; its frame payloads are
+unchanged. FFmpeg 7.1.5 decodes it to the same RGB24 bytes as the 40-byte-header fixture, so the
+test reuses `synthetic-rgb565-bitfields-odd-bottom-up.rgb` as the full-frame oracle.
+
 `synthetic-rgb555-bitfields-odd-bottom-up.avi` uses the same source, geometry, row stride, and
 frame timing with 5:5:5 pixels and `BI_BITFIELDS` masks `0x7C00`, `0x03E0`, and `0x001F`. FFmpeg
 7.1.5 reports this AVI as `rgb565le`, so its RGB24 oracle decodes the same packed RGB555 pixels
@@ -440,6 +445,7 @@ contain no third-party media.
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `synthetic-rgb565-bitfields-odd-bottom-up.avi` | 1232 | `67a3f0ab8c00deea9470d7620eea34b1ab7968557436e1bed7fd12ae8f711817` |
+| `synthetic-rgb565-bitfields-v2-odd-bottom-up.avi` | 1232 | `4bde799aee14ebb15582366524e296f9a6b03b63ba65d7fd89f19158aaebaec0` |
 | `synthetic-rgb565-bitfields-odd-bottom-up.rgb` | 1377 | `78438501b078c9e16975602d0c9af407f5bf9f102ca75d0c6f4eeadf6baa360a` |
 | `synthetic-rgb555-bitfields-odd-bottom-up.avi` | 1232 | `9aeb33429b7f7de635c2bf242e9ceb8752eae1a4216e2412000381f63dcae1cc` |
 | `synthetic-rgb555-bitfields-odd-bottom-up.rgb555le` | 918 | `d765188a4cbb46e98351f833d2e6df8ae02a4a8164289acf79486ba804963ef1` |

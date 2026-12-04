@@ -903,7 +903,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   deciding.
 - Done when: `--print-micro benchVec3` shows no integer register holding a `Vec3` lane and
   bench3 `vec3` runs no slower than gcc -O2, with nbody, bench2 and the other bench3 cases flat.
-- Related: compiler.optimization.107, compiler.optimization.144, compiler.optimization.151.
+- Related: compiler.optimization.107, compiler.optimization.144, compiler.optimization.160.
 
 ### compiler.optimization.150 — Carry struct lanes of the next element in `LoopLoadForward`
 
@@ -938,34 +938,46 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `pts[i]`, with C++ tests for a 24-byte stride, a producer before its consumer, and a
   cross-class pair, and bench, bench2 and bench3 flat elsewhere.
 
-### compiler.optimization.151 — Share a repeated load whose first register a two-address compute overwrote
+### compiler.optimization.160 — Contract the product that sits on the loop recurrence
 
-- Evidence: `bench3` `benchVec3` (converged pre-RA IR, `post-value-numbering`) reads `pts[i].y`
-  three times per iteration in one straight line with no store between:
-  `%f55 = [%47]; %f55 *= %f56`, later `%f136 = [%47]; %f136 *= %f89`, later
-  `%f318 = [%47]; %f317 *= %f318`; the final code still has three `[rdi]` reads. The keys match
-  (same address value, same epoch), but each earlier destination is overwritten in place by the
-  two-address `fmul`, so value numbering only records an alias. The minimal case
-  `s += p[i].x * p[i + 1].x + p[i].x` (8-byte element) shows the same shape before
-  `loop-load-forward`: `%f32 = [%17 + %13 * 0x8]; ...; %f32 *= %f33; ...;
-  %f42 = [%17 + %13 * 0x8]`. `.x` and `.z` of `benchVec3` are also read three times each, as
-  memory operands: `preserveRepeatedLoads` leaves a location alone when every load of it feeds
-  a commutative update, since its integer copy would cost one `vmovq` per reader.
-- Cause: `Pass.ValueNumbering.cpp:1037` gives up on a matching candidate whose register no
-  longer holds the value unless the compute is a high multiply into an integer register
-  (`isPreservableCompute`); loads are never preserved. `preserveRepeatedLoads`
-  (`Pass.WebRename.cpp:77`) is the only other route and misses both cases: it accepts only
-  `LoadRegMem` (not the `LoadAmcRegMem` of `p[i].x`), and it closes its window at any integer
-  definition (`Pass.WebRename.cpp:143`), so the `lea` of `.z` and its own integer loads between
-  the `.y` reads end the window.
-- Next: in value numbering, also preserve a same-result load whose earlier register was
-  overwritten: insert `kept = earlier` after the first load (the existing `preservations` path),
-  in a float register for a scalar float load (an integer one costs a `vmovq` per float
-  reader), checking nbody (compiler.optimization.144) for XMM spills, then retire
-  `preserveRepeatedLoads` if nothing else depends on it.
-- Done when: `benchVec3` reads `pts[i].y` once per iteration and the `s += p[i].x * p[i + 1].x +
-  p[i].x` loop reads `p[i].x` once, with bench, bench2 and bench3 not slower.
+- Evidence: in bench3 `benchVec3`, `acc.x += dot(acc, pts[i]) * 1e-9` runs at the latency of
+  the `acc.x` chain. Its `dot` is `(acc.x * x + acc.y * y) + acc.z * z`, and only the `acc.x`
+  product is on that chain, yet the post-RA contraction in
+  [Pass.PostRAPeephole.FloatThreeOperand.cpp](../src/Backend/Micro/Passes/Pass.PostRAPeephole.FloatThreeOperand.cpp)
+  fuses whichever product its instruction patterns reach first. Today it happens to fuse
+  `acc.x * x` (`fadd`, then three FMAs on the chain). Sharing the repeated `pts[i]` loads in
+  value numbering flipped it to `fmul acc.x, x` then the FMAs (one more 4-cycle step) and
+  `vec3` went from 86.4 to 104.2 ms (min of 9, interleaved, `chrt -f 50`, twice). The
+  `LoopCarriedAccumulations` guard tracks one carried bit per register; `acc.y` is carried
+  too, so it cannot tell the two products apart.
+- Next: track which carried registers each value depends on, and when both addends of
+  `a * b + c * d` are fusible products, fuse the one whose factors depend on a register the
+  sum flows back into, leaving the other as the separate multiply.
+- Done when: a C++ test with two carried accumulators fuses the product on the recurrence
+  whatever the instruction order, and `benchVec3` keeps its `acc.x` chain at `fadd` plus three
+  FMAs when the `dot` loads change form.
 - Related: compiler.optimization.149.
+
+### compiler.optimization.161 — Retire the integer load webs of `preserveRepeatedLoads`
+
+- Evidence: `preserveRepeatedLoads` in
+  [Pass.WebRename.cpp](../src/Backend/Micro/Passes/Pass.WebRename.cpp) renames a repeated
+  scalar double load into an integer register plus a copy, so value numbering can share it.
+  Disabled, it changes no function of bench, bench2 or bench3 (`--print-micro "*"`); it was
+  added for nbody, whose step is now one fully unrolled block. Value numbering could keep such
+  a load in a float register itself (a copy after the first load, through its `preservations`
+  path), but only where the repeat cannot fold into its reader: sharing every repeated load of
+  `benchVec3` adds `movaps` copies, makes `cross` save two callee-saved XMM registers, and
+  costs the contraction of compiler.optimization.160; each repeat there is a memory operand of
+  a commutative multiply or an FMA, which costs no more than the copy. Limited to repeats whose
+  single reader is neither `r op= loaded` nor a commutative `loaded op= r` (followed through
+  copies, ignoring dead phi inputs), the change also leaves every bench function unchanged.
+- Next: find a std or application loop that still runs the integer copies (`vmovq` pairs
+  around a reloaded double), and measure it with the pass disabled; delete the pass and its
+  tests if nothing slows down.
+- Done when: the pass is gone with no measured slowdown, or a measured case justifies it and
+  this entry records it.
+- Related: compiler.optimization.144, compiler.optimization.149.
 
 ### compiler.optimization.156 — Close the Life step's phase-neutral gap to gcc -O2
 

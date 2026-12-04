@@ -217,6 +217,11 @@ ships; history lives in Git, not here.
   at parity. Cache raster phases take 146.519 and 84.586 ms, down 17.9% and 22.9% from the
   preceding head. Four Scope captures are pixel-identical to the prior renderer path; CRC64
   is `11048181049020156867`, and mean luminance error vs resvg remains 0.8033/255.
+- Evidence: on `39773bdeb8`, seven fresh cold E2E pairs give Scope 397.317/288.017 ms at
+  one/four workers and resvg 277.34/281.46 ms on the same viewport and CPU affinity. The
+  paired ratios are 1.417× and 1.023×. Scope cache PNG writing shows no measurable change
+  after the filter scorer: 21.725/20.142 ms versus 21.386/20.437 ms at one/four workers,
+  within run variation. Four captures keep the same pixel SHA, CRC64 and MAE as before.
 - Evidence: direct bounds updates on flattened points
   reduce the largest-original raster time from 174 to 157 ms on one logical CPU
   and from 124 to 116 ms on four, with unchanged pixels.

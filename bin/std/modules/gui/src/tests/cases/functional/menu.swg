@@ -988,3 +988,45 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
     Swag.require(placed)
     host.pump()
 }
+
+// An open popup takes the keys from the focused window, as it takes the pointer: End and Enter
+// choose its last row, and Esc closes it without a choice.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(440, 320)
+    defer host.shutdown()
+
+    let field = EditBox.create(&host.root, "", {200, 200, 160, 30})
+    field.setFocus()
+    let button = IconButton.createQuiet(&host.root)
+    button.setIcon(host.theme.icon(.Folder, 16))
+    button.setPosition({10, 10, 44, 34})
+    for keys in [[Input.Key.End, Input.Key.Return], [Input.Key.Escape, Input.Key.Escape]]
+    {
+        let popup = MenuCtrl.createPopup(&host.root)
+        popup.addItem("First", "menu.first")
+        popup.addItem("Second", "menu.second")
+        var pressed: bool
+        host.app.sigFrame += func|host = &host, keys, pressed = &pressed|(_)
+        {
+            if pressed[] or not host.capturedPopupMenu()
+            {
+                return
+            }
+
+            pressed[] = true
+            host.keyPress(keys[0])
+            if keys[1] != keys[0]
+            {
+                host.keyPress(keys[1])
+            }
+        }
+
+        let chosen = popup.doModal(button, autoDestroy: true)
+        host.app.sigFrame.clear()
+        Swag.require(pressed)
+        Swag.require(keys[0] == .End ? chosen == "menu.second" : chosen == null)
+        Swag.require(field.hasFocus())
+    }
+}

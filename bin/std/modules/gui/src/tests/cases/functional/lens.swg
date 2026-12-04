@@ -148,6 +148,33 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(file.items[0]!.id == LensOpen and file.items[1]!.separator and file.items[2]!.id == LensSave)
 }
 
+// Declared menu families lead the root in their declared order; the lens keeps registration order.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    host.root.hookOnEvent = &lensCommandState
+
+    with let lens = Lens.View.create(&host.root)
+    {
+        .addCommand("File", LensOpen)
+        .addCommand("File", LensSave)
+        .addCommand("View", LensTheme)
+        .addCommand("View", LensDisabled)
+        .addCommand("Hidden", LensHidden)
+        .addMenuFamily(func()->string => "Hidden")
+        .addMenuFamily(func()->string => "View")
+    }
+
+    let menu = lens.createCommandMenu()
+    Swag.require(menu.items.count == 2)
+    Swag.require(menu.items[0]!.name.text == "View" and menu.items[1]!.name.text == "File")
+
+    lens.open(">")
+    Swag.require(lens.results.sections[0]!.label == "File" and lens.results.sections[1]!.label == "View")
+    lens.close()
+}
+
 // Opening the lens shows every source and the commands grouped by family; a hidden command is
 // left out and a disabled one cannot be chosen. Typing narrows the rows and marks what matched.
 #test

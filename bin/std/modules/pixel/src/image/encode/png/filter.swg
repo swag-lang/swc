@@ -29,62 +29,77 @@ func accumulateResidual(total: Math.Simd.U64x2, residual, zero: Math.Simd.U8x16)
     return total + Math.Simd.absoluteDifferences(magnitude, zero)
 }
 
-func filterUpRow(source, previous: const [*] u8, destination: [*] u8, count: u64)
+#[Swag.Inline]
+private func(Swap16: bool) storeFilterBytes(destination: [*] u8, residual: Math.Simd.U8x16)
+{
+    #static if Swap16
+    {
+        Math.Simd.store(destination, Math.Simd.shuffle(residual, Swap16Bytes))
+    }
+    else
+    {
+        Math.Simd.store(destination, residual)
+    }
+}
+
+func(Swap16: bool = false) filterUpRow(source, previous: const [*] u8, destination: [*] u8, count: u64)
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     const BatchBytes  = 4 * VectorBytes
+    const OutputByteXor = Swap16 ? 1_u64 : 0_u64
     var offset = 0_u64
     while count - offset >= BatchBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
-        Math.Simd.store(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(previous + offset + VectorBytes))
-        Math.Simd.store(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(previous + offset + 2 * VectorBytes))
-        Math.Simd.store(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(previous + offset + 3 * VectorBytes))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
+        storeFilterBytes!{Swap16}(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(previous + offset + VectorBytes))
+        storeFilterBytes!{Swap16}(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(previous + offset + 2 * VectorBytes))
+        storeFilterBytes!{Swap16}(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(previous + offset + 3 * VectorBytes))
         offset += BatchBytes
     }
 
     while count - offset >= VectorBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
         offset += VectorBytes
     }
 
     while offset < count
     {
-        destination[offset] = cast #bit(u8, (source[offset] - #wrap previous[offset]))
+        destination[offset ^ OutputByteXor] = cast #bit(u8, (source[offset] - #wrap previous[offset]))
         offset += 1
     }
 }
 
-func filterSubRow(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
+func(Swap16: bool = false) filterSubRow(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     const BatchBytes  = 4 * VectorBytes
+    const OutputByteXor = Swap16 ? 1_u64 : 0_u64
     var offset = 0_u64
     while offset < bytesPerPixel and offset < count
     {
-        destination[offset] = source[offset]
+        destination[offset ^ OutputByteXor] = source[offset]
         offset += 1
     }
 
     while count - offset >= BatchBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
-        Math.Simd.store(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(source + offset + VectorBytes - bytesPerPixel))
-        Math.Simd.store(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(source + offset + 2 * VectorBytes - bytesPerPixel))
-        Math.Simd.store(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(source + offset + 3 * VectorBytes - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(source + offset + VectorBytes - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(source + offset + 2 * VectorBytes - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(source + offset + 3 * VectorBytes - bytesPerPixel))
         offset += BatchBytes
     }
 
     while count - offset >= VectorBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
         offset += VectorBytes
     }
 
     while offset < count
     {
-        destination[offset] = cast #bit(u8, (source[offset] - #wrap source[offset - bytesPerPixel]))
+        destination[offset ^ OutputByteXor] = cast #bit(u8, (source[offset] - #wrap source[offset - bytesPerPixel]))
         offset += 1
     }
 }

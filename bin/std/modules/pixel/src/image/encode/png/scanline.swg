@@ -165,13 +165,13 @@ impl Encoder
         .finishChunk()
     }
 
-    mtd encodeRow(row: [*] u8)->bool fail
+    mtd encodeRow(row: [*] u8, native16Rows: bool)->bool fail
     {
         let pass = .rowInfo.pass
 
         if not .ihdr.interlaceMethod or pass == 6
         {
-            return try .encodeScanLine(row)
+            return try .encodeScanLine(row, native16Rows)
         }
 
         let bitDepth = .ihdr.bitDepth
@@ -248,7 +248,7 @@ impl Encoder
         return try .encodeScanLine(.scanline)
     }
 
-    mtd encodeScanLine(sl: [*] u8)->bool fail
+    mtd encodeScanLine(sl: [*] u8, native16Row = false)->bool fail
     {
         let pass = .rowInfo.pass
 
@@ -279,16 +279,33 @@ impl Encoder
             Memory.clear(cast([*] u8, unwrap .prevScanline), cast(u64, scanlineWidth))
         }
 
-        let output = .bufferToCompress.storage() + .bufferToCompress.count
-        let filter = .getBestFilter(scanlineWidth - 1)
+        let rowBytes = scanlineWidth - 1
+        let output   = .bufferToCompress.storage() + .bufferToCompress.count
+        let filter   = .getBestFilter(rowBytes)
         output[0] = cast(u8, filter)
-        if filter == .None
+        if native16Row
         {
-            Memory.copy(output + 1, unwrap .scanline, cast(u64, scanlineWidth) - 1)
+            // Every predictor sees the same byte position in its neighbors.
+            // Swapping bytes within a native sample only permutes the residuals.
+            let source = unwrap .scanline
+            let target = output + 1
+            switch filter
+            {
+            case .None: convert16Samples(source, target, rowBytes / 2)
+            case .Sub:  filterSubRow!{true}(source, target, rowBytes, .bytesPerPixel)
+            case .Up:   filterUpRow!{true}(source, unwrap .prevScanline, target, rowBytes)
+            default:
+                .filterScanline(target, rowBytes, filter)
+                convert16Samples(target, target, rowBytes / 2)
+            }
+        }
+        else if filter == .None
+        {
+            Memory.copy(output + 1, unwrap .scanline, rowBytes)
         }
         else
         {
-            .filterScanline(output + 1, scanlineWidth - 1, filter)
+            .filterScanline(output + 1, rowBytes, filter)
         }
 
         .bufferToCompress.count += scanlineWidth

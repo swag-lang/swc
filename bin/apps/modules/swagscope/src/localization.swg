@@ -298,6 +298,7 @@ struct AppStrings
     ui_SearchResultsLimited:           string = "Showing the first % matches"                              // Status when the bounded file-search index reached its limit.
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
+    ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
     home_Continue:                     string = "Continue"                                                 // Section label of the home card when the last file can be taken up again.
     home_LastOpened:                   string = "Last Opened"                                              // Section label of the home card when the last file has nothing to resume.

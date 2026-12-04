@@ -373,7 +373,7 @@ SWC_TEST_BEGIN(InductionVariable_CarriesProductOfInductionPlusConstant)
         // Before the loop: carrier = i, carrier += 1, carrier *= k.
         bool sawOffset = false;
         for (auto ref = builder.instructions().findPreviousInstructionRef(builder.instructions().findPreviousInstructionRef(copyRef)); ref.isValid();
-             ref = builder.instructions().findPreviousInstructionRef(ref))
+             ref      = builder.instructions().findPreviousInstructionRef(ref))
         {
             const auto* inst = builder.instructions().ptr(ref);
             const auto* ops  = inst ? inst->ops(builder.operands()) : nullptr;

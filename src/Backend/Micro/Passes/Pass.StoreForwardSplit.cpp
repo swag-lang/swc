@@ -297,8 +297,8 @@ namespace
                 if (!load.address.stride && (load.address.offset + K_WIDE_BYTES <= store.reachLo || load.address.offset >= store.reachHi))
                     continue;
                 const int64_t period = std::gcd(load.address.stride, store.address.stride);
-                const int64_t delta = store.address.offset - load.address.offset;
-                const Overlap whole = overlapOf(delta, store.size, K_WIDE_BYTES, period);
+                const int64_t delta  = store.address.offset - load.address.offset;
+                const Overlap whole  = overlapOf(delta, store.size, K_WIDE_BYTES, period);
                 if (!whole.meets || whole.covers || !sameTrip(load.cfgIndex, store.cfgIndex))
                     continue;
                 // Each half must be covered by one store, or not touched at all.
@@ -409,9 +409,9 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
     if (!ssa)
         return Result::Continue;
 
-    const MicroControlFlowGraph&   cfg = context.builder->controlFlowGraph();
-    const AddressResolver          resolver(context, *ssa);
-    thread_local FrameExtents      frame;
+    const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+    const AddressResolver        resolver(context, *ssa);
+    thread_local FrameExtents    frame;
     collectFrameExtents(frame, context);
     SplitPlan                      plan;
     MicroPassHelpers::MicroDomTree dom;
@@ -477,8 +477,8 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
         if (next && (next->op == MicroInstrOpcode::LoadMemReg || next->op == MicroInstrOpcode::StoreVecMemReg) &&
             ssa->defValue(loadOps[0].reg, ref, valueId))
         {
-            const MicroInstrOperand*         storeOps = next->ops(operands);
-            const MicroSsaState::ValueInfo*  value    = ssa->valueInfo(valueId);
+            const MicroInstrOperand*        storeOps = next->ops(operands);
+            const MicroSsaState::ValueInfo* value    = ssa->valueInfo(valueId);
             if (storeOps[1].reg == loadOps[0].reg && storeOps[0].reg != loadOps[0].reg && storeOps[2].opBits == MicroOpBits::B128 &&
                 value && ssa->transitiveInstructionUseCount(valueId, 2) == 1 &&
                 std::ranges::any_of(value->uses, [&](const MicroSsaState::UseSite& use) { return !use.isPhi() && use.instRef == nextRef; }))

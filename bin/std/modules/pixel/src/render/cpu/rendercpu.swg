@@ -1123,6 +1123,10 @@ private impl RenderCpu
         case .Max:    return Math.max(src, dst)
         case .DstIn:  return dst * srcAlpha
 
+        // The source carries its coverage in its colour already, so only the destination is
+        // weighted: an off-screen layer cleared to transparent stores exactly that colour.
+        case .Premultiplied: return Math.min(src + dst * (1.0 - srcAlpha), 1.0)
+
         case .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight,
              .SoftLight, .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity:
             return src
@@ -5256,8 +5260,8 @@ private impl RenderCpu
             return false
         }
 
-        let target = batch.image
-        let paint  = batch.paint
+        let target             = batch.image
+        let paint              = batch.paint
         let horizontalGradient = paint and paint.gradientEnd.y == paint.gradientStart.y
         let verticalGradient   = paint and paint.gradientEnd.x == paint.gradientStart.x
         if not target or
@@ -5323,8 +5327,8 @@ private impl RenderCpu
         if horizontalGradient
         {
             let rowBytes = cast(u64, right - left) * 4
-            var localRow: [512] u8
-            var ownedRow: Array!{u8}
+            var localRow:    [512] u8
+            var ownedRow:    Array!{u8}
             var gradientRow: [..] u8 = []
             if rowBytes <= localRow.count
             {
@@ -5371,7 +5375,7 @@ private impl RenderCpu
                 for column in column until right - left
                 {
                     let sourcePixel = gradientRow.buffer + cast(u64, column) * 4
-                    let alpha = sourcePixel[3]
+                    let alpha       = sourcePixel[3]
                     if alpha == 0
                     {
                         continue
@@ -5802,7 +5806,7 @@ private impl RenderCpu
                 for column in column until right - left
                 {
                     let sourcePixel = sourceRow + cast(u64, sourceColumns[cast(u64, column)]) * 4
-                    let alpha = sourcePixel[3]
+                    let alpha       = sourcePixel[3]
                     if alpha == 0
                     {
                         continue

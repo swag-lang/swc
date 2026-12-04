@@ -226,11 +226,11 @@ namespace
             return false;
 
         // The step: an in-place add, or an address computation copied back.
-        uint32_t           stepBegin = latch - 1;
-        MicroReg           temporary = MicroReg::invalid();
-        uint64_t           step      = 0;
-        const MicroInstr*  last      = storage.ptr(order[latch - 1]);
-        const MicroInstrOperand* lastOps = last ? last->ops(operands) : nullptr;
+        uint32_t                 stepBegin = latch - 1;
+        MicroReg                 temporary = MicroReg::invalid();
+        uint64_t                 step      = 0;
+        const MicroInstr*        last      = storage.ptr(order[latch - 1]);
+        const MicroInstrOperand* lastOps   = last ? last->ops(operands) : nullptr;
         if (!lastOps)
             return false;
         if (last->op == MicroInstrOpcode::OpBinaryRegImm)
@@ -1440,11 +1440,11 @@ namespace
         if (!context.builder->backendBuildCfg().vectorize || jump - header != length || jump + 1 >= order.size())
             return false;
 
-        auto&                    storage        = *context.instructions;
-        auto&                    operands       = *context.operands;
-        auto&                    builder        = *context.builder;
-        MicroInstrOpcode         op[length]     = {};
-        const MicroInstrOperand* ops[length]    = {};
+        auto&                    storage     = *context.instructions;
+        auto&                    operands    = *context.operands;
+        auto&                    builder     = *context.builder;
+        MicroInstrOpcode         op[length]  = {};
+        const MicroInstrOperand* ops[length] = {};
         for (uint32_t i = 0; i < length; ++i)
         {
             const MicroInstrRef ref  = order[header + 1 + i];
@@ -1576,13 +1576,13 @@ namespace
         const MicroReg dataC0    = MicroReg::virtualFloatReg(nextFloat++);
         const MicroReg dataC1    = MicroReg::virtualFloatReg(nextFloat);
 
-        constexpr uint64_t groupBytes = 2 * 16;
-        const uint64_t     lanes      = groupBytes / elementSize;
-        const uint64_t     scalarId   = backEdge[2].valueU64;
-        const uint64_t     mainId     = builder.createLabel().get();
-        const uint64_t     doneId     = builder.createLabel().get();
-        const MicroInstrRef headerRef = order[header];
-        const MicroInstrRef afterRef  = order[jump + 1];
+        constexpr uint64_t  groupBytes = 2 * 16;
+        const uint64_t      lanes      = groupBytes / elementSize;
+        const uint64_t      scalarId   = backEdge[2].valueU64;
+        const uint64_t      mainId     = builder.createLabel().get();
+        const uint64_t      doneId     = builder.createLabel().get();
+        const MicroInstrRef headerRef  = order[header];
+        const MicroInstrRef afterRef   = order[jump + 1];
 
         // Inserting instructions can move the operand storage: keep copies of what is reused.
         MicroInstrOperand accessB[7] = {};
@@ -1628,7 +1628,7 @@ namespace
             emit(MicroInstrOpcode::CmpRegImm, args);
         };
         const auto emitVector = [&](MicroInstrOpcode opcode, MicroReg reg, MicroReg pointer, uint64_t offset) {
-            MicroInstrOperand args[4] = {};
+            MicroInstrOperand args[4]                                   = {};
             args[opcode == MicroInstrOpcode::LoadVecRegMem ? 0 : 1].reg = reg;
             args[opcode == MicroInstrOpcode::LoadVecRegMem ? 1 : 0].reg = pointer;
             args[2].opBits                                              = MicroOpBits::B128;

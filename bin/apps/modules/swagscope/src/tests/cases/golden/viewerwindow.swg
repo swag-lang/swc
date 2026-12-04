@@ -170,6 +170,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
         .instances.resize(2)
         .systemPlaces.clear()
         .home.refresh()
+        .home.hide()
     }
 
     let loading = Wnd.create!{RetiringTestView}(window.documentPanel)
@@ -207,10 +208,14 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     Swag.require(window.loadingOverlay.backgroundStyle == .Transparent)
     Swag.require(window.loadingOverlay.wndFlags.has(.Disabled))
     Swag.require(window.documentPanel.children.back() == window.loadingOverlay)
-    Swag.require(window.loadingOverlay.spinner.position.width == ViewerLoadingOverlay.SpinnerSize and window.loadingOverlay.spinner.position.height == ViewerLoadingOverlay.SpinnerSize)
-    let spinnerCenter = window.loadingOverlay.spinner.position.center()
-    let overlayCenter = window.loadingOverlay.clientRect().center()
-    Swag.require(Math.abs(spinnerCenter.x - overlayCenter.x) <= 0.5 and Math.abs(spinnerCenter.y - overlayCenter.y) <= 0.5)
+    Swag.require(window.loadingOverlay.card.parent == window.loadingOverlay and
+                 window.loadingOverlay.spinner.position.width == ViewerLoadingOverlay.SpinnerSize and
+                 window.loadingOverlay.spinner.position.height == ViewerLoadingOverlay.SpinnerSize)
+    Swag.require(window.loadingOverlay.card.isLocallyVisible())
+    Swag.require(window.loadingOverlay.spinner.parent == window.loadingOverlay.card and
+                 window.loadingOverlay.label.parent == window.loadingOverlay.card)
+    Swag.require(window.loadingOverlay.label.position.width > 0 and window.loadingOverlay.label.position.height > 0)
+    Swag.require(Math.abs(window.loadingOverlay.label.position.center().y - window.loadingOverlay.spinner.position.center().y) <= 0.5)
     var image = host.render(window)
     Pixel.Testing.assertImageGolden(&image, "loading")
 

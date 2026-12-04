@@ -31,8 +31,8 @@ namespace InstructionCombine
     {
         struct CacheEntry
         {
-            MicroReg    base;
-            MicroReg    src;
+            MicroReg base;
+            MicroReg src;
             // An indexed slot adds `index * scale`; a plain one has no index.
             MicroReg    index;
             uint64_t    scale = 0;
@@ -141,7 +141,7 @@ namespace InstructionCombine
                 const MicroOpBits bits     = store.bits;
                 const uint64_t    off      = store.off;
                 const bool        sameBase = entry.base == store.base && entry.index == store.index && entry.scale == store.scale;
-                const bool disjoint = sameBase && !rangesOverlap(entry.off, entry.bits, off, bits);
+                const bool        disjoint = sameBase && !rangesOverlap(entry.off, entry.bits, off, bits);
                 return !sameBase || !disjoint;
             });
             cache.resize(static_cast<size_t>(end - cache.begin()));

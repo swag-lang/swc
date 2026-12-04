@@ -153,8 +153,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 // The fixtures use intra pictures, so this test checks per-lace content and timing, not dependencies.
 #test
 {
-    func comparePlane(fixture, planeName: string, actual, reference: const [..] u8,
-                      referenceBase, width, height, stride: u64)
+    func comparePlane(fixture, planeName: string, actual, reference: const [..] u8, referenceBase, width, height, stride: u64)
     {
         var total = 0.0_f64
         var count = 0_u64
@@ -175,8 +174,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         let mean = total / cast(f64, count)
         if mean > 0.2 or worst > 4
         {
-            Swag.print("Matroska lacing ", fixture, " ", planeName, " mean ", mean,
-                       " worst ", worst, " over ", count, " samples\n")
+            Swag.print("Matroska lacing ", fixture, " ", planeName, " mean ", mean, " worst ", worst, " over ", count, " samples\n")
         }
 
         Swag.require(mean <= 0.2)
@@ -199,8 +197,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
         Swag.require(Math.isEqualEpsilon(reader.durationInSeconds(), 0.08, 0.0001))
 
-        let reference = expect File.readAllBytes(
-            videoFixturePath(Format.toString("matroska-video-laced-%.yuv", variant)).toString())
+        let reference = expect File.readAllBytes(videoFixturePath(Format.toString("matroska-video-laced-%.yuv", variant)).toString())
         Swag.require(reference.count == FrameSize * 2)
         var frame: PlanarFrame
         for rank in 2_u64
@@ -211,12 +208,23 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
             Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 25, 0.000001))
 
             let frameBase = rank * FrameSize
-            comparePlane(variant, "Y", frame.luma.toSlice(), reference.toSlice(), frameBase,
-                         Width, Height, cast(u64, frame.strideLuma))
-            comparePlane(variant, "Cb", frame.chromaB.toSlice(), reference.toSlice(), frameBase + LumaSize,
-                         ChromaW, ChromaH, cast(u64, frame.strideChroma))
-            comparePlane(variant, "Cr", frame.chromaR.toSlice(), reference.toSlice(), frameBase + LumaSize + ChromaSize,
-                         ChromaW, ChromaH, cast(u64, frame.strideChroma))
+            comparePlane(variant, "Y", frame.luma.toSlice(), reference.toSlice(), frameBase, Width, Height, cast(u64, frame.strideLuma))
+            comparePlane(variant,
+                         "Cb",
+                         frame.chromaB.toSlice(),
+                         reference.toSlice(),
+                         frameBase + LumaSize,
+                         ChromaW,
+                         ChromaH,
+                         cast(u64, frame.strideChroma))
+            comparePlane(variant,
+                         "Cr",
+                         frame.chromaR.toSlice(),
+                         reference.toSlice(),
+                         frameBase + LumaSize + ChromaSize,
+                         ChromaW,
+                         ChromaH,
+                         cast(u64, frame.strideChroma))
         }
 
         Swag.require(reader.frameCount() == 2)

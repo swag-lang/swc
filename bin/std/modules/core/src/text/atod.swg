@@ -896,221 +896,155 @@ func special(s: const [..] u8)->{ value: f64, eat: u32 }
 // the whole of `s`. Fails with [[Core.Errors.SyntaxError]] when `s` is empty, like the integer
 // parsers.
 public func parse(s: const [..] u8)->{ value: f64, eat: u32, ovf: bool } fail
-    => try .parse(s, g_CultureInfo.numberFormat)
-
-// Converts a complete short decimal without building the digit buffer used for long inputs.
-private func shortDecimal(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f64, ok: bool }
 {
-    let unmatched: #returntype = {0, false}
-
-    // Fifteen digits and the corresponding power of ten fit exactly in f64.
-    if s.count > 15
+    // Short tokens return without the error test of a forwarded `try`.
+    let numberFormat = g_CultureInfo.numberFormat
+    if s.count
     {
-        return unmatched
-    }
-
-    let leading   = s[0]
-    let negative  = leading == numberFormat.negativeSign
-    let first     = negative or leading == numberFormat.positiveSign ? 1_u64 : 0_u64
-    let separator = numberFormat.decimalSeparator
-    var position  = first
-    var mantissa  = 0_u64
-    while position < s.count
-    {
-        let c = s[position]
-        if c == separator or not Latin1.isDigit(c)
+        let short = shortNumber(s, numberFormat)
+        if short.ok
         {
-            break
-        }
-
-        mantissa = mantissa * 10 + cast(u64, c - '0')
-        position += 1
-    }
-
-    let integerEnd = position
-    var divisor    = 1_u64
-    if position < s.count
-    {
-        if s[position] != separator
-        {
-            return unmatched
-        }
-
-        position += 1
-        while position < s.count
-        {
-            let c = s[position]
-            if c == separator or not Latin1.isDigit(c)
-            {
-                return unmatched
-            }
-
-            mantissa = mantissa * 10 + cast(u64, c - '0')
-            divisor  *= 10
-            position += 1
+            return {value: short.f, eat: cast(u32, short.eat), ovf: false}
         }
     }
 
-    if integerEnd == first and divisor == 1
-    {
-        return unmatched
-    }
-
-    var value = cast(f64, mantissa)
-    if negative
-    {
-        value = -value
-    }
-
-    if divisor != 1
-    {
-        value /= cast(f64, divisor)
-    }
-
-    return {value, true}
+    return try parseGeneral(s, numberFormat)
 }
 
-// Parses a complete ASCII decimal whose mantissa fits in one word.
-private func shortScientific(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f: f64, ok: bool }
+// Reads the number at the start of `s` in one pass when its mantissa has at most nineteen digits
+// and its exponent at most three, stopping where the general reader stops. Leaves every other
+// token, every malformed one and every exponent of four digits or more to the general reader.
+private func shortNumber(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f: f64, eat: u64, ok: bool }
 {
-    let unmatched: #returntype = {0, false}
-    if s.count > 32 or
-       numberFormat.decimalSeparator != '.' or
-       numberFormat.negativeSign != '-' or
-       numberFormat.positiveSign != '+'
+    let unmatched: #returntype = {0, 0, false}
+
+    // A separator that reads as a digit or an exponent mark changes the token grammar.
+    let separator = numberFormat.decimalSeparator
+    if Latin1.isDigit(separator) or separator | 32 == 'e'
     {
         return unmatched
     }
 
-    let negative  = s[0] == '-'
-    var position  = negative or s[0] == '+' ? 1_u64 : 0_u64
-    var mantissa  = 0_u64
-    var digits    = 0_u64
-    var pointSeen = false
-    var exponent  = 0_s64
-    while position < s.count
+    let leading  = s[0]
+    let negative = leading == numberFormat.negativeSign
+    var position = negative or leading == numberFormat.positiveSign ? 1_u64 : 0_u64
+    var mantissa = 0_u64
+
+    // Accumulates a run of digits, eight at a time while they last.
+    #[Swag.Mixin]
+    func readDigits()
     {
-        let c = s[position]
-        if c == '.' and not pointSeen
-        {
-            pointSeen = true
-            position  += 1
-            continue
-        }
-
-        if not Latin1.isDigit(c)
-        {
-            break
-        }
-
-        // From a digit, eight digits at once, as long as the mantissa has room for them.
-        if digits <= 11 and position + 8 <= s.count
+        while position + 8 <= s.count
         {
             var chunk = cast(const *u64, &s[position])[]
-            if not (((chunk + 0x4646464646464646) | (chunk - 0x3030303030303030)) & 0x8080808080808080)
+            if ((chunk + 0x4646464646464646) | (chunk - 0x3030303030303030)) & 0x8080808080808080
             {
-                chunk    -= 0x3030303030303030
-                chunk    = chunk * 10 + (chunk >> 8)
-                chunk    = (((chunk & 0x000000FF000000FF) * 0x000F424000000064) + (((chunk >> 16) & 0x000000FF000000FF) * 0x0000271000000001)) >> 32
-                mantissa = mantissa * 100_000_000 + (chunk & 0xFFFFFFFF)
-                digits   += 8
-                position += 8
-                if pointSeen
-                {
-                    exponent -= 8
-                }
-
-                continue
+                break
             }
+
+            chunk    -= 0x3030303030303030
+            chunk    = chunk * 10 + (chunk >> 8)
+            chunk    = (((chunk & 0x000000FF000000FF) * 0x000F424000000064) + (((chunk >> 16) & 0x000000FF000000FF) * 0x0000271000000001)) >> 32
+            mantissa = mantissa * 100_000_000 + (chunk & 0xFFFFFFFF)
+            position += 8
         }
 
-        if digits == 19
+        while position < s.count and Latin1.isDigit(s[position])
         {
-            return unmatched
-        }
-
-        mantissa = mantissa * 10 + cast(u64, c - '0')
-        digits   += 1
-        position += 1
-        if pointSeen
-        {
-            exponent -= 1
+            mantissa = mantissa * 10 + cast(u64, s[position] - '0')
+            position += 1
         }
     }
 
-    if not digits
+    let integerStart = position
+    readDigits()
+    var digits   = position - integerStart
+    var exponent = 0_s64
+    if position < s.count and s[position] == separator
+    {
+        position += 1
+        let fractionStart = position
+        readDigits()
+        digits   += position - fractionStart
+        exponent = -cast(s64, position - fractionStart)
+    }
+
+    if not digits or digits > 19
     {
         return unmatched
     }
 
-    if position < s.count
+    if position < s.count and s[position] | 32 == 'e'
     {
-        if s[position] != 'e' and s[position] != 'E'
-        {
-            return unmatched
-        }
-
         position += 1
-        let negativeExponent = position < s.count and s[position] == '-'
-        if position < s.count and (negativeExponent or s[position] == '+')
-        {
-            position += 1
-        }
-
         if position == s.count
         {
             return unmatched
         }
 
-        var magnitude = 0_s64
-        while position < s.count
+        let negativeExponent = s[position] == numberFormat.negativeSign
+        if negativeExponent or s[position] == numberFormat.positiveSign
         {
-            let c = s[position]
-            if not Latin1.isDigit(c)
-            {
-                return unmatched
-            }
-
-            magnitude = magnitude * 10 + (c - '0')
-            if magnitude > 400
-            {
-                return unmatched
-            }
-
             position += 1
+        }
+
+        let exponentStart = position
+        var magnitude     = 0_s64
+        while position < s.count and Latin1.isDigit(s[position])
+        {
+            if position - exponentStart == 3
+            {
+                return unmatched
+            }
+
+            magnitude = magnitude * 10 + (s[position] - '0')
+            position  += 1
+        }
+
+        if position == exponentStart
+        {
+            return unmatched
         }
 
         exponent += negativeExponent ? -magnitude : magnitude
     }
 
-    let exactValue = exact(negative, mantissa, exponent)
-    if exactValue.ok
+    // A mantissa past 2^53 never converts exactly.
+    if mantissa >> Swag.F64.MantBits == 0
     {
-        return exactValue
+        let {f, ok} = exact(negative, mantissa, exponent)
+        if ok
+        {
+            return {f, position, true}
+        }
     }
 
-    return eiselLemire64(negative, mantissa, exponent)
+    let {f, ok} = eiselLemire64(negative, mantissa, exponent)
+    return {f, position, ok}
 }
 
 // Parses a floating-point number using the supplied separators and signs.
 public func parse(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
 {
+    if s.count
+    {
+        let short = shortNumber(s, numberFormat)
+        if short.ok
+        {
+            return {value: short.f, eat: cast(u32, short.eat), ovf: false}
+        }
+    }
+
+    return try parseGeneral(s, numberFormat)
+}
+
+// Parses what the short reader leaves: special values, long mantissas and malformed tokens.
+internal func parseGeneral(s: const [..] u8, numberFormat: NumberFormatInfo)->{ value: f64, eat: u32, ovf: bool } fail
+{
     var result: #returntype
     if s.count == 0
     {
         fail Errors.SyntaxError{}
-    }
-
-    let decimal = shortDecimal(s, numberFormat)
-    if decimal.ok
-    {
-        return {value: decimal.value, eat: cast(u32, s.count), ovf: false}
-    }
-
-    let scientific = shortScientific(s, numberFormat)
-    if scientific.ok
-    {
-        return {value: scientific.f, eat: cast(u32, s.count), ovf: false}
     }
 
     // Special values, infinity, nan

@@ -529,6 +529,28 @@ ships; history lives in Git, not here.
   1024x768 measured 10.2 ms direct versus 115.5 ms through triangle sampling. Hoisting the x/y
   scale factors first reduced the direct route from 35.6 ms to 30.4 ms median; caching the x map
   once per rectangle reduced it again to a 10.2 ms median across three runs.
+- Evidence: nearest `Alpha` draws of straight `BGRA8` and `RGBA8` textures now use the same scaled
+  texel map and blend into the clipped `BGRA8` target while preserving its alpha channel; an active
+  white matte receives the same blend. A clipped RGBA8 3x2-to-7x5 comparison checks channel-mask
+  parity. Eight Linux Release draws of a 640x480 texture to 1024x768 measured a 17.4 ms direct
+  median versus 192.8 ms through triangle sampling across three runs.
+- Evidence: two-stop gradient samples bypass the ordered-stop search while preserving the same
+  endpoint handling and interpolation function. Eight Linux Release draws of a 1024x640 gradient
+  measured a 31.3 ms median, down from 42.0 ms across three matched runs.
+- Evidence: clipped horizontal two-stop gradient rectangles precompute the visible color row and
+  reuse it across destination rows with the existing packed Alpha blend. The scissored Repeat-gradient
+  test compares RGB output against the general triangle route and verifies the masked alpha byte.
+  Eight Linux Release draws at 1024x640 measured a 5.6 ms median, down from 31.3 ms through
+  triangle sampling across three runs.
+- Evidence: axis-aligned vertical two-stop gradient rectangles now sample once per destination row
+  and reuse the packed color across its span. Eight Linux Release draws at 1024x640 measured a 4 ms
+  median, down from 33 ms through the RGB-only triangle route across three runs.
+- Evidence: scaled nearest `BGRA8` and `RGBA8` copies gather four source texels per SIMD store,
+  swapping red and blue for RGBA sources; `RGB8`, `BGR8` and `Gray8` retain scalar expansion after
+  a three-run Release comparison found the attempted packed expansion slower. Clipped 3x2-to-7x5
+  and 5x3-to-11x7 tests check exact source texels across the formats. Eight Linux Release `BGRA8`
+  draws from 640x480 to 1024x768 measured a 4 ms median, down from 9 ms with the same source map
+  and scalar writes across three runs.
 - Next: extend profitable horizontal spans to those remaining cases, specializing by program,
   blending and format rather than adding branches to one universal loop.
 - Done when: clip and layer boundaries remain exact, byte/golden parity or a deliberately

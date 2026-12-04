@@ -788,6 +788,194 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
     }
 }
 
+// Scaled nearest copies gather RGBA/BGRA, 24-bit RGB/BGR and gray rows in groups of four.
+#test
+{
+    var source = Image.create(5, 3, .BGRA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 17 + x * 31 + y * 11)
+            pixel[1] = cast(u8, 29 + x * 7 + y * 43)
+            pixel[2] = cast(u8, 47 + x * 19 + y * 17)
+            pixel[3] = cast(u8, 61 + x * 23 + y * 31)
+        }
+    }
+
+    for format in [PixelFormat.RGBA8, .RGB8, .BGR8, .Gray8]
+    {
+        let expected = source.convertedTo(format)
+        var cpu: RenderCpu
+        cpu.begin(11, 7)
+        let renderer: IRenderer = &cpu
+        defer renderer.end()
+        var texture = renderer.addImage(expected)
+        defer renderer.removeTexture(&texture)
+
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.setBlendingMode(.Copy)
+        painter.setInterpolationMode(.Pixel)
+        painter.setClippingRect({2, 1, 7, 5})
+        painter.drawTexture({0, 0, 11, 7}, {0, 0, 5, 3}, texture)
+        painter.end()
+        expect renderer.draw(&painter)
+
+        let image = cpu.surfaceImage()
+        for y in image.height
+        {
+            for x in image.width
+            {
+                if x >= 2 and x < 9 and y >= 1 and y < 6
+                {
+                    let sourceX = cast(s32, Math.floor(Math.round((cast(f32, x) + 0.5) * 5.0 / 11.0 * 256.0) / 256.0))
+                    let sourceY = cast(s32, Math.floor(Math.round((cast(f32, y) + 0.5) * 3.0 / 7.0 * 256.0) / 256.0))
+                    Swag.require(image.pixelColor(x, y) == expected.pixelColor(sourceX, sourceY))
+                }
+                else
+                {
+                    assertPixel(image, x, y, Argb.Zero)
+                }
+            }
+        }
+    }
+}
+
+// Scaled nearest Alpha blends preserve channel-mask results and the active scissor.
+#test
+{
+    var source = Image.create(3, 2, .RGBA8)
+    for y in source.height
+    {
+        for x in source.width
+        {
+            let pixel = source.pixels.storage() + cast(u64, (source.height - y - 1) * source.rowStride + x * 4)
+            pixel[0] = cast(u8, 19 + x * 61)
+            pixel[1] = cast(u8, 27 + y * 93)
+            pixel[2] = cast(u8, 41 + x * 23 + y * 17)
+            pixel[3] = cast(u8, x * 93 + y * 69)
+        }
+    }
+
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+    var texture = renderer.addImage(source)
+    defer renderer.removeTexture(&texture)
+
+    var images: [2] Image
+    for index in images.count
+    {
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.clear(Color.fromRgb(73, 21, 131))
+        painter.setBlendingMode(.Alpha)
+        painter.setInterpolationMode(.Pixel)
+        if index
+        {
+            painter.setColorMaskColor()
+        }
+
+        painter.setClippingRect({1, 1, 5, 3})
+        painter.drawTexture({0, 0, 7, 5}, texture)
+        painter.end()
+        expect renderer.draw(&painter)
+        images[index] = cpu.surfaceImage()
+    }
+
+    for byte, index in images[0].pixels
+    {
+        Swag.require(byte == images[1].pixels[index])
+    }
+}
+
+// Horizontal two-stop gradients preserve Alpha blending and clipping on the direct row path.
+#test
+{
+    let brush = Brush.createLinearGradient(2, 0, 5, 0,
+                                           Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+
+    var images: [2] Image
+    for index in images.count
+    {
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.clear(Color.fromRgb(73, 21, 131))
+        painter.setBlendingMode(.Alpha)
+        if index
+        {
+            painter.setColorMaskColor()
+        }
+
+        painter.setClippingRect({1, 1, 5, 3})
+        painter.fillRect({0, 0, 7, 5}, brush)
+        painter.end()
+        expect renderer.draw(&painter)
+        images[index] = cpu.surfaceImage()
+    }
+
+    for y in images[0].height
+    {
+        for x in images[0].width
+        {
+            let expected = images[0].pixelColor(x, y)
+            let actual   = images[1].pixelColor(x, y)
+            Swag.require(actual.r == expected.r and actual.g == expected.g and actual.b == expected.b and actual.a == 255)
+        }
+    }
+}
+
+// Vertical two-stop gradients sample once per row while preserving Alpha blending and clipping.
+#test
+{
+    let brush = Brush.createLinearGradient(0, 1, 0, 4,
+                                           Color.fromArgb(96_u8, Argb.Red), Color.fromArgb(192_u8, Argb.Blue), .Repeat)
+    var cpu: RenderCpu
+    cpu.begin(7, 5)
+    let renderer: IRenderer = &cpu
+    defer renderer.end()
+
+    var images: [2] Image
+    for index in images.count
+    {
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.setColorMaskFull()
+        painter.clear(Color.fromRgb(73, 21, 131))
+        painter.setBlendingMode(.Alpha)
+        if index
+        {
+            painter.setColorMaskColor()
+        }
+
+        painter.setClippingRect({1, 1, 5, 3})
+        painter.fillRect({0, 0, 7, 5}, brush)
+        painter.end()
+        expect renderer.draw(&painter)
+        images[index] = cpu.surfaceImage()
+    }
+
+    for y in images[0].height
+    {
+        for x in images[0].width
+        {
+            let expected = images[0].pixelColor(x, y)
+            let actual   = images[1].pixelColor(x, y)
+            Swag.require(actual.r == expected.r and actual.g == expected.g and actual.b == expected.b and actual.a == 255)
+        }
+    }
+}
+
 // An aligned RGBA texture must blend the same bytes under a scissor as the full-mask path.
 #test
 {
@@ -1221,6 +1409,29 @@ private func renderCpuFontOnThread(thread: const *Threading.Thread)
             assertPixel(image, cast(s32, x), 1, Argb.Blue)
         }
     }
+}
+
+// Two unsorted gradient stops preserve the search path's endpoint colors.
+#test
+{
+    var paint = Brush.createLinearGradient(0.5, 0, 4.5, 0, Argb.Red, Argb.Blue)
+    paint.gradientStops[0].offset = 0.75
+    paint.gradientStops[1].offset = 0.25
+
+    var painter: Painter
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Color.fromArgb(Argb.Zero))
+    painter.fillRect({0, 0, 5, 2}, paint)
+    painter.end()
+
+    let image = renderCpu(5, 2, &painter)
+    for x in 4
+    {
+        assertPixel(image, cast(s32, x), 0, Argb.Red)
+    }
+
+    assertPixel(image, 4, 0, Argb.Blue)
 }
 
 // A zero-length linear gradient uses its first stop across packed spans and their tails.

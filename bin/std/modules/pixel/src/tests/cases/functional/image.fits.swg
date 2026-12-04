@@ -21,6 +21,15 @@ func fitsBytes(cards: const [..] string, samples: const [..] u8)->Array!{u8}
     return bytes
 }
 
+// FITS uses several common filename suffixes; each must reach the native decoder.
+#test
+{
+    for name in ["sample.FITS", "sample.fit", "sample.fts", "sample.fz"]
+    {
+        Swag.require(Image.canLoad(name))
+    }
+}
+
 // The common RGB image convention stores one whole plane per channel.
 #test
 {

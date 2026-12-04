@@ -626,6 +626,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   percent. The decompressed operators match and PDFium renders all five outputs
   pixel-identically at scale 0.2. Mixed `pdfbox-survey.pdf` keeps level 4 and its
   output size (126,868 bytes) is unchanged.
+- Filled, unstroked paths omit an explicit final line to the contour start when
+  `h` supplies the same closing edge. On the operators and polygons PDFs this
+  removes 6,357 and 12,000 lines, reduces output size by 7.45 and 8.07 percent,
+  and reduces encode CPU by 9.30 and 10.98 percent (13 paired Release runs x3).
+  Decompressed streams otherwise match; Swag and PDFium rasters stay pixel-exact.
+  Map, hairline and graphics-state controls remain exact with 0.28-1.5 percent
+  CPU variation.
 - The writer emits single-digit font resource names directly. Save CPU falls from 23.29
   to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
   All eight timed documents retain their complete PDF bytes.

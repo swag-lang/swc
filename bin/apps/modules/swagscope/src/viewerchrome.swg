@@ -346,11 +346,12 @@ impl ViewerLoadingOverlay
         let height   = padding * 2 + Math.max(SpinnerSize, labelDim.y)
         let x        = (rect.width - width) * 0.5
         let y        = (rect.height - height) * 0.5
+        let labelY   = padding + (SpinnerSize - labelDim.y) * 0.5
 
         .setPosition(rect, computeLayout: false)
         .card.setPosition({x, y, width, height}, computeLayout: false)
         .spinner.setPosition({padding, padding, SpinnerSize, SpinnerSize}, computeLayout: false)
-        .label.setPosition({padding + SpinnerSize + gap, padding, labelDim.x, labelDim.y}, computeLayout: false)
+        .label.setPosition({padding + SpinnerSize + gap, labelY, labelDim.x, labelDim.y}, computeLayout: false)
     }
 
     // Shows the mark, fading it in unless motion is reduced.

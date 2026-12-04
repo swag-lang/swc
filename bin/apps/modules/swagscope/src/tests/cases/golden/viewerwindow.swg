@@ -214,6 +214,7 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
     Swag.require(window.loadingOverlay.spinner.parent == window.loadingOverlay.card and
                  window.loadingOverlay.label.parent == window.loadingOverlay.card)
     Swag.require(window.loadingOverlay.label.position.width > 0 and window.loadingOverlay.label.position.height > 0)
+    Swag.require(Math.abs(window.loadingOverlay.label.position.center().y - window.loadingOverlay.spinner.position.center().y) <= 0.5)
     var image = host.render(window)
     Pixel.Testing.assertImageGolden(&image, "loading")
 

@@ -894,7 +894,12 @@ namespace
         MicroOperandStorage*           operands     = nullptr;
         const std::vector<KnownValue>* knownValues  = nullptr;
         const std::vector<uint8_t>*    knownFlags   = nullptr;
+        const MicroPassContext*        passContext  = nullptr;
         bool                           noSignedZero = false;
+        bool                           noNaN        = false;
+
+        // The next free virtual float register, computed on first need.
+        mutable uint32_t nextFloat = 0;
     };
 
     // The exact identities: `x - (+0)`, `x + (-0)`, `x * 1`, `x / 1` return x
@@ -929,6 +934,95 @@ namespace
             default:
                 return false;
         }
+    }
+
+    bool isFloatNaNBits(const uint64_t bits, const MicroOpBits opBits)
+    {
+        if (opBits == MicroOpBits::B64)
+            return (bits & 0x7FF0000000000000ull) == 0x7FF0000000000000ull && (bits & 0x000FFFFFFFFFFFFFull) != 0;
+        return (bits & 0x7F800000ull) == 0x7F800000ull && (bits & 0x007FFFFFull) != 0;
+    }
+
+    // `(-x) * c` is `x * (-c)`, and `(-x) / c` is `x / (-c)`: the sign of a product or a
+    // quotient is the xor of its operand signs and rounding to nearest is symmetric, so
+    // every x but a NaN gives the same bits. A NaN x keeps its own sign through the folded
+    // form where the negation flipped it, so the fold waits for a build without NaNs, and
+    // a NaN c stays as written. The negation is the front end's xor with the constant
+    // manager's sign mask; it goes when the product is its only reader, and the negated
+    // constant takes a register of its own so that other readers of c keep it.
+    bool tryFoldNegatedOperand(const FloatFoldContext& context, std::vector<MicroInstrRef>& outErase, MicroInstrRef instRef, MicroReg lhs, MicroReg& rhsSlot, const MicroOp op, const MicroOpBits opBits, const uint64_t rhsBits)
+    {
+        if (!context.noNaN || !context.passContext || !context.passContext->builder || !context.passContext->taskContext)
+            return false;
+        if ((op != MicroOp::FloatMultiply && op != MicroOp::FloatDivide) || isFloatNaNBits(rhsBits, opBits))
+            return false;
+
+        // The negation may reach the product through one copy that nothing else reads.
+        MicroSsaState::ReachingDef def = context.ssaState->reachingDef(lhs, instRef);
+        if (!def.valid() || def.isPhi || !def.inst)
+            return false;
+        if (def.inst->op == MicroInstrOpcode::LoadRegReg)
+        {
+            const MicroInstrOperand* copyOps = def.inst->ops(*context.operands);
+            if (!copyOps || !copyOps[1].reg.isVirtualFloat() || getNumBits(copyOps[2].opBits) < getNumBits(opBits) ||
+                context.ssaState->transitiveInstructionUseCount(def.valueId, 2) != 1)
+                return false;
+            lhs = copyOps[1].reg;
+            def = context.ssaState->reachingDef(lhs, def.instRef);
+            if (!def.valid() || def.isPhi || !def.inst)
+                return false;
+        }
+
+        if (def.inst->op != MicroInstrOpcode::OpBinaryRegMem)
+            return false;
+        const MicroInstrOperand* negOps = def.inst->ops(*context.operands);
+        if (!negOps || negOps[0].reg != lhs || !negOps[1].reg.isInstructionPointer() || negOps[2].opBits != opBits ||
+            negOps[3].microOp != MicroOp::FloatXor || negOps[4].valueU64 != 0)
+            return false;
+        if (context.ssaState->transitiveInstructionUseCount(def.valueId, 2) != 1 || std::ranges::find(outErase, def.instRef) != outErase.end())
+            return false;
+
+        DataSegmentRef         maskRef;
+        const std::byte* const signMask   = context.passContext->taskContext->cstMgr().floatSignMask(opBits == MicroOpBits::B64, maskRef);
+        bool                   isNegation = false;
+        for (const MicroRelocation& relocation : context.passContext->builder->codeRelocations())
+        {
+            if (relocation.instructionRef != def.instRef)
+                continue;
+            isNegation = relocation.kind == MicroRelocation::Kind::ConstantAddress && relocation.targetAddress == reinterpret_cast<uint64_t>(signMask);
+            break;
+        }
+        if (!isNegation)
+            return false;
+
+        if (!context.nextFloat)
+        {
+            uint32_t nextInt = 0;
+            MicroPassHelpers::computeNextVirtualRegIndices(*context.passContext, nextInt, context.nextFloat);
+        }
+        const MicroReg    negated = MicroReg::virtualFloatReg(context.nextFloat++);
+        MicroInstrOperand immOps[3];
+        immOps[0].reg      = negated;
+        immOps[1].opBits   = opBits;
+        immOps[2].valueU64 = rhsBits ^ floatBitsOfNegativeZero(opBits);
+        context.storage->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegImm, immOps);
+        rhsSlot = negated;
+        outErase.push_back(def.instRef);
+        return true;
+    }
+
+    // The three-address form of the fold above, `dst = (-x) * c`.
+    bool tryFoldFloatBinaryRegRegReg(const FloatFoldContext& context, std::vector<MicroInstrRef>& outErase, MicroInstrRef instRef, MicroInstr& inst, MicroInstrOperand* ops)
+    {
+        if (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || !ops)
+            return false;
+        if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !isScalarFloatBits(ops[3].opBits))
+            return false;
+
+        KnownValue rhs;
+        if (!tryGetKnownReachingValue(rhs, *context.ssaState, *context.knownValues, *context.knownFlags, ops[2].reg, instRef) || rhs.opBits != ops[3].opBits)
+            return false;
+        return tryFoldNegatedOperand(context, outErase, instRef, ops[1].reg, ops[2].reg, ops[4].microOp, ops[3].opBits, rhs.value);
     }
 
     // Two-address scalar float arithmetic with a known operand. Both known:
@@ -978,7 +1072,7 @@ namespace
                 ops[3].microOp = MicroOp::FloatAdd;
                 return true;
             }
-            return false;
+            return tryFoldNegatedOperand(context, outErase, instRef, ops[0].reg, ops[1].reg, op, opBits, rhs.value);
         }
 
         if (lhsKnown)
@@ -1071,7 +1165,9 @@ Result MicroConstantFoldingPass::run(MicroPassContext& context)
     floatContext.operands     = &operands;
     floatContext.knownValues  = &knownValues;
     floatContext.knownFlags   = &knownFlags;
+    floatContext.passContext  = &context;
     floatContext.noSignedZero = context.builder && context.builder->backendBuildCfg().math.noSignedZero;
+    floatContext.noNaN        = context.builder && context.builder->backendBuildCfg().math.noNaN;
 
     auto& toErase = scratch.toErase;
     toErase.clear();
@@ -1101,6 +1197,9 @@ Result MicroConstantFoldingPass::run(MicroPassContext& context)
                 changed                = tryFoldBinaryRegReg(*ssaState, context, knownValues, knownFlags, instRef, inst, ops) || tryFoldFloatBinaryRegReg(floatContext, toErase, instRef, inst, ops);
                 break;
             }
+            case MicroInstrOpcode::OpBinaryRegRegReg:
+                changed = tryFoldFloatBinaryRegRegReg(floatContext, toErase, instRef, inst, inst.ops(operands));
+                break;
             case MicroInstrOpcode::LoadSignedExtRegReg:
             case MicroInstrOpcode::LoadZeroExtRegReg:
                 changed = tryFoldExtend(*ssaState, knownValues, knownFlags, instRef, inst, inst.ops(operands));

@@ -821,6 +821,111 @@ SWC_TEST_BEGIN(ConstantFolding_IndexedConstantFloatComparisonIsUniform)
 }
 SWC_TEST_END()
 
+// `(-x) * c` folds to `x * (-c)` and `(-x) / c` to `x / (-c)` once the build has no NaNs: the
+// negation is the front end's xor with the sign mask, and the product its only reader. A
+// strict build, a second reader, another mask, or a NaN constant keeps the negation.
+SWC_TEST_BEGIN(ConstantFolding_NegationMovesIntoKnownFactor)
+{
+    enum class Case : uint8_t
+    {
+        Multiply,
+        Divide64,
+        ThroughCopy,
+        ThreeOperand,
+        StrictNaN,
+        SharedNegation,
+        OtherMask,
+        NaNConstant,
+    };
+
+    alignas(16) static constexpr std::array<std::byte, 16> FOREIGN_MASK = {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0x80}};
+    constexpr MicroReg                                     base         = MicroReg::intReg(2);
+    constexpr MicroReg                                     value        = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg                                     factor       = MicroReg::virtualFloatReg(2);
+    constexpr MicroReg                                     copy         = MicroReg::virtualFloatReg(3);
+    for (const Case test : {Case::Multiply, Case::Divide64, Case::ThroughCopy, Case::ThreeOperand, Case::StrictNaN, Case::SharedNegation, Case::OtherMask, Case::NaNConstant})
+    {
+        const bool        is64     = test == Case::Divide64;
+        const MicroOpBits bits     = is64 ? MicroOpBits::B64 : MicroOpBits::B32;
+        const MicroOp     op       = is64 ? MicroOp::FloatDivide : MicroOp::FloatMultiply;
+        const uint64_t    constant = test == Case::NaNConstant ? 0x7FC00001 : (is64 ? 0x3FECCCCCCCCCCCCDull : 0x3F666666);
+        const uint64_t    negated  = constant ^ (is64 ? 0x8000000000000000ull : 0x80000000ull);
+
+        MicroBuilder builder(ctx);
+        auto         cfg = builder.backendBuildCfg();
+        cfg.math.noNaN   = test != Case::StrictNaN;
+        builder.setBackendBuildCfg(cfg);
+
+        DataSegmentRef   maskRef;
+        const std::byte* mask = ctx.cstMgr().floatSignMask(is64, maskRef);
+        if (test == Case::OtherMask)
+            mask = FOREIGN_MASK.data();
+
+        builder.emitLoadRegMem(value, base, 0, bits);
+        builder.emitOpBinaryRegMem(value, MicroReg::instructionPointer(), 0, MicroOp::FloatXor, bits);
+        const MicroInstrRef negation = builder.instructions().lastInstructionRef();
+        builder.addRelocation({
+            .kind             = MicroRelocation::Kind::ConstantAddress,
+            .form             = MicroRelocation::Form::Relative32,
+            .instructionRef   = negation,
+            .targetAddress    = reinterpret_cast<uint64_t>(mask),
+            .constantShard    = maskRef.shardIndex,
+            .constantOffset   = maskRef.offset,
+            .constantCopySize = 16,
+        });
+        builder.emitLoadRegImm(factor, ApInt(constant, getNumBits(bits)), bits);
+        if (test == Case::SharedNegation)
+            builder.emitLoadMemReg(base, 16, value, bits);
+        MicroReg result = value;
+        if (test == Case::ThroughCopy)
+        {
+            result = copy;
+            builder.emitLoadRegReg(copy, value, MicroOpBits::B128);
+        }
+        if (test == Case::ThreeOperand)
+        {
+            result = copy;
+            builder.emitOpBinaryRegRegReg(copy, value, factor, op, bits);
+        }
+        else
+            builder.emitOpBinaryRegReg(result, factor, op, bits);
+        const MicroInstrRef product = builder.instructions().lastInstructionRef();
+        builder.emitLoadMemReg(base, 8, result, bits);
+        builder.emitRet();
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroConstantFoldingPass>(builder));
+
+        const MicroInstr* productInst = builder.instructions().ptr(product);
+        const bool        threeOp     = test == Case::ThreeOperand;
+        if (!productInst || productInst->op != (threeOp ? MicroInstrOpcode::OpBinaryRegRegReg : MicroInstrOpcode::OpBinaryRegReg))
+            return Result::Error;
+        const MicroInstrOperand* productOps = productInst->ops(builder.operands());
+        const MicroReg           rhs        = productOps[threeOp ? 2 : 1].reg;
+        const bool               folded     = test == Case::Multiply || test == Case::Divide64 || test == Case::ThroughCopy || threeOp;
+        if (productOps[0].reg != result || productOps[threeOp ? 4 : 3].microOp != op || productOps[threeOp ? 3 : 2].opBits != bits)
+            return Result::Error;
+        if (!folded)
+        {
+            if (!builder.instructions().ptr(negation) || rhs != factor)
+                return Result::Error;
+            continue;
+        }
+
+        if (builder.instructions().ptr(negation) || rhs == factor || !rhs.isVirtualFloat())
+            return Result::Error;
+        bool found = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.op == MicroInstrOpcode::LoadRegImm ? inst.ops(builder.operands()) : nullptr;
+            if (ops && ops[0].reg == rhs)
+                found = ops[1].opBits == bits && ops[2].valueU64 == negated;
+        }
+        if (!found)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

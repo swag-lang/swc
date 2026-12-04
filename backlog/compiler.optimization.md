@@ -981,3 +981,27 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `benchVec3` reads `pts[i].y` once per iteration and the `s += p[i].x * p[i + 1].x +
   p[i].x` loop reads `p[i].x` once, with bench, bench2 and bench3 not slower.
 - Related: compiler.optimization.149.
+
+### compiler.optimization.152 — Drop the dead local area under merged vector-register saves
+
+- Evidence: bench3 `benchVec3` (Linux, `-bc release`) keeps `sub rsp, 0x2D8`: `0x270` bytes of
+  locals that mem-to-reg emptied (no `rsp` access is left in the body before `prolog-epilog`) plus
+  the saves of `xmm6` to `xmm11`, which the body really uses for floats, stored at
+  `[rsp + 0x270]` and up. A leaf with no vector saves loses the same kind of dead frame
+  (`sub rsp, 0x20` disappears), and a leaf summing eight floats keeps `0x50` dead bytes under its
+  `xmm6`-`xmm15` saves. Each such frame wastes stack and cache lines, and on Windows a dead area
+  above 4 KiB also pays the guard-page probes. Which vector registers get saved at all is
+  compiler.codegen.026.
+- Root cause: `frame-compact` gives up when no frame-base definition survives
+  (`Pass.FrameCompact.cpp:110`), which is exactly the case where every slot was promoted.
+  `PrologEpilogSanitize::trimUnusedStackFrame` (`Pass.PrologEpilogSanitize.cpp:574`) would drop
+  the area, but it runs after `prolog-epilog`, which has already folded the save slots above the
+  body allocation (`Pass.PrologEpilog.cpp:779` and `:823`); the saves then address `rsp` and the
+  trim rejects the frame (`Pass.PrologEpilogSanitize.cpp:648`).
+- Next: in `prolog-epilog`, before merging the saves, shrink an entry allocation that no body
+  instruction addresses to what `trimUnusedStackFrame` would keep (the callees' shadow space and
+  alignment, or nothing for a leaf), sharing that helper; or let `frame-compact` treat a function
+  without a frame-base definition and without any `rsp` use as an empty local region.
+- Done when: `--print-micro "benchVec3"` shows an allocation sized only by the vector saves and
+  the alignment (about `0x68`), with the C++ micro tests and the campaign unchanged.
+- Related: compiler.codegen.026.

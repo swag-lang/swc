@@ -2815,14 +2815,25 @@ private impl Writer
             .append(" /Sh")
             .appendUnsigned(item.paintResourceIndex)
             definition.clear()
-            definition.addBytes(" << /ShadingType 2 /ColorSpace ")
+            definition.addBytes(shading.isRadial ? " << /ShadingType 3 /ColorSpace " : " << /ShadingType 2 /ColorSpace ")
             switch source.channels
             {
-            case 1: definition.addBytes("/DeviceGray /Coords [")
-            case 4: definition.addBytes("/DeviceCMYK /Coords [")
+            case 1:  definition.addBytes("/DeviceGray /Coords [")
+            case 4:  definition.addBytes("/DeviceCMYK /Coords [")
             default: definition.addBytes("/DeviceRGB /Coords [")
             }
-            appendShadingNumbers(&definition, shading.coords)
+
+            if shading.isRadial
+            {
+                let coords = shading.coords
+                let circles: [6] f64 = [coords[0], coords[1], coords[2], coords[0], coords[1], coords[3]]
+                appendShadingNumbers(&definition, circles)
+            }
+            else
+            {
+                appendShadingNumbers(&definition, shading.coords)
+            }
+
             definition.addBytes("] /Domain [")
             appendShadingNumbers(&definition, shading.domain)
             definition.addBytes("] /Extend [")

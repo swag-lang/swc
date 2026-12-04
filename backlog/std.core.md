@@ -340,3 +340,14 @@ outcomes owned by `core` together.
 - Done when: the exponent-form benchmark is within 15% of `std::from_chars`, with the
   `text/parse.swg` rounding tests unchanged.
 - Related: compiler.optimization.140, compiler.optimization.147.
+
+### std.core.059 — Improve bulk SHA-384/512 HMAC throughput
+
+- Evidence: a Release retime built from `f2512940fb` measured HMAC-SHA-384 and HMAC-SHA-512 against
+  OpenSSL 3.5.7. At 16-byte messages Swag reached 1.04× for both; at 4096 bytes it reached 0.862×
+  and 0.858× respectively. The retime verified every output. The current master has later codegen
+  changes, so repeat the comparison before choosing a code change.
+- Next: rebuild the same profiles on current master, then inspect the generated SHA-512 compression
+  loop against the optimized reference and test a compressor-level candidate.
+- Done when: both long-message ratios reach at least 0.95× OpenSSL, short-message throughput stays
+  within 2% of its current baseline, and HMAC/SHA-384/SHA-512 outputs pass the focused tests.

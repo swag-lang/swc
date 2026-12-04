@@ -193,7 +193,7 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
     Swag.setWorkerCount(4)
     let key   = testKey()
     let nonce = testNonce()
-    const Capacity = 2 * 65536 + 258
+    const Capacity = 1024 * 1024 + 258
     var source:   Array!{u8}
     var actual:   Array!{u8}
     var expected: Array!{u8}
@@ -205,7 +205,8 @@ func scalarChaCha20Xor(key, nonce, source: const [..] u8, destination: [..] u8, 
         source[index] = cast(u8, ((index * 47 + 13) & 0xFF))
     }
 
-    let lengths: [11] u64 = [4095, 4096, 4097, 65535, 65536, 65537, 65599, 65600, 65791, 65792, Capacity - 2]
+    let lengths: [13] u64 = [4095, 4096, 4097, 65535, 65536, 65537, 65599, 65600, 65791, 65792,
+                             1048575, 1048576, Capacity - 2]
     for length in lengths
     {
         Memory.set(actual.storage(), 0xA5, actual.count)

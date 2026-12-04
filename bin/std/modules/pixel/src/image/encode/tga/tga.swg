@@ -1,13 +1,13 @@
 //! Format: Truevision TGA encoder component.
-//! Supported: Raw or RLE true-color 24- and 32-bit output from 8-bit RGB/BGR images.
-//! Not supported: Mapped, grayscale, color-corrected, and non-true-color output.
+//! Supported: Raw or RLE grayscale 8-bit and true-color 24- and 32-bit output from 8-bit images.
+//! Not supported: Mapped, color-corrected, and non-true-color output.
 //! Role: This file owns TGA header emission, packet writing, and top-level encoding.
 //
 #global namespace Tga
 
 using Core, Core.Errors
 
-// Encodes true-color TGA images with optional run-length encoding.
+// Encodes grayscale and true-color TGA images with optional run-length encoding.
 internal struct Encoder {}
 
 // Configures TGA packet encoding.
@@ -21,6 +21,9 @@ private func writeTgaPixel(target: [*] u8, src: const [*] u8, pixelFormat: Pixel
 {
     switch pixelFormat
     {
+    case .Gray8:
+        target[0] = src[0]
+
     case .BGR8:
         cast(*u16, target)[] = cast(const *u16, src)[]
         target[2] = src[2]
@@ -47,6 +50,11 @@ private func writeTgaPixel(target: [*] u8, src: const [*] u8, pixelFormat: Pixel
 #[Swag.Inline]
 func sameTgaPixel(left, right: const [*] u8, bytesPerPixel: u64)->bool
 {
+    if bytesPerPixel == 1
+    {
+        return left[0] == right[0]
+    }
+
     if bytesPerPixel == 4
     {
         return cast(const *u32, left)[] == cast(const *u32, right)[]
@@ -74,9 +82,9 @@ func tgaRunLength(src: const [*] u8, index, rowEnd, bytesPerPixel: u64)->u64
     }
 
     // Short repeats use scalar comparisons; longer ones pay for the vector pattern once.
-    while result < limit and result < 6
+    while result < limit and (bytesPerPixel == 1 or result < 6)
     {
-        if not sameTgaPixel(first, first + result * 3, 3)
+        if not sameTgaPixel(first, first + result * bytesPerPixel, bytesPerPixel)
         {
             return result
         }
@@ -84,7 +92,7 @@ func tgaRunLength(src: const [*] u8, index, rowEnd, bytesPerPixel: u64)->u64
         result += 1
     }
 
-    if result < limit
+    if result < limit and bytesPerPixel == 3
     {
         result += PackedPixel.countSame24(first, first + result * 3, limit - result)
     }
@@ -117,7 +125,7 @@ private func nextTgaRawEnd(source: const [*] u8, first, packetEnd, rowEnd, bytes
             x += 4
         }
     }
-    else
+    else if bytesPerPixel == 3
     {
         // Matching triplets leave bits 0, 3, 6, or 9 set after combining the byte masks.
         while end - x >= 6
@@ -184,7 +192,7 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
             let target = packet + 1
             switch image.pixelFormat
             {
-            case .BGR8, .BGRA8: Memory.copy(target, rawSource, rawSize)
+            case .Gray8, .BGR8, .BGRA8: Memory.copy(target, rawSource, rawSize)
             case .RGB8:         PackedPixel.swapRedBlue24Row(rawSource, target, rawCount)
             case .RGBA8:        PackedPixel.swapRedBlue32Row(rawSource, target, rawCount)
             default:            unreachable
@@ -215,12 +223,13 @@ internal impl IImageEncoder for Encoder
             fail InvalidFormatError{"invalid image"}
         }
 
-        if image.pixelFormat != .BGR8 and
+        if image.pixelFormat != .Gray8 and
+           image.pixelFormat != .BGR8 and
            image.pixelFormat != .BGRA8 and
            image.pixelFormat != .RGB8 and
            image.pixelFormat != .RGBA8
         {
-            fail UnsupportedFormatError{"TGA encoding accepts only 8-bit RGB and BGR pixels"}
+            fail UnsupportedFormatError{"TGA encoding accepts Gray8, RGB8, BGR8, RGBA8, and BGRA8 pixels"}
         }
 
         if image.width > Swag.U16.Max
@@ -235,7 +244,9 @@ internal impl IImageEncoder for Encoder
 
         with var header: Header
         {
-            .imageTypeCode  = cast(u8, (userOptions.rle ? TYPE_RLE_RGB : TYPE_RGB))
+            .imageTypeCode  = cast(u8, image.pixelFormat == .Gray8 ?
+                                   (userOptions.rle ? TYPE_RLE_MONO : TYPE_MONO) :
+                                   (userOptions.rle ? TYPE_RLE_RGB : TYPE_RGB))
             .width          = cast(u16, image.width)
             .height         = cast(u16, image.height)
             .bitsPerPixel   = image.bitsPerPixel
@@ -260,6 +271,12 @@ internal impl IImageEncoder for Encoder
         let pixelCount    = cast(u64, image.width) * cast(u64, image.height)
 
         if image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
+        {
+            result.addBytes(image.pixels.toSlice())
+            return
+        }
+
+        if image.pixelFormat == .Gray8
         {
             result.addBytes(image.pixels.toSlice())
             return

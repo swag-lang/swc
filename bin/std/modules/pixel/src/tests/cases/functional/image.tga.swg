@@ -1146,7 +1146,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     const Width = 257
     var options: Tga.EncodeOptions
     options.rle = true
-    for pixelFormat in [PixelFormat.BGR8, PixelFormat.RGB8, PixelFormat.BGRA8, PixelFormat.RGBA8]
+    for pixelFormat in [PixelFormat.Gray8, PixelFormat.BGR8, PixelFormat.RGB8, PixelFormat.BGRA8, PixelFormat.RGBA8]
     {
         var src = Image.create(Width, 1, pixelFormat)
         Memory.set(src.pixels.storage(), 73, src.pixels.count)
@@ -1161,6 +1161,9 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
         Swag.require(bytes[#sizeof(TgaH) + 2 + 2 * bytesPerPixel] == 0)
 
         let img = expect Image.decode("memory.tga", bytes, {})
+        let expectedFormat: PixelFormat = pixelFormat == .Gray8 or pixelFormat == .BGR8 or pixelFormat == .RGB8 ?
+                                           .BGR8 : .BGRA8
+        Swag.require(img.pixelFormat == expectedFormat)
         for i in img.pixels.count
         {
             Swag.require(img.pixels.storage()[i] == 73)
@@ -1190,11 +1193,19 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
         Swag.require(bytes[#sizeof(TgaH) + 1 + 128 * bytesPerPixel] == 2)
 
         let img = expect Image.decode("memory.tga", bytes, {})
-        Swag.require(img.pixelFormat == (pixelFormat == .BGR8 or pixelFormat == .RGB8 ? .BGR8 : .BGRA8))
+        Swag.require(img.pixelFormat == (pixelFormat == .BGR8 or pixelFormat == .RGB8 or pixelFormat == .Gray8 ? .BGR8 : .BGRA8))
         for pixel in cast(u64, Width)
         {
             let offset = pixel * bytesPerPixel
-            if pixelFormat == .BGR8 or pixelFormat == .BGRA8
+            if pixelFormat == .Gray8
+            {
+                let grayOffset = pixel * 3
+                for channel in 3
+                {
+                    Swag.require(img.pixels.storage()[grayOffset + channel] == src.pixels.storage()[pixel])
+                }
+            }
+            else if pixelFormat == .BGR8 or pixelFormat == .BGRA8
             {
                 for channel in bytesPerPixel
                 {
@@ -1316,4 +1327,65 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
     Swag.require(offset == bytes.count)
     let decoded = expect Image.decode("row-packets.tga", bytes.toSlice())
     Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
+}
+
+// Grayscale output uses the TGA monochrome image type in both raw and RLE layouts.
+#test
+{
+    const Width  = 5
+    const Height = 2
+    var image    = Image.create(Width, Height, .Gray8)
+    const Values: [Width * Height] u8 = [7, 7, 7, 18, 29, 42, 43, 44, 44, 44]
+    for i in Values.count
+    {
+        image.pixels[i] = Values[i]
+    }
+
+    for rle in 2
+    {
+        let options = Tga.EncodeOptions{rle: rle != 0}
+        let bytes   = expect image.encodeToBytes("gray.tga", options)
+        let header  = expect cast(const *TgaH, bytes.buffer)
+        let encoded = unwrap bytes.buffer
+        Swag.require(header.imageTypeCode == (rle ? TGA_TYPE_RLE_MONO : TGA_TYPE_MONO))
+        Swag.require(header.bitsPerPixel == 8 and header.descriptorByte == 0)
+        Swag.require(header.width == Width and header.height == Height)
+
+        if not rle
+        {
+            Swag.require(bytes.count == #sizeof(TgaH) + image.byteCount)
+            Swag.require(Memory.compare(encoded + #sizeof(TgaH), image.pixels.storage(), image.byteCount) == 0)
+        }
+        else
+        {
+            // Packets end at the scanline boundary, even when runs span its final pixel.
+            Swag.require(bytes[#sizeof(TgaH)] == 0x82)
+            Swag.require(bytes[#sizeof(TgaH) + 2] == 1)
+            Swag.require(bytes[#sizeof(TgaH) + 5] == 1)
+            Swag.require(bytes[#sizeof(TgaH) + 8] == 0x82)
+        }
+
+        let decoded = expect Image.decode("gray.tga", bytes.toSlice())
+        Swag.require(decoded.pixelFormat == .BGR8)
+        for pixel in Width * Height
+        {
+            let offset = cast(u64, pixel) * 3
+            for channel in 3
+            {
+                Swag.require(decoded.pixels.storage()[offset + channel] == image.pixels.storage()[pixel])
+            }
+        }
+    }
+}
+
+// Unsupported packed and wide grayscale formats stay outside the TGA encoder contract.
+#test
+{
+    for pixelFormat in [PixelFormat.GrayAlpha8, PixelFormat.Gray16]
+    {
+        let image = Image.create(1, 1, pixelFormat)
+        var errorOutcome: Swag.Error
+        catch { discard try image.encodeToBytes("unsupported.tga") } as errorOutcome
+        Swag.require(errorOutcome.value() != null)
+    }
 }

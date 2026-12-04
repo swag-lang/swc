@@ -184,12 +184,12 @@ func isOnCurve(tag: u8)->bool => (tag & CURVE_TAG_ON) != 0
 
 func isCubicControl(tag: u8)->bool => (tag & (CURVE_TAG_ON | CURVE_TAG_CUBIC)) == CURVE_TAG_CUBIC
 
-func buildOutlineCommands(outline: const *Outline)->Array!{OutlineCommand}
+func buildOutlineCommandsInto(outline: const *Outline, commands: *Array!{OutlineCommand})
 {
-    var commands: Array!{OutlineCommand}
+    commands.clear()
     if outline.contourCount <= 0 or outline.pointCount <= 0
     {
-        return commands
+        return
     }
 
     var contourStart = 0_u32
@@ -272,6 +272,12 @@ func buildOutlineCommands(outline: const *Outline)->Array!{OutlineCommand}
         contourStart = contourEnd + 1
     }
 
+}
+
+func buildOutlineCommands(outline: const *Outline)->Array!{OutlineCommand}
+{
+    var commands: Array!{OutlineCommand}
+    buildOutlineCommandsInto(outline, &commands)
     return commands
 }
 

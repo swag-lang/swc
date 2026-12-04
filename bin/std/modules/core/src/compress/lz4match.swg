@@ -100,7 +100,7 @@ impl ChainMatchFinder
             if cast(const [*] u32, candidate + best - 3)[0] == tail and
                (best == 3 or cast(const [*] u32, candidate)[0] == word)
             {
-                let length = matchLength(current, candidate, limit)
+                let length = matchLengthUnrolled(current, candidate, limit)
                 if length > best
                 {
                     best         = length

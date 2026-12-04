@@ -82,6 +82,53 @@ using Core, Core.Math, Pdf
     Swag.require(redPixels > 50)
 }
 
+// Stroke-only text keeps its dash pattern on small and large substitute glyphs.
+#test
+{
+    const FontBytes = #include("../../../theme/inter-regular.ttf")
+    let fontPath = Testing.tempFilePath("pdf-text-dash-", ".ttf")
+    defer catch { try File.delete(fontPath) }
+    expect File.writeAllBytes(fontPath, FontBytes)
+
+    var objects: Array!{u8}
+    addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 72 /LastChar 72 /Widths [743.1640625] >>")
+    let content = "BT /F0 24 Tf 1 0 0 RG 1 w [4 4] 2 d 1 Tr 10 15 Td (H) Tj ET BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 2 d 1 Tr 70 15 Td (H) Tj ET"
+    let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice(), "[0 0 350 350]").toSlice())
+    Swag.require(document.pages[0].items.count == 2)
+    Swag.require(document.pages[0].items[0].hasStroke and not document.pages[0].items[0].textStrokeFallback)
+    Swag.require(document.pages[0].items[1].hasStroke and not document.pages[0].items[1].textStrokeFallback)
+    let image    = expect document.editPage(0).render({fallbackFontFile: fontPath.toString()})
+    var shortRuns, tallRuns: u64
+    for x in image.width
+    {
+        var runs: u64
+        var inRun: bool
+        for y in image.height
+        {
+            let color = image.pixelColor(cast(s32, x), cast(s32, y))
+            let red   = color.r > color.g and color.r > color.b
+            if red and not inRun
+            {
+                runs += 1
+            }
+
+            inRun = red
+        }
+
+        if x >= 5 and x < 45
+        {
+            shortRuns = Math.max(shortRuns, runs)
+        }
+        else if x >= 65 and x < 320
+        {
+            tallRuns = Math.max(tallRuns, runs)
+        }
+    }
+
+    Swag.require(shortRuns >= 2 and tallRuns >= 2,
+                 Format.toString("Text dash pattern disappeared: % vs %", shortRuns, tallRuns).toString())
+}
+
 #test
 {
     let helvetica = StandardFont.fromBaseName("Helvetica")

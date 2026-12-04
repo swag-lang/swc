@@ -938,7 +938,7 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 field contains trailing value bytes"}
             }
 
-            try result.addFieldMove(cast(u32, id), #move field)
+            try result.appendSortedFieldMove(cast(u32, id), #move field)
             index += 1
         }
 

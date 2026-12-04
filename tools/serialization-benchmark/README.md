@@ -39,12 +39,14 @@ consumer. TagBin2 validates CRC-32C on decode and includes it on encode; the ext
 not add an equivalent document checksum in this harness.
 
 The Swag figures were recaptured after rebuilding against the synchronized compiler and include
-the direct `s32` packed-array path improvements. TagBin2 typed encoding is about 13.4 times slower
-than FlatBuffers `UnPack` encoding and typed decoding is about 4.4 times slower than `UnPack` plus
-traversal. Against Protobuf parse + full traversal, TagBin2 is about 8.7 times slower to encode
-and 2.6 times slower to decode. TagBin2 uses 24.8% fewer bytes than FlatBuffers here, but 26.8%
-more than Protobuf. These are measurements of this corpus and implementation, not a claim that
-TagBin2 is faster than those libraries.
+the direct `s32` packed-array path improvements. Reusing the resolved writer plan and reading the
+packed varints from one bounded slice moved this workload's TagBin2 typed median from 449/1,231 µs
+to 415/1,009 µs for encode/decode (about 8%/18% faster). TagBin2 typed encoding is still about
+13.4 times slower than FlatBuffers `UnPack` encoding and typed decoding is about 4.4 times slower
+than `UnPack` plus traversal. Against Protobuf parse + full traversal, TagBin2 is about 8.7 times
+slower to encode and 2.6 times slower to decode. TagBin2 uses 24.8% fewer bytes than FlatBuffers
+here, but 26.8% more than Protobuf. These are measurements of this corpus and implementation, not
+a claim that TagBin2 is faster than those libraries.
 
 Build the Swag runner from a scratch copy of its module, then run the native executable with both
 fixtures. `SWAG_PATH` points it at this checkout's standard modules:

@@ -43,6 +43,7 @@ struct FormCache
     dirty:       bool = true      // The content changed; re-render before the next draw.
     clipped:     bool             // The retained layer covers the view rather than the whole form.
     origin:      Math.Vector2     // Layer origin relative to the capture rectangle when clipped.
+    formBounds:  Math.Rectangle   // Form geometry used by the clipped layer, in capture units.
 }
 
 impl FormCache

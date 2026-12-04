@@ -413,12 +413,9 @@ impl Encoder
                 return
             }
 
-            #static if not HalfHeight
+            if cast(u32, .imageX) * .imageY >= 8_388_608 and .tryEncodeSubsampledFragments!{HalfHeight}()
             {
-                if cast(u32, .imageX) * .imageY >= 8_388_608 and .tryEncode422Fragments()
-                {
-                    return
-                }
+                return
             }
         }
 
@@ -466,7 +463,7 @@ impl Encoder
 
 internal impl IImageEncoder for Encoder
 {
-    mtd impl format()->ImageFormat => {"JPEG - Joint Photographic Experts Group", ".jpg;.jpeg"}
+    mtd impl format()->ImageFormat => {"JPEG - Joint Photographic Experts Group", ".jpg;.jpeg;.jpe;.jfif;.jif;.jfi;.pjp;.pjpeg"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
     {

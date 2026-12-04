@@ -210,6 +210,19 @@ private impl BitReader
     mtd(Guarded: bool) readSignedMantissa(count: u32)->s32
         => cast #bit(s32, .readAligned!{Guarded}(count)) >> (32 - count)
 
+    // Adjacent signed quantizers can share a single aligned word load when
+    // they fit in the bits remaining in that word.
+    #[Swag.Inline]
+    mtd(Guarded: bool) readSignedPair(first, second: u32)->[2] s32
+    {
+        let packed = .readAligned!{Guarded}(first + second)
+        var result: [2] s32
+        result[0] = cast #bit(s32, (packed >> (32 - first)) << (32 - first)) >> (32 - first)
+        let next  = packed << first
+        result[1] = cast #bit(s32, (next >> (32 - second)) << (32 - second)) >> (32 - second)
+        return result
+    }
+
     internal mtd skip(count: u64)
     {
         .bitPos += count
@@ -816,7 +829,7 @@ impl SurroundImdct
             let state      = &.pairs[pair]
             if not leftShort and not rightShort
             {
-                state.processPair!{MaxChannels}(&states[][left], &states[][right], &coefficients[][left, 0], &coefficients[][right, 0], destination + output)
+                state.processPairFused!{MaxChannels}(&states[][left], &states[][right], &coefficients[][left, 0], &coefficients[][right, 0], destination + output)
             }
             else
             {
@@ -859,7 +872,7 @@ impl SurroundImdct
             let pairState     = &.pairs[pair]
             if not leftShort and not rightShort
             {
-                pairState.processPair!{Stride}(&states[][left], &states[][right], leftSpectrum, rightSpectrum, destination + output)
+                pairState.processPairFused!{Stride}(&states[][left], &states[][right], leftSpectrum, rightSpectrum, destination + output)
             }
             else
             {
@@ -1361,6 +1374,10 @@ impl MantissaReader
     func create(reader: *BitReader)->MantissaReader => MantissaReader{reader}
 
     #[Swag.Inline]
+    mtd(Guarded: bool) readSignedPair(first, second: u32)->[2] s32
+        => .reader.readSignedPair!{Guarded}(first, second)
+
+    #[Swag.Inline]
     mtd(Guarded: bool, NonZero: bool) getPrepared(code: s32, gain: f64)->f64
     {
         if code >= 6
@@ -1395,6 +1412,20 @@ private func(Guarded: bool, WideDither: bool, Dither: bool) readChannelMantissas
     while bin < end
     {
         let code = codes[bin]
+        if code >= 6 and bin + 1 < end and codes[bin + 1] >= 6
+        {
+            let firstBits  = cast(u32, code - 1)
+            let secondBits = cast(u32, codes[bin + 1] - 1)
+            if ((mantissas.reader[].bitPos & 7) + firstBits + secondBits) <= 32
+            {
+                let values = mantissas.readSignedPair!{Guarded}(firstBits, secondBits)
+                output[bin]     = cast(f64, values[0]) * gains[bin]
+                output[bin + 1] = cast(f64, values[1]) * gains[bin + 1]
+                bin += 2
+                continue
+            }
+        }
+
         if code
         {
             output[bin] = mantissas.getPrepared!{Guarded, true}(code, gains[bin])
@@ -1705,10 +1736,8 @@ private func prepareStereoSpectrumFused(fft: *StereoSpectrum, left, right: const
 
 impl StereoImdct
 {
-    mtd processFused(states: *[MaxChannels] Imdct, coefficients: const [*] f64, output: [*] s16)
+    mtd(Stride: u32) processPairFused(left, right: *Imdct, leftSpectrum, rightSpectrum: const [*] f64, output: [*] s16)
     {
-        let left  = &states[][0]
-        let right = &states[][1]
         if not .active
         {
             for index in SamplesPerBlock
@@ -1721,8 +1750,13 @@ impl StereoImdct
         }
 
         var fft: StereoSpectrum
-        prepareStereoSpectrumFused(&fft, coefficients, coefficients + SamplesPerBlock)
-        writeStereoHalf!{false, 2}(&fft, &.delay[0], output)
-        writeStereoHalf!{true, 2}(&fft, &.delay[0], output)
+        prepareStereoSpectrumFused(&fft, leftSpectrum, rightSpectrum)
+        writeStereoHalf!{false, Stride}(&fft, &.delay[0], output)
+        writeStereoHalf!{true, Stride}(&fft, &.delay[0], output)
+    }
+
+    mtd processFused(states: *[MaxChannels] Imdct, coefficients: const [*] f64, output: [*] s16)
+    {
+        .processPairFused!{2}(&states[][0], &states[][1], coefficients, coefficients + SamplesPerBlock, output)
     }
 }

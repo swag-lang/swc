@@ -1230,6 +1230,7 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
+                view.document.cellCaption.markActive(.marksActiveCell(view.document))
             }
         }
         else
@@ -1297,20 +1298,17 @@ impl ViewerWorkspace
         return content
     }
 
-    mtd tabStripHeight()->f32
-    {
-        let shown = .scenes.count >= 2 or (.scene()?.manual orelse false)
-        return shown and .stripInset() > 0 ? .themeMetrics().control_DialogHeight : 0
-    }
+    // Reports whether the scenes are named by their tabs in the strip, where the title would
+    // otherwise be. One scene is one tab, drawn and handled as any other. The tabs take no room
+    // of their own: the scene keeps the whole window under the strip whatever their number.
+    mtd showsSceneTabs()->bool => not .scenes.isEmpty() and .stripInset() > 0
 
-    mtd sceneArea()->Math.Rectangle => .tabStripHeight() > 0 ? .gridBody() : .clientRect()
+    mtd sceneArea()->Math.Rectangle => .clientRect()
 
     mtd gridBody()->Math.Rectangle
     {
         var body  = .clientRect()
-        let tabs  = .tabStripHeight()
-        let gap   = tabs > 0 ? .themeMetrics().floating_Inset * 0.5 : 0
-        let strip = .stripInset() + tabs + gap
+        let strip = .stripInset()
         body.y      += strip
         body.height = Math.max(body.height - strip, 0)
         return body
@@ -1374,7 +1372,7 @@ impl ViewerWorkspace
         for view, index in scene.views where view.document and (view.document == child or view.document.isOwnerOf(child))
         {
             let document = view.document
-            if child == document.readingLine.close
+            if child == document.cellCaption.close
             {
                 return false
             }

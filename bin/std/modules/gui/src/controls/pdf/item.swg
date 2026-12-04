@@ -103,6 +103,9 @@ struct Item
         textCodes:     Array!{u32}
         textAdvances:  Array!{f32}
         invisibleText: bool
+        textRenderMode: u8
+        textClips:      bool
+        textStrokeFallback: bool
         path:          LinePathList
         image:         ImageReference
         transform:     Transform2 = Transform2.Identity
@@ -435,6 +438,7 @@ internal impl Item
     {
         var result: #returntype
         result.kind = .Text
+        result.hasFill = true
         return result
     }
 

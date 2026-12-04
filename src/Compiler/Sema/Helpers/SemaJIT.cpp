@@ -728,7 +728,13 @@ namespace
         return currentFn;
     }
 
+    Result prepareJitFunctionImpl(Sema& sema, SymbolFunction& symFn);
     Result prepareJitFunction(Sema& sema, SymbolFunction& symFn)
+    {
+        return prepareJitFunctionImpl(sema, symFn);
+    }
+
+    Result prepareJitFunctionImpl(Sema& sema, SymbolFunction& symFn)
     {
         TaskContext& ctx = sema.ctx();
 
@@ -762,7 +768,6 @@ namespace
             semaOrderTargetsVersion   = sema.compiler().nativeGlobalFunctionInitTargetsVersion();
             semaOrder.clear();
             buildJitOrderWithNativeRoots(sema, symFn, semaOrder);
-
             for (const SymbolFunction* function : semaOrder)
                 SWC_RESULT(sema.waitSemaCompleted(function, function->codeRef()));
 

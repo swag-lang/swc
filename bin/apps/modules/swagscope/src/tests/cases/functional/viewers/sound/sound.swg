@@ -1061,3 +1061,23 @@ func soundInformation(bytes: const [..] u8)->String
     Swag.require(view.landmarks[1].source == .Sidecar and view.landmarks[1].label == "Riverside")
     Swag.require(view.sessionMarkerCount == 0)
 }
+
+// Nothing stands behind a sound's transport: it floats over the stage with no band reserved
+// under it, stays there while the pointer rests, and the wave keeps above it.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("pacman_beginning.wav"), false)
+    let view   = assume cast(*Sound.Panel, window.instances[window.activeChoiceIndex].view)
+    waitForSoundOpen(&host, view)
+    window.layoutViewerBar()
+    Swag.require(window.documentPanel.margin.w == 0 and not window.concealsViewerBar())
+    Swag.require(window.viewerBar.isLocallyVisible() and window.documentArea().contains(window.viewerBar.position))
+    Swag.require(view.waveform.surfaceRect().bottom() <= window.viewerBar.surfaceRect().y)
+    window.pointerPosition = {0, 0}
+    window.concealViewerBar()
+    Swag.require(window.viewerBar.isLocallyVisible())
+}

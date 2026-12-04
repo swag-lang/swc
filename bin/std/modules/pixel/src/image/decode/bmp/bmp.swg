@@ -82,7 +82,7 @@ internal struct Decoder {}
 
 func checkBuffer(ptr, last: const [*] u8, size: u64) fail
 {
-    if ptr + size > last
+    if ptr > last or size > cast(u64, last - ptr)
     {
         fail InvalidFormatError{"invalid source buffer"}
     }
@@ -168,199 +168,224 @@ func makeDefaultMasks(bitCount: u16, compression: u32)->Masks
     return result
 }
 
+struct Layout
+{
+    header:           Header
+    height:           s32
+    format:           PixelFormat
+    masks:            Masks
+    palette:          const [*] u8
+    paletteEntrySize: u32
+    paletteCount:     u32
+    data, last:       const [*] u8
+}
+
+func readLayout(buffer: const [..] u8)->Layout fail
+{
+    var dataof  = buffer.buffer
+    let countof = buffer.count
+    let last    = dataof + countof
+
+    if countof < 4
+    {
+        fail InvalidFormatError{"invalid source buffer"}
+    }
+
+    // FileHeader
+    var hasFileHeader: bool
+    var bfOffBits:     u32
+    if countof >= #sizeof(FileHeader)
+    {
+        let fh = cast(const *FileHeader, dataof)
+        if fh.bfType == BMP_SIGNATURE
+        {
+            hasFileHeader = true
+            dataof        += #sizeof(FileHeader)
+            bfOffBits     = fh.bfOffBits
+            if fh.bfSize and fh.bfSize > countof
+            {
+                fail InvalidFormatError{"invalid source buffer"}
+            }
+
+            if fh.bfSize and fh.bfSize < bfOffBits
+            {
+                fail InvalidFormatError{"invalid source buffer"}
+            }
+
+            if bfOffBits > countof
+            {
+                fail InvalidFormatError{"invalid source buffer"}
+            }
+        }
+    }
+
+    try checkBuffer(dataof, last, #sizeof(u32))
+    let headerStart = dataof
+    let size        = cast(const *u32, dataof)[]
+    if size < #sizeof(CoreHeader)
+    {
+        fail UnsupportedFormatError{"unsupported BMP header"}
+    }
+
+    // DIB header
+    var bh: Header
+    var paletteEntrySize = 4_u32
+    if size == #sizeof(CoreHeader)
+    {
+        try checkBuffer(dataof, last, #sizeof(CoreHeader))
+        let ch = cast(const *CoreHeader, dataof)
+        dataof += #sizeof(CoreHeader)
+        paletteEntrySize = 3
+
+        bh.biSize        = ch.bcSize
+        bh.biWidth       = cast(s32, ch.bcWidth)
+        bh.biHeight      = cast(s32, ch.bcHeight)
+        bh.biPlanes      = ch.bcPlanes
+        bh.biBitCount    = ch.bcBitCount
+        bh.biCompression = BI_RGB
+    }
+    else
+    {
+        if size < #sizeof(Header)
+        {
+            fail UnsupportedFormatError{"unsupported BMP header"}
+        }
+
+        try checkBuffer(dataof, last, size)
+
+        Memory.copy(&bh, dataof, #sizeof(Header))
+        dataof = headerStart + size
+    }
+
+    if bh.biPlanes != 1
+    {
+        fail UnsupportedFormatError{"unsupported planes"}
+    }
+
+    if bh.biWidth <= 0 or bh.biHeight == 0 or bh.biHeight == Swag.S32.Min
+    {
+        fail InvalidFormatError{"invalid dimensions"}
+    }
+
+    let topDown = bh.biHeight < 0
+    let height  = Math.abs(bh.biHeight)
+
+    var masks = makeDefaultMasks(bh.biBitCount, bh.biCompression)
+    if bh.biCompression == BI_BITFIELDS and (bh.biBitCount == 16 or bh.biBitCount == 32)
+    {
+        let maskPtr = headerStart + #sizeof(Header)
+        if size >= 52
+        {
+            masks.r = readMask(cast(const *u32, maskPtr)[])
+            masks.g = readMask(cast(const *u32, (maskPtr + 4))[])
+            masks.b = readMask(cast(const *u32, (maskPtr + 8))[])
+            if size >= 56
+            {
+                masks.a = readMask(cast(const *u32, (maskPtr + 12))[])
+            }
+        }
+        else if size == #sizeof(Header)
+        {
+            try checkBuffer(dataof, last, 12)
+            masks.r = readMask(cast(const *u32, dataof)[])
+            masks.g = readMask(cast(const *u32, (dataof + 4))[])
+            masks.b = readMask(cast(const *u32, (dataof + 8))[])
+            dataof  += 12
+        }
+        else
+        {
+            fail InvalidFormatError{"invalid source buffer"}
+        }
+
+        if not validMask(masks.r, bh.biBitCount) or
+           not validMask(masks.g, bh.biBitCount) or
+           not validMask(masks.b, bh.biBitCount) or
+           (masks.a.value and not validMask(masks.a, bh.biBitCount))
+        {
+            fail InvalidFormatError{"invalid bit masks"}
+        }
+
+        if (masks.r.value & masks.g.value) or
+           (masks.r.value & masks.b.value) or
+           (masks.g.value & masks.b.value) or
+           (masks.a.value & (masks.r.value | masks.g.value | masks.b.value))
+        {
+            fail InvalidFormatError{"overlapping bit masks"}
+        }
+    }
+
+    var format: PixelFormat
+    switch bh.biBitCount
+    {
+    case 1, 4, 8, 16, 24: format = .BGR8
+    case 32: format = .BGRA8
+    default: fail UnsupportedFormatError{"unsupported bit count"}
+    }
+
+    if bh.biWidth > Swag.S32.Max / (format.bitsPerPixel() / 8)
+    {
+        fail UnsupportedFormatError{"BMP image row exceeds the image limits"}
+    }
+
+    if bh.biCompression == BI_RLE8 and bh.biBitCount != 8
+    {
+        fail UnsupportedFormatError{"unsupported compression"}
+    }
+
+    if bh.biCompression == BI_RLE4 and bh.biBitCount != 4
+    {
+        fail UnsupportedFormatError{"unsupported compression"}
+    }
+
+    if bh.biCompression == BI_BITFIELDS and
+       bh.biBitCount != 16 and
+       bh.biBitCount != 24 and
+       bh.biBitCount != 32
+    {
+        fail UnsupportedFormatError{"unsupported compression"}
+    }
+
+    if bh.biCompression != BI_RGB and
+       bh.biCompression != BI_BITFIELDS and
+       bh.biCompression != BI_RLE8 and
+       bh.biCompression != BI_RLE4
+    {
+        fail UnsupportedFormatError{"unsupported compression"}
+    }
+
+    if topDown and (bh.biCompression == BI_RLE8 or bh.biCompression == BI_RLE4)
+    {
+        fail UnsupportedFormatError{"unsupported compression"}
+    }
+
+    let paletteCount = bh.biClrUsed ? bh.biClrUsed : defaultPaletteCount(bh.biBitCount)
+    let palette      = dataof
+    if paletteCount
+    {
+        try checkBuffer(palette, last, cast(u64, paletteCount) * paletteEntrySize)
+        dataof += cast(u64, paletteCount) * paletteEntrySize
+    }
+
+    let pixelData = hasFileHeader and bfOffBits ? buffer.buffer + bfOffBits : dataof
+    if pixelData < dataof
+    {
+        fail InvalidFormatError{"invalid source buffer"}
+    }
+
+    return {bh, height, format, masks, palette, paletteEntrySize, paletteCount, pixelData, last}
+}
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"BMP - Windows Bitmap", ".bmp;.dib"}
 
     mtd impl decode(buffer: const [..] u8, options: DecodeOptions)->Image fail
     {
-        var dataof  = buffer.buffer
-        let countof = buffer.count
-        let last    = dataof + countof
-
-        if countof < 4
-        {
-            fail InvalidFormatError{"invalid source buffer"}
-        }
-
-        // FileHeader
-        var hasFileHeader: bool
-        var bfOffBits:     u32
-        if countof >= #sizeof(FileHeader)
-        {
-            let fh = cast(const *FileHeader, dataof)
-            if fh.bfType == BMP_SIGNATURE
-            {
-                hasFileHeader = true
-                dataof        += #sizeof(FileHeader)
-                bfOffBits     = fh.bfOffBits
-                if fh.bfSize and fh.bfSize > countof
-                {
-                    fail InvalidFormatError{"invalid source buffer"}
-                }
-
-                if fh.bfSize and fh.bfSize < bfOffBits
-                {
-                    fail InvalidFormatError{"invalid source buffer"}
-                }
-
-                if bfOffBits > countof
-                {
-                    fail InvalidFormatError{"invalid source buffer"}
-                }
-            }
-        }
-
-        try checkBuffer(dataof, last, #sizeof(u32))
-        let headerStart = dataof
-        let size        = cast(const *u32, dataof)[]
-        if size < #sizeof(CoreHeader)
-        {
-            fail UnsupportedFormatError{"unsupported BMP header"}
-        }
-
-        // DIB header
-        var bh: Header
-        var paletteEntrySize = 4_u32
-        if size == #sizeof(CoreHeader)
-        {
-            try checkBuffer(dataof, last, #sizeof(CoreHeader))
-            let ch = cast(const *CoreHeader, dataof)
-            dataof += #sizeof(CoreHeader)
-            paletteEntrySize = 3
-
-            bh.biSize        = ch.bcSize
-            bh.biWidth       = cast(s32, ch.bcWidth)
-            bh.biHeight      = cast(s32, ch.bcHeight)
-            bh.biPlanes      = ch.bcPlanes
-            bh.biBitCount    = ch.bcBitCount
-            bh.biCompression = BI_RGB
-        }
-        else
-        {
-            if size < #sizeof(Header)
-            {
-                fail UnsupportedFormatError{"unsupported BMP header"}
-            }
-
-            try checkBuffer(dataof, last, size)
-
-            Memory.copy(&bh, dataof, #sizeof(Header))
-            dataof = headerStart + size
-        }
-
-        if bh.biPlanes != 1
-        {
-            fail UnsupportedFormatError{"unsupported planes"}
-        }
-
-        if bh.biWidth <= 0 or bh.biHeight == 0 or bh.biHeight == Swag.S32.Min
-        {
-            fail InvalidFormatError{"invalid dimensions"}
-        }
-
+        let layout  = try readLayout(buffer)
+        let bh      = &layout.header
         let topDown = bh.biHeight < 0
-        let height  = Math.abs(bh.biHeight)
-
-        var masks = makeDefaultMasks(bh.biBitCount, bh.biCompression)
-        if bh.biCompression == BI_BITFIELDS and (bh.biBitCount == 16 or bh.biBitCount == 32)
-        {
-            let maskPtr = headerStart + #sizeof(Header)
-            if size >= 52
-            {
-                masks.r = readMask(cast(const *u32, maskPtr)[])
-                masks.g = readMask(cast(const *u32, (maskPtr + 4))[])
-                masks.b = readMask(cast(const *u32, (maskPtr + 8))[])
-                if size >= 56
-                {
-                    masks.a = readMask(cast(const *u32, (maskPtr + 12))[])
-                }
-            }
-            else if size == #sizeof(Header)
-            {
-                try checkBuffer(dataof, last, 12)
-                masks.r = readMask(cast(const *u32, dataof)[])
-                masks.g = readMask(cast(const *u32, (dataof + 4))[])
-                masks.b = readMask(cast(const *u32, (dataof + 8))[])
-                dataof  += 12
-            }
-            else
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
-
-            if not validMask(masks.r, bh.biBitCount) or
-               not validMask(masks.g, bh.biBitCount) or
-               not validMask(masks.b, bh.biBitCount) or
-               (masks.a.value and not validMask(masks.a, bh.biBitCount))
-            {
-                fail InvalidFormatError{"invalid bit masks"}
-            }
-
-            if (masks.r.value & masks.g.value) or
-               (masks.r.value & masks.b.value) or
-               (masks.g.value & masks.b.value) or
-               (masks.a.value & (masks.r.value | masks.g.value | masks.b.value))
-            {
-                fail InvalidFormatError{"overlapping bit masks"}
-            }
-        }
-
-        // Create image
         var result: #returntype
-
-        switch bh.biBitCount
-        {
-        case 1, 4, 8, 16, 24: result.init(bh.biWidth, height, PixelFormat.BGR8)
-        case 32: result.init(bh.biWidth, height, PixelFormat.BGRA8)
-        default: fail UnsupportedFormatError{"unsupported bit count"}
-        }
-
-        if bh.biCompression == BI_RLE8 and bh.biBitCount != 8
-        {
-            fail UnsupportedFormatError{"unsupported compression"}
-        }
-
-        if bh.biCompression == BI_RLE4 and bh.biBitCount != 4
-        {
-            fail UnsupportedFormatError{"unsupported compression"}
-        }
-
-        if bh.biCompression == BI_BITFIELDS and
-           bh.biBitCount != 16 and
-           bh.biBitCount != 24 and
-           bh.biBitCount != 32
-        {
-            fail UnsupportedFormatError{"unsupported compression"}
-        }
-
-        if bh.biCompression != BI_RGB and
-           bh.biCompression != BI_BITFIELDS and
-           bh.biCompression != BI_RLE8 and
-           bh.biCompression != BI_RLE4
-        {
-            fail UnsupportedFormatError{"unsupported compression"}
-        }
-
-        if topDown and (bh.biCompression == BI_RLE8 or bh.biCompression == BI_RLE4)
-        {
-            fail UnsupportedFormatError{"unsupported compression"}
-        }
-
-        var paletteCount = bh.biClrUsed ? bh.biClrUsed : defaultPaletteCount(bh.biBitCount)
-        let palette      = dataof
-        if paletteCount
-        {
-            try checkBuffer(palette, last, cast(u64, paletteCount) * paletteEntrySize)
-            dataof += cast(u64, paletteCount) * paletteEntrySize
-        }
-
-        let pixelData = hasFileHeader and bfOffBits ? buffer.buffer + bfOffBits : dataof
-        if pixelData < dataof
-        {
-            fail InvalidFormatError{"invalid source buffer"}
-        }
-
+        result.init(bh.biWidth, layout.height, layout.format)
         try options.checkImage(result.width, result.height, result.pixelFormat)
         if not options.decodePixels
         {
@@ -370,7 +395,11 @@ internal impl IImageDecoder for Decoder
         result.allocPixels()
 
         // Decode
-        dataof = pixelData
+        let dataof           = layout.data
+        let last             = layout.last
+        let palette          = layout.palette
+        let paletteEntrySize = layout.paletteEntrySize
+        let paletteCount     = layout.paletteCount
 
         if bh.biCompression == BI_RLE8
         {
@@ -390,7 +419,7 @@ internal impl IImageDecoder for Decoder
                 try decodePackedPalette(&result, dataof, last, palette, paletteEntrySize, paletteCount, bh.biBitCount, topDown)
 
             case 16:
-                try decode16(&result, dataof, last, masks, topDown)
+                try decode16(&result, dataof, last, layout.masks, topDown)
 
             case 24:
                 try decodeUncompressedDirect(&result, dataof, last, bh.biBitCount, topDown)
@@ -398,13 +427,49 @@ internal impl IImageDecoder for Decoder
             case 32:
                 if bh.biCompression == BI_BITFIELDS
                 {
-                    try decode32(&result, dataof, last, masks, topDown)
+                    try decode32(&result, dataof, last, layout.masks, topDown)
                 }
                 else
                 {
                     try decodeUncompressedDirect(&result, dataof, last, bh.biBitCount, topDown)
                 }
             }
+        }
+
+        return result
+    }
+}
+
+internal impl IImageRegionDecoder for Decoder
+{
+    mtd const impl supportsRegion(buffer: const [..] u8, _: u32)->bool
+    {
+        var layout: Layout
+        catch { layout = try readLayout(buffer) }
+        {
+            return false
+        }
+
+        return layout.header.biCompression == BI_RGB or layout.header.biCompression == BI_BITFIELDS
+    }
+
+    mtd const impl decodeRegion(buffer: const [..] u8, _: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+    {
+        let layout = try readLayout(buffer)
+        let stride = rowStride(layout.header.biWidth, layout.header.biBitCount)
+        try checkBuffer(layout.data, layout.last, stride * cast(u64, layout.height))
+
+        let width  = region.sampleWidth()
+        let height = region.sampleHeight()
+        try options.checkImage(width, height, layout.format)
+        var result = Image.create(width, height, layout.format)
+        for y in height
+        {
+            let sourceY = region.sampleY(y)
+            let storedY = layout.header.biHeight < 0 ? sourceY : layout.height - 1 - sourceY
+            let source  = layout.data + stride * cast(u64, storedY)
+            let target  = result.pixels.storage() + cast(u64, height - 1 - y) * cast(u64, result.rowStride)
+            try decodeRegionRow(&layout, region, source, target, width)
         }
 
         return result

@@ -410,7 +410,7 @@ func orientedExifFixture(orientation: u32)->Image
 
     // The transport floats over the picture: the document keeps its whole area, the pointer
     // brings the controls back, and they leave once it rests, in every playback mode.
-    Swag.require(window.playMode == .Once and window.overlaysViewerBar())
+    Swag.require(window.playMode == .Once and window.concealsViewerBar())
     Swag.require(window.documentPanel.margin.w == 0)
     window.notePointer(window.pointerPosition + Math.Point{1, 0})
     Swag.require(window.viewerBar.isLocallyVisible() and window.viewerBar.position.height == ViewerWindow.BarHeight)
@@ -427,6 +427,27 @@ func orientedExifFixture(orientation: u32)->Image
     Swag.require(not window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
     window.notePointer(window.pointerPosition + Math.Point{1, 0})
     Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
+}
+
+// A picture opened in a window of its own names itself on the strip's chip, with the cross that
+// closes it right after the name, and that cross closes the file.
+#test
+{
+    var host: Gui.Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("sample.svg"), false)
+    defer host.shutdown()
+    completeImageViewerWindow(&host, window)
+
+    let caption = window.cellCaption
+    Swag.require(window.workspace == null and caption.isVisible() and caption.close.isVisible())
+    Swag.require(caption.framed and not window.showsCaptionTitle())
+    let strip = host.surfaceWnd.captionContentRect()
+    let cross = caption.close.surfaceRect()
+    Swag.require(cross.x >= caption.title.surfaceRect().x)
+    Swag.require(Math.abs(cross.vertCenter() - host.surfaceWnd.localToSurface(strip.center()).y) <= 1)
+
+    host.clickWnd(caption.close)
+    Swag.require(window.currentFile.isEmpty() and not caption.isVisible())
 }
 
 // A still picture reports that it is on screen, once, so the host can time a slideshow on it;
@@ -503,11 +524,36 @@ func orientedExifFixture(orientation: u32)->Image
     }
 }
 
+// Where the line of readings has no room for the summary whole beside the pointer's slot, the
+// slot gives way rather than cut the summary, and the pointer still moves nothing on the line.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.png"), false, 400, 600)
+    let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
+    let center = view.imageView.surfaceRect().center()
+    Swag.require(view.imageView.pixelAt(view.imageView.surfaceToLocal(center)).inside)
+
+    host.moveMouse(Math.Point{2, 2})
+    let readings = window.readingLine
+    let details  = readings.details.surfaceRect()
+    let zoom     = view.zoomLabel.surfaceRect()
+    Swag.require(view.probeLabel.preferredSize.x > 0 and not view.probeLabel.isLocallyVisible())
+    Swag.require(details.width >= Math.ceil(readings.details.itf.measureContent({}).x) or
+                 details.width + view.probeLabel.preferredSize.x > readings.clientRect().width)
+
+    host.moveMouse(center)
+    host.finishAnimations()
+    Swag.require(not view.probeLabel.isLocallyVisible())
+    Swag.require(readings.details.surfaceRect() == details and view.zoomLabel.surfaceRect() == zoom)
+}
+
 // Times the image sheet was described while the pointer probed the picture.
 var g_ImageDescriptions: u32
 
-// The pointer over a picture reads the pixel it stands on, and its color, after the summary;
-// leaving the picture gives the summary back.
+// The pointer over a picture reads the pixel it stands on, and its color, in a slot of its own
+// beside the zoom. The slot is reserved while the picture is shown, so nothing else on the line
+// of readings moves as the pointer comes and goes: only the reading appears and fades.
 #test
 {
     var host: Testing.HeadlessHost
@@ -517,16 +563,36 @@ var g_ImageDescriptions: u32
     let pixel  = view.imageView.pixelAt(view.imageView.surfaceToLocal(center))
     Swag.require(pixel.inside)
 
-    host.moveMouse(center)
-    let details = String.from(window.instances[window.activeChoiceIndex].details)
-    let color   = unwrap view.imageView.picture()
-    let stored  = color.pixelColor(pixel.x, pixel.y)
-    Swag.require(Utf8.startsWith(details.toSlice(), view.details.toString()), details)
-    Swag.require(Utf8.contains(details.toSlice(), Format.toString(Picture.texts().ui_ProbePixel, pixel.x, pixel.y).toString()), details)
-    Swag.require(Utf8.contains(details.toSlice(), Format.toString("#%{X02}%{X02}%{X02}", stored.r, stored.g, stored.b).toString()), details)
-
     host.moveMouse(Math.Point{2, 2})
-    Swag.require(window.instances[window.activeChoiceIndex].details == view.details)
+    host.finishAnimations()
+    let readings = window.readingLine
+    let slot     = view.probeLabel
+    let line     = String.from(readings.details.text())
+    let details  = readings.details.surfaceRect()
+    let info     = view.info.surfaceRect()
+    let zoom     = view.zoomLabel.surfaceRect()
+    let reserved = slot.surfaceRect()
+    Swag.require(slot.isVisible() and slot.text().count == 0 and reserved.width > 0)
+    Swag.require(reserved.right() <= zoom.x and details.right() <= info.x)
+
+    host.moveMouse(center)
+    host.finishAnimations()
+    let probe  = String.from(slot.text())
+    let color  = unwrap view.imageView.picture()
+    let stored = color.pixelColor(pixel.x, pixel.y)
+    Swag.require(Utf8.startsWith(probe.toSlice(), Format.toString(Picture.texts().ui_ProbePixel, pixel.x, pixel.y).toString()), probe)
+    Swag.require(Utf8.contains(probe.toSlice(), Format.toString("#%{X02}%{X02}%{X02}", stored.r, stored.g, stored.b).toString()), probe)
+    Swag.require(slot.presentationOpacity == 1 and Math.ceil(slot.itf.measureContent({}).x) <= reserved.width)
+    Swag.require(readings.details.text() == line and window.instances[window.activeChoiceIndex].details == view.details)
+    Swag.require(readings.details.surfaceRect() == details and view.info.surfaceRect() == info)
+    Swag.require(view.zoomLabel.surfaceRect() == zoom and slot.surfaceRect() == reserved)
+
+    // Leaving the picture fades the reading out of the slot, which keeps its place.
+    host.moveMouse(Math.Point{2, 2})
+    host.finishAnimations()
+    Swag.require(slot.text().count == 0 and slot.presentationOpacity == 0)
+    Swag.require(readings.details.surfaceRect() == details and view.info.surfaceRect() == info)
+    Swag.require(view.zoomLabel.surfaceRect() == zoom and slot.surfaceRect() == reserved)
 
     // The pixel read last stays offered in the lens, its color copied as a code.
     var code = Format.toString("#%{X02}%{X02}%{X02}", stored.r, stored.g, stored.b)
@@ -553,8 +619,8 @@ var g_ImageDescriptions: u32
         Swag.require(Clipboard.getString() == code, Clipboard.getString())
     }
 
-    // The pointer moving beside the picture tells the host nothing new, so the open sheet stays
-    // as it was described.
+    // The pointer over the picture or beside it tells the host nothing new, so the open sheet
+    // stays as it was described.
     window.toggleInformation()
     Swag.require(window.infoSheet.isLocallyVisible())
     g_ImageDescriptions = 0
@@ -565,12 +631,9 @@ var g_ImageDescriptions: u32
     Swag.require(not view.imageView.pixelAt(view.imageView.surfaceToLocal(first)).inside)
     Swag.require(not view.imageView.pixelAt(view.imageView.surfaceToLocal(second)).inside)
     host.moveMouse(corner.center())
-    let probed = g_ImageDescriptions
     host.moveMouse(first)
-    Swag.require(g_ImageDescriptions > probed)
-    let left = g_ImageDescriptions
     host.moveMouse(second)
-    Swag.require(g_ImageDescriptions == left, Format.toString("%", g_ImageDescriptions))
+    Swag.require(g_ImageDescriptions == 0, Format.toString("%", g_ImageDescriptions))
 }
 
 // The information sheet says how much of a picture its alpha hides: wholly transparent pixels,
@@ -593,4 +656,72 @@ var g_ImageDescriptions: u32
     let sheet  = InfoSheet.create(&host.root)
     view.describeInformation(sheet)
     Swag.require(Utf8.contains(sheet.text(), "Transparency\n"), sheet.text())
+}
+
+// The zoom reading at the foot of a picture is one target with its chevron: the pointer over the
+// words lights one ground under "18 %" and the chevron alike, and a press on the words, not only
+// on the chevron, opens the zoom menu.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("title.png"), false)
+    let view   = assume cast(*Picture.Panel, window.currentView)
+    let zoom   = view.zoomLabel
+    Swag.require(zoom.isVisible() and zoom.arrowPosition == .RightUpward)
+
+    // The group of words and chevron is centered in the button; its two ends are the words and
+    // the chevron.
+    let rect    = zoom.surfaceRect()
+    let group   = zoom.itf.measureContent({}).x - zoom.padding.x - zoom.padding.z
+    let start   = rect.horzCenter() - group * 0.5
+    let onWords = Math.Point{start + 3, rect.vertCenter()}
+    let onArrow = Math.Point{start + group - 3, rect.vertCenter()}
+    Swag.require(host.wndAt(onWords) == zoom and host.wndAt(onArrow) == zoom)
+
+    let y    = cast(s32, rect.vertCenter())
+    let rest = host.renderSettled(&host.surfaceWnd).pixelColor(cast(s32, rect.x + 2), y)
+    host.moveMouse(onWords)
+    let hovered = host.renderSettled(&host.surfaceWnd)
+    let left    = hovered.pixelColor(cast(s32, rect.x + 2), y)
+    let right   = hovered.pixelColor(cast(s32, rect.right() - 3), y)
+    Swag.require(left != rest and left == right, "one hover ground spans the zoom value and its chevron")
+
+    var opened: bool
+    host.app.sigFrame += func|host = &host, opened = &opened|(_)
+    {
+        let menu = host.capturedPopupMenu()
+        if opened[] or not menu
+        {
+            return
+        }
+
+        opened[] = menu.itemAt(0).name.text == "25 %"
+        Swag.require(host.dismissPopupMenu())
+    }
+
+    var point = onWords
+    host.surface.surfaceToScreen(&point)
+    host.click(point)
+    host.app.sigFrame.clear()
+    Swag.require(opened, "a press on the zoom value opens the zoom menu")
+}
+
+// A viewer shortcut works while the keyboard is still on the document: `F` fits a picture the
+// wheel zoomed without the picture having been clicked first.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    workspace.openDocument(scopeTestDataPath("viewer.png"))
+    openViews(&host, workspace)
+    let document = workspace.activeDocument()
+    host.finishAnimations()
+    let panel  = assume cast(*Picture.Panel, document.currentView)
+    let center = panel.imageView.surfaceRect().center()
+    host.moveMouse(center)
+    host.mouseWheel(center, 1)
+    Swag.require(not panel.imageView.isFitted and not panel.imageView.hasFocus())
+    host.keyPress(.F)
+    Swag.require(panel.imageView.isFitted)
 }

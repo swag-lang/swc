@@ -1,14 +1,44 @@
 using Core, Pixel, Gui
 
-// The name of the file in the window title or the cell's reading line.
+// The name of the file a view shows, followed by the cross that closes it.
+//
+// A single view sets it in the strip, centred, as a quiet chip holding the name and its cross; a
+// grid cell sets it bare at the start of its reading line. Either way the cross follows the name
+// it closes.
+//
+// In a grid the active cell names its file in Arc, the colour of what is chosen; every other cell
+// keeps the faint reading colour.
 struct ViewerFileCaption
 {
     using wnd:  Wnd
+    framed:     bool
     late title: *Label
+    active:     bool
+    late close: *IconButton
+}
+
+impl IWnd for ViewerFileCaption
+{
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        if not .framed
+        {
+            return
+        }
+
+        let painter = evt.paintContext.painter
+        let corner  = .themeMetrics().corner_Chip
+        painter.setAntialiased(true)
+        painter.fillRoundRect(.clientRect(), corner, corner, .themeColors().raised)
+    }
 }
 
 impl ViewerFileCaption
 {
+    const CloseSize    = 20.0     // Side of the cross after the name.
+    const CloseGap     = 4.0      // Air between the name and its cross.
+    const FrameLeading = 10.0     // Air before the name inside the chip.
+
     func create(parent: *Wnd)->*ViewerFileCaption
     {
         let metrics = parent.themeMetrics()
@@ -22,6 +52,7 @@ impl ViewerFileCaption
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
+        result.close = createViewCloseButton(result)
         return result
     }
 
@@ -35,20 +66,82 @@ impl ViewerFileCaption
         .title.toolTip = path
     }
 
+    // Names the active cell in Arc, or returns the name to the faint reading colour.
+    mtd markActive(active: bool)
+    {
+        if .active == active
+        {
+            return
+        }
+
+        .active = active
+        if active
+        {
+            .title.style.setStyleSheetColors("label_TextLight $arc")
+        }
+        else
+        {
+            .title.style.clearStyleSheetColors()
+        }
+
+        .title.invalidate()
+    }
+
+    // Sets the name on its chip in label ink, or bare in the faint ink of the line around it.
+    mtd setFramed(framed: bool)
+    {
+        if .framed == framed
+        {
+            return
+        }
+
+        .framed = framed
+
+        // On the raised chip the cross's hover steps one shade further, or it would not show.
+        if framed
+        {
+            .title.updateFlags(remove: .SecondaryText)
+            .close.style.setStyleSheetColors("btnIcon_HotBk $pressed")
+        }
+        else
+        {
+            .title.updateFlags(add: .SecondaryText)
+            .close.style.clearStyleSheetColors()
+        }
+
+        .invalidate()
+    }
+
+    // Returns the width the name, its cross and the chip around them want, at most `room`.
     mtd widthFor(room: f32)->f32
     {
         let text  = .title.text()
         let font  = .title.font().regular orelse .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
         let width = Painter.measureStringSnapped(text, font, deviceScale: .deviceScale())
-        return Math.min(Math.max(room, 0), Math.ceil(width))
+        return Math.min(Math.max(room, 0), Math.ceil(width) + .leadingRoom() + .trailingRoom())
     }
 
+    // Places the caption with the cross right after the name; a short room ends the name in an
+    // ellipsis and keeps the cross.
     mtd place(x, centerY, width: f32)
     {
         let size = ViewerWorkspace.ViewTitleHeight
         .setPosition({Math.round(x), Math.round(centerY - size * 0.5), width, size}, computeLayout: false)
-        .title.setPosition({0, 0, width, size}, computeLayout: false)
+
+        let leading = .leadingRoom()
+        if .close.isLocallyVisible()
+        {
+            let crossX = Math.max(width - .frameTrailing() - CloseSize, leading)
+            .close.setPosition({crossX, Math.round((size - CloseSize) * 0.5), CloseSize, CloseSize}, computeLayout: false)
+        }
+
+        .title.setPosition({leading, 0, Math.max(width - .trailingRoom() - leading, 0), size}, computeLayout: false)
     }
+
+    // The chip keeps as much air after the cross as above and under it.
+    private mtd frameTrailing()->f32 => .framed ? (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5 : 0
+    private mtd leadingRoom()->f32   => .framed ? FrameLeading : 0
+    private mtd trailingRoom()->f32  => .frameTrailing() + (.close.isLocallyVisible() ? CloseGap + CloseSize : 0)
 }
 
 func createViewCloseButton(parent: *Wnd)->*IconButton
@@ -79,16 +172,17 @@ func viewCloseHint(name, action, shortcut: string)->String
 // The faint line of readings at the foot of the document.
 //
 // What the window knows about the open file — its encoding, its lines, the selection a viewer
-// reports — reads from the left; what the viewer adds of its own, a zoom or a reading time, packs
-// before the close action at the right edge. The viewer contributions are measured first,
-// because they say exactly what they need, and the details take what remains before they
-// end in an ellipsis.
+// reports — reads from the left, after the name and the cross of a grid cell; what the viewer
+// adds of its own, a zoom or a reading time, packs against the right edge. The viewer
+// contributions are measured first, because they say exactly what they need, and the details
+// take what remains before they end in an ellipsis. A reading a group lets yield to the details
+// stands only while they keep their whole width beside it; it is the one part of a contribution
+// that gives way before the details are cut.
 struct ViewerReadingLine
 {
     using wnd: Wnd
 
     late details: *Label
-    late close:   *IconButton
     caption:      *ViewerFileCaption?
 }
 
@@ -96,7 +190,7 @@ impl IWnd for ViewerReadingLine
 {
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
-        if .close != null
+        if .details != null
         {
             .computeLayout()
         }
@@ -123,7 +217,6 @@ impl ViewerReadingLine
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
-        result.close = createViewCloseButton(result)
         return result
     }
 
@@ -132,7 +225,6 @@ impl ViewerReadingLine
     {
         var result: #returntype
         for child in .children where child != cast(*Wnd, .details) and
-                                     child != cast(*Wnd, .close) and
                                      child != cast(*Wnd?, .caption) and
                                      child.isLocallyVisible()
         {
@@ -146,7 +238,43 @@ impl ViewerReadingLine
     mtd hasContent()->bool => not .details.name.isEmpty() or not .contributions().isEmpty()
 
     // Packs the viewer contributions against the right edge and gives the details the rest.
+    //
+    // The line is laid out with every reading that yields standing first. When the details then
+    // lose part of their words, it is laid out again with those readings left out. What stands
+    // depends on the width of the line and the details alone, never on what a reading says.
     mtd computeLayout()
+    {
+        let viewers  = .contributions()
+        var yielding = false
+        for one in viewers
+        {
+            if one is ViewerInfoGroup as group
+            {
+                group.setYielded(false)
+                yielding = yielding or group.yieldingWidth() > 0
+            }
+        }
+
+        .placeContributions()
+        if not yielding or .details.position.width >= Math.ceil(.details.itf.measureContent({}).x)
+        {
+            return
+        }
+
+        for one in viewers
+        {
+            if one is ViewerInfoGroup as group
+            {
+                group.setYielded(true)
+            }
+        }
+
+        .placeContributions()
+    }
+
+    // Lays the contributions out from the right edge, each at the width it measures, and the
+    // name and the details in what remains.
+    mtd placeContributions()
     {
         let client  = .clientRect()
         let viewers = .contributions()
@@ -154,21 +282,24 @@ impl ViewerReadingLine
         let named   = .caption and .caption.parent == me and .caption.isLocallyVisible()
         let spacing = named and client.width < 8 * ViewerWorkspace.ViewTitleHeight ? GroupSpacing * 0.5 : GroupSpacing
         var right   = client.right()
-        if .close.isLocallyVisible()
-        {
-            placeViewCloseButton(.close, client)
-            right = Math.max(client.x, .close.position.x - spacing)
-        }
 
-        let reserved = named ? .caption!.widthFor((right - client.x) * 0.45) : 0.0
+        // A cell's name is what tells it from its neighbours, so it keeps its whole width and a
+        // reading that no longer fits beside it is dropped rather than cut to a few letters.
+        let reserved = named ? .caption!.widthFor(right - client.x) : 0.0
         for i in reversed(viewers.count)
         {
             // The room a viewer reserved is its preferred size, never the width the last pass gave
             // it: reading the current width back would let the group only ever shrink.
-            let one    = viewers[i]
-            let limit  = one.preferredSize.x > 0 ? one.preferredSize.x : one.position.width
+            let one   = viewers[i]
+            var limit = one.preferredSize.x > 0 ? one.preferredSize.x : one.position.width
+            if one is ViewerInfoGroup as group
+            {
+                limit = group.widthLimit()
+            }
+
             let wanted = Math.min(Math.ceil(one.itf.measureContent(Math.Point{limit, client.height}).x), limit)
-            let width  = Math.max(Math.min(wanted, right - client.x - reserved), 0)
+            let room   = right - client.x - reserved
+            let width  = named and wanted > room ? 0.0 : Math.max(Math.min(wanted, room), 0)
             right -= width
             one.setPosition(Math.Rectangle{right, client.y + Math.round((client.height - one.position.height) * 0.5), width, one.position.height}, computeLayout: false)
             one.applyLayout()
@@ -228,8 +359,14 @@ struct ViewerLoadingOverlay
 {
     using wnd: Wnd
 
-    late spinner: *Spinner
-    fadeAni:      AnimationHandle
+    late
+    {
+        card:    *FloatingPanel
+        spinner: *Spinner
+        label:   *Label
+    }
+
+    fadeAni: AnimationHandle
 }
 
 // One application-owned marker for every current occurrence. Viewers report the band they painted
@@ -310,7 +447,7 @@ impl ViewerLoadingOverlay
     // How long the overlay takes to fade in once the wait has lasted long enough to show it.
     const FadeIn: Time.Duration = 120_ms
 
-    // Side of the activity mark: the toolkit's spinner, a size up from a row's, since it waits for a whole document.
+    // The activity mark is the toolkit's spinner, a size up from a row's, since it waits for a whole document.
     const SpinnerSize = 32.0
 
     func create(parent: *Wnd)->*ViewerLoadingOverlay
@@ -319,20 +456,34 @@ impl ViewerLoadingOverlay
         {
             .wndFlags                |= WndFlags.TopMost | WndFlags.Disabled
             .backgroundStyle         = .Transparent
-            .spinner                 = Spinner.create(result, {0, 0, SpinnerSize, SpinnerSize})
+            .card                    = FloatingPanel.create(result)
+            .spinner                 = Spinner.create(result.card, {0, 0, SpinnerSize, SpinnerSize})
             .spinner.backgroundStyle = .Transparent
+            .label                   = Label.create(result.card, appStrings().ui_Loading)
+            .label.setTextAlignment(.Center, .Center)
             .hide()
         }
 
         return result
     }
 
-    // Covers `rect`, expressed in the shared parent coordinates; painting centers the activity mark.
+    // Covers `rect`, expressed in the shared parent coordinates, with a centered activity card.
     mtd cover(rect: Math.Rectangle)
     {
-        let size = SpinnerSize
+        let metrics  = .themeMetrics()
+        let padding  = metrics.miniBar_Padding
+        let gap      = padding
+        let labelDim = .label.itf.measureContent({512, 0})
+        let width    = padding * 2 + SpinnerSize + gap + labelDim.x
+        let height   = padding * 2 + Math.max(SpinnerSize, labelDim.y)
+        let x        = (rect.width - width) * 0.5
+        let y        = (rect.height - height) * 0.5
+        let labelY   = padding + (SpinnerSize - labelDim.y) * 0.5
+
         .setPosition(rect, computeLayout: false)
-        .spinner.setPosition(Math.Rectangle{(rect.width - size) * 0.5, (rect.height - size) * 0.5, size, size}, computeLayout: false)
+        .card.setPosition({x, y, width, height}, computeLayout: false)
+        .spinner.setPosition({padding, padding, SpinnerSize, SpinnerSize}, computeLayout: false)
+        .label.setPosition({padding + SpinnerSize + gap, labelY, labelDim.x, labelDim.y}, computeLayout: false)
     }
 
     // Shows the mark, fading it in unless motion is reduced.

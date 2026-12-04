@@ -33,9 +33,39 @@ page for each selected file. Build a second driver from an earlier checkout to p
 executable as `--baseline`. Keep the selected CPU, PDFium build, size and sample counts
 consistent when comparing reports.
 
+## Save comparison
+
+The separate `save-compare` command measures complete document serialization. Build its
+worker independently so the existing raster driver and `compare` command remain unchanged:
+
+```sh
+"$compiler" build -d "$PWD/tools/pdf-benchmark/save-src" \
+  --module-file "$PWD/tools/pdf-benchmark/module.swg" -n pdfsavecpu -bc release -j 1 \
+  --out-dir "$bench/save-out" --work-dir "$bench/save-work"
+python3 tools/pdf-benchmark/run.py save-compare --corpus "$bench/corpus" \
+  --candidate "$bench/save-out/pdfsavecpu" --file pdfbox-jpeg.pdf --cpu 2 \
+  --batches 3 --samples 2 --output "$bench/save.json"
+```
+
+Swag reads and decodes the complete input before timing `Document.encode()`. PDFium opens the
+input and enumerates its pages before timing `FPDF_SaveAsCopy` with flags `0`, which requests
+a full rewrite. Page enumeration does not force PDFium to decode images or materialize every
+content stream; its copy writer may retain source objects. The results compare each engine's
+complete save path, not equal amounts of input decoding. PDFium writes through a Python
+`FPDF_FILEWRITE` callback into a byte array, so callback and buffer-copy time is included and
+can noticeably affect very small PDFs.
+
+Each worker performs one warm-up and then writes the final sample to a temporary output file.
+The harness reopens the output and checks its page count outside the measured interval. The
+report includes CPU time, output size and SHA-256 for both engines. The command accepts only
+fixtures with pinned public URLs; it does not report FileSamples, local fixtures or output paths.
+Build the same `pdfsavecpu` source against an earlier checkout's compiler and standard library
+to add `--baseline` for a before/after comparison. Keeping it in `save-src` leaves the raster
+driver's source directory with a single entry point. The `compare` raster mode is unaffected.
+
 ## Corpus
 
-The manifest has pinned URLs and SHA-256 digests for 140 public PDFs. The three FileSamples
+The manifest has pinned URLs and SHA-256 digests for 141 public PDFs. The three FileSamples
 PDFs are optional. Add their directory with `prepare --filesamples /absolute/path`.
 The manifest also recognizes six optional generated controls. Recreate the two JPEG
 2000 PDFs with `python3 tools/pdf-benchmark/prepare_jpx_fixtures.py /absolute/path`,

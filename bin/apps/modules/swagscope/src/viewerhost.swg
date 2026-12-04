@@ -159,9 +159,45 @@ impl ViewerSidePanelHost
 // The band lays the general details and this group out as one right-aligned run, so a group
 // that always answered the width its author reserved would push the general details left by
 // the room it is not using. That width stays the maximum; the content decides the rest.
+//
+// A group may hold one reading that yields to the details: it stands, at its reserved width,
+// only while the line has room for the details whole beside it. It starts out left out, so a
+// host that gives the group a fixed lane never sees it.
 struct ViewerInfoGroup
 {
     using wnd: Wnd
+
+    yielding: *Label?
+    yielded:  bool = true
+}
+
+impl ViewerInfoGroup
+{
+    // Returns the room the reading that yields would take beside the group's controls.
+    mtd yieldingWidth()->f32
+    {
+        if not .yielding
+        {
+            return 0
+        }
+
+        let width = .yielding.preferredSize.x
+        return width > 0 ? width + .yielding.margin.x + .yielding.margin.z : 0
+    }
+
+    // Lets the reading that yields stand, or leaves it out.
+    mtd setYielded(yielded: bool)
+    {
+        .yielded = yielded
+        if .yielding
+        {
+            .yielding.show(not yielded and .yielding.preferredSize.x > 0)
+        }
+    }
+
+    // Returns the most the group may take: the width its author reserved and, while it stands,
+    // the reading that yields.
+    mtd widthLimit()->f32 => .preferredSize.x + (.yielded ? 0 : .yieldingWidth())
 }
 
 impl IWnd for ViewerInfoGroup
@@ -173,6 +209,13 @@ impl IWnd for ViewerInfoGroup
         var center:     f32
         for child in .children where child.isLocallyVisible()
         {
+            // The reading that yields keeps the room it reserved, words or none.
+            if child == cast(*Wnd?, .yielding)
+            {
+                horizontal += .yieldingWidth()
+                continue
+            }
+
             // A control docked on a side keeps its own width whatever its words need.
             let size  = child.itf.measureContent(available)
             let side  = child.dockStyle == .Left or child.dockStyle == .Right
@@ -250,6 +293,23 @@ impl Viewer.Host for ViewerPluginHost
         .session.info.style.addStyleSheetColors("label_TextLight $label_TextFaint")
         .session.info.computeStyle()
         return .session.info
+    }
+
+    mtd impl createYieldingReading(id: string)->*Label
+    {
+        let group = assume cast(*ViewerInfoGroup, .session.info)
+        Swag.assert(group.yielding == null)
+        with let result = Label.create(group, "", {0, 0, 0, ViewerReadingLine.Height}, id, .SecondaryText)
+        {
+            .dockStyle = .Right
+            .margin.x  = ViewerReadingLine.GroupSpacing
+            .style.setFont(group.theme().createDefaultFontFs(12), .Regular)
+            .setTextAlignment(.Left, .OpticalCenter)
+            .hide()
+        }
+
+        group.yielding = result
+        return result
     }
 
     mtd impl createCommandGroup(width: f32)->*Wnd

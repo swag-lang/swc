@@ -260,7 +260,7 @@ internal impl Properties
             }
 
             let rect  = words.rectRelativeTo(item.line)
-            let width = Painter.measureString(words.text(), font).width
+            let width = .captionWidth(words)
             let room  = rect.width - words.textPadding.x - words.textPadding.z
             if room <= 0
             {
@@ -280,7 +280,7 @@ internal impl Properties
             }
 
             let rect  = check.rectRelativeTo(item.line)
-            let width = Painter.measureString(check.name.text, font).width
+            let width = check.captionWidth()
             right   = rect.x + check.captionInset() + width
             centerY = rect.vertCenter() + font.opticalOffset()
             if right + .nameMarkSpace() > rect.right()

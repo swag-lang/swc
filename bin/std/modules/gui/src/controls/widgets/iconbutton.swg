@@ -938,8 +938,38 @@ impl IconButton
     }
 
     // Returns the air between the content and the disclosure marker: a glyph keeps its own air,
-    // the words of a quiet control are followed closely, as a word and its mark.
-    internal mtd arrowGap()->f32 => .quiet ? .themeMetrics().quiet_ChevronGap : .themeMetrics().btnIcon_SpacingArrowH
+    // words are followed closely, as a word and its mark.
+    //
+    // A value that opens a menu, such as a zoom reading, is one control with its chevron. Set at
+    // the distance a glyph keeps, the chevron stood apart from the words and read as a second,
+    // tiny control beside them; the combo box ends its value the same close way.
+    internal mtd arrowGap()->f32
+    {
+        let metrics = .themeMetrics()
+        return .quiet or .wordsMeetArrow() ? metrics.quiet_ChevronGap : metrics.btnIcon_SpacingArrowH
+    }
+
+    // Reports whether the label is the part of the content standing next to a side chevron: a
+    // label with no glyph, or one written on the chevron's side of its glyph.
+    internal mtd wordsMeetArrow()->bool
+    {
+        if .name.isEmpty() or .flags.has(.IconOnly)
+        {
+            return false
+        }
+
+        if not .icon.isValid() and not .iconPainter
+        {
+            return true
+        }
+
+        switch .arrowPosition
+        {
+        case .Right, .RightUpward, .RightDownward: return .textPosition == .Right
+        case .Left: return .textPosition == .Left
+        default:    return false
+        }
+    }
 
     // Replaces the displayed icon.
     mtd setIcon(icon: Icon) => .button.setIcon(icon)

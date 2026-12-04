@@ -36,6 +36,36 @@ private func shadingDocument(definition, content: string)->Document
     discard expect document.encode()
 }
 
+// DeviceCMYK crosses all eight clamp boundaries and retains its color space when saved.
+#test
+{
+    const Definition = """
+        << /ShadingType 2 /ColorSpace /DeviceCMYK /Coords [0 0 200 0] /Extend [true true]
+           /Function << /FunctionType 2 /Domain [0 1]
+                       /Range [0.2 0.69 0.15 0.8 0.25 0.55 0.3 0.75]
+                       /C0 [0.05 0 0.1 0.1] /C1 [0.85 0.95 0.6 0.9] /N 1 >> >>
+        """
+    let document = shadingDocument(Definition, "/A sh")
+    let page     = document.editPage(0)
+    Swag.require(page.items.count == 1 and page.items[0].hasAxialShading)
+    let image = expect page.render()
+    Swag.require(image.pixelColor(0, 50).r >= 126 and image.pixelColor(0, 50).r <= 130 and
+                 image.pixelColor(0, 50).g >= 138 and image.pixelColor(0, 50).g <= 142 and
+                 image.pixelColor(0, 50).b >= 113 and image.pixelColor(0, 50).b <= 117)
+    let mid = image.pixelColor(100, 50)
+    Swag.require(mid.r >= 8 and mid.r <= 14 and mid.g >= 2 and mid.g <= 8 and mid.b >= 34 and mid.b <= 41)
+    let blueCrossover = image.pixelColor(115, 50)
+    Swag.require(blueCrossover.r == 0 and blueCrossover.g == 0 and blueCrossover.b >= 11 and blueCrossover.b <= 15)
+    Swag.require(image.pixelColor(130, 50).argb == Argb.Black)
+    let end = image.pixelColor(199, 50)
+    Swag.require(end.r == 0 and end.g == 0 and end.b == 0)
+
+    let saved         = expect document.encode()
+    let savedDocument = expect Document.decode(saved.toSlice())
+    let rendered      = expect savedDocument.editPage(0).render()
+    Swag.require(Hash.Crc32.compute(rendered.pixels.toSlice()) == Hash.Crc32.compute(image.pixels.toSlice()))
+}
+
 // Shearing changes the isolines as well as the transformed endpoints.
 #test
 {

@@ -32,7 +32,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
     openViews(&host, workspace)
     let tabs  = workspace.tabs
-    var point = tabs.localToSurface(tabs.items[0].center())
+    var point = tabs.localToSurface(tabs.items[0].rect.center())
     host.surface.surfaceToScreen(&point)
     captureScopeContextMenu(&host, "menus.tab.file.encre")
     host.click(point, .Right)
@@ -55,7 +55,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     workspace.openDocument(scopeTestDataPath("viewer.txt"), newTab: true)
     openViews(&host, workspace)
     let tabs  = workspace.tabs
-    var point = tabs.localToSurface(tabs.items[0].center())
+    var point = tabs.localToSurface(tabs.items[0].rect.center())
     host.surface.surfaceToScreen(&point)
     captureScopeContextMenu(&host, "menus.tab.folder.paper")
     host.click(point, .Right)
@@ -90,6 +90,41 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     captureScopeContextMenu(&host, "menus.hex.context")
     view.grid.showContextMenu({350, 240})
     host.app.sigFrame.clear()
+    host.pump()
+}
+
+// The Commands glyph opens the families of the lens under it, File open beside the root,
+// over a document that stays undimmed.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, width: 900, height: 565)
+    defer host.shutdown()
+    workspace.openDocument(scopeTestDataPath("comprehensive.txt"), newTab: true)
+    openViews(&host, workspace)
+    host.finishAnimations()
+
+    var captured: bool
+    host.app.sigFrame += func|host = &host, captured = &captured|(_)
+    {
+        if captured[] or not host.capturedPopupMenu()
+        {
+            return
+        }
+
+        captured[] = true
+        Swag.require(host.openPopupSubMenu(appStrings().lens_File))
+        host.finishAnimations()
+        var image = host.render(&host.surfaceWnd)
+        assertScopeImageGolden(&image, "menus.commands.file.encre")
+        Swag.require(host.dismissPopupMenu())
+    }
+
+    let button = workspace.primary.commandsCaptionButton
+    button.sigPressed.call(cast(*Button, button))
+    host.app.sigFrame.clear()
+    Swag.require(captured)
     host.pump()
 }
 
@@ -161,7 +196,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = Testing.tempFilePath("scope-appearance-", ".html")
+    let fileName = goldenTempFile("scope-appearance.html")
     expect File.writeAllText(fileName, "<html><body style='background:#fff;color:#262626'><h1>Reading a web page</h1><p>This document defines its own paper and ink.</p></body></html>")
     defer discard catch File.delete(fileName)
 
@@ -260,7 +295,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #[Swag.TestTag("golden")]
 #test
 {
-    let file = createPdfFixture()
+    let file = createPdfFixture("scope-pdf.pdf")
     defer discard catch File.delete(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(&host, file, false)

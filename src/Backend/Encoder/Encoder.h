@@ -131,6 +131,7 @@ protected:
     virtual void encodeVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, bool finishRun)                      = 0;
     virtual void encodePrefetch(MicroReg memReg)                                                                                        = 0;
     virtual void encodeRet()                                                                                                            = 0;
+    virtual void encodeVZeroUpper()                                                                                                     = 0;
     virtual void encodeCallRelative(Symbol* targetSymbol, CallConvKind callConv)                                                        = 0;
     virtual void encodeCallExtern(Symbol* targetSymbol, uint64_t targetAddress, CallConvKind callConv)                                  = 0;
     virtual void encodeCallReg(MicroReg reg, CallConvKind callConv)                                                                     = 0;

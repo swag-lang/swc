@@ -319,6 +319,36 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
             }
 
             Swag.require(Png.filterSumPaeth(&source[1], &previous[2], count, bytesPerPixel) == expectedScore)
+
+            let adaptive = Png.filterAllScores(&source[1], &previous[2], count, bytesPerPixel)
+            Swag.require(adaptive[0] == Png.filterSumIndependent(&source[1], &previous[2], count, false))
+            Swag.require(adaptive[1] == Png.filterSumSub(&source[1], count, bytesPerPixel))
+            Swag.require(adaptive[2] == Png.filterSumIndependent(&source[1], &previous[2], count, true))
+            Swag.require(adaptive[3] == Png.filterSumAverage(&source[1], &previous[2], count, bytesPerPixel))
+            Swag.require(adaptive[4] == expectedScore)
+        }
+    }
+}
+
+// Byte-lane Paeth prediction agrees with scalar prediction at ties and near saturation.
+#test
+{
+    const Neighbors = [0_u8, 1, 2, 63, 64, 127, 128, 191, 192, 253, 254, 255]
+    const Lanes = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    for left in Neighbors
+    {
+        for up in Neighbors
+        {
+            for group in 16
+            {
+                let corners = Lanes + cast(u8, group * 16)
+                let actual = Png.paethPredictorBytes(Math.Simd.splat(left), Math.Simd.splat(up), corners)
+                for lane in 16
+                {
+                    let expected = Png.paethScalar(left, up, corners[lane])
+                    Swag.require(actual[lane] == cast(u8, expected))
+                }
+            }
         }
     }
 }
@@ -694,6 +724,56 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
     }
 }
 
+#test
+{
+    // Byte order may permute residuals but cannot change a filter's score.
+    // Test signed-byte extremes and low-byte wrap without a borrow into the high byte.
+    const Capacity = 272
+    var source, previous, encodedSource, encodedPrevious: [Capacity] u8
+    var actual, expected: [Capacity] u8
+    for channelIndex in 4
+    {
+        let pixelBytes = (channelIndex + 1) * 2
+        for width in 33
+        {
+            let count = width * pixelBytes
+            for i in Capacity
+            {
+                source[i]   = cast(u8, ((cast(u32, i) * 37 + cast(u32, width) * 11) & 255))
+                previous[i] = cast(u8, ((cast(u32, i) * 53 + cast(u32, width) * 7) & 255))
+                actual[i]   = 0xA5
+                expected[i] = 0xA5
+            }
+
+            source[1]   = 0
+            source[2]   = 128
+            previous[2] = 1
+            previous[3] = 0
+            for i in count
+            {
+                encodedSource[1 + (i ^ 1)]   = source[1 + i]
+                encodedPrevious[2 + (i ^ 1)] = previous[2 + i]
+            }
+
+            let nativeScores = Png.filterAllScores(&source[1], &previous[2], count, pixelBytes)
+            let encodedScores = Png.filterAllScores(&encodedSource[1], &encodedPrevious[2], count, pixelBytes)
+            Swag.require(nativeScores == encodedScores)
+
+            Png.filterUpRow(&encodedSource[1], &encodedPrevious[2], &expected[3], count)
+            Png.filterUpRow!{true}(&source[1], &previous[2], &actual[3], count)
+            Swag.require(actual == expected)
+            if count
+            {
+                Swag.require(actual[3] == 128 and actual[4] == 255)
+            }
+
+            Png.filterSubRow(&encodedSource[1], &expected[3], count, pixelBytes)
+            Png.filterSubRow!{true}(&source[1], &actual[3], count, pixelBytes)
+            Swag.require(actual == expected)
+        }
+    }
+}
+
 func addPngU16Be(result: *ConcatBuffer, value: u16)
 {
     result.addNative(cast(u8, ((value >> 8) & 0xFF)))
@@ -792,13 +872,16 @@ func buildGrayscalePng(width: u32)->Array!{u8}
     return result.toArray()
 }
 
-func buildGrayscaleTransparencyPng(width: u32, key: u8)->Array!{u8}
+func buildGrayscaleTransparencyPng(width, height: u32, key: u8)->Array!{u8}
 {
     var raw: ConcatBuffer
-    raw.addNative(0_u8)
-    for i in width
+    for y in cast(u64, height)
     {
-        raw.addNative(cast(u8, (i & 0xFF)))
+        raw.addNative(0_u8)
+        for x in cast(u64, width)
+        {
+            raw.addNative(cast(u8, (x + 37 * y) & 0xFF))
+        }
     }
 
     raw.makeLinear()
@@ -806,7 +889,7 @@ func buildGrayscaleTransparencyPng(width: u32, key: u8)->Array!{u8}
     let transparency: [2] u8 = [0, key]
     var result:       ConcatBuffer
     addPngSignature(&result)
-    addPngHeader(&result, width, 1, 8, 0)
+    addPngHeader(&result, width, height, 8, 0)
     addPngChunk(&result, "tRNS", transparency)
     addPngImageData(&result, nnBytes(raw.toSlice()))
     addPngChunk(&result, "IEND", "")
@@ -1384,19 +1467,33 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     assertPngPixelAt(packedImage, 4095, 0, 255_u8, 255_u8, 255_u8, 255_u8)
 }
 
-// Grayscale transparency uses the unscaled 8-bit key and matches around its packed-table threshold.
+// Grayscale transparency preserves both channels across vector and row boundaries.
 #test
 {
-    let scalarBytes = buildGrayscaleTransparencyPng(511, 119)
-    let scalarImage = expect Image.decode("gray-trns-scalar.png", nnBytes(scalarBytes.toSlice()), {})
-    assertPngPixelAt(scalarImage, 119, 0, 119_u8, 119_u8, 119_u8, 0_u8)
-    assertPngPixelAt(scalarImage, 120, 0, 120_u8, 120_u8, 120_u8, 255_u8)
-
-    let packedBytes = buildGrayscaleTransparencyPng(512, 119)
-    let packedImage = expect Image.decode("gray-trns-packed.png", nnBytes(packedBytes.toSlice()), {})
-    assertPngPixelAt(packedImage, 119, 0, 119_u8, 119_u8, 119_u8, 0_u8)
-    assertPngPixelAt(packedImage, 120, 0, 120_u8, 120_u8, 120_u8, 255_u8)
-    assertPngPixelAt(packedImage, 511, 0, 255_u8, 255_u8, 255_u8, 255_u8)
+    const Height = 3_u32
+    for width in [1, 5, 6, 11, 15, 16, 17, 33, 183]
+    {
+        for value in [0, 7, 8, 15, 16, 74, 255]
+        {
+            let key   = cast(u8, value)
+            let bytes = buildGrayscaleTransparencyPng(cast(u32, width), Height, key)
+            let image = expect Image.decode("gray-transparency.png", nnBytes(bytes.toSlice()), {})
+            Swag.require(image.pixelFormat == .GrayAlpha8)
+            let rowBytes = cast(u64, width) * 2
+            let rowCount = cast(u64, Height)
+            for y in rowCount
+            {
+                let row = (rowCount - y - 1) * rowBytes
+                for x in cast(u64, width)
+                {
+                    let gray  = cast(u8, (x + 37 * y) & 0xFF)
+                    let alpha = gray == key ? 0_u8 : 255_u8
+                    Swag.require(image.pixels[row + x * 2] == gray)
+                    Swag.require(image.pixels[row + x * 2 + 1] == alpha)
+                }
+            }
+        }
+    }
 }
 
 // Grayscale-plus-alpha packing preserves both channels around its direct-store threshold.
@@ -1430,55 +1527,64 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     assertPngPixelAt(simdImage, 4095, 0, 37_u8, 91_u8, 173_u8, 0_u8)
 }
 
-// Consecutive Paeth rows preserve all RGB8 bytes across the four-row and two-row paths,
-// a row copied from above, and the final row that uses the single-row path.
+// Consecutive Paeth rows preserve all bytes across four- and two-row batches,
+// a row copied from above, and the final row restored on its own.
 #test
 {
-    const Width    = 9
-    const Height   = 10
-    const RowBytes = Width * 3
-    var original: [Height * RowBytes] u8
-    for i in original.count
+    func checkRows(colorType: u8, bytesPerPixel: u64, format: PixelFormat)
     {
-        original[i] = cast #bit(u8, (i * 91 + i / 7 * 39))
-    }
-
-    for x in RowBytes
-    {
-        original[2 * RowBytes + x] = original[RowBytes + x]
-    }
-
-    var raw: Array!{u8}
-    for y in Height
-    {
-        raw.add(4)
-        for x in RowBytes
+        const Width  = 25_u32
+        const Height = 10_u32
+        let rowBytes = cast(u64, Width) * bytesPerPixel
+        let rowCount = cast(u64, Height)
+        var original: Array!{u8}
+        original.resize(rowCount * rowBytes)
+        for i in original.count
         {
-            let i      = y * RowBytes + x
-            let left   = x >= 3 ? original[i - 3] : 0_u8
-            let up     = y ? original[i - RowBytes] : 0_u8
-            let upLeft = y and x >= 3 ? original[i - RowBytes - 3] : 0_u8
-            raw.add(original[i] - #wrap Png.filterPaeth(left, up, upLeft))
+            original[i] = cast #bit(u8, (i * 91 + i / 7 * 39))
+        }
+
+        for x in rowBytes
+        {
+            original[2 * rowBytes + x] = original[rowBytes + x]
+        }
+
+        var raw: Array!{u8}
+        for y in rowCount
+        {
+            raw.add(4)
+            for x in rowBytes
+            {
+                let i       = y * rowBytes + x
+                let hasLeft = x >= bytesPerPixel
+                let left    = hasLeft ? original[i - bytesPerPixel] : 0_u8
+                let up      = y ? original[i - rowBytes] : 0_u8
+                let upLeft  = y and hasLeft ? original[i - rowBytes - bytesPerPixel] : 0_u8
+                raw.add(original[i] - #wrap Png.filterPaeth(left, up, upLeft))
+            }
+        }
+
+        var encoded: ConcatBuffer
+        addPngSignature(&encoded)
+        addPngHeader(&encoded, Width, Height, 8, colorType)
+        addPngImageData(&encoded, nnBytes(raw.toSlice()))
+        addPngChunk(&encoded, "IEND", "")
+        let image = expect Image.decode("paeth-batches.png", nnBytes(encoded.toSlice()), {})
+        Swag.require(image.pixelFormat == format)
+        Swag.require(image.width == 25 and image.height == 10)
+        for y in rowCount
+        {
+            let row = (rowCount - y - 1) * rowBytes
+            for x in rowBytes
+            {
+                Swag.require(image.pixels[row + x] == original[y * rowBytes + x])
+            }
         }
     }
 
-    var encoded: ConcatBuffer
-    addPngSignature(&encoded)
-    addPngHeader(&encoded, Width, Height, 8, 2)
-    addPngImageData(&encoded, nnBytes(raw.toSlice()))
-    addPngChunk(&encoded, "IEND", "")
-
-    let image = expect Image.decode("paeth-pairs.png", nnBytes(encoded.toSlice()), {})
-    Swag.require(image.pixelFormat == .RGB8)
-    Swag.require(image.width == Width and image.height == Height)
-    for y in Height
-    {
-        let row = (Height - y - 1) * RowBytes
-        for x in RowBytes
-        {
-            Swag.require(image.pixels[row + x] == original[y * RowBytes + x])
-        }
-    }
+    checkRows(0, 1, .Gray8)
+    checkRows(4, 2, .GrayAlpha8)
+    checkRows(2, 3, .RGB8)
 }
 
 // Decode Adam7-interlaced grayscale, true-color, and alpha PNGs.
@@ -1579,7 +1685,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     Swag.require(rgbaRaw[0] == 0x1234 and rgbaRaw[1] == 0x8080 and rgbaRaw[2] == 0xFFFF and rgbaRaw[3] == 0x0101)
 }
 
-// Gray transparency compares both bytes and writes exactly two words per sample.
+// Gray transparency compares both bytes with disjoint and overlapping storage.
 #test
 {
     const Capacity = 300
@@ -1612,6 +1718,54 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 
         Png.convertGray16Transparency(&source[1], &actual[3], count, 0x1234)
         Swag.require(actual == expected)
+
+        for i in Capacity
+        {
+            actual[i] = 0xA5
+        }
+
+        let overlapping = &actual[3 + 2 * count]
+        Memory.copy(overlapping, &source[1], 2 * count)
+        Png.convertGray16Transparency(overlapping, &actual[3], count, 0x1234)
+        Swag.require(actual == expected)
+    }
+}
+
+// Gray16 reconstruction and expansion share the output across odd Adam7 passes.
+#test
+{
+    const Width  = 17_s32
+    const Height = 9_s32
+    const Key    = 0x1234_u16
+    var samples: [Width * Height] u16
+    for i in samples.count
+    {
+        samples[i] = cast(u16, (0x1200 | ((i * 13) & 255)))
+    }
+
+    samples[0] = Key
+    samples[samples.count - 1] = Key
+    let transparent: [1] u16 = [Key]
+    let source = Swag.makeSlice(&samples[0], samples.count)
+    let key    = Swag.makeSlice(&transparent[0], transparent.count)
+    for interlace in [false, true]
+    {
+        let png   = buildPng16(Width, Height, 0, interlace, source, key)
+        let image = expect Image.decode("gray16-alpha.png", nnBytes(png.toSlice()))
+        Swag.require(image.pixelFormat == .GrayAlpha16 and image.width == Width and image.height == Height)
+        let pixels = cast(const [*] u16, image.pixels.storage())
+        let width  = cast(u64, Width)
+        let height = cast(u64, Height)
+        for y in height
+        {
+            for x in width
+            {
+                let gray  = samples[y * width + x]
+                let index = 2 * ((height - y - 1) * width + x)
+                Swag.require(pixels[index] == gray)
+                Swag.require(pixels[index + 1] == (gray == Key ? 0_u16 : 0xFFFF_u16))
+            }
+        }
     }
 }
 
@@ -1722,31 +1876,108 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     Swag.require(raw[7] == 0xFFFF_u16)
 }
 
-// The RGB16 transparency path carries complete colors through vector and tail pixels.
+// Gray8 expansion uses the same keyed sample for both its vector and scalar output.
 #test
 {
+    const Width = 17_u32
+    const Key: [2] u8 = [0, 0x37]
+    var row: ConcatBuffer
+    row.addNative(0_u8)
+    for i in Width
+    {
+        row.addNative((i & 1) != 0 ? 0x38_u8 : 0x37_u8)
+    }
+
+    var encoded: ConcatBuffer
+    addPngSignature(&encoded)
+    addPngHeader(&encoded, Width, 1, 8, 0)
+    addPngChunk(&encoded, "tRNS", Key)
+    addPngImageData(&encoded, nnBytes(row.toSlice()))
+    addPngChunk(&encoded, "IEND", "")
+
+    let image = expect Image.decode("gray8-key.png", nnBytes(encoded.toSlice()))
+    Swag.require(image.pixelFormat == .GrayAlpha8)
+    for i in Width
+    {
+        Swag.require(image.pixels[2 * i] == ((i & 1) != 0 ? 0x38_u8 : 0x37_u8))
+        Swag.require(image.pixels[2 * i + 1] == ((i & 1) != 0 ? 255_u8 : 0_u8))
+    }
+}
+
+// RGB8 uses a scalar path on small images and a scalar tail after vectors. At the end
+// of an overlapping conversion, all three bytes must still be read before writing.
+#test
+{
+    const Key: [6] u8 = [0, 0x12, 0, 0x56, 0, 0x9A]
+    for width in [5_u32, 4101]
+    {
+        var row: ConcatBuffer
+        row.addNative(0_u8)
+        for i in width
+        {
+            row.addNative(0x12_u8)
+            row.addNative(0x56_u8)
+            row.addNative((i & 1) != 0 ? 0x9B_u8 : 0x9A_u8)
+        }
+
+        var encoded: ConcatBuffer
+        addPngSignature(&encoded)
+        addPngHeader(&encoded, width, 1, 8, 2)
+        addPngChunk(&encoded, "tRNS", Key)
+        let bytes = row.toArray()
+        addPngImageData(&encoded, bytes.toSlice())
+        addPngChunk(&encoded, "IEND", "")
+
+        let image = expect Image.decode("rgb8-key.png", nnBytes(encoded.toSlice()))
+        Swag.require(image.pixelFormat == .RGBA8)
+        for i in width
+        {
+            Swag.require(image.pixels[4 * i] == 0x12 and image.pixels[4 * i + 1] == 0x56)
+            Swag.require(image.pixels[4 * i + 2] == ((i & 1) != 0 ? 0x9B_u8 : 0x9A_u8))
+            Swag.require(image.pixels[4 * i + 3] == ((i & 1) != 0 ? 255_u8 : 0_u8))
+        }
+    }
+}
+
+// RGB16 transparency compares complete colors across vectors, tails, and Adam7 passes.
+#test
+{
+    const Width  = 17_s32
+    const Height = 9_s32
+    let width    = cast(u64, Width)
+    let height   = cast(u64, Height)
+
     var samples: Array!{u16}
-    for i in 7
+    for i in width * height
     {
         samples.add(0x1234)
         samples.add(0x8001)
-        samples.add(i % 2 == 0 ? 0xFFFF_u16 : 0xFFFE_u16)
+        samples.add((i & 1) != 0 ? 0xFFFE_u16 : 0xFFFF_u16)
     }
 
     var key: Array!{u16}
     key.add(0x1234)
     key.add(0x8001)
     key.add(0xFFFF)
-    let png = buildPng16(7, 1, 2, false, samples.toSlice(), key.toSlice())
-    let img = expect Image.decode("rgb16-trns-vector.png", nnBytes(png.toSlice()), {})
-    Swag.require(img.pixelFormat == .RGBA16)
-    let raw = cast(const [*] u16, img.pixels.storage())
-    for i in 7
+    for interlace in [false, true]
     {
-        Swag.require(raw[4 * i] == samples[3 * i])
-        Swag.require(raw[4 * i + 1] == samples[3 * i + 1])
-        Swag.require(raw[4 * i + 2] == samples[3 * i + 2])
-        Swag.require(raw[4 * i + 3] == (i % 2 == 0 ? 0_u16 : 0xFFFF_u16))
+        let png   = buildPng16(Width, Height, 2, interlace, samples.toSlice(), key.toSlice())
+        let image = expect Image.decode("rgb16-trns-vector.png", nnBytes(png.toSlice()))
+        Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGBA16)
+        let raw = cast(const [*] u16, image.pixels.storage())
+        for y in height
+        {
+            for x in width
+            {
+                let source = y * width + x
+                let target = (height - y - 1) * width + x
+                for channel in 3_u64
+                {
+                    Swag.require(raw[4 * target + channel] == samples[3 * source + channel])
+                }
+                Swag.require(raw[4 * target + 3] == ((source & 1) != 0 ? 0xFFFF_u16 : 0_u16))
+            }
+        }
     }
 }
 

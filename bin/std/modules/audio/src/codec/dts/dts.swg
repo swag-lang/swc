@@ -243,6 +243,7 @@ private impl BitReader
         .buffer       = .data[.bytePosition - 1]
     }
 
+    #[Swag.Inline]
     mtd readHuffman(root: u32)->s32 fail
     {
         if .bitsBuffered < HuffmanPrefixBits
@@ -257,6 +258,7 @@ private impl BitReader
             let entry  = HuffmanCodes.prefixes[HuffmanCodes.rows[root] - 1, prefix]
             if entry >= 0
             {
+                // Terminal entries store their code width in the low three bits, including 7.
                 .bitsBuffered -= cast(u32, (entry & 7))
                 return cast(s32, (entry >> 3))
             }

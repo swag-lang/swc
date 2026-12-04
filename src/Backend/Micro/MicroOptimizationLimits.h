@@ -135,6 +135,9 @@ namespace MicroOptimizationLimits
 
         // [target-layout] Keep a short nested loop within one x64 instruction-cache line.
         inline constexpr uint32_t K_LOOP_FETCH_BOUNDARY = 64;
+
+        // [target-layout] Largest innermost loop placed to touch the fewest instruction-cache lines.
+        inline constexpr uint32_t K_LOOP_FIT_MAX_SIZE = 2 * K_LOOP_FETCH_BOUNDARY;
     }
 
     namespace InductionVariable
@@ -171,6 +174,9 @@ namespace MicroOptimizationLimits
 
         // [profitability-policy] Charge one instruction for starting a vector with a clear.
         inline constexpr uint32_t K_VECTOR_CLEAR_COST = 1;
+
+        // [analysis-budget] Bound the scalar operation pairs packed under one interleave.
+        inline constexpr uint32_t K_MAX_LANE_TREE_NODES = 16;
     }
 
     namespace InstructionCombineCommon
@@ -190,6 +196,14 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound the distance over which a subtraction can replace a later comparison.
         inline constexpr uint32_t K_MAX_WINDOW = 6;
+
+        // [analysis-budget] Bound the backward search from a low-bit test for the right shift
+        // by one whose carry answers it; a shift farther away keeps the test.
+        inline constexpr uint32_t K_MAX_CARRY_SHIFT_SCAN = 8;
+
+        // [analysis-budget] Bound the conditional moves read from a low-bit test before its
+        // flags are overwritten; more readers keep the test.
+        inline constexpr uint32_t K_MAX_CARRY_READER_SCAN = 8;
     }
 
     namespace InstructionCombineConstProp

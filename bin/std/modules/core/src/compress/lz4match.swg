@@ -15,7 +15,7 @@ impl ChainMatchFinder
 
     mtd init(size: u64)
     {
-        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 65536_u64)))
+        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 262144_u64)))
         let heads = .heads.emplaceAddress(slots)
         Memory.clear(heads, cast(u64, slots) * #sizeof(u32))
         discard .links.emplaceAddress(cast(u32, Math.min(size, HistorySize)))
@@ -74,7 +74,7 @@ impl ChainMatchFinder
     #[Swag.Inline]
     mtd probe(source: const [*] u8, at, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
-        const Probes     = 12
+        const Probes     = 3
         const NiceLength = 64
         let links    = .links.storage()
         let current  = source + at
@@ -100,7 +100,7 @@ impl ChainMatchFinder
             if cast(const [*] u32, candidate + best - 3)[0] == tail and
                (best == 3 or cast(const [*] u32, candidate)[0] == word)
             {
-                let length = matchLength(current, candidate, limit)
+                let length = matchLengthUnrolled(current, candidate, limit)
                 if length > best
                 {
                     best         = length

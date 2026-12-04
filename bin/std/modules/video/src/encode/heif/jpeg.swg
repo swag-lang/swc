@@ -537,8 +537,9 @@ private func writeAv1Properties(sink: *ByteSink, level: u8, color: bool, depth: 
 {
     let config = try startBox(sink, Av1ConfigurationId)
     try sink.writeNative(0x81_u8)     // Configuration record marker and version.
-    try sink.writeNative((color ? 0x20_u8 : 0_u8) | level)     // Profile and level index.
-    try sink.writeNative(color ? 0x00_u8 : depth == 10 ? 0x5C_u8 : 0x1C_u8)     // Identity RGB8 or monochrome.
+    let profile = color ? 0x20_u8 : depth == 12 ? 0x40_u8 : 0_u8
+    try sink.writeNative(profile | level)     // Profile and level index.
+    try sink.writeNative(color ? 0x00_u8 : depth == 12 ? 0x7C_u8 : depth == 10 ? 0x5C_u8 : 0x1C_u8)     // Identity RGB8 or monochrome.
     try sink.writeNative(0_u8)        // No initial presentation delay.
     try finishBox(sink, config)
 

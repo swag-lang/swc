@@ -1081,9 +1081,14 @@ impl Wnd
                 painter.pushClippingRect(clip)
             }
 
+            // The layer was cleared to transparent and painted over it, so each colour already
+            // carries its coverage: composited with alpha again, the antialiased rim of a panel
+            // and its shadow would darken twice and draw a dark outline for as long as the fade
+            // lasts. The opacity scales colour and alpha alike, as a premultiplied source wants.
             layer.draw({
                 dstRect: destination,
-                color: Color.fromArgb(Argb.White).withAlphaF32(opacity),
+                color: Color.fromArgbF32(opacity, opacity, opacity, opacity),
+                blendingMode: .Premultiplied,
                 writeAlpha: false})
 
             if .hasPresentationClip

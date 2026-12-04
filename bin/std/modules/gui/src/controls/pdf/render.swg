@@ -248,7 +248,8 @@ private func(Vertical: bool) drawEmbeddedRun(painter: *Painter, item: const *Ite
         shaped.glyphs.add(glyph)
     }
 
-    painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(item.fillColor))
+    let color = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
+    painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(color))
     return true
 }
 
@@ -304,7 +305,22 @@ private func referenceSubstituteAdvance(fonts: *RenderFontCache, font: *Font, fo
 }
 
 // Keep the substitute's fitted advance and baseline while scan converting its glyphs.
-private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, item: const *Item, face: *TypeFace, font: *Font, index: u32, shaped: const *ShapedRun, info: TextDrawInfo, transform: Transform2)->bool
+private func paintTextOutline(painter: *Painter, item: const *Item, outline: *LinePathList, devicePerPoint, outlineScale: f32)
+{
+    if item.hasFill or item.textStrokeFallback
+    {
+        painter.fillPath(outline, item.fillColor, .NonZero)
+    }
+    if item.hasStroke and not item.textStrokeFallback and not item.textClips
+    {
+        // The contour is in 1000-unit font space. Undo that local font scaling for
+        // the pen so PDF's line width remains in text/user space.
+        let pen = pathPen(item, devicePerPoint * outlineScale, outlineScale)
+        painter.drawPath(outline, pen, .Separate)
+    }
+}
+
+private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, item: const *Item, face: *TypeFace, font: *Font, index: u32, shaped: const *ShapedRun, info: TextDrawInfo, transform: Transform2, devicePerPoint: f32)->bool
 {
     let prefix = 0x8000_0000_0000_0000_u64 | (cast(u64, index) << 32)
     for glyph in shaped.glyphs
@@ -333,7 +349,7 @@ private func drawSubstituteOutlines(painter: *Painter, fonts: *RenderFontCache, 
         var placed = Transform2{scale, 0, 0, scale, step.glyphX, item.fontSize}
         placed.multiply(transform)
         painter.setTransform(placed)
-        painter.fillPath(outline, item.fillColor, .NonZero)
+        paintTextOutline(painter, item, outline, devicePerPoint, scale)
     }
 
     return true
@@ -362,7 +378,8 @@ private func drawVerticalSubstitute(painter: *Painter, item: const *Item, resour
         }
     }
 
-    painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(item.fillColor))
+    let color = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
+    painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(color))
 }
 
 // Draws a run with a substitute face, keeping every character on the position the document
@@ -373,10 +390,12 @@ private func drawVerticalSubstitute(painter: *Painter, item: const *Item, resour
 // advance the PDF declared for it instead: one character usually, several when the code
 // stands for a ligature the substitute spells out, and their widths are scaled to fill
 // exactly that advance.
-private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item: const *Item, base: Transform2, resource: const *FontResource, face: *TypeFace, font: *Font, fontSlot: u32, preferOutline: bool)
+private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item: const *Item, base: Transform2, resource: const *FontResource, face: *TypeFace, font: *Font, fontSlot: u32, preferOutline: bool, devicePerPoint: f32)
 {
     let info        = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
-    let useOutlines = preferOutline and not info.snapPixels and not font.forceBold and not font.forceItalic
+    // Pixel snapping only stabilizes filled glyphs. Text that carries a PDF stroke needs its
+    // scalable contour even when the ordinary fill path would snap to the pixel grid.
+    let useOutlines = preferOutline and (item.hasStroke or not info.snapPixels) and not font.forceBold and not font.forceItalic
 
     // Authored or edited runs have no encoded codes yet. Their standard PDF metrics must
     // already govern the preview, just as they will after encoding and decoding the page.
@@ -494,7 +513,7 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
     if useOutlines
     {
         let fitted = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
-        if fitted.drawFont == info.drawFont and drawSubstituteOutlines(painter, fonts, item, face, font, fontSlot, &shaped, fitted, transform)
+        if fitted.drawFont == info.drawFont and drawSubstituteOutlines(painter, fonts, item, face, font, fontSlot, &shaped, fitted, transform, devicePerPoint)
         {
             painter.setTransform(base)
             return
@@ -506,12 +525,16 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         }
     }
 
-    painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(item.fillColor))
+    if item.hasFill or item.hasStroke
+    {
+        let color = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
+        painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(color))
+    }
     painter.setTransform(base)
 }
 
 // Scan converted outlines preserve the PDF baseline, code mapping, and per-glyph advances.
-private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, item: const *Item, resource: const *FontResource, face: *TypeFace, font: *Font, base: Transform2)->bool
+private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, item: const *Item, resource: const *FontResource, face: *TypeFace, font: *Font, base: Transform2, devicePerPoint: f32)->bool
 {
     let prefix = cast(u64, item.fontIndex) << 32
     fonts.outlineOrder.clear()
@@ -549,7 +572,7 @@ private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, it
         var transform = Transform2{scale, 0, 0, scale, position, item.fontSize}
         transform.multiply(base)
         painter.setTransform(transform)
-        painter.fillPath(outline, item.fillColor, .NonZero)
+        paintTextOutline(painter, item, outline, devicePerPoint, scale)
         position += item.textAdvances[index]
     }
 
@@ -557,7 +580,7 @@ private func drawEmbeddedOutlines(painter: *Painter, fonts: *RenderFontCache, it
 }
 
 // Draws one text item, preferring the embedded program and falling back to a matching face.
-private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *FontCache, page: const *Page, item: const *Item, base: Transform2, fallbackFontFile: string) fail
+private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *FontCache, page: const *Page, item: const *Item, base: Transform2, devicePerPoint: f32, fallbackFontFile: string) fail
 {
     let fontSize = cast(u32, Math.max(1, Math.round(item.fontSize)))
 
@@ -587,11 +610,14 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
 
     // Large or transformed glyphs can draw their contours directly on the CPU.
     let vertical      = item.verticalOffsets.hasValues()
-    let preferOutline = fonts.scanText and
-                        not vertical and
-                        item.blend == .Alpha and
-                        not item.hasMask and
-                        (upright ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)
+    let preserveTextFallback = item.textClips or (item.hasStroke and item.textStrokeFallback)
+    let preferOutline = not preserveTextFallback and
+                        (item.hasStroke or
+                         (fonts.scanText and
+                          not vertical and
+                          item.blend == .Alpha and
+                          not item.hasMask and
+                          (upright ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)))
 
     if resource.programBytes().count
     {
@@ -599,7 +625,8 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
         if embedded
         {
             let font = cache.createFont(embedded, fontSize, mode)
-            if preferOutline and drawEmbeddedOutlines(painter, fonts, item, resource, embedded, font, base)
+            if preferOutline and not font.forceBold and not font.forceItalic and
+               drawEmbeddedOutlines(painter, fonts, item, resource, embedded, font, base, devicePerPoint)
             {
                 return
             }
@@ -621,12 +648,12 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
         return
     }
 
-    drawSubstitutedRun(painter, fonts, item, base, resource, substitute, font, index, preferOutline)
+    drawSubstitutedRun(painter, fonts, item, base, resource, substitute, font, index, preferOutline, devicePerPoint)
 }
 
-private func pathPen(item: const *Item, scale: f32)->Pen
+private func pathPen(item: const *Item, scale: f32, widthScale = 1.0_f32)->Pen
 {
-    let strokeWidth         = item.strokeWidth ? item.strokeWidth : 1 / scale
+    let strokeWidth         = item.strokeWidth ? item.strokeWidth / widthScale : 1 / scale
     var result: #returntype = Pen.createSolid(item.strokeColor, strokeWidth)
     switch item.strokeStyle.cap
     {
@@ -657,7 +684,7 @@ private func pathPen(item: const *Item, scale: f32)->Pen
     }
 
     result.joinMiterLimit = item.strokeStyle.miterLimit
-    result.dashOffset     = item.strokeStyle.dashPhase
+    result.dashOffset     = item.strokeStyle.dashPhase / widthScale
     if item.strokeStyle.dashPattern.count
     {
         result.dashStyle        = .Pattern
@@ -665,6 +692,8 @@ private func pathPen(item: const *Item, scale: f32)->Pen
         result.pattern.reserve(item.strokeStyle.dashPattern.count)
         for length in item.strokeStyle.dashPattern
         {
+            // The painter multiplies these stroke-width ratios by pen.size. That keeps
+            // PDF dash lengths proportional to the transformed pen width in font space.
             result.pattern.add(length / strokeWidth)
         }
     }
@@ -746,6 +775,8 @@ private func permitsPointMagnification(item: const *Item, transform: Transform2,
     return cast(u64, height) / 8 >= cast(u64, image.width) * cast(u64, image.height) / cast(u64, width)
 }
 
+internal alias PageTextureSource = func||(item: const *Item, slot: u64)->Texture
+
 // Draws the decoded items of a page through a painter, in paint order.
 //
 // This is the one drawing path: [[Pdf.Page.render]] runs it against an offline CPU target,
@@ -753,9 +784,8 @@ private func permitsPointMagnification(item: const *Item, transform: Transform2,
 // points to the painter's surface space and must only scale
 // and translate, because item clips are axis-aligned page rectangles. `devicePerPoint` is
 // how many device pixels one PDF point covers on the target; it sizes hairline strokes,
-// never the geometry. `textures` carries one entry per image item in paint order, and an
-// invalid entry skips its image. An item consumes one entry when it carries an image of its own
-// or a soft mask coverage, which are the two things this drawing needs a texture for.
+// never the geometry. The texture callback receives a visible image or mask and its slot
+// in paint order. An invalid texture skips the image.
 //
 // `flattenScale` is how finely curves are flattened, in the same units. It is normally
 // `devicePerPoint`, and lower only for a caller that has geometry prepared for a coarser scale
@@ -764,7 +794,7 @@ private func permitsPointMagnification(item: const *Item, transform: Transform2,
 //
 // Fills cache their tessellation inside the page items, which is what makes drawing the same
 // page again cheap. The caller owns the painter's transform state and restores it afterwards.
-internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textures: const [..] Texture, scanClips = false) fail
+internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false) fail
 {
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
@@ -807,7 +837,12 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     // What is being repainted, in the painter's own space. A page holds thousands of marks and a
     // frame usually shows a band of it, so a mark that cannot land in that band is worth naming
     // here rather than tessellating it and letting the renderer clip it away.
-    let repainted = painter.clippingRect()
+    var repainted = painter.clippingRect()
+    if painter.hasClippingRect()
+    {
+        // A mark just outside the scissor can still contribute its antialiased edge.
+        repainted.inflate(2 / painter.contentScale())
+    }
 
     for itemIndex in page.items.count
     {
@@ -927,10 +962,11 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         // transform then maps to the surface. For a decoded path that space is the page, so the
         // mask rectangle travels as it was recorded: mapping it here would move the mask with the
         // zoom while the shape it covers stayed put.
+        let texture = item.kind == .Image or item.hasMask ? textureSource(item, textureIndex) : Texture{}
         var maskBrush: Brush
-        if item.hasMask and textures[textureIndex].isValid()
+        if item.hasMask and texture.isValid()
         {
-            maskBrush = Brush.createTexture(textures[textureIndex])
+            maskBrush = Brush.createTexture(texture)
             maskBrush.mapOver(item.maskRect)
         }
 
@@ -947,7 +983,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                 continue
             }
 
-            try drawTextItem(painter, fonts, fontCache, page, item, placed, fallbackFontFile)
+            try drawTextItem(painter, fonts, fontCache, page, item, placed, devicePerPoint, fallbackFontFile)
 
         case .Path:
 
@@ -990,7 +1026,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             }
 
         case .Image:
-            if not textures[textureIndex].isValid()
+            if not texture.isValid()
             {
                 break
             }
@@ -1003,7 +1039,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                     painter.setInterpolationMode(.Pixel)
                 }
 
-                painter.drawTexture(0, 0, 1, 1, textures[textureIndex], item.fillColor)
+                painter.drawTexture(0, 0, 1, 1, texture, item.fillColor)
                 if point
                 {
                     painter.setInterpolationMode(.Linear)
@@ -1016,7 +1052,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             // gets, over the shape the author cut, with an antialiased edge. The shape lives in the
             // image's unit square, where a segment is as many times shorter than on the page as
             // the image is wide in points, so the flattening tolerance follows the image's scale.
-            var brush = Brush.createTexture(textures[textureIndex])
+            var brush = Brush.createTexture(texture)
             brush.mapOver({0, 0, 1, 1})
             brush.setTint(item.fillColor)
             let rule = page.prepareImageClip(item)
@@ -1115,6 +1151,8 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
 
     renderer.init()
 
+    var coverage = region
+    coverage.inflate(2 / options.scale)
     var textures: Array!{Texture}
     textures.reserve(page.items.count)
     for item in page.items
@@ -1149,7 +1187,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
         }
 
         // A region render leaves the textures it cannot show on the CPU side.
-        if not bounds.intersects(region)
+        if not bounds.intersects(coverage)
         {
             textures.add({})
             continue
@@ -1173,6 +1211,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     }
 
     painter.setColorMaskColor()
+    painter.pushClippingSurfaceRect({0, 0, width / options.scale, height / options.scale})
 
     var fonts: RenderFontCache
     fonts.rasterizeAtDeviceSize = true
@@ -1181,8 +1220,11 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
 
     // A region render shifts every mark by the region origin; the whole page is the identity
     // region, so the same path serves both.
-    try drawPageItems(&painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, &fonts, options.fallbackFontFile, textures.toSlice(), scanClips: not paintAlpha)
+    let slots = textures.toSlice()
+    let textureSource = func|slots|(_: const *Item, index: u64)->Texture => slots[index]
+    try drawPageItems(&painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, &fonts, options.fallbackFontFile, textureSource, scanClips: not paintAlpha)
 
+    painter.popClippingRect()
     painter.resetTransform()
 
     if paintAlpha

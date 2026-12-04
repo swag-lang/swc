@@ -76,18 +76,19 @@ ships; history lives in Git, not here.
   its charge with the storage, and adversarial multi-image and metadata fixtures prove that several
   individually legal buffers cannot exceed the caller's total limit.
 
-### std.pixel.image.039 — Decode cannot request a subset or native scale
+### std.pixel.image.039 — Extend native region and scale decoding
 
-- Evidence: `DecodeOptions` selects pixels, metadata, and resource ceilings, but no source rectangle
-  or requested scale. `ImageReader` can select an existing DDS/KTX2 level without decoding the
-  base image; it cannot ask a decoder to produce an arbitrary thumbnail or crop. A caller must
-  decode the selected image and transform it afterwards.
+- Evidence: `ImageReader` can report native region support and request a crop with optional point
+  subsampling. Uncompressed BMP/DIB and upright TIFF strips without a predictor read the relevant
+  row spans or samples directly. Scope uses this path for large stills and thumbnails.
+- Evidence: Release measurements on the 5,184 × 3,456 BMP and TIFF samples under Windows put a
+  1,037 × 692 overview at about 8 ms and a 512 × 512 region below 1 ms (seven-run medians with a
+  warm source for the overview and region). Full decode takes about 37 ms for BMP and 49 ms for TIFF.
 - Evidence: an external manuscript gallery embeds JPEG photographs in roughly 1 MiB SVGs.
   Preparing two such drawings takes roughly 1–2 seconds each in devmode even for a 280-pixel
   thumbnail; `Svg.Parser.loadImage` always decodes the photograph at its full resolution.
-- Next: profile the embedded JPEG decode separately from SVG parsing, then define requested
-  output size, source rectangle, and orientation behavior as decoder
-  capabilities with a documented fallback path.
+- Next: profile the embedded JPEG decode separately from SVG parsing. Evaluate native JPEG
+  reduction, independently compressed TIFF storage, and tiled OpenEXR against the region contract.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.
@@ -185,6 +186,52 @@ ships; history lives in Git, not here.
   reduces the same three masks by 1–2 ms on one logical CPU with exact coverage.
 - Evidence: inline affine mapping in the parser
   reduces largest-original parse time from 66 to 59 ms on one logical CPU.
+- Evidence: direct axis-aligned projection during scan-contour collection reduces the
+  5184×3456 SVG's 1280×853 cache raster from 117.47 to 100.79 ms at four workers
+  and from 195.07 to 173.31 ms at one worker, with all 132 before/after raster
+  checksums identical. On Scope's 1280×813 viewport, seven-pair cold-open medians
+  fall from 442.7 to 416.6 ms at one worker and from 374.6 to 332.2 ms at four.
+  The four-window captures are pixel-identical. Warm-cache results are mixed:
+  essentially flat at one worker and noisier/slower at four. The matched resvg
+  ratios are 1.50× and 1.22× for the candidate, including Scope's extra UI work.
+- Evidence: deferred X projection for axis-aligned nonuniform contours cuts the 5184×3456 SVG's
+  1280×853 cache raster by 14.23% at one worker (177.439 to 150.315 ms) and 25.87% at
+  four workers (98.438 to 74.342 ms), across 22 paired measurements; all 132 raster CRCs
+  match. The first implementation differed by one alpha level after FMA contraction; the
+  retained version preserves the projection rounding and adds regression cases for sample-row
+  boundaries, clipped rows, nonfinite vertices and exact projected crossings. Pixel scan/SVG
+  tests pass 25/25 in Release and DevMode.
+- Evidence: on the current CPU path, Scope opens the same SVG in 405.8 ms cold
+  at one worker and 302.7 ms at four, against 273.3 and 279.8 ms for resvg 0.50.0
+  on the same viewport and CPU affinity. Seven paired runs give cold ratios of
+  1.48× and 1.10×. Warm Scope opens in 197.8 and 161.0 ms; repaints take 66.7
+  and 27.0 ms. Four captured RGBA images match exactly, with mean luminance error
+  0.8033/255 against resvg. Scope timing includes classification, load and first paint.
+- Evidence: a standalone 32×24 fixture combines translated `viewBox`, anisotropic scaling, both
+  winding rules, off-canvas contours and a tangent on a tile boundary. Tiled Swag matches its
+  preprojected equivalent byte for byte (CRC64 `4167578383279702343`); 31 SVG/scan tests pass
+  in Release and DevMode. resvg also renders both authored and preprojected inputs identically;
+  mean alpha difference vs Swag is 0.268/255 across the fixture.
+- Evidence: SVG size parsing rejects a literal width of `1e39` and a required `viewBox` dimension
+  of `1e400`; both `Svg.parseImageSize` and `Svg.Drawing.parse` report the existing system error.
+- Evidence: on `b52ecfca40`, Scope opens the same 1280×813 view in 380.531 ms cold at one
+  worker and 281.659 ms at four, against 306.57 and 275.20 ms for resvg 0.50.0. Seven paired
+  runs give cold ratios of 1.252 and 0.984; at four workers the two renderers are effectively
+  at parity. Cache raster phases take 146.519 and 84.586 ms, down 17.9% and 22.9% from the
+  preceding head. Four Scope captures are pixel-identical to the prior renderer path; CRC64
+  is `11048181049020156867`, and mean luminance error vs resvg remains 0.8033/255.
+- Evidence: on `39773bdeb8`, seven fresh cold E2E pairs give Scope 397.317/288.017 ms at
+  one/four workers and resvg 277.34/281.46 ms on the same viewport and CPU affinity. The
+  paired ratios are 1.417× and 1.023×. Scope cache PNG writing shows no measurable change
+  after the filter scorer: 21.725/20.142 ms versus 21.386/20.437 ms at one/four workers,
+  within run variation. Four captures keep the same pixel SHA, CRC64 and MAE as before.
+- Evidence: at source `64895237d5`, five Scope/resvg E2E pairs for the 7.9 MiB SVG show
+  that disabling PNG row filtering for the display cache lowers Scope cold medians from
+  425.6 to 386.5 ms at one worker and 379.5 to 320.1 ms at four; cache size falls from
+  479,614 to 440,581 bytes. Scope capture CRC64 remains `9958913099586742104` and MAE
+  versus resvg is 0.8515/255. The earlier compiler build was used for this timing campaign;
+  the cache regression passes 9/9 with the current compiler. The resvg medians vary between
+  campaigns, so the four-worker relative ratio does not show a reliable gain.
 - Evidence: direct bounds updates on flattened points
   reduce the largest-original raster time from 174 to 157 ms on one logical CPU
   and from 124 to 116 ms on four, with unchanged pixels.
@@ -409,6 +456,13 @@ ships; history lives in Git, not here.
   Fusing grayscale preparation with prediction lowers the large Gray8 encode
   from 49.74 to 39.89 ms wall time, and the large GrayAlpha8 from 39.46 to
   34.46 ms process CPU. The output bytes match before and after the fusion.
+  Batching the 18 zero-probability VP8 macroblock control decisions preserves
+  every packet byte. Across 21 paired runs, median Gray8 UI encode time falls
+  5.1–5.4% and GrayAlpha8 UI falls 3.2–4.1%; Gray8/GrayAlpha8 photo medians
+  fall 1.5–2.3% at one and four workers. RGB photo and noisy Gray/GrayAlpha
+  controls show no clear timing signal. All seven streams match byte for byte
+  across variants and worker counts, and the first partition is checked at four
+  macroblock counts and qualities 0, 80 and 100.
   A shorter writer path for grayscale runs saves another 7.7% CPU time on
   the large Gray8 photo and 11.9% on the large GrayAlpha8 photo, with identical
   encoded bytes. A chroma profile preserving compact decoder lookup pairs
@@ -520,7 +574,29 @@ ships; history lives in Git, not here.
   without transparency keys are byte-swapped eight at a time, and grayscale keys
   are compared eight at a time; RGB keys are compared two pixels at a time. Earlier rejections of other packed
   Sub and gray shuffles predate cross-module SIMD inlining and do not settle the current cost.
-- Next: profile current decoding by filter and bit depth, then compare the packed 16-bit
+- Evidence: keyed Gray8, RGB8 and RGB16 conversion now reconstructs samples at the end of
+  the final output buffer and expands forward in place. Eleven fixtures match every output
+  byte; PNG/Adam7/JNG pass 63 tests in Release and DevMode. Peak RSS falls by 64 MiB on
+  4097×2731 RGB16, 8 MiB on 2049×1367 RGB8 and 2.62 MiB on Gray8. Full RGB16 decode time
+  drops 23–26% and RGB8 photo decode 16–17%; Gray8 timing remains within noise.
+- Evidence: adaptive PNG encoding scores None, Sub, Up, Average and Paeth in one SIMD pass.
+  In 33 paired runs, RGB photo encoding is 1.5–1.6% faster; RGBA8 gradients are 3.0–3.2%
+  faster, RGBA16 gradients 1.5–2.3%, and Adam7 0.3–1.4%. UI results vary by worker count.
+  All 1,712 checked encodes are byte-identical; PNG/Adam7/JNG pass 63 tests in both Release
+  and DevMode. Score regression coverage spans 1–8 bytes per pixel, misaligned samples and
+  scalar/vector tails.
+- Evidence: noninterlaced 16-bit PNG rows are scored in native byte order, then residual bytes are
+  permuted into PNG order while storing None/Sub/Up rows. Nine configurations gain 2.2% on
+  complete encoding at both worker counts (12.1–14.4% on row preparation); stored rows gain
+  6.6–8.9%, repeated Up rows 3.8–5.9%. All 1,116 A/B encodes are byte-identical and the
+  same filter/pixel output is verified. PNG/Adam7/JNG pass 64 tests in Release and DevMode;
+  the regression covers 2/4/6/8 bytes per pixel, signed byte extremes and odd widths.
+- Evidence: Adam7 scatters four pixels per iteration for one-byte pixels. Across seven affected
+  fixtures (1-bit grayscale, palette and Gray8), decoding is 10.0% faster at one worker and
+  9.7% at four; PNG+Adam7/JNG pass 65 tests in Release and DevMode. All 1,996 checked
+  decodes match byte for byte and five fixtures match independent oracles. Multibyte and
+  non-Adam7 controls remain within measurement noise.
+- Next: profile current decoding by filter and bit depth, then compare the remaining packed 16-bit
   sample and transparency-key paths against their scalar forms in the same process. Keep Inflate's
   share separate from image conversion so a microkernel gain has an end-to-end
   interpretation.

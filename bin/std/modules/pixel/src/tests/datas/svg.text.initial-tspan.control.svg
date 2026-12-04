@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100">
+  <text x="8" y="24" dx="3" dy="2" font-family="Segoe UI" font-size="20" fill="white">
+    <tspan x="8" y="24" dx="3" dy="2">First</tspan>
+  </text>
+  <text x="4" y="54" dx="4" dy="3" font-family="Segoe UI" font-size="20" fill="white"><tspan x="90" y="54" dx="4" dy="-2">Second</tspan></text>
+  <text x="10" y="82" dx="2" dy="2" font-family="Segoe UI" font-size="20" fill="white">A<tspan>B</tspan><tspan>C</tspan></text>
+  <text transform="translate(78 84)" font-family="Segoe UI" font-size="20" fill="white">
+    <tspan x="0" y="0">D</tspan>
+  </text>
+</svg>

@@ -49,6 +49,12 @@ using Core, Pixel, Gui
     Swag.require(key == (expect ThumbnailCache.key(source, executable: app)))
     Swag.require(key != (expect ThumbnailCache.key(source, "member", app)))
 
+    let display = expect ViewerDisplayCache.key(source, "image", ".svg", "display-2048", "scanfill-v2")
+    Swag.require(display == (expect ViewerDisplayCache.key(source, "image", ".svg", "display-2048", "scanfill-v2")))
+    Swag.require(display != (expect ViewerDisplayCache.key(source, "pdf", ".svg", "display-2048", "scanfill-v2")))
+    Swag.require(display != (expect ViewerDisplayCache.key(source, "image", ".pdf", "display-2048", "scanfill-v2")))
+    Swag.require(display != (expect ViewerDisplayCache.key(source, "image", ".svg", "display-4096", "scanfill-v2")))
+
     var image = Image.create(32, 24, .RGB8)
     image.fill(Color.fromRgb(255, 0, 0))
     expect ThumbnailCache.write(key, &image)
@@ -66,6 +72,48 @@ using Core, Pixel, Gui
     Swag.require(changed != key and not ThumbnailCache.read(changed).isValid())
     discard expect File.writeAllText(app, "changed application")
     Swag.require(changed != (expect ThumbnailCache.key(source, executable: app)))
+}
+
+// The display cache uses fast compression without filtering. Both cache writers preserve their pixels.
+#test
+{
+    let source = Testing.tempFilePath("scope-cache-png-level-", ".svg")
+    defer discard catch File.delete(source)
+    discard expect File.writeAllText(source, "<svg viewBox='0 0 96 64'/>")
+    let thumbnail = expect ThumbnailCache.key(source)
+    let display   = expect ViewerDisplayCache.key(source, "image", ".svg", "display-96×64", "scanfill-v2")
+    defer discard catch File.delete(thumbnail)
+    defer discard catch File.delete(display)
+
+    var image = Image.create(96, 64, .RGBA8)
+    for &channel, index in image.pixels
+    {
+        let sample = index / 4 % 97
+        channel[] = cast(u8, (sample * (index % 4 + 1) + index / 384 % 11 * 13) & 255)
+    }
+
+    expect ThumbnailCache.write(thumbnail, &image, source)
+    expect ViewerDisplayCache.write(display, &image, source)
+    let defaultPng = expect image.encodeToBytes("cache.png")
+    let fastPng    = expect image.encodeToBytes("cache.png", Png.EncodeOptions{compressionLevel: .BestSpeed, filtering: false})
+    let ordinary   = expect File.readAllBytes(thumbnail)
+    let displayPng = expect File.readAllBytes(display)
+    Swag.require(Slice.equals(ordinary.toSlice(), defaultPng.toSlice()))
+    Swag.require(Slice.equals(displayPng.toSlice(), fastPng.toSlice()))
+
+    let reopenedThumbnail = ThumbnailCache.read(thumbnail)
+    let reopenedDisplay   = ViewerDisplayCache.read(display)
+    for cached in [&reopenedThumbnail, &reopenedDisplay]
+    {
+        Swag.require(cached.width == image.width and cached.height == image.height)
+        for y in image.height
+        {
+            for x in image.width
+            {
+                Swag.require(cached.pixelColor(x, y) == image.pixelColor(x, y))
+            }
+        }
+    }
 }
 
 // A dated release goes straight to online artwork, even when no local codec can decode it.

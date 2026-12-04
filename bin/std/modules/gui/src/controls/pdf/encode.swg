@@ -513,7 +513,7 @@ private func sameStrokeStyle(first, second: const *PathStrokeStyle)->bool
            Slice.equals(first.dashPattern.toSlice(), second.dashPattern.toSlice())
 }
 
-private func appendPathGeometry(result: *String, page: const *Page, outline: const *LinePathList, transform: Transform2)
+private func appendPathGeometry(result: *String, page: const *Page, outline: const *LinePathList, transform: Transform2, omitClosingLine = false)
 {
     for path in outline.toSlice()
     {
@@ -546,8 +546,19 @@ private func appendPathGeometry(result: *String, page: const *Page, outline: con
         let start        = path.startPoint
         let encodedStart = encodedPoint(page, transform, start)
         appendPdfPoint(result, encodedStart, " m\n")
+        var elements = path.elements.toSlice()
+        if omitClosingLine and path.isClosed and elements.count > 1
+        {
+            // The PDF close operator already draws the final line to the start.
+            let last = &elements[elements.count - 1]
+            if last.type == .Line and last.position == start
+            {
+                elements = elements[0 until elements.count - 1]
+            }
+        }
+
         var current = start
-        for element in path.elements
+        for element in elements
         {
             switch element.type
             {
@@ -591,8 +602,8 @@ private func appendPathGeometry(result: *String, page: const *Page, outline: con
 
 private func appendPath(result: *String, page: const *Page, item: const *Item, previous: const *Item?)
 {
-    appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform())
     let fill = item.hasFill and not item.hasAxialShading
+    appendPathGeometry(result, page, unwrap item.pathValue(), item.itemTransform(), omitClosingLine: fill and not item.hasStroke)
     if fill
     {
         appendColor(result, item.fillColor, false)
@@ -1036,8 +1047,11 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
     var result:        #returntype
     var imageIndex = 0_u32
     var textOpen:      bool
-    var lastInvisible: bool
+    var lastRenderMode: u8
     var lastTextRgb:   u32
+    var lastStrokeRgb: u32
+    var lastStrokeWidth: f32
+    var lastStrokeStyle: const *Item?
     var lastFontSlot:  u64
     var lastFontSize:  f32
     var lastComposite: bool
@@ -1055,7 +1069,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
         {
             if textOpen
             {
-                result   += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                result   += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
                 textOpen = false
             }
 
@@ -1080,7 +1094,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
         let paint = item.invisibleText ? previousPaint : itemPaint(item)
         if textOpen and (item.kind != .Text or paint != previousPaint)
         {
-            result   += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+            result   += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
             textOpen = false
         }
 
@@ -1093,39 +1107,60 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
         switch item.kind
         {
         case .Text:
-            let rgb       = item.fillColor.argb & 0x00FF_FFFF_u32
+            // Text clipping is not represented by Items yet. Preserve the supported
+            // paint modes 0–3; lower the visible clipping modes to the reader's fill
+            // fallback and mode 7 to invisible text.
+            let renderMode = item.invisibleText ? 3_u8 : item.textRenderMode <= 3 ? item.textRenderMode : 0_u8
+            let fillRgb    = item.fillColor.argb & 0x00FF_FFFF_u32
+            let strokeRgb  = item.strokeColor.argb & 0x00FF_FFFF_u32
             let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
             let cidFont   = cidFontSlot(page, item, cidFonts)
             let composite = cidFont != InvalidCidFont
             let slot      = composite ? cidFont : fontSlot(fonts, item.standardFont)
             if not textOpen or
-               rgb != lastTextRgb or
-               item.invisibleText != lastInvisible or
+               renderMode != lastRenderMode or
+               fillRgb != lastTextRgb or
+               strokeRgb != lastStrokeRgb or
+               (renderMode == 1 or renderMode == 2) and
+                 (item.strokeWidth != lastStrokeWidth or
+                  not lastStrokeStyle or
+                  not sameStrokeStyle(&lastStrokeStyle.strokeStyle, &item.strokeStyle)) or
                slot != lastFontSlot or
                composite != lastComposite or
                item.fontSize != lastFontSize
             {
                 if textOpen
                 {
-                    result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                    result += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
                 }
 
-                if not textOpen or rgb != lastTextRgb
+                if renderMode == 0 or renderMode == 2
                 {
                     appendColor(&result, item.fillColor, false)
+                }
+                if renderMode == 1 or renderMode == 2
+                {
+                    appendColor(&result, item.strokeColor, true)
+                    appendPdfNumber(&result, item.strokeWidth)
+                    result += " w\n"
+                    appendStrokeStyle(&result, item)
                 }
 
                 appendTextFontSelection(&result, slot, composite)
                 appendPdfNumber(&result, item.fontSize)
                 result += " Tf\n"
-                if item.invisibleText
+                if renderMode
                 {
-                    result += "3 Tr\n"
+                    appendPdfNumber(&result, cast(f32, renderMode))
+                    result += " Tr\n"
                 }
 
                 textOpen      = true
-                lastInvisible = item.invisibleText
-                lastTextRgb   = rgb
+                lastRenderMode = renderMode
+                lastTextRgb   = fillRgb
+                lastStrokeRgb = strokeRgb
+                lastStrokeWidth = item.strokeWidth
+                lastStrokeStyle = page.items.storage() + index
                 lastFontSlot  = slot
                 lastFontSize  = item.fontSize
                 lastComposite = composite
@@ -1187,7 +1222,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
 
     if textOpen
     {
-        result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+        result += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
     }
 
     if activeClip
@@ -2804,9 +2839,25 @@ private impl Writer
             .append(" /Sh")
             .appendUnsigned(item.paintResourceIndex)
             definition.clear()
-            definition.addBytes(" << /ShadingType 2 /ColorSpace ")
-            definition.addBytes(source.channels == 1 ? "/DeviceGray /Coords [" : "/DeviceRGB /Coords [")
-            appendShadingNumbers(&definition, shading.coords)
+            definition.addBytes(shading.isRadial ? " << /ShadingType 3 /ColorSpace " : " << /ShadingType 2 /ColorSpace ")
+            switch source.channels
+            {
+            case 1:  definition.addBytes("/DeviceGray /Coords [")
+            case 4:  definition.addBytes("/DeviceCMYK /Coords [")
+            default: definition.addBytes("/DeviceRGB /Coords [")
+            }
+
+            if shading.isRadial
+            {
+                let coords = shading.coords
+                let circles: [6] f64 = [coords[0], coords[1], coords[2], coords[0], coords[1], coords[3]]
+                appendShadingNumbers(&definition, circles)
+            }
+            else
+            {
+                appendShadingNumbers(&definition, shading.coords)
+            }
+
             definition.addBytes("] /Domain [")
             appendShadingNumbers(&definition, shading.domain)
             definition.addBytes("] /Extend [")
@@ -2949,9 +3000,25 @@ private impl Writer
         .append(" >>\n")
         .endObject()
 
-        // A shorter lazy search reduces save time for long operator streams.
-        const ContentCompressionLevel = cast(Compress.Deflate.CompressionLevel, 5)
-        let level      = content.count >= 16 * 1024 ? ContentCompressionLevel : Compress.Deflate.CompressionLevel.Default
+        // Dense vector pages have little repeated structure after path serialization. A shorter
+        // match search helps their large streams; mixed pages keep the more compact level 4.
+        var vectorOnly = page.items.count != 0
+        for item in page.items where item.kind != .Path or item.hasAxialShading
+        {
+            vectorOnly = false
+            break
+        }
+
+        var level = Compress.Deflate.CompressionLevel.Default
+        if content.count >= 512 * 1024
+        {
+            level = cast(Compress.Deflate.CompressionLevel, vectorOnly and content.count < 1_048_576 ? 2 : (vectorOnly ? 3 : 4))
+        }
+        else if content.count >= 16 * 1024
+        {
+            level = cast(Compress.Deflate.CompressionLevel, 5)
+        }
+
         let compressed = #move try .zlib.compress(cast(const [..] u8, content), level)
         .streamObject(objects.content, compressed.toSlice(), "/Filter /FlateDecode")
 

@@ -20,8 +20,8 @@ func inlineShorthandSwap(y, x: s32)->InlineShorthandPoint => {y, x}
 #test
 {
     let metrics: [2] u8 = [3, 4]
-    let pixels: [1] u8  = [9]
-    let image           = inlineShorthandImage(metrics, pixels)
+    let pixels:  [1] u8 = [9]
+    let image = inlineShorthandImage(metrics, pixels)
     Swag.require(image.width == 4 and image.rows == 3 and image.pixels[0] == 9)
 
     let point = inlineShorthandSwap(1, 2)

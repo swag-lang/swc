@@ -364,8 +364,8 @@ func defilterPaethPair(firstSource, secondSource, previous: const [*] u8, first,
 {
     using Core, Math.Simd
 
-    // The first pixel's predictor is Up. For RGB8 the fourth byte of each
-    // store is provisional, and the next pixel or scalar tail replaces it.
+    // The first pixel's predictor is Up. For pixels narrower than four
+    // bytes, the next pixel or scalar tail replaces the provisional bytes.
     let initialSource = cast #bit(U8x16, interleaveLow(splat(cast(const [*] u32, firstSource)[0]), splat(0_u32)))
     let initialUp     = cast #bit(U8x16, interleaveLow(splat(cast(const [*] u32, previous)[0]), splat(0_u32)))
     var packed        = cast #bit(U32x4, (initialSource + initialUp))
@@ -487,9 +487,25 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
 
 func(PIXEL_BYTES: u64) scatterAdam7Row(source: const [*] u8, target: [*] u8, width: u32, targetStep: u64)
 {
-    var src = source
-    var dst = target
-    for width
+    var src       = source
+    var dst       = target
+    var remaining = width
+    #static if PIXEL_BYTES == 1
+    {
+        const BatchPixels = 4_u32
+        while remaining >= BatchPixels
+        {
+            dst[0]              = src[0]
+            dst[targetStep]     = src[1]
+            dst[2 * targetStep] = src[2]
+            dst[3 * targetStep] = src[3]
+            src       += BatchPixels
+            dst       += BatchPixels * targetStep
+            remaining -= BatchPixels
+        }
+    }
+
+    for remaining
     {
         Memory.copy(dst, src, PIXEL_BYTES)
         src += PIXEL_BYTES
@@ -544,7 +560,7 @@ private func defilterRowsInto(height: u64, input: const [*] u8, output: [*] u8, 
         up = zeroRow.storage()
     }
 
-    let pairPaeth = rowBytes >= 16 and (filterOffset == 3 or filterOffset == 4)
+    let pairPaeth = rowBytes >= 16 and filterOffset <= 4
     var row       = 0_u64
     while row < height
     {

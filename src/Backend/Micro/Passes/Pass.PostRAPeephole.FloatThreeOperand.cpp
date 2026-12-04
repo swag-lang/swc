@@ -2,8 +2,8 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
-#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroPassContext.h"
+#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
 
@@ -291,10 +291,37 @@ namespace PostRaPeephole
                 demand.read(ops[1].reg, source);
                 return;
             }
-            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[0].reg.isFloat() && ops[3].opBits == MicroOpBits::B128)
+            if (inst.op == MicroInstrOpcode::VecUnaryRegReg && ops[0].reg.isFloat() && ops[1].reg.isFloat() &&
+                (ops[3].microOp == MicroOp::VecBroadcast32 || ops[3].microOp == MicroOp::VecBroadcast64))
+            {
+                // A broadcast defines every lane of its destination from the low
+                // element of its source.
+                demand.clear(ops[0].reg);
+                demand.read(ops[1].reg, ops[3].microOp == MicroOp::VecBroadcast64 ? 3 : 1);
+                return;
+            }
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[0].reg.isFloat() && (ops[3].opBits == MicroOpBits::B128 || ops[3].opBits == MicroOpBits::B256))
             {
                 // A packed three-operand result defines the whole destination.
                 // Its inputs remain fully demanded, including when they alias it.
+                demand.clear(ops[0].reg);
+                demand.read(ops[1].reg, 15);
+                demand.read(ops[2].reg, 15);
+                return;
+            }
+            if (inst.op == MicroInstrOpcode::VecUnaryRegReg && ops[0].reg.isFloat() && ops[2].opBits == MicroOpBits::B128)
+            {
+                // A packed unary (square root, absolute value, widening) is VEX encoded: it
+                // defines every lane of its destination from its source alone.
+                demand.clear(ops[0].reg);
+                demand.read(ops[1].reg, 15);
+                return;
+            }
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegRegImm && ops[0].reg.isFloat() && ops[3].opBits == MicroOpBits::B128 &&
+                (ops[4].microOp == MicroOp::VecCmpF32 || ops[4].microOp == MicroOp::VecCmpF64))
+            {
+                // A packed compare writes a mask over the whole destination from every lane of
+                // both sources.
                 demand.clear(ops[0].reg);
                 demand.read(ops[1].reg, 15);
                 demand.read(ops[2].reg, 15);
@@ -578,7 +605,7 @@ namespace PostRaPeephole
             else
                 return false;
             out.elementBits = out.bits;
-            if (out.bits == MicroOpBits::B128)
+            if (out.bits == MicroOpBits::B128 || out.bits == MicroOpBits::B256)
             {
                 if (out.memory || inst.op != MicroInstrOpcode::OpBinaryRegRegReg)
                     return false;
@@ -658,7 +685,7 @@ namespace PostRaPeephole
             else
                 return false;
 
-            if (multiply.bits == MicroOpBits::B128)
+            if (multiply.bits == MicroOpBits::B128 || multiply.bits == MicroOpBits::B256)
             {
                 // Contraction can change which NaN payload wins. Keep packed
                 // expressions with observable NaNs in their original form.
@@ -778,6 +805,13 @@ namespace PostRaPeephole
         //     fmul  a, a, m          vfmadd213  a, m, [b + o]
         //     load  m, [b + o]   ->  mov        m, a
         //     fadd  m, a
+        //
+        // When the accumulation already writes the product register, the result needs no
+        // move, and the reloaded factor disappears with it when nothing reads it later.
+        //
+        //     fmul  a, m, a
+        //     load  m, [b + o]   ->  vfmadd213  a, m, [b + o]
+        //     fadd  a, m, a
         bool tryFuseProductIntoReloadedFactor(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
             if (accumulateIndex < blockBegin + 2)
@@ -807,7 +841,7 @@ namespace PostRaPeephole
                 return false;
 
             MicroOp fusedOp;
-            if (accumulate.dst != factor)
+            if (accumulate.dst != factor && accumulate.dst != product)
                 return false;
             if (accumulate.left == factor && accumulate.right == product)
                 fusedOp = accumulate.op == MicroOp::FloatAdd ? MicroOp::FloatProductAdd : MicroOp::FloatProductSubtractFrom;
@@ -816,9 +850,13 @@ namespace PostRaPeephole
             else
                 return false;
 
-            // The product register now ends holding the result, and the move gives the
-            // accumulator the product register's upper lanes instead of the load's zeros.
-            if (demand.lanes[product.index()] || (demand.lanes[factor.index()] & ~FloatLaneDemand::mask(accumulate.bits)))
+            // The product register now ends holding the result. Handing it to the factor gives
+            // the accumulator the product register's upper lanes instead of the load's zeros;
+            // keeping it in place leaves the factor without the reloaded value.
+            const bool    intoProduct = accumulate.dst == product;
+            const uint8_t upperLanes  = ~FloatLaneDemand::mask(accumulate.bits);
+            if (intoProduct ? (demand.lanes[factor.index()] || (demand.lanes[product.index()] & upperLanes))
+                            : (demand.lanes[product.index()] || (demand.lanes[factor.index()] & upperLanes)))
                 return false;
 
             MicroInstrOperand fused[6] = {};
@@ -833,7 +871,7 @@ namespace PostRaPeephole
             copy[1].reg                = product;
             copy[2].opBits             = MicroOpBits::B128;
             if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
-                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy))
+                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -843,7 +881,10 @@ namespace PostRaPeephole
             transferFloatLaneDemand(demand, ctx, multiplyRef);
             ctx.emitErase(multiplyRef);
             ctx.emitRewrite(loadRef, MicroInstrOpcode::OpTernaryRegRegMem, fused, true);
-            ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
+            if (intoProduct)
+                ctx.emitErase(accumulateRef);
+            else
+                ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
             return true;
         }
 
@@ -856,6 +897,15 @@ namespace PostRaPeephole
         //     fmul  p, a, b          load        p, [m]
         //     load  a, [m]       ->  vfmadd231   p, a, b
         //     fadd  a, p             mov         a, p
+        //
+        // When the addition writes the product register, the result is already where it
+        // belongs, and the load disappears from the accumulator register when nothing reads
+        // it later. That register may be of its own or a factor, which then keeps the value
+        // the fused operation reads.
+        //
+        //     fmul  p, a, b          load        p, [m]
+        //     load  v, [m]       ->  vfmadd231   p, a, b
+        //     fadd  p, v, p
         bool tryFuseProductIntoItsOwnRegister(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
             if (accumulateIndex < blockBegin + 2)
@@ -892,11 +942,13 @@ namespace PostRaPeephole
             else
                 return false;
             const MicroReg factor = loadOps[0].reg;
-            if (!factor.isFloat() || factor == product || (factor != multiply.left && factor != multiply.right))
+            if (!factor.isFloat() || factor == product)
                 return false;
+            const bool    intoProduct = accumulate.dst == product;
+            const uint8_t upperLanes  = ~FloatLaneDemand::mask(accumulate.bits);
 
             MicroOp fusedOp;
-            if (accumulate.dst != factor)
+            if (!intoProduct && (accumulate.dst != factor || (factor != multiply.left && factor != multiply.right)))
                 return false;
             if (accumulate.left == factor && accumulate.right == product)
                 fusedOp = accumulate.op == MicroOp::FloatAdd ? MicroOp::FloatAddProduct : MicroOp::FloatSubtractProduct;
@@ -906,15 +958,18 @@ namespace PostRaPeephole
                 return false;
 
             // The product register must die, and the move gives the accumulator the zeroed upper
-            // lanes of the load whatever the addition would have kept.
-            if (demand.lanes[product.index()] || (demand.lanes[factor.index()] & ~FloatLaneDemand::mask(accumulate.bits)))
+            // lanes of the load whatever the addition would have kept. Ending in the product
+            // register instead, the accumulator register must die, and the result keeps the
+            // load's zeroed upper lanes where the addition took them from the product.
+            if (intoProduct ? (demand.lanes[factor.index()] || (accumulate.left == product && (demand.lanes[product.index()] & upperLanes)))
+                            : (demand.lanes[product.index()] || (demand.lanes[factor.index()] & upperLanes)))
                 return false;
 
             MicroInstrOperand moved[7] = {};
             const uint32_t    numLoad  = load->op == MicroInstrOpcode::LoadRegMem ? 4 : 7;
             for (uint32_t k = 0; k < numLoad; ++k)
                 moved[k] = loadOps[k];
-            moved[0].reg              = product;
+            moved[0].reg               = product;
             MicroInstrOperand fused[5] = {};
             fused[0].reg               = product;
             fused[1].reg               = multiply.left;
@@ -927,7 +982,7 @@ namespace PostRaPeephole
             copy[2].opBits             = MicroOpBits::B128;
             if (!encoderAcceptsAsIs(ctx, load->op, std::span{moved, numLoad}) ||
                 !encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
-                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy))
+                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -938,8 +993,122 @@ namespace PostRaPeephole
             const MicroInstrOpcode loadOp = load->op;
             ctx.emitRewrite(multiplyRef, loadOp, std::span{moved, numLoad}, true);
             ctx.emitRewrite(loadRef, MicroInstrOpcode::OpTernaryRegRegReg, fused, true);
-            ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
+            if (intoProduct)
+                ctx.emitErase(accumulateRef);
+            else
+                ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
             return true;
+        }
+    }
+
+    namespace
+    {
+        // A fused multiply-add puts its whole latency on the addend, while a separate
+        // multiplication runs ahead of the addition it feeds. On a scalar accumulator carried
+        // around a single-block loop, `acc += a * b` therefore costs one addition per iteration
+        // unfused and one FMA fused, which most x64 cores make twice as long. The product only
+        // shortens the chain when it depends on the recurrence itself. Mark the in-place
+        // accumulations of such a block whose accumulator is carried from an earlier iteration
+        // and whose other operand, the product, is computed from values of this iteration only.
+        class LoopCarriedAccumulations
+        {
+        public:
+            void build(Context& ctx, const FloatLaneAnalysis& analysis, uint32_t begin, uint32_t end)
+            {
+                begin_ = begin;
+                split_.assign(end - begin, 0);
+                const auto& backEdge = analysis.cfg->successors(end - 1);
+                if (std::ranges::find(backEdge, begin) == backEdge.end())
+                    return;
+
+                // Every float register the body writes enters the iteration with the value of
+                // the previous one.
+                std::array<bool, K_SLOTS> carried{};
+                for (uint32_t i = begin; i < end; ++i)
+                {
+                    const MicroInstr* inst = ctx.storage->ptr(analysis.refs[i]);
+                    if (!inst || MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
+                        return;
+                    inst->collectUseDef(useDef_, *ctx.operands, ctx.encoder);
+                    for (const MicroReg def : useDef_.defs)
+                    {
+                        if (def.isFloat() && def.index() < K_FLOAT_SLOTS)
+                            carried[def.index()] = true;
+                    }
+                }
+
+                // A register depends on the recurrence when any value it is computed from does.
+                for (uint32_t i = begin; i < end; ++i)
+                {
+                    const MicroInstr* inst = ctx.storage->ptr(analysis.refs[i]);
+                    FloatBinary       accumulate;
+                    if (floatBinary(accumulate, *inst, *ctx.operands) && accumulate.bits != MicroOpBits::B128 &&
+                        (accumulate.op == MicroOp::FloatAdd || accumulate.op == MicroOp::FloatSubtract))
+                    {
+                        const bool leftCarried  = isCarried(carried, accumulate.left);
+                        const bool rightCarried = isCarried(carried, accumulate.right);
+                        if (accumulate.dst == accumulate.left && leftCarried && !rightCarried)
+                            split_[i - begin] = K_PRODUCT_RIGHT;
+                        else if (accumulate.op == MicroOp::FloatAdd && accumulate.dst == accumulate.right && rightCarried && !leftCarried)
+                            split_[i - begin] = K_PRODUCT_LEFT;
+                    }
+
+                    inst->collectUseDef(useDef_, *ctx.operands, ctx.encoder);
+                    bool depends = false;
+                    for (const MicroReg use : useDef_.uses)
+                        depends = depends || isCarried(carried, use);
+                    for (const MicroReg def : useDef_.defs)
+                    {
+                        if (const uint32_t slot = slotOf(def); slot < K_SLOTS)
+                            carried[slot] = depends;
+                    }
+                }
+            }
+
+            // Whether contracting the product held in `product` into the accumulation at
+            // `accumulateIndex` would lengthen the loop recurrence.
+            bool keepsSeparate(Context& ctx, std::span<const MicroInstrRef> refs, uint32_t accumulateIndex, MicroReg product) const
+            {
+                if (accumulateIndex < begin_ || accumulateIndex - begin_ >= split_.size() || !split_[accumulateIndex - begin_])
+                    return false;
+                FloatBinary accumulate;
+                if (!floatBinary(accumulate, *ctx.storage->ptr(refs[accumulateIndex]), *ctx.operands))
+                    return false;
+                return product == (split_[accumulateIndex - begin_] == K_PRODUCT_RIGHT ? accumulate.right : accumulate.left);
+            }
+
+        private:
+            static constexpr uint32_t K_FLOAT_SLOTS   = 32;
+            static constexpr uint32_t K_SLOTS         = 64;
+            static constexpr uint8_t  K_PRODUCT_LEFT  = 1;
+            static constexpr uint8_t  K_PRODUCT_RIGHT = 2;
+
+            static uint32_t slotOf(MicroReg reg)
+            {
+                if (reg.isFloat() && reg.index() < K_FLOAT_SLOTS)
+                    return reg.index();
+                if (reg.isInt() && reg.index() < K_SLOTS - K_FLOAT_SLOTS)
+                    return K_FLOAT_SLOTS + reg.index();
+                return K_SLOTS;
+            }
+
+            static bool isCarried(const std::array<bool, K_SLOTS>& carried, MicroReg reg)
+            {
+                const uint32_t slot = slotOf(reg);
+                return slot < K_SLOTS && carried[slot];
+            }
+
+            MicroInstrUseDef     useDef_;
+            std::vector<uint8_t> split_;
+            uint32_t             begin_ = 0;
+        };
+
+        bool keepsRecurrenceShort(Context& ctx, const LoopCarriedAccumulations& loop, std::span<const MicroInstrRef> refs, uint32_t multiplyIndex, uint32_t accumulateIndex)
+        {
+            FloatBinary multiply;
+            if (!floatBinary(multiply, *ctx.storage->ptr(refs[multiplyIndex]), *ctx.operands, true) || multiply.op != MicroOp::FloatMultiply)
+                return false;
+            return loop.keepsSeparate(ctx, refs, accumulateIndex, multiply.dst);
         }
     }
 
@@ -999,15 +1168,18 @@ namespace PostRaPeephole
         if (!analysis.build(ctx))
             return;
 
+        thread_local LoopCarriedAccumulations loop;
         for (const auto& block : analysis.blocks)
         {
             auto demand = analysis.outputDemand(block);
+            if (allowFusion)
+                loop.build(ctx, analysis, block.begin, block.end);
             for (uint32_t i = block.end; i > block.begin;)
             {
                 const auto  ref  = refs[--i];
                 const auto* inst = ctx.storage->ptr(ref);
                 const auto* ops  = inst->ops(*ctx.operands);
-                if (allowFusion && i > block.begin && tryFuseFloatProduct(ctx, demand, refs[i - 1], ref))
+                if (allowFusion && i > block.begin && !keepsRecurrenceShort(ctx, loop, refs, i - 1, i) && tryFuseFloatProduct(ctx, demand, refs[i - 1], ref))
                 {
                     --i;
                     continue;
@@ -1016,7 +1188,7 @@ namespace PostRaPeephole
                 // place and are walked next; the claimed product is erased.
                 uint32_t multiplyIndex = 0;
                 if (allowFusion && findSeparatedProduct(ctx, refs, block.begin, i, multiplyIndex) &&
-                    tryFuseFloatProduct(ctx, demand, refs[multiplyIndex], ref))
+                    !keepsRecurrenceShort(ctx, loop, refs, multiplyIndex, i) && tryFuseFloatProduct(ctx, demand, refs[multiplyIndex], ref))
                     continue;
                 if (allowFusion && tryFuseProductIntoReloadedFactor(ctx, demand, refs, block.begin, i))
                 {

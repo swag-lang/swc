@@ -35,8 +35,10 @@ impl MappedFile
     // Opens an existing file for memory mapping.
     //
     // `ReadWrite` enforces the process write sandbox. `CopyOnWrite` opens the underlying file for
-    // reading because private page changes never reach it.
-    func open(name: string, access = MapAccess.Read)->MappedFile fail
+    // reading because private page changes never reach it. `share` controls which access other
+    // handles may request on Windows. The same sharing policy stays in effect while a region
+    // owns a duplicate handle. See [[Core.File.FileShare]] for platform behavior.
+    func open(name: string, access = MapAccess.Read, share: FileShare = .ReadWrite | .Delete)->MappedFile fail
     {
         with var result: #returntype
         {
@@ -45,8 +47,8 @@ impl MappedFile
 
             switch access
             {
-            case .Read, .CopyOnWrite: .stream = try File.open(name, .Open, .Read, .ReadWrite | .Delete)
-            case .ReadWrite: .stream = try File.open(name, .Open, .ReadWrite, .ReadWrite | .Delete)
+            case .Read, .CopyOnWrite: .stream = try File.open(name, .Open, .Read, share)
+            case .ReadWrite: .stream = try File.open(name, .Open, .ReadWrite, share)
             }
         }
 

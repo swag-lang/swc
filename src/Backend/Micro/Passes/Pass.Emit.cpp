@@ -49,7 +49,8 @@
 // LLVM's branch alignment handles that case (MCAssembler needPadding, X86 isMacroFused).
 // Once the branches are settled, pinLoopBranchGroups sets the header's phase within
 // the 32-byte window and the layout is redone. The function then starts on a 32-byte
-// boundary so the window measured here is the real one.
+// boundary so the window measured here is the real one. fitInnerLoopsInFetchLines then
+// places short innermost loops against 64-byte lines the same way.
 
 SWC_BEGIN_NAMESPACE();
 
@@ -57,7 +58,19 @@ namespace
 {
     using MicroOptimizationLimits::Emit::K_BRANCH_BOUNDARY;
     using MicroOptimizationLimits::Emit::K_LOOP_FETCH_BOUNDARY;
+    using MicroOptimizationLimits::Emit::K_LOOP_FIT_MAX_SIZE;
     using MicroOptimizationLimits::Emit::K_LOOP_HEADER_ALIGNMENT;
+
+    // The smallest multiple of the header alignment that lets a loop of `size` bytes at `start`
+    // touch as few fetch lines as its size allows, zero when it already does.
+    uint32_t loopLineShift(const uint32_t start, const uint32_t size)
+    {
+        const uint32_t lines = (size + K_LOOP_FETCH_BOUNDARY - 1) / K_LOOP_FETCH_BOUNDARY;
+        for (uint32_t shift = 0; shift < K_LOOP_FETCH_BOUNDARY; shift += K_LOOP_HEADER_ALIGNMENT)
+            if ((start + shift) % K_LOOP_FETCH_BOUNDARY + size <= lines * K_LOOP_FETCH_BOUNDARY)
+                return shift;
+        return 0;
+    }
 
     // LLVM's MCAssembler needPadding: a branch group must neither cross a boundary nor end on one.
     bool needsBoundaryPadding(const uint32_t start, const uint32_t end)
@@ -331,6 +344,8 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
             encoder.encodePrefetch(ops[0].reg);
             break;
         case MicroInstrOpcode::Ret:
+            if (cleanUpperState_)
+                encoder.encodeVZeroUpper();
             encoder.encodeRet();
             break;
         case MicroInstrOpcode::CallLocal:
@@ -350,6 +365,9 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
                 SWC_ASSERT(relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress);
             else
                 SWC_ASSERT(relocation.kind == MicroRelocation::Kind::LocalFunctionAddress || relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress);
+
+            if (cleanUpperState_ && inst.op != MicroInstrOpcode::CallLocal)
+                encoder.encodeVZeroUpper();
 
             const bool              tail           = inst.op == MicroInstrOpcode::TailCall;
             const CompilerInstance& compiler       = context.builder->ctx().compiler();
@@ -383,9 +401,13 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
         }
         case MicroInstrOpcode::CallIndirect:
             // Call target is already materialized in ops[0] by earlier lowering stages.
+            if (cleanUpperState_)
+                encoder.encodeVZeroUpper();
             encoder.encodeCallReg(ops[0].reg, ops[1].callConv);
             break;
         case MicroInstrOpcode::CallAlignedIndirect:
+            if (cleanUpperState_)
+                encoder.encodeVZeroUpper();
             encoder.encodeAlignedCallReg(ops[0].reg, ops[1].callConv, {static_cast<uint32_t>(ops[2].valueU64 >> 32), static_cast<uint32_t>(ops[3].valueU64 >> 32)});
             break;
         case MicroInstrOpcode::LoadLabelAddress:
@@ -989,6 +1011,86 @@ bool MicroEmitPass::pinLoopBranchGroups()
     return pinned;
 }
 
+// An innermost loop of at most two 64-byte lines runs fastest when it touches no more
+// lines than its size needs: one extra line cost 9% on a 105-byte loop and 17% on a
+// 35-byte one, with identical bytes. Which lines a loop touches depends on where the
+// function lands, so a function with such a loop starts on a 64-byte boundary and its
+// own layout decides. A loop touching an extra line moves forward, with the padding
+// placed before the outermost loop around it: it executes once per entry to that loop,
+// never per iteration of a nested one.
+bool MicroEmitPass::fitInnerLoopsInFetchLines()
+{
+    if (!alignLoopHeaders_ || lineFitStamp_ == functionStamp_)
+        return false;
+    lineFitStamp_ = functionStamp_;
+
+    loopSpans_.clear();
+    for (const PendingLabelJump& pending : pendingLabelJumps_)
+    {
+        if (pending.instructionRef.isInvalid())
+            continue;
+        const LabelInfo* header = findLabelInfo(pending.labelRef);
+        if (!header || header->loopHeaderStamp != functionStamp_ || header->offset > pending.groupStart)
+            continue;
+        const auto start = static_cast<uint32_t>(header->offset);
+        const auto it    = std::ranges::find_if(loopSpans_, [&](const LoopSpan& span) { return span.labelRef == pending.labelRef; });
+        if (it != loopSpans_.end())
+            it->end = std::max(it->end, pending.groupEnd);
+        else
+            loopSpans_.push_back({.labelRef = pending.labelRef, .start = start, .end = pending.groupEnd});
+    }
+
+    bool moved = false;
+    for (const LoopSpan& loop : loopSpans_)
+    {
+        const bool hasInner = std::ranges::any_of(loopSpans_, [&](const LoopSpan& other) {
+            return other.start > loop.start && other.start < loop.end;
+        });
+        if (hasInner || loop.end - loop.start > K_LOOP_FIT_MAX_SIZE)
+            continue;
+        pinnedAlignment_ = std::max(pinnedAlignment_, K_LOOP_FETCH_BOUNDARY);
+
+        const uint32_t shift = loopLineShift(loop.start, loop.end - loop.start);
+        if (!shift)
+            continue;
+
+        const LoopSpan* outer = &loop;
+        for (const LoopSpan& other : loopSpans_)
+            if (other.start < outer->start && other.end >= loop.end)
+                outer = &other;
+
+        // A header already pinned for its branch groups keeps its 32-byte phase.
+        LabelInfo& label = labelInfo(outer->labelRef);
+        if (label.pinnedStamp == functionStamp_ && (label.pinnedAlignment >= K_LOOP_FETCH_BOUNDARY || shift % label.pinnedAlignment))
+            continue;
+        label.pinnedStamp     = functionStamp_;
+        label.pinnedAlignment = K_LOOP_FETCH_BOUNDARY;
+        label.pinnedPhase     = (outer->start + shift) & (K_LOOP_FETCH_BOUNDARY - 1);
+        moved                 = true;
+    }
+
+    return moved;
+}
+
+// A 256-bit write leaves the upper vector state dirty. Swag code is all VEX and pays nothing for
+// it, but the first legacy-SSE instruction of a caller or foreign callee compiled for baseline
+// x86-64 then pays a state transition (about 300 cycles measured on Granite Rapids). Such a
+// function therefore cleans the state before it returns and before every call that may leave
+// Swag code: foreign, indirect, and tail calls. Swag-to-Swag direct calls stay untouched, and
+// 128-bit-only code never emits `vzeroupper`. Wide values never live across a call in a
+// register, and returns use at most the low 128 bits, so the clear loses nothing.
+bool MicroEmitPass::usesUpperVectorState(const MicroPassContext& context)
+{
+    if (context.usesWideVectorValues)
+        return true;
+    for (const MicroInstr& inst : context.instructions->view())
+    {
+        if (inst.packedOperandBits(inst.ops(*context.operands)) == MicroOpBits::B256)
+            return true;
+    }
+    return false;
+}
+
 Result MicroEmitPass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.encoder);
@@ -1019,6 +1121,7 @@ Result MicroEmitPass::run(MicroPassContext& context)
     }
 
     collectLoopHeaders(context);
+    cleanUpperState_ = usesUpperVectorState(context);
     encoder.prepareUnwind(*context.builder, context.callConvKind);
 
     for (;;)
@@ -1088,7 +1191,7 @@ Result MicroEmitPass::run(MicroPassContext& context)
 
         // Once the branches are settled, pin the headers of the loops whose closing branch
         // group sits badly. Each header is pinned at most once, so this ends.
-        if (!pinLoopBranchGroups())
+        if (!pinLoopBranchGroups() && !fitInnerLoopsInFetchLines())
             break;
         nextShortJumpEpoch();
     }

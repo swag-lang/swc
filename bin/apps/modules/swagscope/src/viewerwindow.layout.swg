@@ -149,20 +149,39 @@ impl ViewerWindow
         }
     }
 
-    mtd hasSoloCaption()->bool => .workspace and
-                                  .workspace.scenes.count == 1 and
-                                  .workspace.tabStripHeight() == 0 and
-                                  .workspace.documentCount() == 1 and
-                                  not .workspace.isTiled() and
-                                  .isWorkspaceActive() and
-                                  not .fullScreen
+    // A window on its own, outside any workspace, names its file on a chip in the strip. In a
+    // workspace the tab does, one or many: a single file is a single tab.
+    mtd hasSoloCaption()->bool => not .fullScreen and not .workspace
 
-    mtd hasCellFooter()->bool => .workspace and
-                                 .workspace.vacancy != me and
-                                 (.hasSoloCaption() or .workspace.usesCellCaptions()) and
-                                 (not .fullScreen or .workspace.isTiled()) and
-                                 (.isExploring() or not .currentFile.isEmpty() or not .pendingFile.isEmpty())
+    mtd hasViewCaption()->bool
+    {
+        if .isExploring() and not .workspace
+        {
+            return false
+        }
 
+        if .currentFile.isEmpty() and .pendingFile.isEmpty() and not .isExploring()
+        {
+            return false
+        }
+
+        if not .workspace
+        {
+            return .hasSoloCaption()
+        }
+
+        return .workspace.vacancy != me and
+               (.hasSoloCaption() or .workspace.usesCellCaptions()) and
+               (not .fullScreen or .workspace.isTiled())
+    }
+
+    // A grid cell keeps its reading line for its name and cross, even with nothing else to read.
+    mtd hasCellFooter()->bool => .hasViewCaption() and (.workspace?.usesCellCaptions() orelse false)
+
+    // Sets the name of the view and the cross that closes it: centred in the strip on its chip for
+    // a single file, at the start of the reading line for a grid cell. A single view without a
+    // file, the home or a folder, names nothing and has no cross; a folder cell in a grid is
+    // named after its folder so the cell can still be closed.
     mtd layoutCellCaption()
     {
         if .cellCaption == null
@@ -170,36 +189,40 @@ impl ViewerWindow
             return
         }
 
-        let showClose    = .hasCellFooter()
+        let caption      = .cellCaption
         let exploring    = .isExploring()
-        let path: string = exploring ? .explorer!.requested : (.pendingFile.isEmpty() ? .currentFile : .pendingFile)
-        let name         = path.count == 0 ? path : (Path.fileName(path) orelse path)
-        let close        = .readingLine.close
-        close.show(showClose)
-        if showClose
+        let footer       = .workspace?.usesCellCaptions() orelse false
+        var path: string = .pendingFile.isEmpty() ? .currentFile : .pendingFile
+        if exploring
         {
-            let action   = .hasSoloCaption() and not exploring ? appStrings().ui_CloseFile : appStrings().scene_CloseView
-            let shortcut = .acceptsViewCommands() and .isWorkspaceActive() ? .keyShortcutName(ViewerCommands.Close) : String{}
-            close.toolTip = viewCloseHint(name, action, shortcut)
+            let explorer = unwrap .explorer
+            path = explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
         }
 
-        let caption = .cellCaption
-        if not showClose or exploring
+        let name = path.count == 0 ? path : (Path.fileName(path) orelse path)
+        if not .hasViewCaption() or (exploring and not footer) or name.count == 0
         {
             caption.hide()
+            caption.close.hide()
             .readingLine.computeLayout()
             return
         }
 
-        let footer = .workspace!.usesCellCaptions()
+        let action   = footer ? appStrings().scene_CloseView : appStrings().ui_CloseFile
+        let shortcut = .acceptsViewCommands() and .isWorkspaceActive() ? .keyShortcutName(ViewerCommands.Close) : String{}
+        caption.close.toolTip = viewCloseHint(name, action, shortcut)
+        caption.close.show()
+
         let parent = footer ? cast(*Wnd, .readingLine) : cast(*Wnd, me)
         if caption.parent != parent
         {
             caption.setParent(parent)
         }
 
-        let label = footer ? .workspace.mediaCaption(me, name) : String.from(name)
+        let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
         caption.setFile(path, label)
+        caption.markActive(footer and .workspace!.marksActiveCell(me))
+        caption.setFramed(not footer)
         caption.show()
         .readingLine.computeLayout()
         if footer
@@ -217,8 +240,19 @@ impl ViewerWindow
 
     private mtd createCellCaption()
     {
-        .cellCaption         = ViewerFileCaption.create(me)
-        .readingLine.close.sigPressed += func|document = me|(_) { document.workspace?.closeDocument(document) }
+        .cellCaption = ViewerFileCaption.create(me)
+        .cellCaption.close.sigPressed += func|document = me|(_)
+        {
+            if document.workspace
+            {
+                document.workspace.closeDocument(document)
+            }
+            else
+            {
+                document.closeFile()
+            }
+        }
+
         .readingLine.caption = .cellCaption
     }
 
@@ -316,7 +350,7 @@ impl ViewerWindow
     mtd updateDocumentInsets()
     {
         let metrics = .themeMetrics()
-        let inset   = .hasCellFooter() ? Math.clamp(.clientRect().width / 16, metrics.miniBar_Padding, metrics.floating_Inset) : metrics.floating_Inset
+        let inset   = .hasViewCaption() ? Math.clamp(.clientRect().width / 16, metrics.miniBar_Padding, metrics.floating_Inset) : metrics.floating_Inset
         .readingLine.margin.x = inset
         .readingLine.margin.z = inset
         let compact    = .compactVideoCell()
@@ -361,7 +395,7 @@ impl ViewerWindow
                              (.workspace?.isMediaScene() orelse false) and
                              not .fullScreen
             let clearance = comparison ? .themeMetrics().floating_Inset : .themeMetrics().miniBar_Distance
-            .documentPanel.margin.w = commands and (comparison or not .overlaysViewerBar()) ?
+            .documentPanel.margin.w = commands and comparison ?
                                       commands.position.height + .viewerBar.padding.y + .viewerBar.padding.w +
                                       2 * clearance : 0
         }

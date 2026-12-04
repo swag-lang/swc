@@ -7,6 +7,13 @@
 
 using Swag, Core, Core.Errors
 
+private struct ProgressiveRowBlock
+{
+    coefficients:    const [*] s16?
+    quantization:    const [*] s16?
+    coefficientStep: u64
+}
+
 impl Decoder
 {
     func coeffBufGetp(cb: CoeffBuf, blkX, blkY: s32)->[*] s16
@@ -19,61 +26,49 @@ impl Decoder
 
     mtd decodeProgressiveRow()
     {
-        var blockMcuX: [MaxComponents] s32
-
-        var coefficients: [64] s16
-        let p      = cast([*] s16, coefficients)
-        var sample = .safeSampleBuf()
-        for .mcusPerRow
+        // Every MCU in this row uses the same component layout and quantization tables.
+        var blocks: [MaxBlocksPerMcu] ProgressiveRowBlock
+        var blockCount = 0
+        let singleComponent = .compsInScan == 1
+        for componentNum in .compsInScan
         {
-            var blockMcuOfsX = 0
-            var blockMcuOfsY = 0
-            for mcuBlock in .blocksPerMcu
+            let component  = .compList[componentNum]
+            let horizontal = singleComponent ? 1 : .compSampH[component]
+            let vertical   = singleComponent ? 1 : .compSampV[component]
+            let weights    = .quant[.compQuant[component]].storage()
+            let blockY     = .blockMcuY[component]
+            .blockMcuY[component] += vertical
+            for y in vertical
             {
-                let componentId = .mcuOrg[mcuBlock]
-                let q           = .quant[.compQuant[componentId]].storage()
-                let samples     = coeffBufGetp(.coefficients[componentId], blockMcuX[componentId] + blockMcuOfsX, .blockMcuY[componentId] + blockMcuOfsY)
-                for row in 8
+                let coefficients = coeffBufGetp(.coefficients[component], 0, blockY + y)
+                for x in horizontal
                 {
-                    let offset       = row * 8
-                    let weights      = Math.Simd.load(q + offset)
-                    let coefficients = Math.Simd.load(samples + offset)
-                    Math.Simd.store(p + offset, coefficients * weights)
-                }
-
-                idct(p, sample)
-                sample += 64
-                if .compsInScan == 1
-                {
-                    blockMcuX[componentId] += 1
-                }
-                else
-                {
-                    blockMcuOfsX += 1
-                    if blockMcuOfsX == .compSampH[componentId]
-                    {
-                        blockMcuOfsX = 0
-                        blockMcuOfsY += 1
-                        if blockMcuOfsY == .compSampV[componentId]
-                        {
-                            blockMcuOfsY = 0
-                            blockMcuX[componentId] += .compSampH[componentId]
-                        }
-                    }
+                    blocks[blockCount] = {coefficients + 64 * x, weights, cast(u64, horizontal) * 64}
+                    blockCount += 1
                 }
             }
         }
 
-        if .compsInScan == 1
+        var dequantized: [64] s16
+        let output = cast([*] s16, dequantized)
+        var sample = .safeSampleBuf()
+        for mcu in .mcusPerRow
         {
-            .blockMcuY[.compList[0]] += 1
-        }
-        else
-        {
-            for componentNum in .compsInScan
+            for i in blockCount
             {
-                let componentId = .compList[componentNum]
-                .blockMcuY[componentId] += .compSampV[componentId]
+                let block        = &blocks[i]
+                let coefficients = (unwrap block.coefficients) + cast(u64, mcu) * block.coefficientStep
+                let quantization = unwrap block.quantization
+                for row in 8
+                {
+                    let offset  = row * 8
+                    let weights = Math.Simd.load(quantization + offset)
+                    let samples = Math.Simd.load(coefficients + offset)
+                    Math.Simd.store(output + offset, samples * weights)
+                }
+
+                idct(output, sample)
+                sample += 64
             }
         }
     }
@@ -567,7 +562,7 @@ impl Decoder
             }
 
             let fastColorMap = not .mapCmyk or .adobeTransform != 2
-            .scanType    = maxSamplingH == 1 and maxSamplingV == 1 and fastColorMap ? CmykH1V1 : CmykGeneric
+            .scanType    = maxSamplingH == 1 and maxSamplingV == 1 and fastColorMap and not .hasCmykColorKey ? CmykH1V1 : CmykGeneric
             .maxMcuSizeX = maxSamplingH * 8
             .maxMcuSizeY = maxSamplingV * 8
         }
@@ -587,6 +582,10 @@ impl Decoder
         if .scanType == GrayScale
         {
             .destBytesPerPixel = 1
+        }
+        else if .hasCmykColorKey
+        {
+            .destBytesPerPixel = 4
         }
         else
         {

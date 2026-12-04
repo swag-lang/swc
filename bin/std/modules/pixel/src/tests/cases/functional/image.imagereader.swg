@@ -443,7 +443,28 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Swag.require(currentBacking.stats().countAlloc == currentBaseline)
 }
 
-// Packed animation blending preserves the scalar rounding and hidden-color rules.
+// A true half-byte rounds up in SIMD lanes and in the scalar tail.
+#test
+{
+    const Width  = 11
+    const Source = 0x6683_9758_u32
+    const Behind = 0x8227_F767_u32
+    const Result = 0xB45B_C15F_u32
+    var source, behind: [Width] u32
+    for x in Width
+    {
+        source[x] = Source
+        behind[x] = Behind
+    }
+
+    ImageReader.blendRgba8Row(cast(const [*] u8, source.buffer), cast([*] u8, behind.buffer), Width)
+    for x in Width
+    {
+        Swag.require(behind[x] == Result)
+    }
+}
+
+// Packed animation blending rounds source-over to the nearest byte and clears hidden colors.
 #test
 {
     const Width = 11
@@ -467,9 +488,25 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
             let output = cast([*] u8, expected.buffer)
             for x in Width
             {
-                let value = readPixelValue(input + x * 4, .RGBA8)
-                let prior = readPixelValue(canvas + x * 4, .RGBA8)
-                writePixelValue(output + x * 4, .RGBA8, ImageReader.blendOver(value, prior))
+                let foregroundWeight = (source[x] >> 24) * 255
+                let backgroundWeight = (behind[x] >> 24) * (255 - (source[x] >> 24))
+                let weight           = foregroundWeight + backgroundWeight
+                expected[x] = 0
+                if not weight
+                {
+                    continue
+                }
+
+                expected[x] = (((weight * 2 + 255) / 510) << 24)
+                for channel in 3
+                {
+                    let shift      = channel * 8
+                    let foreground = (source[x] >> shift) & 255
+                    let background = (behind[x] >> shift) & 255
+                    let numerator  = foreground * foregroundWeight + background * backgroundWeight
+                    let rounded    = (numerator * 2 + weight) / (weight * 2)
+                    expected[x] |= rounded << shift
+                }
             }
 
             ImageReader.blendRgba8Row(input, canvas, Width)

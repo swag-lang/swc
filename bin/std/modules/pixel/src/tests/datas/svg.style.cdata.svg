@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="16">
+  <defs>
+    <linearGradient id="tint">
+      <stop offset="0" stop-color="#00ff00"/>
+      <stop offset="1" stop-color="#00ff00"/>
+    </linearGradient>
+  </defs>
+  <style>
+    <![CDATA[
+      a[data-sentinel="</style>"] { fill: #ff00ff; }
+      .selector { fill: #ff0000; }
+      .paint { fill: url(#tint); }
+      .value { content: "</style><rect x='48' width='16' height='16' fill='red'/>"; fill: #0000ff; }
+    ]]>
+  </style >
+  <rect x="0" width="16" height="16" class="selector"/>
+  <rect x="16" width="16" height="16" class="paint"/>
+  <rect x="32" width="16" height="16" class="value"/>
+</svg>

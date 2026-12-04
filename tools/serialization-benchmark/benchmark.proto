@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package swag.serialization.benchmark;
+
+import "google/protobuf/struct.proto";
+
+message Row {
+  sint64 id = 1;
+  string name = 2;
+  bool active = 3;
+  repeated sint32 scores = 4 [packed = true];
+  map<string, string> attrs = 5;
+  bytes payload = 6;
+  google.protobuf.Struct unknown = 7;
+}
+
+message Corpus {
+  string format = 1;
+  uint64 version = 2;
+  repeated Row rows = 3;
+}
+
+// Closed-schema subset shared with the TagBin v1 performance runner.
+message StaticRow {
+  sint64 id = 1;
+  string name = 2;
+  bool active = 3;
+  repeated sint32 scores = 4 [packed = true];
+  bytes payload = 5;
+}
+
+message StaticCorpus {
+  repeated StaticRow rows = 1;
+}

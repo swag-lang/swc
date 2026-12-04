@@ -4,7 +4,8 @@ The module reads and writes video as a stream: a codec registered against `Video
 `Video.IEncoder`, selected by extension, reading a `Core.ByteSource` and writing a `Core.ByteSink`.
 It reads YUV4MPEG2, raw Motion JPEG and Motion JPEG in AVI or ISO-BMFF, H.264 and H.265 in
 Annex B, ISO-BMFF or Matroska, and MPEG-4 Part 2 in AVI or Matroska. AVI also reads uncompressed
-RGB555 16-bit and RGB 24-/32-bit frames and exposes integer PCM tracks. ISO-BMFF sample-table
+RGB555 16-bit under BI_RGB or BI_BITFIELDS, RGB565 16-bit with BI_BITFIELDS masks, and RGB
+24-/32-bit frames; it exposes integer PCM tracks. ISO-BMFF sample-table
 tracks expose AAC-LC, AC-3, and Layer III, and Matroska exposes AAC-LC, AC-3, E-AC-3, DTS Core, FLAC,
 Layer III, Vorbis, and Opus. Encoded payloads stay in their source; readers retain container indexes, codec
 reference pictures, and bounded picture and audio buffers.
@@ -233,6 +234,12 @@ ms with a maximum per-sample difference of one level.
   uses 11.87 ms CPU and 7.90 ms elapsed; FFmpeg uses 15.93 ms CPU and 5.17 ms
   elapsed. Swag's lower monochrome CPU cost does not translate to lower elapsed
   time at four workers, so investigate parallel scheduling separately.
+- Experiment: a first-row-only 4×4 inverse DCT fast path preserves every sample
+  on the 42-frame 3840×2076 Main10 fixture against FFmpeg 9.1. Across 27
+  one-worker A/B/A triplets, the paired median improves by 0.26% with 14 wins;
+  the identical-baseline control shifts by 0.56% median, with a −2.86% to
+  +3.22% interquartile range. The candidate does not separate from A/A noise
+  and stays out of production.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -738,6 +745,11 @@ ms with a maximum per-sample difference of one level.
   a 30-second full-desktop Swag Capture file decoded 901 pictures without missed slots.
   The earlier scratch attempt exchanged local arrays; this version accesses encoder-owned
   arrays directly, and the measured gain is confined to this workload.
+  Reusing `regionMotion`'s four profile arrays across regions within each slice preserves
+  output on 300 4K QP 25 frames with four slices. Five Release A/B/A triplets measured paired
+  median changes of −4.48% wall and −4.22% CPU; B was faster in four of five wall pairs and
+  all five CPU pairs. All 15 packet/MP4 CRCs and decoded Y/U/V plane hashes matched; A/A
+  median absolute deviations were 2.22% wall and 0.47% CPU.
   Film content was the worst case of that quantized path: a 245-second Swag Capture recording of
   a film playing in a 2664×1078 area at QP 18 came to 1.47 GB, about 48 Mbit/s, and fourteen
   steps of quantization only halved the stream: the cost was in prediction, not in residual

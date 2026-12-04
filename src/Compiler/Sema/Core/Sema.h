@@ -734,6 +734,10 @@ public:
     Result      prepareFunctionSignature(AstNodeRef functionRef);
     static void waitDone(TaskContext& ctx, JobClientId clientId);
 
+    // Enqueues the analysis of each deferred body in 'functions' that nothing completed yet, for
+    // a consumer that reads it without a calling analysis. Returns whether a job was enqueued.
+    static bool scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions);
+
 private:
     friend struct SemaNodeView;
     friend void SemaGeneric::prepareGenericInstantiationContext(Sema& sema, SymbolMap* startSymMap, const SymbolImpl* impl, const SymbolInterface* itf, const AttributeList& attrs);

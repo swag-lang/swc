@@ -998,17 +998,20 @@ impl Decoder
             .dstPixels = null
         }
 
-        let intoResult    = .header.bitDepth >= 8 and .inChannels == .outChannels
-        let oneBitPalette = .header.bitDepth == 1 and
-                            .header.colorType & .Paletted and
-                            .header.interlaceMethod == .None and
-                            .paletteCount == 2 and
-                            .dstPixelsSize >= 64 * 1024
+        let nativeDepth    = .header.bitDepth >= 8
+        let intoResult     = nativeDepth and .inChannels == .outChannels
+        let expandInResult = nativeDepth and .seenTRSN and
+                             (.header.colorType == .Grayscale or .header.colorType == .Color)
+        let oneBitPalette  = .header.bitDepth == 1 and
+                             .header.colorType & .Paletted and
+                             .header.interlaceMethod == .None and
+                             .paletteCount == 2 and
+                             .dstPixelsSize >= 64 * 1024
         if intoResult or oneBitPalette
         {
             result.allocPixels()
         }
-        else
+        else if not expandInResult
         {
             .dstPixels      = Memory.alloc(.dstPixelsSize)
             ownsDestination = true
@@ -1032,8 +1035,16 @@ impl Decoder
             return
         }
 
-        // defilter content
-        if not .defilter(intoResult ? cast([*] u8, result.pixels.storage()) : .safeDstPixels())
+        if expandInResult
+        {
+            result.allocPixels()
+        }
+
+        // For a color key, reconstruct samples at the end of the final buffer. Forward
+        // expansion adds one sample per pixel without reaching any unread source samples.
+        let storage = intoResult or expandInResult ? result.pixels.storage() : .safeDstPixels()
+        let pixels  = storage + (expandInResult ? result.byteCount - .dstPixelsSize : 0)
+        if not .defilter(pixels)
         {
             fail InvalidFormatError{"invalid PNG row filter"}
         }
@@ -1052,15 +1063,28 @@ impl Decoder
         {
             if is16Bit
             {
-                let pixels = result.pixels.storage()
                 convert16Samples(pixels, pixels, .dstPixelsSize / 2)
             }
 
             return
         }
 
+        if expandInResult
+        {
+            if is16Bit
+            {
+                .convert16(result, pixels)
+            }
+            else
+            {
+                .convert8(result, pixels)
+            }
+
+            return
+        }
+
         result.allocPixels()
-        .convert(result)
+        .convert8(result, .safeDstPixels())
     }
 }
 

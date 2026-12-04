@@ -294,3 +294,60 @@ outcomes owned by `core` together.
 - Done when: the same operation vocabulary predicts the miss, ownership and mutation
   contract across the audited families, and a miss cannot be consumed as a valid result.
 - Related: language.design.053, language.design.055.
+
+### std.core.056 — Evolve TagBin into a portable, extensible value format
+
+- Evidence: TagBin v1 writes several framing words and eligible raw POD payloads in native
+  byte order, uses process/compiler-derived type CRCs in its shape table, and cannot skip or
+  preserve every unknown scalar because those payloads are not length-delimited. It has no
+  generic owned value representation for forwarding unknown extension types. SCC provides
+  independently addressable opaque chunks around TagBin metadata, but consumers still need a
+  portable value format inside those chunks. Relevant consumers include Swag Capture documents,
+  Swag Scope's SCC inspector, and GUI application state. The independent Python prototype and the
+  experimental Core value model/TagBin2 codec have golden vectors and focused tests for the
+  proposed little-endian envelope, stable IDs, length-delimited values, limits, and unknown-value
+  relay. The format is still a draft, not an approved standard. The repeatable benchmark has a rich
+  dynamic corpus and a TagBin v1-compatible corpus; v1 is 38% smaller and about 2x faster than
+  Swag JSON on the tested static corpus, but 35% larger than the MessagePack and CBOR Python
+  encodings. The TagBin2 prototype is 13% smaller than v1 and 2% smaller than FlatBuffers on that
+  corpus, while its generic Value codec remains about 5.5x slower to encode and 3.9x slower to
+  decode than v1. Cross-language competitor timings are not treated as format rankings.
+- Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.
+  Continue optimizing allocation-heavy paths and benchmark v2 on matching static and dynamic
+  corpora; compare native same-language codecs when their official toolchains are available. Define
+  the limits of “arbitrary” values (registered codecs for user types; no implicit pointer, resource,
+  or object-graph identity), add older/newer-schema compatibility fixtures, and keep v1 readable.
+- Done when: v1 data remains readable, independent implementations pass the same golden and
+  unknown-value round-trip corpus, malformed lengths and resource limits are covered, SCC readers
+  can inspect/preserve unfamiliar payload chunks, and repeatable benchmarks report size plus
+  encode/decode throughput for compact, nested, large-binary, and evolving-schema corpora.
+- Related: std.core.038, app.capture, app.scope.binary
+
+### std.core.058 — Short float parsing stays a fifth slower than `std::from_chars` on exponents
+
+- Evidence: `Atod.parse` reads a token of at most nineteen digits and a three-digit exponent in
+  one pass, stopping where the general reader stops. Parsing 1M random doubles one token at a
+  time in Release, both parsers reading the same text, takes 31.5 ms (469 instructions per token,
+  harness included) on the shortest `'g'` text of `Dtoa` (`1.3475146317234123e+09`) against
+  26.2 ms (398) for libstdc++ `std::from_chars`, and 31.4 ms (393) against 28.9 ms (385) on the
+  `std::to_chars` text (`1347514631.7234123`). The SWAR constants are still reloaded with
+  `movabs` inside the digit loops (compiler.optimization.140), and each loop entry executes
+  its alignment padding (compiler.optimization.147).
+- Next: compare `eiselLemire64` and the result copies through hidden return pointers with
+  fast_float instruction by instruction. A four-digit step after the eight-digit chunks, or
+  converting the digits that end a run from one chunk by a trailing-zero count, saved
+  instructions but no time: the next position then waits on the count.
+- Done when: the exponent-form benchmark is within 15% of `std::from_chars`, with the
+  `text/parse.swg` rounding tests unchanged.
+- Related: compiler.optimization.140, compiler.optimization.147.
+
+### std.core.059 — Improve bulk SHA-384/512 HMAC throughput
+
+- Evidence: a Release retime built from `f2512940fb` measured HMAC-SHA-384 and HMAC-SHA-512 against
+  OpenSSL 3.5.7. At 16-byte messages Swag reached 1.04× for both; at 4096 bytes it reached 0.862×
+  and 0.858× respectively. The retime verified every output. The current master has later codegen
+  changes, so repeat the comparison before choosing a code change.
+- Next: rebuild the same profiles on current master, then inspect the generated SHA-512 compression
+  loop against the optimized reference and test a compressor-level candidate.
+- Done when: both long-message ratios reach at least 0.95× OpenSSL, short-message throughput stays
+  within 2% of its current baseline, and HMAC/SHA-384/SHA-512 outputs pass the focused tests.

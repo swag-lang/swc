@@ -56,6 +56,29 @@ additional source material.
 - SHA-256: `8e49755616815440387693f74fbd354fba0561ba97312ee7519426527a4d5757`
 - License: same as this repository.
 
+`dts-stereo-44100.dts` is a half-second 44.1 kHz stereo DTS Core stream generated for this
+repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its input is synthetic PCM16:
+left is a 440 Hz sine at amplitude 12,000 and right is a 660 Hz sine at amplitude 9,000.
+The stream contains 44 Core packets (22,528 decoded frames), no third-party recording. Its
+`.pcm` reference is the full interleaved PCM16 decode from FFmpeg 9.1; Swag's decode differs
+by at most one LSB.
+
+- `dts-stereo-44100.dts` SHA-256: `0ddfb1d6c233eafb0241d00b22bea48376d6d9d2f55ae1466e3f03a7fb651fab`
+- `dts-stereo-44100.pcm` SHA-256: `0df83d1cfbce6b38fcd483265a226470cfccf10f846b2adf7ef4726bdd1e8965`
+- License: same as this repository.
+
+`dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
+repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its synthetic PCM16 inputs use 311,
+421, 523, 647, and 809 Hz sine waves at amplitudes 9,000, 9,000, 8,500, 8,000, and 7,500, in
+FFmpeg's `5.0(side)` input order. The DTS Core header maps the decoded WAVE channels to FL, FR,
+FC, BL, and BR. The stream contains 24 Core packets (12,288 decoded frames), no third-party
+recording. Its `.pcm` reference is the full interleaved PCM16 decode from FFmpeg 9.1; Swag's
+decode differs by at most one LSB.
+
+- `dts-5.0-24000.dts` SHA-256: `6d77f45cc52d8224de2d179e9ec69c4185ee4e665d43cb7bbe90c78d09ee204d`
+- `dts-5.0-24000.pcm` SHA-256: `c8871b628592f2786ad4ee42d521b8daae801b903306c95d99796b7c87197911`
+- License: same as this repository.
+
 `aac-lc-5.1-48000.aac`, `ac3-5.1-48000.ac3`, and `eac3-5.1-48000.eac3` are half-second 48 kHz
 5.1 streams generated for this repository with FFmpeg
 `N-126262-g1019f8f036-20260824`. Their six synthetic inputs are 300, 400, 500, 600, 700, and
@@ -64,8 +87,48 @@ third-party recording. AAC uses 192 kbit/s; AC-3 and E-AC-3 use 384 kbit/s. FFmp
 the fixtures and is not a build or runtime dependency.
 
 - `aac-lc-5.1-48000.aac` SHA-256: `3bc938af79954ea01409ea092325bdb48abdf945fb8e987818dc03f1360d7b16`
+- `aac-lc-5.1-48000.pcm` is the 25,600-frame interleaved PCM16 reference decoded from this AAC stream with FFmpeg 9.1. Swag's decoded output measures 1.02 LSB RMS error and 37 LSB peak error.
+- `aac-lc-5.1-48000.pcm` SHA-256: `d8419351632e51092d2c9045ac189375c44e94a14be6ac699800811bc0300190`
 - `ac3-5.1-48000.ac3` SHA-256: `62398152fe980bbcb9dc149e4ad31aaceb13dd7bc0462c1ce3eeb48a8d54b685`
 - `eac3-5.1-48000.eac3` SHA-256: `828691e88bdacef3ce7ea18147463a7dfb4b5b6f52b6a7234d4ca5aa6e7fe21d`
+- License: same as this repository.
+
+`ac3-5.0-48000.ac3` and `eac3-5.0-48000.eac3` contain the first three frames of
+synthetic 48 kHz 5.0 tracks. For source frame `n` and WAVE-order channel `c`, the PCM16 input is
+`round(12,000 * sin(2*pi*frequency[c]*n/48,000 + 0.37*c))`, with frequencies
+`[167, 199, 241, 313, 337]` Hz. FFmpeg 7.1.5 encodes each two-second track at 384 kbit/s.
+The accompanying `.pcm` references are the corresponding 4,608 interleaved frames decoded from
+the complete streams by FFmpeg 9.1. They contain no third-party recording.
+
+- `ac3-5.0-48000.ac3` SHA-256: `dec6c0aaaaea20a93c368c089fab4a6bb0dacd0db8da6c839db5e301da79a267`
+- `ac3-5.0-48000.pcm` SHA-256: `42319d5ca4b7a148fa61f39971c0249613661320b177a5a7b1ed26cfd6aaa3d7`
+- `eac3-5.0-48000.eac3` SHA-256: `c866e875206a3e9e925c1d345cc31dd86c95ca34fdd1cf5b96596aa3bebd92e0`
+- `eac3-5.0-48000.pcm` SHA-256: `d5a3c5afdc00f115eb1ad01d1dd22f3bb634ddc60012e32ddd7ec2716046a6b6`
+- License: same as this repository.
+
+`ac3-3.0-48000.ac3` and `ac3-quad-48000.ac3` are the first three frames from synthetic 48 kHz
+multichannel benchmark streams generated with FFmpeg 7.1.5. The 3.0 source channels are
+FL/FR/FC; quad channels are FL/FR/SL/SR. Their distinct fundamentals are 167, 199, 241, and
+51 Hz respectively, with a harmonic and deterministic transient/noise envelope. FFmpeg's AC-3
+encoder used 256 kbit/s for 3.0 and 320 kbit/s for quad. The corresponding 4,608-frame PCM16
+references are the first frames of continuous FFmpeg 9.1 decodes. They contain no third-party
+recording.
+
+- `ac3-3.0-48000.ac3` SHA-256: `c102c9154276f737980977365757f5b5869de5a6ca2e97c6a7ea94b030789ad7`
+- `ac3-3.0-48000.pcm` SHA-256: `ae38dd12dedf9206409377c7018c4fac5b4c4b267fb746b28f95eeabfdcbb207`
+- `ac3-quad-48000.ac3` SHA-256: `3533321ed5ae684b434837be13be2cafadb9f06b35cd2f78cf0259e82e225434`
+- `ac3-quad-48000.pcm` SHA-256: `546eabf311387e1d9696b10825156362df505fd2cb13e9f8b0e6860889f00779`
+- License: same as this repository.
+
+`ac3-3.1-48000.ac3` contains the first three frames of a synthetic 48 kHz 3/1 source with
+WAVE order FL, FR, FC, BC (speaker mask `0x0107`). Its four PCM channels are 167, 199, 241, and
+337 Hz sine waves at amplitudes 11,000, 9,500, 9,000, and 8,000, with phase offset `0.23*c`
+for channel `c`. FFmpeg 7.1.5 encoded the source as AC-3 at 448 kbit/s. The accompanying 4,608
+frame PCM16 reference is the corresponding prefix of the full stream decoded by FFmpeg 9.1.
+It contains no third-party recording.
+
+- `ac3-3.1-48000.ac3` SHA-256: `d458e5cfe0b7843806a34c308b5150125ec3edec234e02b449835abb76c620c3`
+- `ac3-3.1-48000.pcm` SHA-256: `f4a6b3c34097fe1607767e7426cfb6bd3382ad4f9b675a6aad2f2e0330fc7a62`
 - License: same as this repository.
 
 The reduced-rate `ac3-mono-12000`, `ac3-mono-24000`, and `ac3-stereo-22050` fixtures
@@ -87,6 +150,22 @@ build from synthetic 440 Hz left and 660 Hz right sine waves. Its encoder output
 coupling and rematrixing, complementing the multichannel fixture.
 
 - SHA-256: `4b5cfef8680e681e82745a30abe5166fbfc316908b504f13b8e487da8e78ef4c`
+- License: same as this repository.
+
+`eac3-mixed-blocks-48000.eac3` contains five contiguous mono frames at 48 kHz with 6, 1, 2, 3,
+and 6 audio blocks (1,536, 256, 512, 768, and 1,536 samples). The 4,608-frame source is
+synthetic: sample `n` is `round(9,000*sin(2*pi*523.25*n/48,000))`. FFmpeg 7.1.5 encoded each
+contiguous slice as one E-AC-3 frame, using 192 kbit/s for six blocks, 4 Mbit/s for one block,
+2.5 Mbit/s for two blocks, and 1.5 Mbit/s for three blocks; the five encoded frames were
+concatenated. On the 1-, 2-, and 3-block frames, the informational-metadata flag is set and its
+optional metadata fields, including the source-rate flag, are zero-filled. The original
+converter-sync bit is retained, and two bytes of frame padding make room without changing the
+coded audio. This makes the short frames independently parseable while the test follows one
+decoder through all packet boundaries. The PCM16 reference is the continuous decode from FFmpeg
+9.1. It contains no third-party recording.
+
+- `eac3-mixed-blocks-48000.eac3` SHA-256: `99b7be7ae0d822afb3531f38e9d2091335c11cbc01a3256d80266003408fea4d`
+- `eac3-mixed-blocks-48000.pcm` SHA-256: `f77f7a96fa9d4de6c05f1a74c9680f3ac6f7630f0ae241be25af8c7511eec835`
 - License: same as this repository.
 
 `eac3-mono-32000.eac3` contains three independent mono frames encoded by FFmpeg 7.1.5
@@ -170,9 +249,9 @@ page. Both files decode to the same PCM16 as the native fixtures in FFmpeg 9.1.
 - `flac-quad-20bit-250000.oga` SHA-256 `21937830c7845730fbbb262051666c0eb681d1ca50ee03478e42e70639ad4335`
 - License is the same as this repository.
 
-The ten `mp3-*.mp3` files are MPEG Layer III streams generated for this repository with
-libmp3lame through PyAV 17.1, from mathematically generated inputs, so they contain no third-party
-recording. There is one per sampling frequency of the three MPEG versions, because each frequency
+The original MPEG Layer III fixture matrix was generated for this repository with libmp3lame
+through PyAV 17.1 from mathematical inputs, so it contains no third-party recording. It covers each
+sampling frequency of the three MPEG versions, because each frequency
 selects a different scalefactor band table and a wrong one is silent about itself:
 `mp3-stereo-44100` (joint stereo, 128 kbit/s, with an ID3v2 prologue, an encoder information
 frame, and a stated encoder delay) and `mp3-mono-48000`, `mp3-mono-32000` for MPEG-1;
@@ -182,6 +261,23 @@ frame, and a stated encoder delay) and `mp3-mono-48000`, `mp3-mono-32000` for MP
 `mp3-transient-44100.mp3` is half a second of clicks over a noise floor with two sweeping tones,
 encoded at 320 kbit/s. Its content is what makes an encoder switch to short and mixed blocks and
 fill the escape-coded Huffman tables with values above fifteen; a steady tone reaches neither.
+`mp3-transient-22050.mp3` uses synthetic attacks at MPEG-2's 22.05 kHz mono rate, encoded at
+160 kbit/s, to exercise short blocks with the lower-rate granule and scalefactor layout. It was
+generated with FFmpeg's libmp3lame encoder; its PCM16 reference is an FFmpeg decode.
+
+`mp3-mpeg2-stereo-22050.mp3` is a one-second synthetic stereo source at 22.05 kHz, encoded
+with FFmpeg 7.1.5's libmp3lame encoder at 64 kbit/s and joint stereo. Left and right use separate
+frequency sweeps and high-frequency tones, with four channel-specific decaying transients. The
+Xing header is omitted so its reference includes the complete decoded frame stream.
+
+- `mp3-mpeg2-stereo-22050.mp3` SHA-256: `862c4800531bb07f216d7142e95b14018c8a891909d2fd6545f6de173e1a84ed`
+- `mp3-mpeg2-stereo-22050.pcm` SHA-256: `01190ad54156b791e1a9dab42183ebee2101e9d86076d815c7d75cfa43f8d460`
+- License: same as this repository.
+
+`mp3-mpeg25-gapless-11025.mp3` is a 3,307-frame mono source at 11.025 kHz encoded at 64 kbit/s
+with FFmpeg 7.1.5's libmp3lame encoder. Its Info/LAME metadata records 576 priming frames and
+725 padding frames; after the decoder's 529-frame synthesis delay is accounted for, Swag trims
+1,105 frames at the start and 196 at the end. The matching PCM16 file is FFmpeg's gapless decode.
 
 The matching `.pcm` files are those streams decoded by FFmpeg to interleaved 16-bit samples, which
 is what the tests compare against. Layer III is lossy, so the comparison is a bounded root mean
@@ -197,6 +293,10 @@ square difference rather than an equality.
 - `mp3-mono-11025.mp3` SHA-256: `ba3e6ba30c1315fe022108a74902e409d2da9a285a85912328a13bd538c2999a`
 - `mp3-mono-8000.mp3` SHA-256: `54793986597864888120dfa127f9c7251052a754b75fae7d0405a8e8b076c145`
 - `mp3-transient-44100.mp3` SHA-256: `3346c3b37db162740577ecec40b350e4df34c351789e79fb407b7cd3d8571e12`
+- `mp3-transient-22050.mp3` SHA-256: `ee760b1026dfc2763589fb062b6bf5d38ed2d7bb99b49f9c1553143595ad79ec`
+- `mp3-transient-22050.pcm` SHA-256: `837e4a6d968103474f494486162d9a2916ea9dfd4eb4f49feb4620b5f58f9db8`
+- `mp3-mpeg25-gapless-11025.mp3` SHA-256: `cd37b478074361b084f9501d88472a4bc723240b35e5e552b9e48fc2eeb37909`
+- `mp3-mpeg25-gapless-11025.pcm` SHA-256: `0d580d562640cc9771432c2d375a003b8df6c74d0d715657cfb984ed6efff247`
 - License: same as this repository.
 
 `adpcm-ms-stereo-22050.wav`, `adpcm-ms-mono-8000.wav`, `adpcm-ima-stereo-44100.wav`, and
@@ -289,7 +389,44 @@ format. FFmpeg and libopus generated only the fixtures and are not build or runt
 - `opus-mono-silk.opus` SHA-256: `1da049c423881c70df30ef93c5388429f951663d74640ec690f7b05fdbebd723`
 - `opus-stereo-hybrid.opus` SHA-256: `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1`
 - `opus-transient-48000.opus` SHA-256: `330464417a632d26350ab67648ebf86a7672c8b1ed6a3a5c0e470936d7806e9e`
+
+`opus-mono-celt-48000.opus` is a ten-second synthetic 997 Hz mono sine at 48 kHz, encoded with
+FFmpeg 7.1.5 and libopus at 64 kb/s with 20 ms frames. Its first audio packet uses CELT-only
+configuration 31. The interleaved S16LE PCM reference was decoded by FFmpeg 9.1 with libopus.
+It contains no third-party recording; both tools are used only to make the fixture and reference.
+- `opus-mono-celt-48000.opus` SHA-256: `182fce6ebf24e1cd0e1e97d66b022efe3f55bf2dccfdf9bc1e98a8457bce5bd5` (107,584 bytes)
+- `opus-mono-celt-48000.pcm` SHA-256: `e691d0a60c6e52e2ff1ee73f8e52dba4f9610752d4062e4b333415dca730e315` (960,000 bytes)
+- License: same as this repository; synthetic source, no third-party recording.
+
+`opus-5.1-mapping-family1.opus` is a one-second synthetic six-channel stream at 48 kHz. Each
+channel carries a distinct tone; FFmpeg 7.1.5 with libopus encodes it at 256 kb/s using the
+standard Opus mapping family 1 header (four streams, two coupled streams, mapping `[0, 4, 1, 2,
+3, 5]`). It is included to verify that this decoder reports its current multistream limitation
+as `UnsupportedFormatError`; no decoded PCM reference is provided.
+- `opus-5.1-mapping-family1.opus` SHA-256: `468d6385cf6dcdc6281ffb4a3eb1a40c87cc969f6d9e73447e63ba7c3014b724` (44,549 bytes)
+- License: same as this repository; synthetic source, no third-party recording.
+
+`opus-mono-silk-plus6db.opus` is the synthetic mono SILK fixture `opus-mono-silk.opus` with its
+OpusHead output gain changed to +6 dB (Q8 value 1536); the Ogg page checksum was recomputed and
+all audio packets are unchanged. The accompanying interleaved PCM16 reference was decoded by
+libopus 1.5.2 directly: create a 48 kHz mono decoder, set `OPUS_SET_GAIN` (request 4034) to Q8
+1536, decode the Ogg audio packets, discard the 312 preskip frames, and retain the following
+48,000 frames. This matches the base fixture's direct libopus S16 decode path.
+
+- `opus-mono-silk-plus6db.opus` SHA-256: `ec54c81493c43f0f34d877548a991077dbd1b3284999ce94934697e6183711b9`
+- `opus-mono-silk-plus6db.pcm` SHA-256: `df12cc34f53dd80cd58da108b30ef15ba195326ff98cc6c6fa4871107354d4ab`
 - License: same as this repository.
+
+`opus-voip-16k-mono-plus6db.opus` is derived from the synthetic 12-second
+`opus-voip-16k-mono.opus` fixture. Its OpusHead Q8 output gain is +6 dB (1536); the Ogg page
+checksum is recomputed and audio packets are unchanged. The PCM16 reference was decoded by
+libopus 1.5.2 using a 48 kHz mono decoder and `OPUS_SET_GAIN` (request 4034) set to 1536. After
+discarding the 312 preskip frames, all 576,000 output frames match byte-for-byte; FFmpeg 7.1.5
+with `-c:a libopus` produces the same output.
+
+- `opus-voip-16k-mono-plus6db.opus` SHA-256: `631b2c4cc6a9341000bc63782394060b9d93de85dbc175adf3e612fa5719b8cb` (19,274 bytes)
+- `opus-voip-16k-mono-plus6db.pcm` SHA-256: `bc8456ca7d917926fd0982de0eeb52a41294656bca63cddadb18769f06421365` (1,152,000 bytes)
+- License: same as this repository; synthetic source, no third-party recording.
 
 ## IEEE Float64 WAVE
 
@@ -308,3 +445,39 @@ in the Float64 conversion test.
 - `wav-float64-extensible.wav` SHA-256: `084ef6a006b6ce561239e0052eabbe70f9826b487a709bda8c2a5794cb0c75bc`
 - `wav-float64.pcm` SHA-256: `793427fdcc86fb43aa4f6caa6864828cac2f93726f2f3c48c357747d153d1756`
 - `wav-float64.wav` SHA-256: `42c62c2e82642e26fdc5d573ae3d2a67504cf5bddde65a961b2d9b9eb718c0fd`
+
+## Vorbis three-channel order mapping
+
+`vorbis-3ch-remap-48000.ogg` contains 16,003 synthetic 48 kHz 3.0 frames with distinct FL, FR,
+and FC tones plus two seeded-noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it at
+quality 6. The interleaved S16 reference was decoded by FFmpeg 7.1.5's native Vorbis decoder
+with the 3.0 channel layout preserved. The test verifies the `0x0007` WAVE speaker mask and
+that Vorbis FL, FC, FR channel order is exposed as FL, FR, FC. No third-party recordings are used.
+
+- `vorbis-3ch-remap-48000.ogg` SHA-256: `eb9d44f662e1b5c968310ec193c5a2064aa34aad38334f87227c03b3a20a8db4`
+- `vorbis-3ch-remap-48000.pcm` SHA-256: `03974486fdfe575796b58b6e5f8d2d9ea0a418102ef3f6328cf7319e6d3d747a`
+- License: same as this repository; synthetic source, no third-party recording.
+
+## Vorbis quad channel order
+
+`vorbis-quad-48000.ogg` contains 16,003 synthetic 48 kHz quad frames with distinct FL, FR, BL,
+and BR signals and seeded noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it at quality
+6; the S16 reference was decoded by FFmpeg's native Vorbis decoder while preserving the quad layout.
+The test verifies the `0x0033` WAVE speaker mask, channel order, and all samples. No third-party
+recordings are used.
+
+- `vorbis-quad-48000.ogg` SHA-256: `6b26d5fe4dd5a6267cace5f0052c372a64e1e05a90ec52e7a8e8584d1a5d773e`
+- `vorbis-quad-48000.pcm` SHA-256: `2dfa36b99b6dc1262245266f04dcac157fe4a6bc49212e8f261052f2364d0bed`
+- License: same as this repository; synthetic source, no third-party recording.
+
+## Vorbis five-channel order mapping
+
+`vorbis-5ch-remap-48000.ogg` contains 16,003 synthetic 48 kHz 5.0 frames with distinct FL, FR,
+FC, BL, and BR tones plus seeded noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it
+at quality 6; FFmpeg's native Vorbis decoder created the S16 reference with the 5.0 layout intact.
+The test verifies the `0x0037` WAVE speaker mask, channel order, and all samples. No third-party
+recordings are used.
+
+- `vorbis-5ch-remap-48000.ogg` SHA-256: `50838e6541c1c084b81afb5675ff33447ff60e50c82b0b11bf90c7b3fa92a628`
+- `vorbis-5ch-remap-48000.pcm` SHA-256: `83ab2b38299e473a7afb4fc6a7cddce782b51982917b38082ac98919e8c709f1`
+- License: same as this repository; synthetic source, no third-party recording.

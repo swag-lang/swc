@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg>
+<!-- Hidden > <svg width="4" height="6"><rect width="4" height="6" fill="red"/></svg> -->
+<?fixture before-root?>
+<svg xmlns="http://www.w3.org/2000/svg" width="23" height="11">
+  <rect x="5" y="2" width="12" height="7" fill="#0000ff"/>
+</svg>

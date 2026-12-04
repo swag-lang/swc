@@ -169,6 +169,7 @@
         <ClCompile Include="src\Unittest\JIT\Test.JIT.Execution.cpp"/>
         <ClCompile Include="src\Unittest\JIT\Test.JIT.Memory.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.BranchSimplify.cpp"/>
+        <ClCompile Include="src\Unittest\Micro\Test.Micro.BranchSimplify.FloatStore.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.ColdBlockLayout.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.ConstantFolding.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.CopyElimination.cpp"/>
@@ -283,6 +284,7 @@
         <ClCompile Include="src\Unittest\Micro\Test.Micro.CallClobbers.cpp"/>
         <ClCompile Include="src\Backend\RuntimeBackendConfig.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.BranchSimplify.cpp"/>
+        <ClCompile Include="src\Backend\Micro\Passes\Pass.BranchSimplify.FloatStoreSelect.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.ColdBlockLayout.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.ConstantFolding.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.CopyElimination.cpp"/>
@@ -310,6 +312,7 @@
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.ConstForward.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.CopyForward.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.FloatThreeOperand.cpp"/>
+        <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.IntegerWidth.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.Common.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.Flags.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.PostRAPeephole.Trivial.cpp"/>
@@ -680,6 +683,7 @@
         <ClInclude Include="src\Support\Core\ByteView.h"/>
         <ClInclude Include="src\Support\Os\ReadOnlyFileMapping.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.BranchSimplify.h"/>
+        <ClInclude Include="src\Backend\Micro\Passes\Pass.BranchSimplify.Internal.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.ColdBlockLayout.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.ConstantFolding.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.CopyElimination.h"/>

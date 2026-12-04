@@ -459,6 +459,41 @@ private func(PackedRotate: bool) chacha20WideQuarterRound(a, c: *ChaChaWide, b, 
     d[0] = secondD
 }
 
+#[Swag.Inline]
+private func(PackedRotate: bool) chacha20WideQuarterRoundsPairInterleaved(
+    a0, c0, a1, c1: *ChaChaWide,
+    b0, d0, b1, d1: [*] ChaChaWide)
+{
+    var wordB0 = b0[0]
+    var wordB1 = b1[0]
+
+    a0[] += wordB0
+    a1[] += wordB1
+
+    var firstD0 = chacha20RotateWideLeft!{PackedRotate, 16}(d0[0] ^ a0[])
+    var firstD1 = chacha20RotateWideLeft!{PackedRotate, 16}(d1[0] ^ a1[])
+
+    c0[] += firstD0
+    c1[] += firstD1
+
+    wordB0 = chacha20RotateWideLeft!{PackedRotate, 12}(wordB0 ^ c0[])
+    wordB1 = chacha20RotateWideLeft!{PackedRotate, 12}(wordB1 ^ c1[])
+
+    a0[] += wordB0
+    a1[] += wordB1
+
+    firstD0 = chacha20RotateWideLeft!{PackedRotate, 8}(firstD0 ^ a0[])
+    firstD1 = chacha20RotateWideLeft!{PackedRotate, 8}(firstD1 ^ a1[])
+
+    c0[] += firstD0
+    c1[] += firstD1
+
+    b0[0] = chacha20RotateWideLeft!{PackedRotate, 7}(wordB0 ^ c0[])
+    b1[0] = chacha20RotateWideLeft!{PackedRotate, 7}(wordB1 ^ c1[])
+    d0[0] = firstD0
+    d1[0] = firstD1
+}
+
 // Keep D in the caller's cleared scratch. The packed rotates leave enough
 // registers for B as well as A and C.
 #[Swag.NoInline]
@@ -503,15 +538,15 @@ private func(PackedRotate: bool) chacha20XorEightChunks(seed, slots, stream: [*]
 
         for 10
         {
-            chacha20WideQuarterRound!{PackedRotate}(&a0, &c0, b0Slot, slots)
-            chacha20WideQuarterRound!{PackedRotate}(&a1, &c1, b1Slot, slots + 1)
-            chacha20WideQuarterRound!{PackedRotate}(&a2, &c2, b2Slot, slots + 2)
-            chacha20WideQuarterRound!{PackedRotate}(&a3, &c3, b3Slot, slots + 3)
+            chacha20WideQuarterRoundsPairInterleaved!{PackedRotate}(
+                &a0, &c0, &a1, &c1, b0Slot, slots, b1Slot, slots + 1)
+            chacha20WideQuarterRoundsPairInterleaved!{PackedRotate}(
+                &a2, &c2, &a3, &c3, b2Slot, slots + 2, b3Slot, slots + 3)
 
-            chacha20WideQuarterRound!{PackedRotate}(&a0, &c2, b1Slot, slots + 3)
-            chacha20WideQuarterRound!{PackedRotate}(&a1, &c3, b2Slot, slots)
-            chacha20WideQuarterRound!{PackedRotate}(&a2, &c0, b3Slot, slots + 1)
-            chacha20WideQuarterRound!{PackedRotate}(&a3, &c1, b0Slot, slots + 2)
+            chacha20WideQuarterRoundsPairInterleaved!{PackedRotate}(
+                &a0, &c2, &a1, &c3, b1Slot, slots + 3, b2Slot, slots)
+            chacha20WideQuarterRoundsPairInterleaved!{PackedRotate}(
+                &a2, &c0, &a3, &c1, b3Slot, slots + 1, b0Slot, slots + 2)
         }
 
         let offset = batch * 8 * ChaCha20BlockSize
@@ -746,21 +781,25 @@ private func(Seal: bool) chacha20XorBatches(key, nonce: const [..] u8, counter: 
 private func chacha20XorWide(key, nonce, source: const [..] u8, destination: [..] u8, counterStart: u32)
 {
     const WideBatchSize       = 8 * ChaCha20BlockSize
-    const WideBatchesPerChunk = 8
+    const WideBatchesPerChunk  = 8_u64
+    const LargeInputThreshold = 1_048_576_u64
+    const LargeInputBatchCount = 32_u64
     const MaxSerialBytes      = 32 * 1024
     let packedRotate = Swag.hasCpuFeature(.PackedRotate)
     let wideBatches  = source.count / WideBatchSize
-    let chunks       = (wideBatches + WideBatchesPerChunk - 1) / WideBatchesPerChunk
+    let batchesPerChunk = source.count >= LargeInputThreshold ? LargeInputBatchCount : WideBatchesPerChunk
+    let chunks          = (wideBatches + batchesPerChunk - 1) / batchesPerChunk
     if wideBatches and (source.count <= MaxSerialBytes or Swag.workerCount() <= 1)
     {
         chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer, destination.buffer, counterStart, wideBatches, packedRotate)
     }
     else if wideBatches
     {
-        parallel for |&key, &nonce, &source, &destination, counterStart, wideBatches, packedRotate| chunk in chunks
+        parallel for |&key, &nonce, &source, &destination, counterStart, wideBatches, packedRotate,
+                      batchesPerChunk| chunk in chunks
         {
-            let first   = chunk * WideBatchesPerChunk
-            let count   = Math.min(wideBatches - first, WideBatchesPerChunk)
+            let first   = chunk * batchesPerChunk
+            let count   = Math.min(wideBatches - first, batchesPerChunk)
             let start   = first * WideBatchSize
             let counter = counterStart + cast(u32, (first * 8))
             chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer + start, destination.buffer + start, counter, count, packedRotate)

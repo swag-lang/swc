@@ -267,6 +267,13 @@ struct AppStrings
     ui_GoToSlide:                      string = "Go to Slide"
     ui_GoToSheet:                      string = "Go to Sheet"
     ui_GoToFrame:                      string = "Go to Frame"
+    ui_PageReading:                    string = "p. % / %"        // Reading-line position of a page, as p. 3 / 12; it opens Go to Page.
+    ui_LabelledPageReading:            string = "p. % (%)"        // Position of a page the document labels itself, as p. ii (3/7).
+    ui_SlideReading:                   string = "slide % / %"     // Reading-line position of a slide.
+    ui_ChapterReading:                 string = "ch. % / %"       // Reading-line position of a chapter.
+    ui_FrameReading:                   string = "frame % / %"     // Reading-line position of a frame.
+    ui_MoreSheets:                     string = "+%"              // Sheets the reading line has no room for, opened as a menu.
+    ui_MoreSheetsTip:                  string = "More Sheets"
     ui_PageNumberRange:                string = "Enter a number from 1 to %."
     ui_PageNumberOrLabel:              string = "Enter a number from 1 to %, or a label such as %."
     ui_PreviousPage:                   string = "Previous Page"
@@ -291,6 +298,7 @@ struct AppStrings
     ui_SearchResultsLimited:           string = "Showing the first % matches"                              // Status when the bounded file-search index reached its limit.
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
+    ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
     home_Continue:                     string = "Continue"                                                 // Section label of the home card when the last file can be taken up again.
     home_LastOpened:                   string = "Last Opened"                                              // Section label of the home card when the last file has nothing to resume.
@@ -340,6 +348,7 @@ struct AppStrings
     lens_Folder:              string = "Folder"             // Lens section of the commands of the explored folder.
     lens_InFolder:            string = "In This Folder"     // Lens section listing the files beside the open one.
     lens_InFile:              string = "In This File"       // Lens section listing the lines of the open file that hold the query.
+    menu_ThisFile:            string = "This File"          // Command menu submenu of the actions on the open file's path and history entry.
     cmd_GoToLine:             string = "Go to Line…"
     lens_GoToLine:            string = "Go to Line %"               // Lens row going to the line typed after a colon.
     lens_GoToLineColumn:      string = "Go to Line %, Column %"     // Lens row going to the line and column typed as `:line:column`.

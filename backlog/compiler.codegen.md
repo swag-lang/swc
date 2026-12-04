@@ -156,17 +156,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.015 — Finish the AVX boundary cost and caller-state audit
-
-- Evidence: native, JIT, foreign-return and callback dirty-AVX-state probes match
-  clean-state results and performance after the boundary fix. The compiler cost of the
-  boundary handling remains unmeasured.
-- Next: check compile time and memory for the boundary analysis on an existing consumer
-  with foreign calls. Inspect whether application callers reach those calls with dirty upper
-  lanes when executing their ordinary input.
-- Done when: the unmodified caller-state question is resolved and compiler cost is assessed.
-- Related: compiler.optimization.121, platform.portability.103.
-
 ### compiler.codegen.016 — Drop overwritten defaults in returned locals
 
 - Evidence: a defaulted local built in the caller's return storage can clear every byte before
@@ -285,3 +274,77 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   outgoing stack argument slots; cover calls that do pass stack arguments as the counterexample.
 - Done when: the call gap closes on independent source shapes without regressing the simple call,
   stack-passed arguments or ABI tests.
+
+### compiler.codegen.025 — Isolate DNG forward-matrix corruption under caller pressure
+
+- Evidence: `pixel`'s `image.raw.dng.linear.swg` Release test fails in the forward-matrix
+  scaling path when nested dynamic indices update `Matrix3x3` fields; one or more coefficients
+  can differ from their input by exactly 1.0, with the affected cells varying between runs.
+  Logging around the loop makes the result stable, and explicit coefficient construction passes
+  the focused and full `pixel` functional tests. The same loop in a standalone helper test passes,
+  so a compiler defect is not yet confirmed; caller state or source-level lifetime may be involved.
+- Next: reduce the DNG call context to a native compiler regression test, inspect its Micro and
+  emitted code, and distinguish a backend miscompile from caller-state or lifetime corruption.
+- Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
+  disproves the compiler bug and this entry is removed.
+
+### compiler.codegen.026 — Read the error flag on Linux without saving xmm registers
+
+- Evidence: the Swag convention keeps xmm6 to xmm15, rsi and rdi nonvolatile on every target
+  (`setupX64RegisterFile` in `CallConv.cpp`, for Windows unwinding), while System V clobbers
+  them. A Swag-convention function on Linux that calls a C function therefore saves and restores
+  ten xmm registers and pushes rsi and rdi, whether it uses them or not. `__tlsGetPtr` does so
+  around `pthread_getspecific` (`--print-micro __tlsGetPtr`: 20 xmm moves, 3 pushes and 3 pops
+  around an 18-instruction libc call), and it runs for every `Swag.getContext()` and every
+  `try` or `catch` test (`__hasErr`) on Linux. Windows reads the context from its TEB slot inline
+  (`canReadErrorFlagInline`) and never calls. A loop of `catch fwd(i) orelse v`, where `fwd` is
+  `func fwd(x)->Parsed fail => try inner(x)`, runs 647 instructions per iteration under callgrind,
+  with 4 context lookups through `pthread_getspecific`.
+- Refused: a per-module "an error was ever raised" flag would skip the call, but each module has
+  its own data segment while the context is shared, so a test in one module would miss a failure
+  raised in another. Skipping the test after a `try` whose call is the returned value
+  (`return try g()`, both edges are the same return) is sound for lifecycle-free results with no
+  cleanup, but it does not reach `Atod.parse`: its two anonymous result structs are distinct
+  types and are copied field by field. A Release wrapper with no `defer` and no drop also has
+  `hasDeferredStatements` set, so its failure edge emits an empty `__pushErr`/`__popErr` pair
+  and a gate on that flag refuses it.
+- Next: give Linux an inline context read with no C call, an initial-exec ELF TLS slot holding
+  the context pointer (needs PT_TLS and TPOFF relocations, see platform.portability.095), or make
+  the Linux Swag convention treat xmm6 to xmm15 as volatile and measure the new spills across
+  calls in float code (bench `nbody`, bench2 `particles`) against the saves it removes.
+- Done when: a `try` test and `Swag.getContext()` on Linux save no register around a C call,
+  with bench, bench2 and bench3 flat.
+- Related: platform.portability.095.
+
+### compiler.codegen.027 — Forwarding `try` parks an error around no cleanup
+
+- Evidence: in Release, `func fwdParse(x: u64)->Parsed fail => try innerParse(x)` (a micro
+  benchmark with a plain-data `Parsed` result; std `Atod.parse(s, numberFormat)` ends the same way) has no `defer`, no
+  droppable local and no handler, yet `--print-micro "fwdParse"` shows the failure edge of its
+  `try` as `call __pushErr; call __popErr; jump` with nothing between the two calls. The pair
+  costs two runtime calls on every failure, and because the failure edge no longer matches the
+  success return it also stops the forwarded error test from being dropped.
+- Cause: `CodeGen::exec` (`src/Compiler/CodeGen/Core/CodeGen.cpp:639`) sets
+  `hasDeferredStatements_` through `containsDeferredActions`, which returns true for every
+  `ErrorManagementExpr` and `ErrorManagementStmt` (`CodeGen.cpp:2170`), whatever its keyword.
+  Only `catch`, `expect` and `assume` (`fallibleHandlerKind`,
+  `src/Compiler/CodeGen/Ast/CodeGen.Function.Post.cpp:207`) push a defer scope and register a
+  `PopErrorScope` action (`emitFallibleWrapperPreNode`, `CodeGen.Function.Post.cpp:1499` and
+  `:1512`); a propagating `try` registers nothing. `emitFallibleJump`
+  (`CodeGen.Function.Post.cpp:1318`) then keys the `__pushErr`/`__popErr` pair on the flag alone,
+  not on whether any cleanup is emitted between them. Neither the result type nor a return
+  temporary is involved: the parameter and local scans in `functionHasImplicitDrops` stay false, and
+  Release disables the value-borrow guard that also sets the flag.
+- Next: in `containsDeferredActions`, count an error-management node only when its lowering
+  payload's `fallibleWrapperTokenId` is a handled kind (`catch`, `expect`, `assume`), so a bare
+  `try` no longer sets the flag. Independently, in `emitFallibleJump`, skip the pair when
+  `emitFallibleDeferredActions` would emit nothing: no temporary drop for the target and no
+  action that emits code between the innermost scope and the target (a function with an
+  unrelated `catch` elsewhere keeps the flag). Both are sound because the pair only parks the
+  error while cleanup runs, and with no cleanup nothing can clear the flag between them. Then
+  revisit dropping the error test of a `try` call that is the returned value, which needs both
+  edges to be the same plain return.
+- Done when: `--print-micro "fwdParse"` and `Atod.parse` show no `__pushErr`/`__popErr` on the
+  `try` failure edge, while `defer`, `catch`, `expect`, droppable-local and value-borrow failure
+  tests in the compiler and `std` suites still pass on Linux and Windows.
+- Related: compiler.codegen.026.

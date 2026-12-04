@@ -325,6 +325,7 @@ private
                 powers[2 * lane + 1] = reflectedFoldPower(bits - 1, polynomial)
             }
         }
+
         return cast(Crc32Lanes, powers)
     }
 
@@ -338,22 +339,22 @@ private
         const Powers = #run buildWideLanePowersFor(64, 64, Polynomial)
         const Early  = #run buildWideLanePowersFor(48, 32, Polynomial)
         const Late   = #run buildWideLanePowersFor(16, 0, Polynomial)
-        let input = cast(const [*] Crc32Lanes, bytes)
-        let seed  = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
+        let input  = cast(const [*] Crc32Lanes, bytes)
+        let seed   = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
         var first  = input[0] ^ seed
         var second = input[1]
         var offset = 64_u64
         while length - offset >= 64
         {
             let next = cast(const [*] Crc32Lanes, bytes + offset)
-            first   = scaleWideBlock(first, Powers) ^ next[0]
-            second  = scaleWideBlock(second, Powers) ^ next[1]
+            first  = scaleWideBlock(first, Powers) ^ next[0]
+            second = scaleWideBlock(second, Powers) ^ next[1]
             offset += 64
         }
 
         // Include the last lane directly, without spilling either folding state.
         alias Dwords = #simd [8] u32
-        const Zero: Dwords  = [0, 0, 0, 0, 0, 0, 0, 0]
+        const Zero:  Dwords = [0, 0, 0, 0, 0, 0, 0, 0]
         const Index: Dwords = [4, 5, 6, 7, 8, 9, 10, 11]
         let tail   = Swag.vecShuffle2(cast #bit(Dwords, second), Zero, Index)
         let merged = scaleWideBlock(first, Early) ^ scaleWideBlock(second, Late) ^ cast #bit(Crc32Lanes, tail)
@@ -477,75 +478,6 @@ private
     func(Polynomial: u32 = CrcPolynomial) foldResidentQuadClmul(crcReg: u32, bytes: const [*] u8, length: u64)->u32
         => foldQuadClmul!{true, Polynomial}(crcReg, bytes, length)
 
-    // Folds at least 80 bytes into the inverted CRC-32 register. Longer buffers
-    // advance four 16-byte lanes in parallel before the final Barrett reduction.
-    const Crc32TileBytes   = 512 * 1024_u64
-    const Crc32MaxTiles    = 32
-    const Crc32TileAdvance = #run computeTileAdvance()
-
-    #[Swag.Inline]
-    func advanceBit(value: u32)->u32
-    {
-        return value & 1 ? (value >> 1) ^ 0xEDB8_8320_u32 : value >> 1
-    }
-
-    func computeTileAdvance()->u32
-    {
-        var factor = 0x8000_0000_u32
-        for Crc32TileBytes * 8
-        {
-            factor = advanceBit(factor)
-        }
-
-        return factor
-    }
-
-    func mergeTile(previous, tile: u32)->u32
-    {
-        // Multiply by x^(8 * Crc32TileBytes) in the reflected polynomial basis.
-        var crc    = tile
-        var term   = previous
-        var factor = Crc32TileAdvance
-        while factor
-        {
-            if factor >> 31
-            {
-                crc ^= term
-            }
-
-            term   = advanceBit(term)
-            factor <<= 1
-        }
-
-        return crc
-    }
-
-    #[Swag.NoInline]
-    func foldParallel(crcReg: u32, bytes: const [*] u8, length: u64)->u32
-    {
-        var checksum = crcReg
-        var offset   = 0_u64
-        var results: [Crc32MaxTiles] u32
-        while offset < length
-        {
-            let tiles  = Swag.min((length - offset) / Crc32TileBytes, Crc32MaxTiles)
-            let source = bytes + offset
-            parallel for |source, &results| tile in tiles
-            {
-                results[tile] = foldClmul(0, source + tile * Crc32TileBytes, Crc32TileBytes)
-            }
-
-            for tile in tiles
-            {
-                checksum = mergeTile(checksum, results[tile])
-            }
-
-            offset += tiles * Crc32TileBytes
-        }
-
-        return checksum
-    }
-
     #[Swag.NoInline]
     func advancePrefix(crcReg: u32, bytes: const [*] u8, length: u64)->u32
         => ~Crc32.updateValue(Swag.makeSlice(bytes, length), ~crcReg)
@@ -553,26 +485,6 @@ private
     #[Swag.NoInline]
     func foldClmul(crcReg: u32, buffer: const [*] u8, length: u64)->u32
     {
-        if length >= 8 * Crc32TileBytes and not Swag.jit() and Swag.workerCount() > 1
-        {
-            var complete = length & ~(Crc32TileBytes - 1)
-            let tail     = length - complete
-
-            // Keep at least one whole block in the serial remainder when it is nonempty.
-            if tail != 0 and tail < 80
-            {
-                complete -= Crc32TileBytes
-            }
-
-            let checksum = foldParallel(crcReg, buffer, complete)
-            if complete == length
-            {
-                return checksum
-            }
-
-            return foldClmul(checksum, buffer + complete, length - complete)
-        }
-
         if length >= 1024
         {
             if Swag.hasCpuFeature(.CarrylessMultiply512)
@@ -631,6 +543,7 @@ private
                 powers[2 * lane + 1] = reflectedFoldPower(bits - 1)
             }
         }
+
         return cast(Crc32Lanes, powers)
     }
 
@@ -639,16 +552,16 @@ private
         const Powers = #run buildWideLanePowers(64, 64)
         const Early  = #run buildWideLanePowers(48, 32)
         const Late   = #run buildWideLanePowers(16, 0)
-        let input = cast(const [*] Crc32Lanes, bytes)
-        let seed  = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
+        let input  = cast(const [*] Crc32Lanes, bytes)
+        let seed   = cast(Crc32Lanes, [cast(u64, crcReg), 0_u64, 0, 0])
         var first  = input[0] ^ seed
         var second = input[1]
         var offset = 64_u64
         while length - offset >= 64
         {
             let next = cast(const [*] Crc32Lanes, bytes + offset)
-            first   = scaleWideBlock(first, Powers) ^ next[0]
-            second  = scaleWideBlock(second, Powers) ^ next[1]
+            first  = scaleWideBlock(first, Powers) ^ next[0]
+            second = scaleWideBlock(second, Powers) ^ next[1]
             offset += 64
         }
 
@@ -665,6 +578,7 @@ private
         {
             return foldDoubleClmul(crcReg, buffer, length)
         }
+
         return foldClassicClmul(crcReg, buffer, length)
     }
 
@@ -768,6 +682,16 @@ internal func crc32c(bytes: const [..] u8)->u32
             {
                 if bytes.count < 160
                 {
+                    if bytes.count < 128
+                    {
+                        return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
+                    }
+
+                    if Swag.hasCpuFeature(.WideCarrylessMultiply)
+                    {
+                        return ~foldCastagnoliDoubleClmul(bytes.buffer, bytes.count)
+                    }
+
                     return ~foldDirect!{CastagnoliPolynomial}(Swag.U32.Max, bytes.buffer, bytes.count)
                 }
 

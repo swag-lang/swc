@@ -237,6 +237,16 @@ private func buildReconstructedMagnitudes()->[QuantizationGains, MaxMagnitude + 
 private var g_ReconstructedMagnitudes: [QuantizationGains, MaxMagnitude + 1] f32 = #run buildReconstructedMagnitudes()
 
 #[Swag.Inline]
+private func convertPcmVector(samples: Simd.S32x4)->Simd.F32x4
+{
+    // PCM16 values fit exactly in the mantissa after adding this 12,582,912 bias.
+    const IntegerBias = Simd.splat(0x4B40_0000_u32)
+    const FloatBias   = Simd.splat(12_582_912_f32)
+    let encoded = cast #bit(Simd.U32x4, samples) + IntegerBias
+    return cast #bit(Simd.F32x4, encoded) - FloatBias
+}
+
+#[Swag.Inline]
 private func rateMagnitude(absolute: u32, thresholds: const [*] u32)->s32
 {
     var magnitude = 8 * cast(s32, absolute >= thresholds[8])
@@ -406,7 +416,7 @@ impl Encoder
             let reference = .prepareRateChoices(&spectra, &choices, &initialGain)
             var selected:    RateGains
             var lower     = 0_s32
-            var upper     = 128_s32
+            var upper     = 512_s32
             while upper - lower > 1
             {
                 let middle = (upper + lower) / 2
@@ -821,7 +831,7 @@ private impl Encoder
     {
         // Rank each gain by spectral error plus an approximate bit cost.
         // Count the resulting packet with its exact section lengths and scalefactors.
-        let price    = reference * Math.pow(2.0, -0.25 * cast(f64, level))
+        let price    = reference * Math.pow(2.0, -0.0625 * cast(f64, level))
         var bitCount = .channels == 2 ? 8_u64 : 7_u64
         for channel in .channels
         {
@@ -898,12 +908,37 @@ private impl Encoder
         }
 
         var windowed: [2 * EncoderFrames] f32
-        for sample in EncoderFrames
+        if .channels == 2
         {
-            let first  = .previous[channel, sample]
-            let second = samples[sample * .channels + channel]
-            windowed[sample] = first * .window[sample]
-            windowed[EncoderFrames + sample] = second * .window[EncoderFrames + sample]
+            var sample = 0_u64
+            while sample < EncoderFrames
+            {
+                let previous = Simd.load(&.previous[channel, sample])
+                let input0   = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample))
+                let input1   = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample + 8))
+                let current  = channel == 0 ? Simd.deinterleaveEven(input0, input1) : Simd.deinterleaveOdd(input0, input1)
+                let first    = cast #bit(Simd.S16x8, previous)
+                let second   = cast #bit(Simd.S16x8, current)
+                let firstLow = convertPcmVector(Simd.widenLow(first))
+                let firstHi  = convertPcmVector(Simd.widenHigh(first))
+                let secondLow = convertPcmVector(Simd.widenLow(second))
+                let secondHi  = convertPcmVector(Simd.widenHigh(second))
+                Simd.store(&windowed[sample], firstLow * Simd.load(&.window[sample]))
+                Simd.store(&windowed[sample + 4], firstHi * Simd.load(&.window[sample + 4]))
+                Simd.store(&windowed[EncoderFrames + sample], secondLow * Simd.load(&.window[EncoderFrames + sample]))
+                Simd.store(&windowed[EncoderFrames + sample + 4], secondHi * Simd.load(&.window[EncoderFrames + sample + 4]))
+                sample += 8
+            }
+        }
+        else
+        {
+            for sample in EncoderFrames
+            {
+                let first  = .previous[channel, sample]
+                let second = samples[sample * .channels + channel]
+                windowed[sample] = first * .window[sample]
+                windowed[EncoderFrames + sample] = second * .window[EncoderFrames + sample]
+            }
         }
 
         if Adaptive and sequence == .Start

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="125">
+  <defs>
+    <marker id="tip-0" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" orient="90"><rect x="2" width="6" height="4" fill="red"/></marker>
+    <marker id="tip-1" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" orient="90"><rect x="2" width="6" height="4" fill="red"/></marker>
+    <marker id="tip-2" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" orient="90"><rect x="2" width="6" height="4" fill="red"/></marker>
+    <marker id="tip-3" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" orient="90"><rect x="2" width="6" height="4" fill="red"/></marker>
+    <marker id="tip-4" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" orient="90"><rect x="2" width="6" height="4" fill="red"/></marker>
+    <marker id="tip-5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" viewBox="0 0 12 12" orient="-90"><rect x="2" width="6" height="4" fill="red"/></marker>
+  </defs>
+  <path d="M8 12 H40" stroke="#222" fill="none" marker-end="url(#tip-0)"/>
+  <path d="M8 32 H40" stroke="#222" fill="none" marker-end="url(#tip-1)"/>
+  <path d="M8 52 H40" stroke="#222" fill="none" marker-end="url(#tip-2)"/>
+  <path d="M8 72 H40" stroke="#222" fill="none" marker-end="url(#tip-3)"/>
+  <path d="M8 92 H40" stroke="#222" fill="none" marker-end="url(#tip-4)"/>
+  <path d="M8 112 H40" stroke="#222" fill="none" marker-end="url(#tip-5)"/>
+</svg>

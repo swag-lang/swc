@@ -66,7 +66,7 @@ struct ViewerWindow
         informationCaptionButton:    *CaptionButton
         viewerCaptionButton:         *CaptionButton
         lens:                        *Lens.View
-        lensLauncher:                *Lens.Launcher
+        commandsCaptionButton:       *CaptionButton
         information:                 *ViewerInformation
         infoSheet:                   *InfoSheet
         hintLine:                    *HintLine
@@ -482,13 +482,19 @@ impl IWnd for ViewerWindow
             }
         }
 
-        // Commands use registered shortcuts, after the focused control has had the key.
-        let plain = evt.modifiers == .None
-        switch evt.key
+        // A viewer's own shortcuts work wherever the keyboard is in the window: a key no control
+        // above took is offered to the viewer. The arrows give it the keyboard as they browse;
+        // any other key leaves the focus where it is, on a field or a panel the reader chose.
+        // A key the viewer declines bubbles back here and is not offered twice.
+        // A field keeps every other key that reaches here: what it does not type is not a command.
+        let browse = evt.modifiers == .None and (evt.key == .Left or evt.key == .Right)
+        if not browse and .focusedWindow() is EditBox
         {
-        case .Left, .Right where plain: evt.accepted = not .forwardingViewerKey and .forwardKeyToViewer(evt)
-        default: evt.accepted = false
+            evt.accepted = false
+            return
         }
+
+        evt.accepted = not .forwardingViewerKey and .forwardKeyToViewer(evt, takeFocus: browse)
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)
@@ -897,7 +903,7 @@ impl ViewerWindow
     // that appears and leaves within one frame is a flicker over the document, so once shown it
     // lingers past the end of the wait. Both thresholds are what keep a fast file change reading as
     // instantaneous.
-    const LoadingShowDelayMicroseconds       = 400_000_u64
+    const LoadingShowDelayMicroseconds       = 200_000_u64
     const LoadingMinVisibleMicroseconds      = 500_000_u64
     const LoadingPollInterval: Time.Duration = 50_ms
 
@@ -979,6 +985,7 @@ impl ViewerWindow
     // Keeps the few decorative glyphs aligned with the active palette and document kind.
     mtd refreshArtwork()
     {
+        .commandsCaptionButton.button.setIcon(.theme().icon(.MainMenu, .themeMetrics().wnd_CaptionButtonGlyph))
         .outlineCaptionButton.button.setIcon(.theme().icon(.Outline, .themeMetrics().wnd_CaptionButtonGlyph))
         .returnExplorerCaptionButton.button.setIcon(.theme().icon(.ChevronLeft, .themeMetrics().wnd_CaptionButtonGlyph))
         .searchPrevious.setIcon(.theme().icon(.SearchPrevious, themeActionIconSize(.themeMetrics())))
@@ -1086,6 +1093,7 @@ impl ViewerWindow
         .showCaptionAction(.upCaptionButton, exploring, animate)
         .showCaptionAction(.refreshCaptionButton, exploring, animate)
         .findCaptionButton.hide()
+        .commandsCaptionButton.show(not .fullScreen)
         .fullScreenCaptionButton.show(not .fullScreen)
         .showCaptionAction(.informationCaptionButton, (.isExploring() or not .currentFile.isEmpty()) and not .fullScreen, animate)
         let archiveFile = exploring and .explorer and .explorer.listing.isArchive
@@ -1109,6 +1117,7 @@ impl ViewerWindow
         .upCaptionButton.toolTip          = text.explore_Up
         .refreshCaptionButton.toolTip     = text.explore_Refresh
         .findCaptionButton.toolTip        = text.ui_FilterFiles
+        .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
         .fullScreenCaptionButton.toolTip  = Format.toString("% (%)", text.cmd_FullScreen, Input.formatKeyShortcut(.None, .F11))
         .informationCaptionButton.toolTip = (.workspace?.wantsComparisonSheet() orelse false) ?
                                             String.from(text.scene_ComparisonSheet) : .captionFileAction(text.cmd_Information)
@@ -1205,17 +1214,20 @@ impl ViewerWindow
         .layoutViewerBar()
     }
 
-    mtd overlaysViewerBar()->bool => .fullScreen or .usesTimedViewerBar()
+    // Whether the viewer's commands may leave the stage. Every viewer floats them over its
+    // document; only a held transport stays on it.
+    mtd concealsViewerBar()->bool => .fullScreen or .usesTimedViewerBar()
 
+    // Whether the viewer's commands leave once the pointer rests, like a video player's.
     mtd usesTimedViewerBar()->bool
     {
-        // Film and picture float their transport over the document, like a video player.
-        if .currentView is Viewers.Film.Panel or .currentView is Viewers.Picture.Panel
+        // Nothing stands behind a sound's transport: a single view keeps it on the stage.
+        if .currentView is Viewers.Sound.Panel
         {
-            return true
+            return .workspace?.usesCellCaptions() orelse false
         }
 
-        return (.workspace?.usesCellCaptions() orelse false) and .currentView is Viewers.Sound.Panel
+        return true
     }
 
     // The explorer remains the place to return to while a file opened from it is being read.
@@ -1246,7 +1258,8 @@ impl ViewerWindow
         let focused  = .focusedWindow()
         let timed    = .usesTimedViewerBar()
         let hovering = not timed and .viewerBar.surfaceRect().contains(.pointerPosition)
-        let keyboard = (not timed or .app().focusVisible) and .viewerBar.isAncestorOf(focused)
+        let typing   = focused is EditBox
+        let keyboard = (not timed or typing or .app().focusVisible) and .viewerBar.isAncestorOf(focused)
         let captured = .mouseCapture()
 
         // A popup for the layout or another pane must not keep this viewer's controls awake.
@@ -1255,7 +1268,7 @@ impl ViewerWindow
         let held = hovering or
                    keyboard or
                    .viewerBar.isAncestorOf(captured) or
-                   .readingLine.close == captured or
+                   .cellCaption.close == captured or
                    popup or
                    .lens.isOpen()
         if held and .viewerBarShown and .isVisible()
@@ -1307,11 +1320,8 @@ impl ViewerWindow
     {
         let commands = visibleViewerCommands(.currentCommands)
         let compact  = .compactVideoCell()
-        let media    = .currentView is Viewers.Film.Panel or
-                       .currentView is Viewers.Sound.Panel or
-                       .currentView is Viewers.Picture.Panel
-        let visible = commands != null and (not .overlaysViewerBar() or .viewerBarShown)
-        .showViewerOverlay(.viewerBar, visible, animate: media and commands != null)
+        let visible  = commands != null and (not .concealsViewerBar() or .viewerBarShown)
+        .showViewerOverlay(.viewerBar, visible, animate: commands != null)
         .layoutCellCaption()
         defer
         {
@@ -1344,6 +1354,13 @@ impl ViewerWindow
             let top = film.surfaceToLocal({0, .viewerBar.surfaceRect().y}).y
             film.layoutAroundTransport(visible ? Math.max(0, film.clientRect().bottom() - top) : 0)
         }
+
+        if .currentView is Viewers.Sound.Panel as sound
+        {
+            // A held transport covers the foot of the page for good: the wave stays above it.
+            let top = sound.surfaceToLocal({0, .viewerBar.surfaceRect().y}).y
+            sound.layoutAroundTransport(.concealsViewerBar() ? 0 : Math.max(0, sound.clientRect().bottom() - top))
+        }
     }
 
     // Returns the rectangle the document takes in the window, below the strip and beside the
@@ -1372,7 +1389,7 @@ impl ViewerWindow
         let sheetArea     = .documentArea()
         let strip         = .stripInset()
         let sheetTop      = Math.max(sheetArea.y, strip) + sheetMetrics.floating_Inset
-        let workBottom    = .overlaysViewerBar() and visibleViewerCommands(.currentCommands) ? Math.min(sheetArea.bottom(), .viewerBar.position.y) : sheetArea.bottom()
+        let workBottom    = visibleViewerCommands(.currentCommands) ? Math.min(sheetArea.bottom(), .viewerBar.position.y) : sheetArea.bottom()
         let sheetBottom   = Math.max(.clientRect().bottom() - workBottom, 0)
         let sheetBase     = sheetTop - Math.max(sheetMetrics.floating_Inset, .stripInset())
         let bottomChanged = .infoSheet.margin.w != sheetBottom
@@ -1625,6 +1642,12 @@ impl ViewerWindow
 
         if result.isWorkspacePrimary()
         {
+            // The Commands menu comes first after the mark: every other leading action follows it.
+            with result.commandsCaptionButton = CaptionButton.createLeading(result.surface, .MainMenu)
+            {
+                .sigPressed += func|window = result|(_) { window.openCommandMenu() }
+            }
+
             with result.returnExplorerCaptionButton = CaptionButton.createLeading(result.surface, .ChevronLeft, ViewerCommands.ReturnToExplorer)
             {
                 .toolTip    = appStrings().cmd_ReturnToExplorer
@@ -1704,6 +1727,7 @@ impl ViewerWindow
         else
         {
             let primary = workspace!.primary
+            result.commandsCaptionButton       = primary.commandsCaptionButton
             result.returnExplorerCaptionButton = primary.returnExplorerCaptionButton
             result.backCaptionButton           = primary.backCaptionButton
             result.forwardCaptionButton        = primary.forwardCaptionButton
@@ -1752,16 +1776,6 @@ impl ViewerWindow
         result.createSheetAndHint()
         result.dropHighlight = FileDropHighlight.create(result, appStrings().ui_DropTitle, "scope.drop.highlight")
         result.createLens()
-        if result.isWorkspacePrimary()
-        {
-            result.lensLauncher = Lens.Launcher.create(result, ViewerCommands.Lens)
-            result.lensLauncher.captionButton.hide()
-        }
-        else
-        {
-            result.lensLauncher = workspace!.primary.lensLauncher
-        }
-
         result.privacy.window = result
         if result.isWorkspacePrimary()
         {
@@ -1809,6 +1823,14 @@ impl ViewerWindow
         dialog.addSectionImage(logoDrawing.rasterize(138, 100), 138, 100)
         dialog.addSection("TMDB / Apple / Wikipedia / Wikidata", appStrings().ui_AboutWikiNotice)
         return dialog
+    }
+
+    // Opens the command menu of the document in the caption under the Commands glyph: the
+    // families of its lens, with their current state. `Ctrl Space` still opens the lens itself.
+    mtd openCommandMenu()
+    {
+        let document = .captionDocument()
+        document.lens.openCommandMenu(&.commandsCaptionButton.button)
     }
 
     // Opens the standard product identity and provenance dialog.

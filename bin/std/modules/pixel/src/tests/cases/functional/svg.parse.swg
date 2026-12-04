@@ -166,12 +166,17 @@ using Swag, Core
                  size.y == 1e30)
     Swag.require((expect Svg.parseImageSize(source)) == size)
 
-    var error: Swag.Error
-    let tooLarge = "<svg width='1e30' viewBox='0 0 1 1e30'/>"
-    discard catch Svg.parseImageSize(tooLarge) as error
-    Swag.require(error.value() is Swag.SystemError)
-    discard catch Svg.Drawing.parse(tooLarge) as error
-    Swag.require(error.value() is Swag.SystemError)
+    // The inferred size and literal dimensions both have to fit in f32.
+    for invalid in ["<svg width='1e30' viewBox='0 0 1 1e30'/>",
+                    "<svg width='1e39' height='10'/>",
+                    "<svg width='16' height='10' viewBox='0 0 16 1e400'/>"]
+    {
+        var sizeError, drawingError: Swag.Error
+        discard catch Svg.parseImageSize(invalid) as sizeError
+        discard catch Svg.Drawing.parse(invalid) as drawingError
+        Swag.require(sizeError.value() is Swag.SystemError)
+        Swag.require(drawingError.value() is Swag.SystemError)
+    }
 }
 
 private const ManyStopSvg = """\
@@ -588,5 +593,42 @@ private func gradientBand(source: string)->[5] Color
     let expected = explicit.rasterize(64, 48, 1)
     Swag.require(actual.isValid() and expected.isValid())
     Swag.require(actual.pixelColor(22, 20).a == 255)
+    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.pixels.count) == 0)
+}
+
+// The short number reader and its fallback must agree at the boundaries between coordinates.
+#test
+{
+    const Compact = """
+        <svg width='128' height='96'>
+          <path d='M+4.+4.L+27.+4.+27.+19.+4.+19.Z'/>
+          <path d='M.5e1 9.e0h+1e1v.5e1h-1e1z' transform='translate(50 25) scale(3)'/>
+          <path d='M+4.000244140625+2.5001L+13.81250000000000000001+3.12345l-0.87501+4.77889-7.44444-0.16667z'
+                transform='translate(3 33) scale(4)' fill='red'/>
+          <path d='M.5.5L9.75.5 9.75 5.25.5 5.25Z' transform='translate(8 65) scale(4)'/>
+          <path d='M10 25a8 6 0 0120 2A10 9 0 1058 32a6 8 30 11-10.5-.75'
+                transform='translate(62 0)' fill='none' stroke='blue'/>
+          <path d='M72. 70.H+99.125' stroke='green'/>
+        </svg>"""
+    const Spaced  = """
+        <svg width='128' height='96'>
+          <path d='M 4 4 L 27 4 L 27 19 L 4 19 Z'/>
+          <path d='M 5 9 h 10 v 5 h -10 z' transform='translate(50 25) scale(3)'/>
+          <path d='M 4.000244140625e0 2.5001e0 L 13.81250000000000000001e0 3.12345e0
+                   l -0.87501e0 4.77889e0 l -7.44444e0 -0.16667e0 z'
+                transform='translate(3 33) scale(4)' fill='red'/>
+          <path d='M 0.5e0 0.5e0 L 9.75e0 0.5e0 L 9.75e0 5.25e0 L 0.5e0 5.25e0 Z' transform='translate(8 65) scale(4)'/>
+          <path d='M 10 25 a 8 6 0 0 1 20 2 A 10 9 0 1 0 58 32 a 6 8 30 1 1 -10.5 -0.75'
+                transform='translate(62 0)' fill='none' stroke='blue'/>
+          <path d='M 72 70 H 99.125e0' stroke='green'/>
+        </svg>"""
+    let options  = Svg.ParseOptions{preferScanFills: true}
+    let compact  = expect Svg.Drawing.parse(Compact, options)
+    let spaced   = expect Svg.Drawing.parse(Spaced, options)
+    let actual   = compact.rasterize(128, 96, 1)
+    let expected = spaced.rasterize(128, 96, 1)
+    Swag.require(actual.isValid() and expected.isValid())
+    Swag.require(actual.pixelColor(8, 8).a == 255 and actual.pixelColor(12, 72).a == 255)
+    Swag.require(actual.pixelColor(32, 47) == Color.fromArgb(Argb.Red))
     Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.pixels.count) == 0)
 }

@@ -29,62 +29,77 @@ func accumulateResidual(total: Math.Simd.U64x2, residual, zero: Math.Simd.U8x16)
     return total + Math.Simd.absoluteDifferences(magnitude, zero)
 }
 
-func filterUpRow(source, previous: const [*] u8, destination: [*] u8, count: u64)
+#[Swag.Inline]
+private func(Swap16: bool) storeFilterBytes(destination: [*] u8, residual: Math.Simd.U8x16)
+{
+    #static if Swap16
+    {
+        Math.Simd.store(destination, Math.Simd.shuffle(residual, Swap16Bytes))
+    }
+    else
+    {
+        Math.Simd.store(destination, residual)
+    }
+}
+
+func(Swap16: bool = false) filterUpRow(source, previous: const [*] u8, destination: [*] u8, count: u64)
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     const BatchBytes  = 4 * VectorBytes
+    const OutputByteXor = Swap16 ? 1_u64 : 0_u64
     var offset = 0_u64
     while count - offset >= BatchBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
-        Math.Simd.store(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(previous + offset + VectorBytes))
-        Math.Simd.store(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(previous + offset + 2 * VectorBytes))
-        Math.Simd.store(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(previous + offset + 3 * VectorBytes))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
+        storeFilterBytes!{Swap16}(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(previous + offset + VectorBytes))
+        storeFilterBytes!{Swap16}(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(previous + offset + 2 * VectorBytes))
+        storeFilterBytes!{Swap16}(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(previous + offset + 3 * VectorBytes))
         offset += BatchBytes
     }
 
     while count - offset >= VectorBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(previous + offset))
         offset += VectorBytes
     }
 
     while offset < count
     {
-        destination[offset] = cast #bit(u8, (source[offset] - #wrap previous[offset]))
+        destination[offset ^ OutputByteXor] = cast #bit(u8, (source[offset] - #wrap previous[offset]))
         offset += 1
     }
 }
 
-func filterSubRow(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
+func(Swap16: bool = false) filterSubRow(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
     const VectorBytes = #sizeof(Math.Simd.U8x16)
     const BatchBytes  = 4 * VectorBytes
+    const OutputByteXor = Swap16 ? 1_u64 : 0_u64
     var offset = 0_u64
     while offset < bytesPerPixel and offset < count
     {
-        destination[offset] = source[offset]
+        destination[offset ^ OutputByteXor] = source[offset]
         offset += 1
     }
 
     while count - offset >= BatchBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
-        Math.Simd.store(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(source + offset + VectorBytes - bytesPerPixel))
-        Math.Simd.store(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(source + offset + 2 * VectorBytes - bytesPerPixel))
-        Math.Simd.store(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(source + offset + 3 * VectorBytes - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset + VectorBytes, Math.Simd.load(source + offset + VectorBytes) - Math.Simd.load(source + offset + VectorBytes - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset + 2 * VectorBytes, Math.Simd.load(source + offset + 2 * VectorBytes) - Math.Simd.load(source + offset + 2 * VectorBytes - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset + 3 * VectorBytes, Math.Simd.load(source + offset + 3 * VectorBytes) - Math.Simd.load(source + offset + 3 * VectorBytes - bytesPerPixel))
         offset += BatchBytes
     }
 
     while count - offset >= VectorBytes
     {
-        Math.Simd.store(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
+        storeFilterBytes!{Swap16}(destination + offset, Math.Simd.load(source + offset) - Math.Simd.load(source + offset - bytesPerPixel))
         offset += VectorBytes
     }
 
     while offset < count
     {
-        destination[offset] = cast #bit(u8, (source[offset] - #wrap source[offset - bytesPerPixel]))
+        destination[offset ^ OutputByteXor] = cast #bit(u8, (source[offset] - #wrap source[offset - bytesPerPixel]))
         offset += 1
     }
 }
@@ -302,31 +317,26 @@ func paethScalar(a, b, c: s32)->s32
     return c
 }
 
-#[Swag.Inline]
-func paethPacked(a, b, c: Math.Simd.S16x8)->Math.Simd.S16x8
-{
-    let p     = a + b - c
-    let pa    = Math.abs(p - a)
-    let pb    = Math.abs(p - b)
-    let pc    = Math.abs(p - c)
-    let bestB = Math.Simd.select(pb <= pc, b, c)
-    return Math.Simd.select((pa <= pb) & (pa <= pc), a, bestB)
-}
-
-// Computes the Paeth predictor of sixteen bytes, in byte lanes.
-//
-// The comparisons need sixteen-bit lanes, but the predictor is always one of the three
-// neighbouring bytes, so narrowing the two halves back is exact and never saturates.
+// Between the endpoints, Paeth chooses the farther endpoint when its distance
+// is at least twice the nearer distance. Otherwise it chooses the corner.
+// Outside the interval, clamping one distance to zero selects the farther endpoint.
 #[Swag.Inline]
 func paethPredictorBytes(left, up, upLeft: Math.Simd.U8x16)->Math.Simd.U8x16
 {
-    let lowPredictor = paethPacked(cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(left)),
-                                   cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(up)),
-                                   cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(upLeft)))
-    let highPredictor = paethPacked(cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(left)),
-                                    cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(up)),
-                                    cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(upLeft)))
-    return Math.Simd.packUnsigned(lowPredictor, highPredictor)
+    let low      = Math.min(left, up)
+    let high     = Math.max(left, up)
+    let fromLow  = Math.Simd.subSaturating(upLeft, low)
+    let fromHigh = Math.Simd.subSaturating(high, upLeft)
+
+    // The distances sum to at most 255. If doubling saturates, the distance
+    // on the other side is already below the comparison threshold.
+    let twiceLow  = Math.Simd.addSaturating(fromLow, fromLow)
+    let twiceHigh = Math.Simd.addSaturating(fromHigh, fromHigh)
+    let zero      = Math.Simd.splat(0_u8)
+    let useHigh   = Math.Simd.subSaturating(twiceLow, fromHigh) == zero
+    let useLow    = Math.Simd.subSaturating(twiceHigh, fromLow) == zero
+    let farSide   = Math.Simd.select(useHigh, high, upLeft)
+    return Math.Simd.select(useLow, low, farSide)
 }
 
 func filterPaethRow(source, previous: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
@@ -383,6 +393,70 @@ func filterSumPaeth(source, previous: const [*] u8, count, bytesPerPixel: u64)->
     return sum
 }
 
+// Adaptive scoring only needs the total for each predictor. Read the current,
+// left and previous samples once per vector and reuse them across predictors.
+func filterAllScores(source, previous: const [*] u8, count, bytesPerPixel: u64)->[5] s32
+{
+    const VectorBytes = #sizeof(Math.Simd.U8x16)
+    let prefix = Math.min(count, bytesPerPixel)
+    let zero   = Math.Simd.splat(0_u8)
+    var none, sub, up, average, paeth: s32
+    for i in prefix
+    {
+        let current   = source[i]
+        let above     = previous[i]
+        let predictor = cast(u8, (cast(u16, above) / 2))
+        none    += residualScore(current)
+        up      += residualScore(cast #bit(u8, (current - #wrap above)))
+        average += residualScore(cast #bit(u8, (current - #wrap predictor)))
+    }
+
+    sub   = none
+    paeth = up
+    var noneTotal    = Math.Simd.splat(0_u64)
+    var subTotal     = Math.Simd.splat(0_u64)
+    var upTotal      = Math.Simd.splat(0_u64)
+    var averageTotal = Math.Simd.splat(0_u64)
+    var paethTotal   = Math.Simd.splat(0_u64)
+    var offset = prefix
+    while count - offset >= VectorBytes
+    {
+        let current   = Math.Simd.load(source + offset)
+        let left      = Math.Simd.load(source + offset - bytesPerPixel)
+        let above     = Math.Simd.load(previous + offset)
+        let aboveLeft = Math.Simd.load(previous + offset - bytesPerPixel)
+        noneTotal    = accumulateResidual(noneTotal, current, zero)
+        subTotal     = accumulateResidual(subTotal, current - left, zero)
+        upTotal      = accumulateResidual(upTotal, current - above, zero)
+        averageTotal = accumulateResidual(averageTotal, current - averagePredictor(left, above), zero)
+        paethTotal   = accumulateResidual(paethTotal, current - paethPredictorBytes(left, above, aboveLeft), zero)
+        offset      += VectorBytes
+    }
+
+    none    += cast(s32, Math.Simd.sum(noneTotal))
+    sub     += cast(s32, Math.Simd.sum(subTotal))
+    up      += cast(s32, Math.Simd.sum(upTotal))
+    average += cast(s32, Math.Simd.sum(averageTotal))
+    paeth   += cast(s32, Math.Simd.sum(paethTotal))
+    while offset < count
+    {
+        let current   = source[offset]
+        let left      = source[offset - bytesPerPixel]
+        let above     = previous[offset]
+        let aboveLeft = previous[offset - bytesPerPixel]
+        let avg       = cast(u8, ((cast(u16, left) + above) / 2))
+        let paethByte = cast(u8, paethScalar(left, above, aboveLeft))
+        none    += residualScore(current)
+        sub     += residualScore(cast #bit(u8, (current - #wrap left)))
+        up      += residualScore(cast #bit(u8, (current - #wrap above)))
+        average += residualScore(cast #bit(u8, (current - #wrap avg)))
+        paeth   += residualScore(cast #bit(u8, (current - #wrap paethByte)))
+        offset  += 1
+    }
+
+    return [none, sub, up, average, paeth]
+}
+
 impl Encoder
 {
     mtd filterFromIndex(index: s32)->Filter
@@ -408,12 +482,24 @@ impl Encoder
         if .encodeFlags.filterChoice == .All and size <= Swag.S32.Max / 128
         {
             let scanline = unwrap .scanline
-            if Memory.compare(scanline, unwrap .prevScanline, size) == 0
+            let previous = unwrap .prevScanline
+            if Memory.compare(scanline, previous, size) == 0
             {
                 // All-zero rows tie at None. Other identical rows score zero
                 // with Up, while the first nonzero byte rules out None and Sub.
                 return isZeroScanline(scanline, size) ? .None : .Up
             }
+
+            let scores = filterAllScores(scanline, previous, size, .bytesPerPixel)
+            var best = 0
+            for i in 1 until scores.count
+            {
+                if scores[i] < scores[best]
+                {
+                    best = cast(s32, i)
+                }
+            }
+            return .filterFromIndex(best)
         }
 
         let chl = cast(s32, .encodeFlags.filterChoice)

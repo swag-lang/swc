@@ -1,33 +1,10 @@
 # Campaign Prompts
 
-Eight campaigns, one prompt each, ready to copy into a fresh session. These are not individual
-tasks: each one is a target that takes many rounds to reach, and each prompt is written to keep an
-agent working through the rounds instead of stopping at the first thing that does not work.
-
-Each prompt names the goal, the evidence to collect, the loop to run, the rules that must not be
-broken, and — most importantly — the condition under which the campaign is allowed to end.
-Prompts 2 through 8 use the shared working protocol below; copy-pasting one of them into a fresh
-session works because it explicitly points back to that protocol. Numbers quoted below are
-historical context unless a prompt says otherwise; re-measure them when a campaign needs them,
-and use a fresh source inventory for code-quality campaigns.
-
-## Backlog policy for every campaign
-
-The backlog is a shrinking list of unfinished work, not a campaign diary. This rule applies to all
-eight prompts, including campaign-specific protocols below. Keep each entry focused on one
-unresolved outcome and the minimum evidence needed to choose its next action.
-
-- Add a new entry only for a new, concrete, actionable issue that remains unresolved; search the
-  backlog first and do not duplicate an existing outcome.
-- Update an existing entry only when new evidence clarifies or changes the next action for work
-  that is still unresolved. Keep only the information needed to continue that work.
-- Delete an entry as soon as its outcome is complete, disproved, or no longer wanted. Do not append
-  repeated findings, completed work, dates, validation history, or campaign progress to keep it
-  alive. Git and the campaign report preserve history.
-- If a campaign produces no material change to an unresolved entry, leave the backlog untouched.
-
-`repo.prompts.md` holds reusable campaign instructions and current baselines, not per-session
-findings. Put campaign results in their reports and Git history.
+Eight long campaigns, one prompt each, ready to copy into a fresh session. A campaign is a target
+reached over many rounds, not a single task: each prompt states the goal, the evidence to collect,
+the loop to run, the rules to keep, and the condition under which it may end. Every prompt starts by
+pointing at the common rules below, so it can be pasted alone. Numbers quoted in a prompt are
+historical context unless the prompt says otherwise; measure again when a campaign needs them.
 
 | Campaign | Target |
 | --- | --- |
@@ -40,94 +17,45 @@ findings. Put campaign results in their reports and Git history.
 | [7. Swag code health](#7-swag-code-health) | Review runtime and app-used standard modules, including APIs |
 | [8. Executable size](#8-executable-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
 
-Campaign 6 cleans up swc itself; campaign 7 reviews `bin/runtime/` and the `bin/std/modules/`
-modules used by shipped applications, in both substance and presentation. Semantic refactoring,
-API quality, and visual readability belong to the same campaign and coverage inventory. A
-formatter pass alone completes neither review; keep presentation-only edits distinct from
-refactors, defect repairs, and contract changes so each receives the right evidence.
+Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
+cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
+must not cost memory and memory must not cost speed, so measure both before claiming a
+quantitative win. Campaign 7 covers `bin/runtime/` and the standard modules used by shipped
+applications, in substance and presentation alike; a formatter pass alone completes neither.
 
-Campaigns 4 and 5 constrain each other on purpose: speed must not cost memory, and memory must not
-cost speed. They may run concurrently in separate worktrees. Measure both numbers before
-claiming a quantitative win.
-Campaign 4 changes compiler work to reduce compilation time; campaign 6 improves the compiler's
-source without changing that work. Assign an idea by its intended result: a faster compiler belongs
-to 4, while a mechanically equivalent cleanup belongs to 6, even when both touch the same file.
+## Common rules
 
-### Shared working protocol (prompts 2–8)
+These rules apply to every campaign. A prompt that departs from one says so explicitly.
 
-Read and follow this entire protocol for any of prompts 2 through 8. Give each campaign its own
-branch and worktree outside the main checkout, from the current `master` commit, placed beside
-the main checkout as the `modify-swag-codebase` skill requires. Use a unique branch
-name and path when another agent may already run the same campaign. Keep its compiler binary and
-build outputs in that worktree. Use its checkout-local compiler, not a binary from another tree.
-Prefix every campaign commit, including integration commits, with `[prompt N]` for its prompt
-number. Never edit another agent's uncommitted files or worktree.
-
-Start from the relevant existing evidence and make the first useful edit promptly. Do not open a
-campaign with a full baseline build, full test sequence, whole-tree sweep, or complete benchmark.
-Run a starting command only when it is needed to reproduce a specific failure or answer the next
-implementation question. Historical results guide selection; record a fresh baseline alongside a
-later comparison only when that comparison is needed.
-
-Work in coherent code batches. A batch may contain several related edits and local inspections;
-do not rebuild or retest after each edit or failed hypothesis. Inspect the diff and complete the
-batch, then build only the executable needed for that behavior, if one changed, and run the
-smallest focused check that can catch its regression. Rebuild sooner only when the next edit
-depends on current compiler output, generated code, a crash, or a diagnostic. Reverted trials need
-no validation. Follow validate-swag-changes for every build or test.
-
-Commit each retained, focused-validated batch in its worktree. Integrate the first validated code
-batch into local `master` promptly, then integrate coherent groups at most every four to six
-retained batches and before ending a work session with a validated gain. Include required tests and
-documentation with the code. Merge the validated batch first, then synchronize the campaign worktree
-for the next batch, following the integration order below. Keep routine observations in the final
-report. Update the backlog only under the policy above; never merge a notes-only batch.
-
-Rotate an unrelated focused check every few retained batches when it exercises a meaningful path.
-Run broad suites, cross-configuration checks, whole-tree sweeps, and full measurements about every
-five retained batches, after a change whose risk specifically calls for them, and before a final
-claim that depends on them. They are not gates for every low-risk batch or intermediate merge. A
-focused failure must be reduced and fixed before retention; do not carry a known regression into
-`master`.
-Keep `SWC_BUILD_NUM` unchanged for ordinary compiler changes. Isolate or clear affected caches
-when an older binary's artifacts would make validation unsafe. Keep temporary logs and probes
-outside the checkout, and use the checkout-local compiler.
-
-Several agents may run different campaigns at once.
-Integrate in this order:
-
-1. Merge the committed, focused-validated campaign batch directly into local `master`. Allow a
-   normal merge commit when the branches have diverged. Do not first pull, merge, or rebase
-   concurrent `master` changes into the campaign branch, rebuild, or rerun tests merely because
-   another agent advanced `master`. Preserve unrelated uncommitted work in the target checkout.
-2. If the merge has conflicts, resolve them in the campaign worktree and run only the focused
-   checks invalidated by those resolutions before completing integration. This is the exception
-   to merging first. If `master` advances again, retry the merge; restart resolution and its checks
-   only for new conflicts, without chasing every intervening commit with another validation cycle.
-3. After the merge succeeds, synchronize the campaign worktree with the resulting `master` once,
-   then start the next code batch on that combined base. Include affected integration checks in
-   that next batch's focused validation; synchronization alone does not trigger an immediate
-   rebuild or test round. Further concurrent commits wait for the next integration cycle.
-
-Keep validation evidence tied to the revision actually tested: a conflict-free merge does not
-prove the combined revision green. Investigate concrete failures when found and retain the broad
-validation milestones above, without making them a gate for every merge.
-
-Fix every concrete defect, failing test, regression, broken consumer, or incorrect contract found
-during the campaign, regardless of which prompt or agent introduced it. Reduce it, repair its root
-cause in the discovering campaign's worktree, add focused regression coverage, and integrate the
-repair into `master` promptly. If another agent already integrated the same repair, incorporate it
-and verify the affected check instead of duplicating the change. Tell the other agent which
-cross-campaign failure was found and which commit fixes it when communication is available. Do not
-mark a defect as pre-existing, unrelated, outside campaign scope, or merely record it in backlog
-or the final report. A failed optimization idea with no defect can simply be reverted. A genuine
-external blocker must be described precisely; it does not make the campaign complete. Campaign
-specific restrictions on planned improvements do not prevent a focused defect repair, including
-the compiler executable and tests needed to validate that repair.
-
-Campaign 1 runs directly on `master`. Campaigns 2 through 8 follow the shared protocol in separate
-worktrees. A shared tree picks up foreign uncommitted edits, and MSBuild can then link another
-agent's in-flight code into the binary being validated.
+- Work in the main checkout on `master`, as AGENTS.md requires, with its checkout-local compiler.
+  Preserve unrelated uncommitted work. Prefix every campaign commit with `[prompt N]`.
+- Start from existing evidence and make the first useful edit promptly. Do not open with a full
+  baseline build, whole test sequence, tree-wide sweep, or complete benchmark; run a command first
+  only when it reproduces a specific failure or answers the next implementation question.
+- Work in coherent batches. Do not rebuild or retest after each edit or failed hypothesis; rebuild
+  early only when the next edit depends on current compiler output, generated code, a crash, or a
+  diagnostic. When the batch is complete, inspect the diff, build only the executable whose inputs
+  changed, and run the smallest focused check that can catch its regression, following
+  validate-swag-changes. Reverted trials need no validation. Commit each retained batch with its
+  tests and documentation.
+- Rotate an unrelated focused check every few retained batches. Run broad suites,
+  cross-configuration checks, and full measurements about every five retained batches, after a
+  change whose risk calls for them, and before a final claim that depends on them. Keep evidence
+  tied to the revision actually tested.
+- Fix every concrete defect, failing test, regression, broken consumer, or incorrect contract the
+  campaign finds, whoever introduced it: reduce it, repair the root cause, add focused regression
+  coverage, and commit the repair as its own batch. Do not label it pre-existing or out of scope,
+  and do not park it in the backlog or the report. A prompt's restrictions on planned work never
+  prevent such a repair. A failed idea with no defect is simply reverted. A genuine external
+  blocker is described precisely and does not complete the campaign.
+- Keep `SWC_BUILD_NUM` unchanged unless the prompt says otherwise. Isolate or clear caches when an
+  older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
+  outside the checkout.
+- The backlog is a shrinking list of unresolved work, not a campaign diary. Add an entry only for a
+  new, concrete, actionable issue not already recorded; update one only when new evidence changes
+  its next action; delete it as soon as its outcome is complete, disproved, or unwanted. Never
+  append findings, dates, validation history, or progress. Results belong in the campaign report and
+  Git history, and this file keeps only reusable instructions.
 
 ---
 
@@ -309,7 +237,7 @@ Progress and final report
 ## 2. Generated-code performance
 
 ```
-Read and follow the shared working protocol for prompts 2 through 7 in backlog/repo.prompts.md.
+Read and follow the common rules in backlog/repo.prompts.md.
 Read AGENTS.md, its applicable skills, and the open work in backlog/compiler.build.md,
 backlog/compiler.codegen.md and backlog/compiler.optimization.md.
 
@@ -374,8 +302,8 @@ WORK IN FOCUSED ROUNDS
      changes with equal counts and functions added or removed by inlining.
   5. Retain a batch only when it removes executed work or shortens a dependency on the hot
      path without a reproducible regression. Include an explicit trip-count weighting for
-     any instruction, throughput, register or memory trade. Commit and integrate according
-     to the shared protocol with a `[prompt 2]` prefix and the evidence in the commit body.
+     any instruction, throughput, register or memory trade. Commit it with a `[prompt 2]`
+     prefix and the evidence in the commit body.
      Continue with another credible gap if the current mechanism does not help.
 
 MEASURE AT USEFUL BOUNDARIES
@@ -396,7 +324,7 @@ dispersion. Keep a case set fixed across any before/after comparison and report 
 ratios before any aggregate. Record exactly which measurements remain pending.
 
 Continue while the requested budget permits and there is a material, credible opportunity.
-Use the requested cutoff. Leave the best validated revision integrated and identify pending
+Use the requested cutoff. Leave the best validated revision committed and identify pending
 work. The backlog holds only open, actionable decisions. Keep completed investigations in
 Git history and the session report.
 ```
@@ -406,7 +334,7 @@ Git history and the session report.
 ## 3. Safety without annotations
 
 ```
-Read and follow the shared working protocol for prompts 2–7 in backlog/repo.prompts.md.
+Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
 points to first, then backlog/compiler.safety.md, backlog/compiler.build.md, and the language
@@ -414,9 +342,9 @@ reference page bin/reference/modules/language/src/013_004_borrowing.swg, which s
 language currently guarantees.
 
 Know the test-resolution trap: a scratch module
-compiled with swc test -d <dir> resolves swag@std OUTSIDE the worktree, so it silently measures the
-main checkout's standard library rather than yours. Any probe of behavior that crosses a module
-boundary has to live in bin/unittests inside the worktree.
+compiled with swc test -d <dir> outside the checkout resolves another swag@std, so it silently
+measures a different standard library rather than yours. Any probe of behavior that crosses a module
+boundary has to live in bin/unittests.
 
 Use the latest accepted green campaign as the starting correctness reference. Begin with the
 smallest positive and negative tests for the first selected rule; do not run a full baseline suite
@@ -484,7 +412,7 @@ that happens, the answer is usually to extend the summary that already crosses m
 
 A campaign milestone ends when the retained classes are caught, the whole tree is clean, and what
 the language guarantees is written down in the reference. An individual batch needs focused
-evidence and can be integrated before that milestone. The campaign does not end because a check was
+evidence and can be committed before that milestone. The campaign does not end because a check was
 noisy, because one shape needed information that was not there, or because a sweep came back with
 hits.
 
@@ -495,8 +423,8 @@ RULES
   - False positives are the only thing that can kill this. Weigh every design choice by what it
     would reject that is correct.
   - Probes that test a summary crossing a module boundary must live in bin/unittests. A scratch
-    module compiled with swc test -d <dir> resolves swag@std OUTSIDE your worktree and silently
-    measures the main checkout's standard library.
+    module compiled with swc test -d <dir> outside the checkout resolves another swag@std and
+    silently measures a different standard library.
   - A clean sweep is only evidence once you have proved the check fires. Plant a deliberate fault
     in a module that imports std, watch it be reported, then remove it - a check that silently
     reaches nothing looks exactly like a clean tree.
@@ -523,12 +451,12 @@ could read.
 ## 4. Compilation speed
 
 ```
-Read and follow the shared working protocol for prompts 2–7 in backlog/repo.prompts.md.
+Read and follow the common rules in backlog/repo.prompts.md.
 
 This is a code-iteration campaign for statically proven compiler savings. Its measurement rule
-overrides the shared protocol's optional measurement milestones for planned speed work: do not run
+overrides the common rules' measurement milestones for planned speed work: do not run
 an initial baseline, A/B timings, a profiler, or a broad workload check at milestones or before
-integration. Collect elapsed-time, CPU and peak-memory measurements in a separate focused
+committing. Collect elapsed-time, CPU and peak-memory measurements in a separate focused
 investigation when they are needed. If a change needs timing to establish that it saves work, discard it and
 try a change whose saving can be proved from the code.
 
@@ -591,7 +519,7 @@ THE LOOP — PRIORITIZE CODE ITERATIONS
      review accumulated changes for hidden CPU, memory, and generated-code tradeoffs; send any
      change that needs measurement to its owning campaign.
   4. Before retaining a speed batch, use a focused DevMode-compiler check that exercises it.
-     Broader DevMode checks follow the shared milestone and risk rules.
+     Broader DevMode checks follow the common milestone and risk rules.
   5. Keep failed experiments out of retained batches; summarize their reason briefly so the same
      dead end is not retried.
 
@@ -652,7 +580,7 @@ rejected ideas in a sentence each. Do not commit raw logs or long chronological 
 ## 5. Compiler memory
 
 ```
-Read and follow the shared working protocol for prompts 2–7 in backlog/repo.prompts.md.
+Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a memory campaign on swc. Read AGENTS.md and the skills it points to first, then
 backlog/compiler.build.md compiler.build.005.
@@ -736,8 +664,8 @@ RULES
   - The runtime allocator's arenas are never returned to the OS by design. Understand that before
     reading any peak: a fix that only reduces allocation churn may not move the peak at all.
   - Coordinate with campaign 4 on the parallel module scheduler: it multiplies peak memory by the
-    number of concurrent modules. Its structural changes may run concurrently with this campaign;
-    evaluate the combined revision at the next measurement milestone.
+    number of concurrent modules. Evaluate its structural changes together with this campaign's at
+    the next measurement milestone.
 
 REPORT
 
@@ -750,7 +678,7 @@ workload - always both, so a trade is visible the moment it happens.
 ## 6. Compiler code health
 
 ```
-Read and follow the shared working protocol for prompts 2–7 in backlog/repo.prompts.md.
+Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a mechanical code-health campaign on the swc compiler itself. Read AGENTS.md and
 the skills it points to first, especially modify-swag-codebase,
@@ -759,7 +687,7 @@ implementation campaign, not an audit, but its safety boundary is absolute: make
 semantic equivalence can be established directly from the source. If a proposed improvement needs
 design judgment, changes a contract, or carries any plausible regression risk, leave it unchanged
 and report it as an unattempted design idea. A concrete defect discovered while inspecting or
-validating the source still follows the shared repair rule.
+validating the source still follows the common repair rule.
 
 SCOPE
 
@@ -774,7 +702,7 @@ which sample happens to exercise it. Keep bin/ paths in test fixtures, repositor
 documentation that actually operate on those workspaces; replace compiler-side special cases with
 the existing general contract only when source inspection proves equivalent behavior. If a path
 is part of a user-visible default or another contract, leave that mechanical cleanup untouched;
-repair an actual broken contract under the shared defect rule.
+repair an actual broken contract under the common defect rule.
 
 Remove references to the x64 encoder from compiler code outside the backend areas that own x64
 instruction selection, encoding, and their direct integration. Keep target-specific details at
@@ -835,7 +763,7 @@ contracts, object layout, data-member order, virtual dispatch, ownership, alloca
 arena, locking, atomics, exception behavior, error propagation, evaluation order, integer or
 floating-point semantics, generated machine code intentionally selected by the implementation, or
 hot-path work. A behavioral defect discovered during the campaign is handled as a separate focused
-repair batch under the shared protocol, with its own regression test; it is not disguised as a
+repair batch under the common rules, with its own regression test; it is not disguised as a
 mechanical cleanup.
 
 Introducing a shared helper, a new member on the owning type, or a new leaf header in order to
@@ -878,7 +806,7 @@ THE LOOP — PRIORITIZE CODE ITERATIONS
   4. Choose the evidence for the changed surface: an incremental DevMode build for executable
      compiler changes, a project-file parse for entry changes, or a static diff check for comments.
      Use a focused test when moved or refactored behavior has a meaningful test seam. Broader
-     checks follow the shared milestone and risk rules.
+     checks follow the common milestone and risk rules.
   5. Retain only changes whose equivalence argument remains clear after review.
 
 Aim for several distinct code hypotheses per work session. Keep batches small and reviewable and
@@ -918,7 +846,7 @@ behavioral difference genuinely blocks it, and the report must name which.
 
 REPORT
 
-Report the worktree path and branch, starting commit, coherent cleanup batches, important include
+Report the starting and final commits, coherent cleanup batches, important include
 or dependency reductions, comments added or removed, internal renames, code reductions, skipped
 non-mechanical findings, unchanged SWC_BUILD_NUM, files changed, and every validation command with its
 result. Report structural dependency counts when useful, but no timing or memory measurements.
@@ -929,7 +857,7 @@ result. Report structural dependency counts when useful, but no timing or memory
 ## 7. Swag code health
 
 ```
-Read and follow the shared working protocol for prompts 2 through 7 in backlog/repo.prompts.md.
+Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running the Swag code-health campaign for `bin/runtime/` and the standard modules under
 `bin/std/modules/` that shipped applications use, directly or through module dependencies. Improve
@@ -938,8 +866,8 @@ the skills modify-swag-codebase, validate-swag-changes, write-idiomatic-swag-cod
 references/readability.md, design-swag-bin-modules, and write-swag-public-api-docs. Read
 tools/README.md, backlog/README.md, and the relevant domain backlogs. Apply the application,
 visual identity, theme, dialog, compiler message, and syntax-reflection skills whenever a batch
-enters their scope. The shared protocol governs isolation, commits, integration, and defect repair
-for the entire campaign, including presentation-only batches.
+enters their scope. The common rules govern commits and defect repair for the entire campaign,
+including presentation-only batches.
 
 GOAL
 
@@ -992,9 +920,9 @@ RESUME A PREVIOUS PASS
 
 Keep durable campaign state in a session directory outside every checkout, such as
 $env:TEMP/swc-code-health-YYYYMMDD. Store coverage.json and validation-summary.json there, with
-the worktree, branch, current_commit, per-file review evidence, and exact validation commands and
+the current_commit, per-file review evidence, and exact validation commands and
 results. Update both after every validated batch. On resumption, load the matching session state
-before making a fresh inventory, even if its branch or worktree has been removed. Compare the
+before making a fresh inventory. Compare the
 recorded revision and file contents with the current base; retain only evidence that still applies,
 and return changed or uncertain files to pending in each affected review dimension.
 
@@ -1003,11 +931,11 @@ it against current sources. Its reviewed files still need semantic review, and i
 unittest files join the full inventory as pending; old formatter runs do not prove visual review.
 Inspect any pending.patch against its recorded base before restoring it as unvalidated work.
 If no prior state exists, record that this is a new pass. Keep campaign state and routine progress
-out of the backlog, following the shared backlog policy.
+out of the backlog, following the common rules.
 
 PRIORITIZE BROAD VALUE, THEN REVIEW COMPLETE AREAS
 
-Start from existing evidence and make a useful edit promptly, as required by the shared protocol.
+Start from existing evidence and make a useful edit promptly, as the common rules require.
 Build the inventory incrementally; do not delay implementation for a whole-tree opening sweep.
 Inspect recurring reading obstacles and existing formatter rules when they offer broad value.
 Consider a global formatter improvement only when syntax and layout can decide it, authored
@@ -1088,7 +1016,7 @@ Presentation-only batches change whitespace, layout, and ordinary explanatory co
 preserving logic. Renames, helper extraction, new locals or with blocks, expression-body rewrites,
 reordered declarations or imports, and API changes are also in scope for this campaign, but they
 are refactors or contract changes and require the corresponding review and validation. Keep
-behavioral defect repairs in separate focused batches under the shared protocol. Do not disguise
+behavioral defect repairs in separate focused batches under the common rules. Do not disguise
 a semantic change as formatting or defer a concrete defect to a separate visual campaign.
 
 Swag layout and comments can be significant. Preserve token boundaries, source-sensitive macros,
@@ -1124,15 +1052,15 @@ THE LOOP
      inputs when affected and inspect documentation output when comments can reach it. Add
      configurations, compiler builds, and broader coverage only when the changed behavior requires
      them. Inspect affected goldens; never weaken tests or promote differences merely to pass.
-  6. Update semantic and visual coverage and validation evidence, commit the retained batch, and
-     integrate it under the shared protocol. Continue through every remaining area. A green build,
+  6. Update semantic and visual coverage and validation evidence, and commit the retained
+     batch. Continue through every remaining area. A green build,
      one cleaned module, or a large diff does not mean the whole tree has been reviewed.
 
 IMPROVE THE PLATFORM WHEN IT GETS IN THE WAY
 
 When idiomatic Swag is awkward because of a library defect, compiler defect, or missing language
 capability, investigate the cause. Fix discovered defects with focused regression coverage under
-the shared protocol; do not spread local workarounds across bin/. Surface syntax changes require
+the common rules; do not spread local workarounds across bin/. Surface syntax changes require
 reference and editor updates. If a missing capability requires a design decision, keep that
 separate from a concrete defect and do not claim the affected area is complete until the decision
 and implementation are resolved.
@@ -1165,7 +1093,7 @@ or a formatter invocation.
 
 REPORT
 
-Report the worktree and branch, the app-used standard-module closure, reviewed areas, unchanged areas
+Report the starting and final commits, the app-used standard-module closure, reviewed areas, unchanged areas
 and exclusions, meaningful before/after examples explaining both design and reading benefits,
 refactorings and simplifications,
 API contract changes and caller migrations, defects fixed, platform findings, documentation updates,
@@ -1173,12 +1101,13 @@ and every validation command and result. Include the final semantic and visual c
 any remaining blockers or uncertain cases so the whole-tree review can be verified.
 ```
 
+
 ---
 
 ## 8. Executable size
 
 ```
-Read and follow the shared working protocol for prompts 2 through 8 in backlog/repo.prompts.md.
+Read and follow the common rules in backlog/repo.prompts.md.
 Read AGENTS.md, the applicable skills, tools/README.md, and the open work in
 backlog/compiler.build.md, backlog/compiler.codegen.md, backlog/compiler.optimization.md, and the
 relevant application and module backlogs.

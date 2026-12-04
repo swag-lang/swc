@@ -173,3 +173,73 @@ func base64Reference(bytes: const [..] u8)->String
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
+
+// Both alphabets may occur in vector blocks and around whitespace and optional padding.
+#test
+{
+    const Padded   = "-___-___-___-___+///+///+///+///-w=="
+    const Folded   = " \t-___-___-___-___\r\n+///+///+///+///\v\f-w==\t"
+    const Unpadded = "-___-___-___-___+///+///+///+///-w"
+    var expected: [25] u8
+    for index in expected.count
+    {
+        expected[index] = index % 3 == 0 ? 0xFB : 0xFF
+    }
+
+    for text in [Padded, Folded, Unpadded]
+    {
+        let decoded = expect Base64.decode(text, expected.count)
+        Swag.require(Slice.equals(decoded.toSlice(), expected))
+
+        var outcome: Swag.Error
+        discard catch Base64.decode(text, expected.count - 1) as outcome
+        Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    }
+}
+
+// Invalid bytes still fail when they appear after a valid vector block.
+#test
+{
+    const Encoded  = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY"
+    const Accepted = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_= \t\n\v\f\r"
+    for code in 256
+    {
+        let value = cast(u8, code)
+        if Utf8.indexOf(Accepted, cast(rune, value)) != Swag.U64.Max
+        {
+            continue
+        }
+
+        var corrupted = String.from(Encoded)
+        corrupted[16 + (code & 15)] = value
+        var error: Swag.Error
+        discard catch Base64.decode(corrupted.toString()) as error
+        Swag.require(error.value() is Errors.InvalidFormatError)
+    }
+}
+
+// Unaligned SIMD blocks spell all 64 characters and keep exact padding across block boundaries.
+#test
+{
+    const Spectrum: [?] u8 = [
+        0x55_u8, 0x00, 0x10, 0x83, 0x10, 0x51, 0x87, 0x20, 0x92, 0x8B, 0x30, 0xD3, 0x8F,
+        0x41, 0x14, 0x93, 0x51, 0x55, 0x97, 0x61, 0x96, 0x9B, 0x71, 0xD7, 0x9F, 0x82,
+        0x18, 0xA3, 0x92, 0x59, 0xA7, 0xA2, 0x9A, 0xAB, 0xB2, 0xDB, 0xAF, 0xC3, 0x1C,
+        0xB3, 0xD3, 0x5D, 0xB7, 0xE3, 0x9E, 0xBB, 0xF3, 0xDF, 0xBF, 0xAA, 0xF5]
+    const Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    let culture = Globalization.currentCulture()
+    let previous = culture.numberFormat
+    defer culture.numberFormat = previous
+    culture.numberFormat = Globalization.CultureInfo.fromName("fr-FR").numberFormat
+
+    let full = Base64.encode(Spectrum[1 until 49])
+    Swag.require(full == Alphabet)
+    for length in [11_u64, 12, 13, 14, 15, 16, 17, 18, 47, 48, 49, 50]
+    {
+        let source   = Spectrum[1 until 1 + length]
+        let expected = base64Reference(source)
+        let encoded  = Base64.encode(source)
+        Swag.require(encoded == expected)
+    }
+}

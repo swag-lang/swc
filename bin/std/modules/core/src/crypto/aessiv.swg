@@ -9,14 +9,21 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
 {
     var cmac = try AesCmac.create(macKey)
     var zero: [AesSivTagSize] u8
-    try cmac.update(zero)
-    var value = try cmac.finalizeKeepingKey()
+    var value = try cmac.appendAndFinishKeepingKey(zero)
     defer Crypto.secureClear(value)
     if hasAssociatedData
     {
         aesDoubleBigEndianBlock(&value)
-        try cmac.update(associatedData)
-        var associatedTag = try cmac.finalizeKeepingKey()
+        var associatedTag: AesCmacTag
+        if associatedData.count <= AesBlockSize
+        {
+            associatedTag = try cmac.appendAndFinishKeepingKey(associatedData)
+        }
+        else
+        {
+            try cmac.update(associatedData)
+            associatedTag = try cmac.finalizeKeepingKey()
+        }
         defer Crypto.secureClear(associatedTag)
         for index in AesSivTagSize
         {
@@ -41,8 +48,7 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
         }
 
         try cmac.update(finalBlock)
-        var result = try cmac.finalize()
-        return result
+        return try cmac.finalize()
     }
 
     var finalBlock: [AesSivTagSize] u8
@@ -59,8 +65,15 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
         finalBlock[index] ^= value[index]
     }
 
-    try cmac.update(finalBlock)
-    return try cmac.finalize()
+    if plaintext.count
+    {
+        try cmac.update(finalBlock)
+        return try cmac.finalize()
+    }
+
+    let result = try cmac.appendAndFinishKeepingKey(finalBlock)
+    cmac.clear()
+    return result
 }
 
 private func aesSivCrypt(key, associatedData: const [..] u8, hasAssociatedData: bool, input: const [..] u8, output: [..] u8, inputTag: const [..] u8, outputTag: [..] u8, decrypt: bool) fail

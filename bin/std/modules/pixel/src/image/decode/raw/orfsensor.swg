@@ -1,9 +1,294 @@
-//! Format: Interlaced packed 12-bit sensor data in legacy Olympus ORF files.
-//! Role: Builds a calibrated half-resolution Bayer preview when the camera stores only a thumbnail.
+//! Format: Predictive 12-bit and interlaced packed 12-bit sensor data in Olympus ORF files.
+//! Role: Exposes native sensor mosaics and develops supported cameras when only a thumbnail is stored.
 
 #global namespace Raw
 
-using Core, Core.Errors
+using Swag, Core, Core.Errors
+
+// Owns the native, undecorated Olympus Bayer mosaic.
+public struct OlympusSensor
+{
+    public
+    {
+        width, height: s32
+        bits:          u32
+        orientation:   u32
+        cfa:           [4] u8
+        samples:       Array!{u16}
+    }
+}
+
+// Loads Olympus ORF files using the camera's predictive 12-bit sensor stream.
+// The TIFF tags on some modern cameras describe the decoded samples as 16-bit,
+// while the strip itself uses Olympus's Huffman/predictor coding.
+public func loadOlympusSensor(fileName: string, options: DecodeOptions = {})->OlympusSensor fail
+{
+    const Format: ImageFormat = {"Olympus sensor", ".orf"}
+    if not Format.matches(fileName)
+    {
+        fail UnsupportedFormatError{"no matching Olympus sensor decoder"}
+    }
+
+    var file = try File.MappedFile.open(fileName)
+    let size = try file.size()
+    try checkInputSize(size, options)
+    let region = try file.map(0, size)
+    return try decodeOlympusSensor(region.bytes(), options)
+}
+
+private struct OlympusBitReader
+{
+    bytes: const [..] u8
+    bit:   u64
+}
+
+private func readOlympusCfa(reader: *Reader, root: const *Directory)->[4] u8 fail
+{
+    let exifOffset = try reader.scalar(root.exifDirectory)
+    if not exifOffset
+    {
+        fail UnsupportedFormatError{"Olympus sensor has no Exif CFA pattern"}
+    }
+
+    let exif = try DngSensorIfd.open(reader, exifOffset)
+    let pattern = try exif.field(0xA302)
+    if pattern.kind != 7 or pattern.count != 8 or
+       reader.bytes[pattern.data] != 2 or reader.bytes[pattern.data + 1] != 0 or
+       reader.bytes[pattern.data + 2] != 2 or reader.bytes[pattern.data + 3] != 0
+    {
+        fail UnsupportedFormatError{"Olympus sensor needs a 2 by 2 Bayer CFA pattern"}
+    }
+
+    var cfa: [4] u8
+    for phase in 4_u32
+    {
+        let color = reader.bytes[pattern.data + 4 + phase]
+        if color > 2
+        {
+            fail InvalidFormatError{"Olympus CFA pattern has an invalid color index"}
+        }
+
+        cfa[phase] = color
+    }
+
+    return cfa
+}
+
+private func readOlympusBits(reader: *OlympusBitReader, count: u32)->u32 fail
+{
+    if count > 24 or reader.bit + count > cast(u64, reader.bytes.count) * 8
+    {
+        fail InvalidFormatError{"Olympus sensor bitstream is truncated"}
+    }
+
+    var value: u32
+    for bitIndex in 0 until count
+    {
+        let at = reader.bit + bitIndex
+        value = (value << 1) | ((reader.bytes[at >> 3] >> (7 - (at & 7))) & 1)
+    }
+
+    reader.bit += count
+    return value
+}
+
+private func readOlympusHuffman(reader: *OlympusBitReader, table: const [4096] u16)->u32 fail
+{
+    var prefix: u32
+    for index in 12_u32
+    {
+        let at = reader.bit + index
+        // LibRaw's bit reader pads its final 12-bit lookup with zeroes at EOF;
+        // the selected code still has to fit in the remaining input bits.
+        prefix <<= 1
+        if at < cast(u64, reader.bytes.count) * 8
+        {
+            prefix |= (reader.bytes[at >> 3] >> (7 - (at & 7))) & 1
+        }
+    }
+
+    let entry = table[prefix]
+    reader.bit += entry >> 8
+    return entry & 255
+}
+
+private struct OlympusCarryState
+{
+    residual: u32
+    correction: s32
+    count: u32
+}
+
+#[Swag.Inline]
+private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [4096] u16, state: *OlympusCarryState, rowLine, northLine: [*] u16, row, col: u32) fail
+{
+    let i = state[].count < 3 ? 2_u32 : 0_u32
+    var nbits = 2 + i
+    while cast(u16, state[].residual) >> (nbits + i)
+    {
+        nbits += 1
+    }
+
+    let signBits = try readOlympusBits(reader, 3)
+    let low = signBits & 3
+    let sign = cast(s32, signBits << 29) >> 31
+    var high = try readOlympusHuffman(reader, table)
+    if high == 12
+    {
+        high = try readOlympusBits(reader, 16 - nbits) >> 1
+    }
+
+    state[].residual = (high << nbits) | try readOlympusBits(reader, nbits)
+    let diff = (state[].residual ^ cast(u32, sign)) + cast(u32, state[].correction)
+    state[].correction = cast(s32, (cast(s32, diff) * 3 + state[].correction) >> 5)
+    state[].count = state[].residual > 16 ? 0 : state[].count + 1
+
+    var predictor: s32
+    if row < 2 and col < 2
+    {
+        predictor = 0
+    }
+    else if row < 2
+    {
+        predictor = rowLine[col - 2]
+    }
+    else if col < 2
+    {
+        predictor = northLine[col]
+    }
+    else
+    {
+        let west = cast(s32, rowLine[col - 2])
+        let north = cast(s32, northLine[col])
+        let northwest = cast(s32, northLine[col - 2])
+        if (west < northwest and northwest < north) or (north < northwest and northwest < west)
+        {
+            predictor = Math.abs(west - northwest) > 32 or Math.abs(north - northwest) > 32 ? west + north - northwest : (west + north) >> 1
+        }
+        else
+        {
+            predictor = Math.abs(west - northwest) > Math.abs(north - northwest) ? west : north
+        }
+    }
+
+    let sample = predictor + cast(s32, (diff << 2) | low)
+    if sample < 0 or sample > 4095
+    {
+        fail InvalidFormatError{"Olympus sensor predictor exceeds twelve-bit range"}
+    }
+
+    rowLine[col] = cast(u16, sample)
+}
+
+private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->OlympusSensor fail
+{
+    try checkInputSize(bytes.count, options)
+    if bytes.count < 8 or
+       ((bytes[0] != 'I' or bytes[1] != 'I') and (bytes[0] != 'M' or bytes[1] != 'M'))
+    {
+        fail InvalidFormatError{"Olympus sensor has an invalid TIFF header"}
+    }
+
+    var reader = Reader{bytes: bytes, littleEndian: bytes[0] == 'I'}
+    let magic = reader.read16(2)
+    if magic != 0x5352 and magic != 0x4F52
+    {
+        fail UnsupportedFormatError{"Olympus sensor needs an ORF container"}
+    }
+
+    let root = try reader.readDirectory(reader.read32(4))
+    let make = try readTiffRawText(&reader, root.make)
+    if
+       (not Utf8.startsWith(make, "OLYMP", .Latin1NoCase) and
+        not Utf8.startsWith(make, "OM DIGITAL", .Latin1NoCase))
+    {
+        fail UnsupportedFormatError{"TIFF container has no supported Olympus sensor"}
+    }
+
+    let fields = try DngSensorIfd.open(&reader, reader.read32(4))
+    let width  = try fields.integer(256)
+    let height = try fields.integer(257)
+    if width < 2 or height < 2 or width > Swag.S32.Max / 2 or height > Swag.S32.Max
+    {
+        fail InvalidFormatError{"Olympus sensor dimensions are out of range"}
+    }
+
+    if try fields.integer(258) != 16 or
+       try fields.integer(259) != 1 or
+       try fields.integer(262) != 1 or
+       try fields.integer(277, 1) != 1 or
+       try fields.integer(284, 1) != 1
+    {
+        fail UnsupportedFormatError{"Olympus sensor needs its 16-bit-tagged predictive Bayer strip"}
+    }
+
+    let pixelWidth  = cast(s32, width)
+    let pixelHeight = cast(s32, height)
+    try options.checkImage(pixelWidth, pixelHeight, .Gray16)
+    let cfa = try readOlympusCfa(&reader, &root)
+    let orientation = try reader.orientationOf(root)
+    var result = OlympusSensor{width: pixelWidth, height: pixelHeight, bits: 12, orientation: orientation ? orientation : 1, cfa: cfa}
+
+    let offsets = try fields.field(273)
+    let lengths = try fields.field(279)
+    if offsets.count != 1 or lengths.count != 1
+    {
+        fail UnsupportedFormatError{"Olympus predictive sensor requires one strip"}
+    }
+
+    let offset = try offsets.readInteger(0)
+    let length = try lengths.readInteger(0)
+    if offset < reader.headerBytes or length < 8
+    {
+        fail InvalidFormatError{"Olympus sensor strip has an invalid range"}
+    }
+
+    let source = try reader.checkedRange(offset, length)
+    if not options.decodePixels
+    {
+        return #move result
+    }
+
+    let count = cast(u64, width) * height
+    result.samples.reserve(count)
+    result.samples.count = count
+    let target = result.samples.storage()
+    var table: [4096] u16
+    table[0] = 0x0C0C
+    var entry = 0_u32
+    for n in 0_u32 until 13
+    {
+        let i = 12 - n
+        for 2048_u32 >> i
+        {
+            entry += 1
+            table[entry] = cast(u16, ((i + 1) << 8) | i)
+        }
+    }
+
+    var bits = OlympusBitReader{bytes: source, bit: 56}
+    for row in height
+    {
+        let rowLine = target + cast(u64, row) * width
+        let northLine = row >= 2 ? rowLine - cast(u64, 2) * width : target
+        var carryEven = OlympusCarryState{}
+        var carryOdd = OlympusCarryState{}
+        for pair in width >> 1
+        {
+            let evenCol = pair * 2
+            try decodeOlympusParitySample(&bits, table, &carryEven, rowLine, northLine, row, evenCol)
+            let oddCol = evenCol + 1
+            try decodeOlympusParitySample(&bits, table, &carryOdd, rowLine, northLine, row, oddCol)
+        }
+        if width & 1
+        {
+            let tailCol = width - 1
+            try decodeOlympusParitySample(&bits, table, &carryEven, rowLine, northLine, row, tailCol)
+        }
+    }
+
+    return #move result
+}
 
 internal func isOrfInterlacedSensor(reader: const *Reader, root: const *Directory)->bool fail
 {

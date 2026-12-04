@@ -8,6 +8,7 @@
 using Core, Core.Errors
 
 private const SoundDecodeReadSize = 256 * 1024_u64
+private const SoundDecodePcm24DirectReadSize = 2 * 1024 * 1024_u64
 
 // Receives one borrowed chunk of interleaved PCM16 samples.
 //
@@ -188,7 +189,13 @@ impl SoundFile
         }
 
         let frameCount = destination.count / .channelCount
-        if .encoding != .Pcm16 or not .packets.isEmpty()
+        if .encoding != .Pcm16 and .packets.isEmpty()
+        {
+            try .decodeFixedPcm16To(firstFrame, destination)
+            return
+        }
+
+        if not .packets.isEmpty()
         {
             var remaining = destination
             try .decodePcm16(firstFrame, frameCount, func|&remaining|(part)
@@ -224,6 +231,92 @@ impl SoundFile
         if not (try stream.readExact(Swag.makeSlice(cast([*] u8, destination.buffer), bytes)))
         {
             fail InvalidFormatError{"sound payload is truncated"}
+        }
+    }
+
+    private mtd const decodeFixedPcm16To(firstFrame: u64, destination: [..] s16) fail
+    {
+        let frameCount = destination.count / .channelCount
+        try .checkPcm16Range(firstFrame, frameCount)
+        if not frameCount
+        {
+            return
+        }
+
+        var bytesPerSample: u64
+        switch .encoding
+        {
+        case .Pcm8, .ALaw, .MuLaw: bytesPerSample = 1
+        case .Pcm16:   bytesPerSample = 2
+        case .Pcm24:   bytesPerSample = 3
+        case .Pcm32:   bytesPerSample = 4
+        case .Float32: bytesPerSample = 4
+        case .Float64: bytesPerSample = 8
+        default:       fail UnsupportedFormatError{"unsupported sound encoding"}
+        }
+
+        var codec: CodecPcmToPcm16
+        codec.configure(.encoding, .Pcm16, #typeof(CodecPcmToPcm16), unwrap Swag.getContext().allocator)
+        let decoder: ICodec = &codec
+        var empty:   u8
+        discard try decoder.initialize(&empty, 0)
+
+        let bytesPerFrame = bytesPerSample * .channelCount
+        var byteOffset    = firstFrame * bytesPerFrame
+        let byteEnd       = byteOffset + frameCount * bytesPerFrame
+        let contiguous    = .packets.isEmpty()
+        let preloaded     = contiguous and .isDataPreloaded()
+        let readSize      = Math.max(.encoding == .Pcm24 ? SoundDecodePcm24DirectReadSize : SoundDecodeReadSize, bytesPerFrame)
+        var destinationSampleOffset = 0_u64
+        var stream: File.FileStream
+        var window: Array!{u8}
+        if contiguous and not preloaded
+        {
+            stream = try File.open(.path.toString(), .Open, .Read, .ReadWrite)
+            try stream.seek(.Begin, .dataOffset + byteOffset)
+            window.reserve(Math.min(readSize, byteEnd - byteOffset))
+        }
+
+        while byteOffset < byteEnd
+        {
+            var wantedBytes = Math.min(readSize, byteEnd - byteOffset)
+            wantedBytes -= wantedBytes % bytesPerFrame
+            if not wantedBytes
+            {
+                break
+            }
+
+            var input:   const [..] u8
+            if preloaded
+            {
+                if byteOffset >= .dataSize or wantedBytes > .dataSize - byteOffset
+                {
+                    fail InvalidFormatError{"sound payload is truncated"}
+                }
+
+                input = .data.toSlice()[byteOffset until byteOffset + wantedBytes]
+            }
+            else
+            {
+                let read = Swag.makeSlice(window.storage(), wantedBytes)
+                if not (try stream.readExact(read))
+                {
+                    fail InvalidFormatError{"sound payload is truncated"}
+                }
+
+                input = read
+            }
+
+            let samples      = input.count / bytesPerSample
+            let outputBytes  = samples * #sizeof(s16)
+            let progress     = try decoder.decode(cast([*] void, destination.buffer + destinationSampleOffset), outputBytes, input.buffer, input.count)
+            if progress.bytesRead != input.count or progress.bytesWritten != outputBytes
+            {
+                fail InvalidFormatError{"sound payload decoded to an unexpected size"}
+            }
+
+            byteOffset              += wantedBytes
+            destinationSampleOffset += samples
         }
     }
 

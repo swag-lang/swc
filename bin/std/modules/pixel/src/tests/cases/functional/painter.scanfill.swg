@@ -28,6 +28,65 @@ using Core
     Swag.require(second.first == 4 and second.end == 5 and second.values[4] == VerticalSamples)
 }
 
+// Short and long stroke edges match direct interpolation at the final pixel alpha.
+#test
+{
+    const Width  = 16
+    const Height = 4
+    let transform = Math.Transform2.Identity
+    let short: [4] Math.Vector2 = [{2.125, 0.125}, {4.125, 0.125},
+                                   {4.875, 0.625}, {2.875, 0.625}]
+    let long: [4] Math.Vector2 = [{2.125, 0.125}, {4.125, 0.125},
+                                  {8.375, 3.125}, {6.375, 3.125}]
+    var actual, reference: ScanScratch
+    let rows          = actual.startIntervalRows(Height)
+    let expectedRows  = reference.startIntervalRows(Height)
+
+    func compareQuad(quad: const [4] Math.Vector2, rows, expectedRows: [..] StrokeIntervalRow,
+                     transform: const *Math.Transform2, width: s32)
+    {
+        Swag.require(addStrokeIntervals(rows, quad, transform, {}, true, 0, 0, width))
+
+        let leftY      = cast(f64, quad[0].y)
+        let leftX      = cast(f64, quad[0].x)
+        let leftDx     = cast(f64, quad[3].x) - leftX
+        let leftInvDy  = 1.0 / (cast(f64, quad[3].y) - leftY)
+        let rightY     = cast(f64, quad[1].y)
+        let rightX     = cast(f64, quad[1].x)
+        let rightDx    = cast(f64, quad[2].x) - rightX
+        let rightInvDy = 1.0 / (cast(f64, quad[2].y) - rightY)
+        let first      = cast(s32, Math.ceil(quad[0].y * VerticalSamples - 0.5))
+        let end        = cast(s32, Math.ceil(quad[2].y * VerticalSamples - 0.5))
+        for sample in first until end
+        {
+            let y        = (cast(f64, sample) + 0.5) / VerticalSamples
+            let left     = cast(f32, leftX + leftDx * ((y - leftY) * leftInvDy))
+            let right    = cast(f32, rightX + rightDx * ((y - rightY) * rightInvDy))
+            let expected = &expectedRows[sample]
+            expected.local[expected.count] = {left, right}
+            expected.count += 1
+        }
+    }
+
+    func pixelAlpha(coverage: f32)->u8 => cast(u8, Math.clamp(Math.round(255.0_f32 * coverage), 0.0, 255.0))
+
+    compareQuad(short, rows, expectedRows, &transform, Width)
+    compareQuad(long, rows, expectedRows, &transform, Width)
+    for row in Height
+    {
+        let actualCoverage    = actual.resolveIntervals(rows, row, Width)
+        let expectedCoverage = reference.resolveIntervals(expectedRows, row, Width)
+        Swag.require(actualCoverage.first == expectedCoverage.first and
+                     actualCoverage.end == expectedCoverage.end)
+        for x in actualCoverage.first until actualCoverage.end
+        {
+            let actualAlpha   = pixelAlpha(actualCoverage.values[x] / VerticalSamples)
+            let expectedAlpha = pixelAlpha(expectedCoverage.values[x] / VerticalSamples)
+            Swag.require(actualAlpha == expectedAlpha)
+        }
+    }
+}
+
 // Pending fills own their contours, and their stencil coverage cuts subsequent commands.
 #test
 {
@@ -437,4 +496,93 @@ using Core
     {
         Swag.require(clipped.values[x] == Expected[x])
     }
+}
+
+// Projecting a contour during collection matches collecting its device-space points.
+#test
+{
+    const Contour: [5] Math.Vector2 = [{1, 2.25}, {6.25, 1}, {9.25, 3.5}, {6.5, 6}, {1.5, 5}]
+    const Density = 1.75_f32
+    let identity  = Math.Transform2.Identity
+    let origin    = Math.Vector2{3, 5}
+    for transform in [Math.Transform2{1.25, 0, 0, 0.75, 4, 3},
+                      Math.Transform2{-1.25, 0, 0, 0.75, 16, 3},
+                      Math.Transform2{1.25, 0.25, -0.5, 0.75, 4, 3}]
+    {
+        var mapped: [Contour.count] Math.Vector2
+        for point, i in Contour
+        {
+            mapped[i] = transform.transformPoint(point) * Density
+        }
+
+        var direct, expected: ScanScratch
+        let actualRows   = direct.startRows(16)
+        let expectedRows = expected.startRows(16)
+        addScanContour(actualRows, Contour, transform, Density, origin, false, 24)
+        addScanContour(expectedRows, mapped, &identity, 1, origin, true, 24)
+        for &row, i in actualRows
+        {
+            let other = &expectedRows[i]
+            Swag.require(row.crossings.count == other.crossings.count)
+            for crossing, j in row.crossings
+            {
+                Swag.require(crossing.x == other.crossings[j].x and crossing.winding == other.crossings[j].winding)
+            }
+        }
+    }
+}
+
+// Delaying horizontal projection preserves clipped rows and edges incident to invalid vertices.
+#[Swag.Safety(.NaN, false)]
+#test
+{
+    const Contour: [10] Math.Vector2 = [{1, 1}, {2, 1.04}, {3, 1.08}, {Swag.F32.NaN, 1.11},
+                                        {5, 3.8}, {6, 3.85}, {6.5, 4}, {7, Swag.F32.Inf},
+                                        {2, 5.18}, {1, 5.22}]
+    const Density  = 1.75_f32
+    const FirstRow = 5
+    let transform = Math.Transform2{-1.25, 0, 0, 0.75, 12, 3}
+    let origin    = Math.Vector2{3, 1.25}
+    let identity  = Math.Transform2.Identity
+    var projected: [Contour.count] Math.Vector2
+    for point, i in Contour
+    {
+        let x = Math.mulAdd(point.x, transform.m11, transform.tx)
+        let y = Math.mulAdd(point.y, transform.m22, transform.ty)
+        projected[i] = {x * Density, y * Density}
+    }
+
+    var general, expected: ScanScratch
+    let actualRows   = general.startRows(16)
+    let expectedRows = expected.startRows(16)
+    addScanContour(actualRows, Contour, &transform, Density, origin, false, 16, 5, FirstRow)
+    addScanContour(expectedRows, projected, &identity, 1, origin, true, 16, 5, FirstRow)
+    var count: u64
+    for &line, index in actualRows
+    {
+        let other = &expectedRows[index]
+        Swag.require(line.crossings.count == other.crossings.count)
+        count += line.crossings.count
+        for crossing, i in line.crossings
+        {
+            Swag.require(crossing.x == other.crossings[i].x and crossing.winding == other.crossings[i].winding)
+        }
+    }
+
+    Swag.require(count > 0)
+}
+
+// Translation keeps the projected top on sample row 1 and both X crossings exact.
+#test
+{
+    const Contour: [4] Math.Vector2 = [{1.01, 1.01}, {2, 1.01}, {2, 3}, {1.01, 3}]
+    let transform = Math.Transform2{1.1, 0, 0, 1.2, -0.5, -0.837}
+    var scratch: ScanScratch
+    let rows = scratch.startRows(4)
+    addScanContour(rows, Contour, &transform, 1, Math.Vector2.Zero, false, 4)
+
+    Swag.require(rows[0].crossings.isEmpty())
+    Swag.require(rows[1].crossings.count == 2)
+    Swag.require(cast #bit(u32, rows[1].crossings[0].x) == 0x3F1C_6A80)
+    Swag.require(rows[1].crossings[0].winding == -1 and rows[1].crossings[1].winding == 1)
 }

@@ -7,6 +7,7 @@
 # Linux setup must keep an LF shebang after checkout.
 tools/setup.sh text eol=lf
 tools/package-linux.py text eol=lf
+tools/serialization-benchmark/native/*.sh text eol=lf
 
 
 # Test and application fixtures are byte-exact: a test compares their sizes and hashes

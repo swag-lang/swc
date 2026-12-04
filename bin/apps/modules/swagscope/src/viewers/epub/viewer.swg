@@ -171,6 +171,7 @@ struct Panel
     searchSkipped:   bool
 
     using steps: Viewer.PageSteps
+    edges:       Viewer.PageEdges
 
     late
     {
@@ -434,8 +435,24 @@ private impl Panel
         var result = HtmlStyle.theme()
         result.bodyFontSize    = cast(u32, Math.max(Math.round(18.0 * cast(f32, .zoomPercent) / 100), 1))
         result.codeFontSize    = cast(u32, Math.max(Math.round(14.0 * cast(f32, .zoomPercent) / 100), 1))
-        result.maxContentWidth = .readingColumn == .Compact ? 520 : (.readingColumn == .Wide ? 900 : 680)
+        result.maxContentWidth = .columnWidth()
         return result
+    }
+
+    // Returns the measure of the reading column.
+    mtd columnWidth()->f32 => .readingColumn == .Compact ? 520 : (.readingColumn == .Wide ? 900 : 680)
+
+    // Returns the reading column, in surface coordinates: the margins beside it turn the chapters.
+    internal mtd pageBounds()->Math.Rectangle
+    {
+        if not .view
+        {
+            return {}
+        }
+
+        let area  = .view.surfaceRect()
+        let width = Math.min(area.width, .columnWidth())
+        return {area.horzCenter() - width * 0.5, area.y, width, area.height}
     }
 
     internal mtd showChapter(index: u64, fragment: string = "", remember = true)
@@ -795,10 +812,11 @@ private impl Panel
             .services        = host.services()
         }
 
-        let info = host.createCommandGroup(Viewer.pageControlWidth(result.themeMetrics()))
-        result.chapterLabel = result.steps.create(info, "scope.epub.page", .Chapter, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showChapter(index) })
+        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
+        let readings = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth)
+        result.chapterLabel = result.steps.createReading(commands, readings, "scope.epub.page", .Chapter, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showChapter(index) })
 
-        with result.zoomLabel = Viewer.createZoomButton(host.createInfoGroup(Viewer.ZoomSlotWidth), "scope.epub.zoom", appStrings().cmd_ZoomMenu)
+        with result.zoomLabel = Viewer.createZoomButton(readings, "scope.epub.zoom", appStrings().cmd_ZoomMenu)
         {
             .sigPressed += func|view = result|(_) { view.showZoomMenu() }
         }
@@ -806,8 +824,14 @@ private impl Panel
         result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
 
+        result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)
         {
+            if result.edges.claim(evt)
+            {
+                return true
+            }
+
             if evt is KeyEvent as key
             {
                 if result.handleHistoryKey(key)

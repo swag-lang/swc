@@ -217,14 +217,12 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
 
     for subsampling in Subsamplings
     {
-        var reader = expect Reader.open(
-            videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.avi", subsampling)))
+        var reader = expect Reader.open(videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.avi", subsampling)))
         Swag.require(reader.width() == 37 and reader.height() == 29)
         Swag.require(reader.frameCount() == FrameCount)
         Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
 
-        let reference = expect File.readAllBytes(
-            videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.rgb", subsampling)).toString())
+        let reference = expect File.readAllBytes(videoFixturePath(Format.toString("ffmpeg-mjpeg-odd-%.rgb", subsampling)).toString())
         Swag.require(reference.count == FrameBytes * FrameCount)
         for rank in FrameCount
         {
@@ -241,6 +239,42 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     Swag.require(reader.frameRate() == expect FrameRate.create(30_000, 1_001))
     Swag.require(reader.frameRate().framesPerSecond() > 29.97 and reader.frameRate().framesPerSecond() < 29.971)
     videoAssertFixtureFrame(expect reader.decodeFrame(9), 9, tolerance: 4)
+}
+
+// FFprobe reports AVI frame PTS from strh.dwStart: (2 + rank) / 25 for this six-frame stream.
+#test
+{
+    var bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-rawvideo-bgr24.avi"))
+    let raw   = bytes.toSlice()
+    let streamHeader = Slice.findSubslice(raw, "strh")
+    Swag.require(streamHeader < raw.count and streamHeader + 8 + 56 <= raw.count)
+    Swag.require(aviHasId(raw, streamHeader + 8, "vids"))
+    Swag.require(aviReadU32(raw, streamHeader + 8 + 28) == 0)
+
+    var zeroStart = expect Reader.openMemory("zero-start.avi", raw)
+    Swag.require(zeroStart.frameTimestamp(0) == 0 and zeroStart.frameAtTime(0) == 0)
+    zeroStart.close()
+
+    aviWriteU32(raw, streamHeader + 8 + 28, 2)
+
+    var reader = expect Reader.openMemory("dwstart-offset.avi", raw)
+    Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
+    Swag.require(reader.frameCount() == 6)
+    for rank in reader.frameCount()
+    {
+        let expectedPts = cast(f64, rank + 2) / 25
+        Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), expectedPts, 0.000001))
+    }
+
+    Swag.require(reader.frameTimestamp(6) == 0.32)
+    Swag.require(reader.frameAtTime(-1) == 0)
+    Swag.require(reader.frameAtTime(Swag.F64.NaN) == 0)
+    Swag.require(reader.frameAtTime(0.079) == 0)
+    Swag.require(reader.frameAtTime(0.12) == 1)
+    Swag.require(reader.frameAtTime(0.319) == 5)
+    Swag.require(reader.frameAtTime(0.32) == 6)
+    Swag.require(reader.frameAtTime(0.321) == 6)
+    videoAssertFixtureFrame(expect reader.decodeFrame(5), 5, tolerance: 0)
 }
 
 // Uncompressed frames, in the two depths the format carries and at a width whose rows need
@@ -285,6 +319,111 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     videoAssertColor(frame.pixelColor(0, 0), 255, 0, 0, tolerance: 0)
     videoAssertColor(frame.pixelColor(2, 0), 0, 0, 255, tolerance: 0)
     videoAssertColor(frame.pixelColor(1, 1), 0, 255, 255, tolerance: 0)
+}
+
+// BI_BITFIELDS RGB565 frames use DWORD-padded bottom-up rows. Both the 40-byte header with
+// trailing masks and the 52-byte BITMAPV2INFOHEADER are checked against FFmpeg's RGB24 output.
+#test
+{
+    const Width      = 17_s32
+    const Height     = 9_s32
+    const FrameCount = 3_u64
+    const FrameBytes = cast(u64, Width * Height * 3)
+    const Ranks      = [2_u64, 0, 1]
+    const Files      = ["synthetic-rgb565-bitfields-odd-bottom-up.avi",
+                        "synthetic-rgb565-bitfields-v2-odd-bottom-up.avi"]
+
+    let reference = expect File.readAllBytes(
+        videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.rgb").toString())
+    Swag.require(reference.count == FrameBytes * FrameCount)
+
+    for file in Files
+    {
+        var reader = expect Reader.open(videoFixturePath(file))
+        Swag.require(reader.width() == Width and reader.height() == Height)
+        Swag.require(reader.frameCount() == FrameCount)
+        Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
+
+        for rank in Ranks
+        {
+            let frame = expect reader.decodeFrame(rank)
+            Swag.require(frame.width == Width and frame.height == Height and frame.pixelFormat == .RGB8)
+            Swag.require(frame.pixels.count == FrameBytes)
+            Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
+
+            let frameBase = rank * FrameBytes
+            for channel, position in frame.pixels
+            {
+                let expected   = cast(s32, reference[frameBase + position])
+                let difference = Math.abs(cast(s32, channel) - expected)
+                Swag.require(difference <= 4)
+            }
+        }
+    }
+}
+
+// BI_BITFIELDS RGB555 uses the explicit 5:5:5 masks and the same row conversion as BI_RGB.
+#test
+{
+    const Width      = 17_s32
+    const Height     = 9_s32
+    const FrameCount = 3_u64
+    const FrameBytes = cast(u64, Width * Height * 3)
+    const Ranks      = [2_u64, 0, 1]
+
+    let reference = expect File.readAllBytes(
+        videoFixturePath("synthetic-rgb555-bitfields-odd-bottom-up.rgb").toString())
+    Swag.require(reference.count == FrameBytes * FrameCount)
+
+    var reader = expect Reader.open(videoFixturePath("synthetic-rgb555-bitfields-odd-bottom-up.avi"))
+    Swag.require(reader.width() == Width and reader.height() == Height)
+    Swag.require(reader.frameCount() == FrameCount)
+    Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
+
+    for rank in Ranks
+    {
+        let frame = expect reader.decodeFrame(rank)
+        Swag.require(frame.width == Width and frame.height == Height and frame.pixelFormat == .RGB8)
+        Swag.require(frame.pixels.count == FrameBytes)
+        Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), cast(f64, rank) / 5, 0.000001))
+
+        let frameBase = rank * FrameBytes
+        for channel, position in frame.pixels
+        {
+            let expected   = cast(s32, reference[frameBase + position])
+            let difference = Math.abs(cast(s32, channel) - expected)
+            Swag.require(difference <= 4)
+        }
+    }
+}
+
+// BI_BITFIELDS rejects BGR555 masks and a stream-format chunk that cuts off its masks.
+#test
+{
+    const BitmapHeaderBytes = 40_u64
+
+    var bytes = expect File.readAllBytes(videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.avi"))
+    let format = Slice.findSubslice(bytes.toSlice(), "strf")
+    Swag.require(format < bytes.count and format + 8 + BitmapHeaderBytes + 12 <= bytes.count)
+    let masks = format + 8 + BitmapHeaderBytes
+
+    // Valid BGR555 masks fall outside both supported RGB layouts.
+    aviWriteU32(bytes.toSlice(), masks, 0x001F)
+    aviWriteU32(bytes.toSlice(), masks + 4, 0x03E0)
+    aviWriteU32(bytes.toSlice(), masks + 8, 0x7C00)
+    var wrongMasks: Swag.Error
+    discard catch Reader.openMemory("rgb555-bitfields.avi", bytes.toSlice()) as wrongMasks
+    Swag.require(wrongMasks.value() is UnsupportedFormatError)
+
+    aviWriteU32(bytes.toSlice(), masks, 0xF800)
+    aviWriteU32(bytes.toSlice(), masks + 4, 0x07E0)
+    aviWriteU32(bytes.toSlice(), masks + 8, 0x001F)
+    let formatSize = aviReadU32(bytes.toSlice(), format + 4)
+    Swag.require(formatSize == 52_u32)
+    aviWriteU32(bytes.toSlice(), format + 4, formatSize - 4)
+    var truncatedMasks: Swag.Error
+    discard catch Reader.openMemory("truncated-bitfields.avi", bytes.toSlice()) as truncatedMasks
+    Swag.require(truncatedMasks.value() is UnsupportedFormatError)
 }
 
 // The container shapes a writer other than ffmpeg produces, injected into a file ffmpeg wrote so

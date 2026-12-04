@@ -2,6 +2,35 @@
 
 using Swag, Core
 
+// Regions use the same device-pixel grid as the complete drawing.
+#test
+{
+    const Source = #raw """
+        <svg viewBox="10 -20 192 96">
+          <path fill="#202020" fill-rule="evenodd"
+                d="M12 -18H198V74H12Z M72 -8Q124 20 72 62Z"/>
+        </svg>
+        """
+    let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
+    let whole = drawing.rasterize(384, 192, 1)
+    for offset in [99_s32, 161]
+    {
+        let region = drawing.rasterizeRegion(offset, 13, 62, 140, 2)
+        Swag.require(region.isValid())
+        for y in 140_s32
+        {
+            for x in 62_s32
+            {
+                Swag.require(region.pixelColor(x, y) == whole.pixelColor(x + offset, y + 13))
+            }
+        }
+    }
+
+    let detail = drawing.rasterizeRegion(3776, 480, 128, 48, 64)
+    Swag.require(detail.isValid() and detail.pixelColor(64, 24).a == 255)
+    Swag.require(not drawing.rasterizeRegion(0, 0, 0, 48, 64).isValid())
+}
+
 // A document holding one of everything the painter treats differently: filled and stroked
 // shapes, a gradient, a dash pattern, round and miter joins, a clip path, a rotated text
 // block, and a group transform. Its elements are spread over a tall view box so a viewport

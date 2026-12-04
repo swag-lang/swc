@@ -1063,18 +1063,14 @@ impl HtmlPainter
 
         if .images and .renderer and node != HtmlNoNode
         {
-            let texture = .images.texture(.renderer, .layout.document.attribute(node, "src"), frame.width * .layout.deviceScale, frame.height * .layout.deviceScale)
-            if texture
+            let source = .layout.document.attribute(node, "src")
+            if .images.paintImage(.painter, source, frame, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha))
             {
-                let interpolation = .painter.interpolationMode()
-                .painter.setInterpolationMode(.Linear)
-                defer .painter.setInterpolationMode(interpolation)
-                .painter.drawTexture(frame, texture[], HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha))
                 return
             }
             else if .images.asynchronous and
                     .loadingWnd and
-                    .images.fetch(.layout.document.attribute(node, "src")) != null
+                    .images.fetch(source) != null
             {
                 .images.paintLoading(.loadingWnd, .painter, frame)
                 return

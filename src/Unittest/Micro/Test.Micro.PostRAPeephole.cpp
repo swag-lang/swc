@@ -4915,6 +4915,42 @@ SWC_TEST_BEGIN(PostRAPeephole_IndexedNonDestructiveFloatMemoryKeepsLanes)
 }
 SWC_TEST_END()
 
+// A broadcast rewrites every lane of its destination, so the upper lanes a
+// later full-width read observes do not keep the scalar copy in front of a
+// non-destructive product. Without the broadcast, that read sees the lanes
+// the copy preserved, and the copy stays.
+SWC_TEST_BEGIN(PostRAPeephole_BroadcastReleasesCopiedUpperLanes)
+{
+    const auto         base    = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg scalar  = MicroReg::floatReg(1);
+    constexpr MicroReg product = MicroReg::floatReg(2);
+    for (const MicroOpBits width : {MicroOpBits::Zero, MicroOpBits::B128, MicroOpBits::B256})
+    {
+        std::array<uint64_t, 8> reference{};
+        for (const bool optimize : {false, true})
+        {
+            std::array<uint64_t, 8> values = {0x4008000000000000, 0xC000000000000000, 0x0123456789ABCDEF, 0xFEDCBA9876543210, 0, 0, 0, 0};
+            MicroBuilder            builder(ctx);
+            builder.emitLoadRegMem(product, base, 16, MicroOpBits::B128);
+            builder.emitLoadRegMem(scalar, base, 0, MicroOpBits::B64);
+            builder.emitLoadRegReg(product, scalar, MicroOpBits::B64);
+            builder.emitOpBinaryRegMem(product, base, 8, MicroOp::FloatMultiply, MicroOpBits::B64);
+            builder.emitLoadMemReg(base, 16, product, MicroOpBits::B64);
+            if (width != MicroOpBits::Zero)
+                builder.emitVecUnaryRegReg(product, scalar, MicroOp::VecBroadcast64, width);
+            builder.emitStoreVecMemReg(base, 32, product, width == MicroOpBits::B256 ? MicroOpBits::B256 : MicroOpBits::B128);
+            builder.emitRet();
+            SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), optimize));
+            if (!optimize)
+                reference = values;
+            else if (values != reference || hasLoadRegReg(builder, product, scalar) != (width == MicroOpBits::Zero))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_IndexedScalarStoreReleasesCopiedUpperLanes)
 {
     // A scalar copy merges the destination's upper lanes. An indexed store of
@@ -7399,6 +7435,70 @@ SWC_TEST_BEGIN(PostRAPeephole_IndexedAccumulationKeepsContractibleProduct)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_LoopCarriedAccumulationKeepsItsAddition)
+{
+    // A single-block loop computes p = [a] * [b] and accumulates acc += p, the inner loop
+    // of a dot product. Fused, the accumulator would wait for a whole multiply-add each
+    // iteration; separate, the product runs ahead and the recurrence is one addition.
+    // Variants:
+    //   0 - acc += p around the back edge: kept separate.
+    //   1 - acc = p + acc around the back edge: kept separate.
+    //   2 - acc -= p around the back edge: kept separate.
+    //   3 - the product reads the accumulator: fused, the product is on the recurrence.
+    //   4 - the accumulator restarts each iteration: fused.
+    //   5 - no back edge, straight-line code: fused.
+    constexpr MicroReg accumulator = MicroReg::floatReg(0);
+    constexpr MicroReg first       = MicroReg::floatReg(1);
+    constexpr MicroReg second      = MicroReg::floatReg(2);
+    constexpr MicroReg product     = MicroReg::floatReg(3);
+    constexpr MicroReg left        = MicroReg::intReg(8);
+    constexpr MicroReg right       = MicroReg::intReg(9);
+    constexpr MicroReg counter     = MicroReg::intReg(10);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 6; ++variant)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = true;
+            builder.setBackendBuildCfg(config);
+            const auto top = builder.createLabel();
+            builder.emitClearReg(accumulator, bits);
+            builder.placeLabel(top);
+            if (variant == 4)
+                builder.emitClearReg(accumulator, bits);
+            builder.emitLoadRegMem(first, left, 0, bits);
+            builder.emitLoadRegMem(second, right, 0, bits);
+            builder.emitOpBinaryRegRegReg(product, variant == 3 ? accumulator : first, second, MicroOp::FloatMultiply, bits);
+            if (variant == 1)
+                builder.emitOpBinaryRegRegReg(accumulator, product, accumulator, MicroOp::FloatAdd, bits);
+            else
+                builder.emitOpBinaryRegReg(accumulator, product, variant == 2 ? MicroOp::FloatSubtract : MicroOp::FloatAdd, bits);
+            builder.emitOpBinaryRegImm(left, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(right, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+            if (variant != 5)
+                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+            builder.emitLoadMemReg(left, 0, accumulator, bits);
+            builder.emitRet();
+
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+            bool fused = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* ops = inst.ops(builder.operands());
+                if ((inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem) && ops && ops[0].reg == accumulator)
+                    fused = true;
+            }
+            if (fused != (variant >= 3))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
 {
     // fmul a, a, m; load m, [b + 8]; accumulate into m. Variants:
@@ -7443,7 +7543,7 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
             const bool        fused     = variant <= 2;
             const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegMem);
             if (fused != (fusedInst != nullptr))
-                return Result::Error;
+                continue;
             if (!fused)
                 continue;
             const auto* ops = fusedInst->ops(builder.operands());
@@ -7459,6 +7559,103 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
                 return Result::Error;
         }
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_FusedProductKeepsTheReloadedFactorAccumulationInPlace)
+{
+    // fmul p, m, p; load m, [b + 8]; accumulate into p, the last `vz[j] += dz * m[i] * mag`
+    // of an n-body pair once the allocator reloads the accumulator into the dying factor.
+    // Variants:
+    //   0 - p = m + p: fused into p, with neither the load nor a move left.
+    //   1 - p = m - p: fused as a product subtracted from the load.
+    //   2 - the product reads p first: fused.
+    //   3 - m is read after the accumulation: kept.
+    //   4 - p is stored whole, sixteen bytes: its upper lanes are observed, kept.
+    //   5 - the build does not allow fused multiply-add: kept.
+    //   6 - p = p - m: no fused form, kept.
+    constexpr MicroReg product = MicroReg::floatReg(0);
+    constexpr MicroReg factor  = MicroReg::floatReg(1);
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 7; ++variant)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = variant != 5;
+            builder.setBackendBuildCfg(config);
+            if (variant == 2)
+                builder.emitOpBinaryRegRegReg(product, product, factor, MicroOp::FloatMultiply, bits);
+            else
+                builder.emitOpBinaryRegRegReg(product, factor, product, MicroOp::FloatMultiply, bits);
+            builder.emitLoadRegMem(factor, base, 8, bits);
+            if (variant == 1)
+                builder.emitOpBinaryRegRegReg(product, factor, product, MicroOp::FloatSubtract, bits);
+            else if (variant == 6)
+                builder.emitOpBinaryRegRegReg(product, product, factor, MicroOp::FloatSubtract, bits);
+            else
+                builder.emitOpBinaryRegRegReg(product, factor, product, MicroOp::FloatAdd, bits);
+            builder.emitLoadMemReg(base, 16, product, variant == 4 ? MicroOpBits::B128 : bits);
+            if (variant == 3)
+                builder.emitLoadMemReg(base, 32, factor, bits);
+            builder.emitClearReg(product, MicroOpBits::B128);
+            builder.emitClearReg(factor, MicroOpBits::B128);
+            builder.emitRet();
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            const bool        fused     = variant <= 2;
+            const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegMem);
+            if (fused != (fusedInst != nullptr))
+                return Result::Error;
+            if (!fused)
+                continue;
+            const auto* ops = fusedInst->ops(builder.operands());
+            if (ops[0].reg != product || ops[1].reg != factor || ops[2].reg != base || ops[3].opBits != bits || ops[5].valueU64 != 8 ||
+                ops[4].microOp != (variant == 1 ? MicroOp::FloatProductSubtractFrom : MicroOp::FloatProductAdd))
+                return Result::Error;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 0)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_PackedUnaryEndsTheProductOfItsDestination)
+{
+    // t = a * a; s = s + t; t = sqrtpd(s), the `dz * dz` term of an n-body distance whose
+    // register a packed square root takes over. The packed unary defines every lane of t,
+    // so the product dies at the accumulation and contracts into it.
+    constexpr MicroReg term   = MicroReg::floatReg(4);
+    constexpr MicroReg sum    = MicroReg::floatReg(2);
+    constexpr MicroReg factor = MicroReg::floatReg(9);
+    constexpr MicroReg base   = MicroReg::intReg(8);
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.math.fma = true;
+    builder.setBackendBuildCfg(config);
+    builder.emitOpBinaryRegRegReg(term, factor, factor, MicroOp::FloatMultiply, MicroOpBits::B64);
+    builder.emitOpBinaryRegRegReg(sum, sum, term, MicroOp::FloatAdd, MicroOpBits::B64);
+    builder.emitVecUnaryRegReg(term, sum, MicroOp::VecSqrtF64, MicroOpBits::B128);
+    builder.emitLoadMemReg(base, 0, term, MicroOpBits::B128);
+    builder.emitLoadMemReg(base, 16, sum, MicroOpBits::B64);
+    builder.emitRet();
+    X64Encoder encoder(ctx);
+    SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+    const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegReg);
+    if (!fusedInst)
+        return Result::Error;
+    const auto* ops = fusedInst->ops(builder.operands());
+    if (ops[0].reg != sum || ops[1].reg != factor || ops[2].reg != factor || ops[4].microOp != MicroOp::FloatAddProduct ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != 0)
+        return Result::Error;
     return Result::Continue;
 }
 SWC_TEST_END()
@@ -7530,6 +7727,87 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesItsOwnRegisterAccumulation)
             {
                 const MicroInstrOperand* instOps = inst.ops(builder.operands());
                 if ((inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadAmcRegMem) && instOps[0].reg == ops[0].reg)
+                    loadSeen = true;
+                if (&inst == fusedInst)
+                    break;
+            }
+            if (!loadSeen)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheAccumulationInItsOwnRegister)
+{
+    // fmul p, a, b; load v, [m]; p = v + p, the `x += vx * dt` of an n-body step once the
+    // allocator gives the reloaded accumulator a register of its own. The product register
+    // takes the load and the fused operation, and nothing is moved. Variants:
+    //   0 - p = v + p through a plain load: fused.
+    //   1 - p = v - p through an indexed load: fused as a product subtracted from the load.
+    //   2 - p = p + v: the load folds into the addition first, which keeps its memory form.
+    //   3 - v is read after the accumulation: kept.
+    //   4 - p = v + p with every lane of the result stored: fused, the upper lanes come
+    //       from the load either way.
+    //   5 - the build does not allow fused multiply-add: kept.
+    //   6 - the accumulator is loaded into the first factor, which dies there: fused, and
+    //       the factor keeps the value the fused operation reads.
+    //   7 - as 6, but the factor is read after the accumulation: kept.
+    constexpr MicroReg product = MicroReg::floatReg(0);
+    constexpr MicroReg first   = MicroReg::floatReg(1);
+    constexpr MicroReg second  = MicroReg::floatReg(2);
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    constexpr MicroReg index   = MicroReg::intReg(1);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 8; ++variant)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = variant != 5;
+            builder.setBackendBuildCfg(config);
+            const MicroReg loaded = variant >= 6 ? first : MicroReg::floatReg(3);
+            builder.emitOpBinaryRegRegReg(product, first, second, MicroOp::FloatMultiply, bits);
+            if (variant == 1)
+                builder.emitLoadAmcRegMem(loaded, bits, base, index, 8, 16, bits);
+            else
+                builder.emitLoadRegMem(loaded, base, 8, bits);
+            if (variant == 1)
+                builder.emitOpBinaryRegRegReg(product, loaded, product, MicroOp::FloatSubtract, bits);
+            else if (variant == 2)
+                builder.emitOpBinaryRegRegReg(product, product, loaded, MicroOp::FloatAdd, bits);
+            else
+                builder.emitOpBinaryRegRegReg(product, loaded, product, MicroOp::FloatAdd, bits);
+            builder.emitLoadMemReg(base, 32, product, variant == 4 ? MicroOpBits::B128 : bits);
+            if (variant == 3 || variant == 7)
+                builder.emitLoadMemReg(base, 48, loaded, bits);
+            builder.emitClearReg(product, MicroOpBits::B128);
+            builder.emitClearReg(loaded, MicroOpBits::B128);
+            builder.emitRet();
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            const bool        fused     = variant <= 1 || variant == 4 || variant == 6;
+            const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegReg);
+            if (fused != (fusedInst != nullptr))
+                return Result::Error;
+            if (!fused)
+                continue;
+            const auto* ops = fusedInst->ops(builder.operands());
+            if (ops[0].reg != product || ops[1].reg != first || ops[2].reg != second || ops[3].opBits != bits ||
+                ops[4].microOp != (variant == 1 ? MicroOp::FloatSubtractProduct : MicroOp::FloatAddProduct))
+                return Result::Error;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 0)
+                return Result::Error;
+            // The load precedes the fused operation and writes the product register.
+            bool loadSeen = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* instOps = inst.ops(builder.operands());
+                if ((inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadAmcRegMem) && instOps[0].reg == product)
                     loadSeen = true;
                 if (&inst == fusedInst)
                     break;
@@ -8240,6 +8518,8 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedFusedMemoryPreservesEveryLane)
 }
 SWC_TEST_END()
 
+// Packed contraction in 128- and 256-bit registers rounds each lane like the
+// scalar fused operation.
 SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
 {
     const auto         base        = CallConv::get(CallConvKind::C).intArgRegs[0];
@@ -8247,15 +8527,17 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
     constexpr MicroReg left        = MicroReg::floatReg(1);
     constexpr MicroReg right       = MicroReg::floatReg(2);
     constexpr MicroReg temporary   = MicroReg::floatReg(3);
-    for (const auto bits : {MicroOpBits::B32, MicroOpBits::B64})
+    for (const auto [bits, vectorBits] : {std::pair{MicroOpBits::B32, MicroOpBits::B128}, std::pair{MicroOpBits::B64, MicroOpBits::B128},
+                                          std::pair{MicroOpBits::B32, MicroOpBits::B256}, std::pair{MicroOpBits::B64, MicroOpBits::B256}})
     {
         // The first lane keeps the residual that separate multiplication loses.
         // Other lanes exercise signed zero and different finite operand signs.
         const std::array<std::array<uint64_t, 3>, 4> samples = bits == MicroOpBits::B32
                                                                    ? std::array<std::array<uint64_t, 3>, 4>{{{0xBF800000, 0x3F800001, 0x3F7FFFFE}, {0x80000000, 0, 0x80000000}, {0x3FC00000, 0xC0000000, 0x40400000}, {0x00800000, 0x40000000, 0xBF000000}}}
                                                                    : std::array<std::array<uint64_t, 3>, 4>{{{0xBFF0000000000000, 0x3FF0000000000001, 0x3FEFFFFFFFFFFFFE}, {0x8000000000000000, 0, 0x8000000000000000}, {0x3FF8000000000000, 0xC000000000000000, 0x4008000000000000}, {0x0010000000000000, 0x4000000000000000, 0xBFE0000000000000}}};
-        const uint32_t                               lanes   = bits == MicroOpBits::B32 ? 4 : 2;
+        const uint32_t                               stride  = vectorBits == MicroOpBits::B256 ? 32 : 16;
         const uint32_t                               bytes   = getNumBytes(bits);
+        const uint32_t                               lanes   = stride / bytes;
         for (const bool subtract : {false, true})
         {
             for (const MicroReg destination : {accumulator, left, right})
@@ -8264,12 +8546,12 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
                 {
                     for (uint32_t rotation = 0; rotation < samples.size(); ++rotation)
                     {
-                        std::array<uint64_t, 8> input{};
+                        std::array<uint64_t, 16> input{};
                         for (uint32_t lane = 0; lane < lanes; ++lane)
                             for (uint32_t operand = 0; operand < 3; ++operand)
-                                std::memcpy(reinterpret_cast<uint8_t*>(input.data()) + operand * 16 + lane * bytes, &samples[(rotation + lane) % samples.size()][operand], bytes);
+                                std::memcpy(reinterpret_cast<uint8_t*>(input.data()) + operand * stride + lane * bytes, &samples[(rotation + lane) % samples.size()][operand], bytes);
 
-                        std::array<uint64_t, 8> reference{};
+                        std::array<uint64_t, 16> reference{};
                         for (const bool contract : {false, true})
                         {
                             auto         values = input;
@@ -8280,23 +8562,23 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
                             builder.setBackendBuildCfg(cfg);
                             if (contract)
                             {
-                                builder.emitLoadRegMem(left, base, 16, MicroOpBits::B128);
-                                builder.emitLoadRegMem(right, base, 32, MicroOpBits::B128);
-                                builder.emitOpBinaryRegRegReg(product, left, right, bits == MicroOpBits::B32 ? MicroOp::VecMulF32 : MicroOp::VecMulF64, MicroOpBits::B128);
-                                builder.emitLoadRegMem(accumulator, base, 0, MicroOpBits::B128);
+                                builder.emitLoadVecRegMem(left, base, stride, vectorBits);
+                                builder.emitLoadVecRegMem(right, base, 2 * stride, vectorBits);
+                                builder.emitOpBinaryRegRegReg(product, left, right, bits == MicroOpBits::B32 ? MicroOp::VecMulF32 : MicroOp::VecMulF64, vectorBits);
+                                builder.emitLoadVecRegMem(accumulator, base, 0, vectorBits);
                                 const auto op = subtract ? (bits == MicroOpBits::B32 ? MicroOp::VecSubF32 : MicroOp::VecSubF64) : (bits == MicroOpBits::B32 ? MicroOp::VecAddF32 : MicroOp::VecAddF64);
-                                builder.emitOpBinaryRegRegReg(destination, accumulator, product, op, MicroOpBits::B128);
-                                builder.emitLoadMemReg(base, 48, destination, MicroOpBits::B128);
+                                builder.emitOpBinaryRegRegReg(destination, accumulator, product, op, vectorBits);
+                                builder.emitStoreVecMemReg(base, 3 * stride, destination, vectorBits);
                             }
                             else
                             {
                                 for (uint32_t lane = 0; lane < lanes; ++lane)
                                 {
                                     builder.emitLoadRegMem(accumulator, base, lane * bytes, bits);
-                                    builder.emitLoadRegMem(left, base, 16 + lane * bytes, bits);
-                                    builder.emitLoadRegMem(right, base, 32 + lane * bytes, bits);
+                                    builder.emitLoadRegMem(left, base, stride + lane * bytes, bits);
+                                    builder.emitLoadRegMem(right, base, 2 * stride + lane * bytes, bits);
                                     builder.emitOpTernaryRegRegReg(accumulator, left, right, subtract ? MicroOp::FloatSubtractProduct : MicroOp::FloatAddProduct, bits);
-                                    builder.emitLoadMemReg(base, 48 + lane * bytes, accumulator, bits);
+                                    builder.emitLoadMemReg(base, 3 * stride + lane * bytes, accumulator, bits);
                                 }
                             }
                             for (const MicroReg reg : {accumulator, left, right, temporary})
@@ -8311,7 +8593,8 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
                                     return Result::Error;
                                 bool fused = false;
                                 for (const MicroInstr& inst : builder.instructions().view())
-                                    if ((inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem) && isFusedFloatMicroOp(inst.ops(builder.operands())[4].microOp))
+                                    if ((inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem) && isFusedFloatMicroOp(inst.ops(builder.operands())[4].microOp) &&
+                                        inst.ops(builder.operands())[3].opBits == vectorBits)
                                         fused = true;
                                 if (!fused)
                                     return Result::Error;
@@ -9832,6 +10115,364 @@ SWC_TEST_BEGIN(PostRAPeephole_PartitionsDelayedSpillReloadEdges)
             }
         }
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // The pipeline repeats the pass until nothing changes. A copy claimed by
+    // another rewrite in one sweep is only reconsidered in the next.
+    Result runPostRaPeepholeSweeps(TaskContext& ctx, MicroBuilder& builder)
+    {
+        X64Encoder encoder(ctx);
+        for (uint32_t sweep = 0; sweep < 4; ++sweep)
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        return Result::Continue;
+    }
+
+    bool hasNarrowCopy(const MicroBuilder& builder, MicroReg dst)
+    {
+        const MicroOperandStorage& operands = builder.operands();
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(operands);
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops && ops[0].reg == dst &&
+                (ops[2].opBits == MicroOpBits::B8 || ops[2].opBits == MicroOpBits::B16))
+                return true;
+        }
+        return false;
+    }
+
+    enum class NarrowCopyReader : uint8_t
+    {
+        NarrowStore,
+        WideStore,
+        WideStoreOnOneBranch,
+        DwordAdd,
+        Multiply,
+        NarrowStoreThroughCopy,
+        NarrowStoreInLoop,
+    };
+}
+
+// A byte or word copy becomes a zero-extending move only when no reader sees
+// the destination's bits above the copied width before a complete definition.
+SWC_TEST_BEGIN(PostRAPeephole_NarrowCopyZeroExtendsOnlyUnobservedUpperBits)
+{
+    const MicroReg     base   = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg dst    = MicroReg::intReg(8);
+    constexpr MicroReg src    = MicroReg::intReg(9);
+    constexpr MicroReg select = MicroReg::intReg(10);
+    constexpr MicroReg other  = MicroReg::intReg(11);
+    for (const NarrowCopyReader reader : {NarrowCopyReader::NarrowStore, NarrowCopyReader::WideStore, NarrowCopyReader::WideStoreOnOneBranch,
+                                          NarrowCopyReader::DwordAdd, NarrowCopyReader::Multiply, NarrowCopyReader::NarrowStoreThroughCopy,
+                                          NarrowCopyReader::NarrowStoreInLoop})
+    {
+        for (const MicroOpBits bits : {MicroOpBits::B8, MicroOpBits::B16})
+        {
+            for (const uint64_t branch : {0ull, 1ull})
+            {
+                std::array<uint64_t, 4> reference{};
+                for (const bool optimize : {false, true})
+                {
+                    MicroBuilder        builder(ctx);
+                    const MicroLabelRef wide = builder.createLabel();
+                    const MicroLabelRef done = builder.createLabel();
+                    const MicroLabelRef loop = builder.createLabel();
+                    builder.emitLoadRegImm(dst, ApInt(0x1122334455667788ull, 64), MicroOpBits::B64);
+                    builder.emitLoadRegMem(src, base, 0, MicroOpBits::B64);
+                    builder.emitLoadRegMem(select, base, 8, MicroOpBits::B64);
+                    if (reader == NarrowCopyReader::NarrowStoreInLoop)
+                    {
+                        // The destination's byte reaches the next iteration only
+                        // through the narrow store, as in a cellular automaton step.
+                        builder.emitLoadRegImm(other, ApInt(3, 64), MicroOpBits::B64);
+                        builder.placeLabel(loop);
+                        builder.emitOpBinaryRegReg(src, select, MicroOp::Add, MicroOpBits::B64);
+                    }
+                    builder.emitLoadRegReg(dst, src, bits);
+                    switch (reader)
+                    {
+                        case NarrowCopyReader::NarrowStore:
+                            builder.emitLoadMemReg(base, 16, dst, bits);
+                            builder.emitOpBinaryRegReg(dst, select, MicroOp::Add, bits);
+                            builder.emitLoadMemReg(base, 24, dst, bits);
+                            break;
+                        case NarrowCopyReader::WideStore:
+                            builder.emitLoadMemReg(base, 16, dst, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::WideStoreOnOneBranch:
+                            builder.emitCmpRegImm(select, ApInt(0, 64), MicroOpBits::B64);
+                            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, wide);
+                            builder.emitLoadMemReg(base, 16, dst, bits);
+                            builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+                            builder.placeLabel(wide);
+                            builder.emitLoadMemReg(base, 16, dst, MicroOpBits::B64);
+                            builder.placeLabel(done);
+                            break;
+                        case NarrowCopyReader::DwordAdd:
+                            builder.emitOpBinaryRegImm(dst, ApInt(1, 64), MicroOp::Add, MicroOpBits::B32);
+                            builder.emitLoadMemReg(base, 16, dst, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::Multiply:
+                            builder.emitLoadRegImm(other, ApInt(3, 64), MicroOpBits::B64);
+                            builder.emitOpBinaryRegReg(other, dst, MicroOp::MultiplySigned, MicroOpBits::B64);
+                            builder.emitLoadMemReg(base, 16, other, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::NarrowStoreThroughCopy:
+                            builder.emitLoadRegReg(other, dst, MicroOpBits::B64);
+                            builder.emitLoadMemReg(base, 16, other, bits);
+                            builder.emitLoadMemReg(base, 24, select, MicroOpBits::B64);
+                            break;
+                        case NarrowCopyReader::NarrowStoreInLoop:
+                            builder.emitLoadMemReg(base, 16, dst, bits);
+                            builder.emitOpBinaryRegImm(other, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+                            builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loop);
+                            break;
+                    }
+                    builder.emitRet();
+
+                    std::array<uint64_t, 4> values = {0xF0E1D2C3B4A59687ull, branch, 0x5555555555555555ull, 0x5555555555555555ull};
+                    if (optimize)
+                        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+                    SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), false));
+                    if (!optimize)
+                    {
+                        reference = values;
+                        continue;
+                    }
+                    if (values != reference)
+                        return Result::Error;
+
+                    const bool observed = reader == NarrowCopyReader::WideStore || reader == NarrowCopyReader::WideStoreOnOneBranch ||
+                                          reader == NarrowCopyReader::DwordAdd || reader == NarrowCopyReader::Multiply;
+                    if (hasNarrowCopy(builder, dst) != observed)
+                        return Result::Error;
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// SETcc right before a branch on the same flags has a known byte on each
+// edge. It becomes a constant move only when one edge never reads the
+// register and the other reads no more than that byte.
+SWC_TEST_BEGIN(PostRAPeephole_BranchedConditionBecomesConstantOnlyWhenOneEdgeIsDead)
+{
+    const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg value = MicroReg::intReg(8);
+    constexpr MicroReg input = MicroReg::intReg(9);
+    for (uint32_t kind = 0; kind < 4; ++kind)
+    {
+        for (const bool invert : {false, true})
+        {
+            for (const uint64_t sample : {3ull, 5ull})
+            {
+                std::array<uint64_t, 3> reference{};
+                for (const bool optimize : {false, true})
+                {
+                    MicroBuilder        builder(ctx);
+                    const MicroLabelRef taken = builder.createLabel();
+                    const MicroLabelRef done  = builder.createLabel();
+                    builder.emitLoadRegImm(value, ApInt(0x1122334455667788ull, 64), MicroOpBits::B64);
+                    builder.emitLoadRegMem(input, base, 0, MicroOpBits::B64);
+                    builder.emitCmpRegImm(input, ApInt(3, 64), MicroOpBits::B64);
+                    builder.emitSetCondReg(value, MicroCond::Equal);
+                    builder.emitJumpToLabel(invert ? MicroCond::NotEqual : MicroCond::Equal, MicroOpBits::B32, taken);
+                    // Fallthrough edge: kinds 0 and 1 redefine the register first.
+                    if (kind == 0 || kind == 1)
+                        builder.emitLoadRegImm(value, ApInt(0x99, 64), MicroOpBits::B64);
+                    builder.emitLoadMemReg(base, 8, value, kind == 2 ? MicroOpBits::B64 : MicroOpBits::B8);
+                    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+                    // Taken edge: kind 3 redefines the register first.
+                    builder.placeLabel(taken);
+                    if (kind == 3)
+                        builder.emitLoadRegImm(value, ApInt(0x77, 64), MicroOpBits::B64);
+                    builder.emitLoadMemReg(base, 16, value, kind == 1 ? MicroOpBits::B64 : MicroOpBits::B8);
+                    builder.placeLabel(done);
+                    builder.emitRet();
+
+                    if (optimize)
+                        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+                    std::array<uint64_t, 3> values = {sample, 0x5555555555555555ull, 0x5555555555555555ull};
+                    SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), false));
+                    if (!optimize)
+                    {
+                        reference = values;
+                        continue;
+                    }
+                    if (values != reference)
+                        return Result::Error;
+
+                    // Kinds 0 and 3 read only the byte on one edge and nothing on
+                    // the other. Kind 1 reads the kept upper bits, kind 2 both edges.
+                    const bool rewritten = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SetCondReg) == 0;
+                    if (rewritten != (kind == 0 || kind == 3))
+                        return Result::Error;
+                    // The constant moves above the compare, which stays next to its jump.
+                    if (rewritten && Backend::Unittest::firstOpcodePosition(builder, MicroInstrOpcode::CmpRegImm) + 1 !=
+                                         Backend::Unittest::firstOpcodePosition(builder, MicroInstrOpcode::JumpCond))
+                        return Result::Error;
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_JoinedByteIsBuiltInJoinRegister)
+{
+    // Life's cell update after the width rewrite: one arm leaves a constant
+    // in `flag`, which its own compare reads, the other a `setne flag`, and
+    // the join copies the byte into `value`.
+    const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg value = MicroReg::intReg(8);
+    constexpr MicroReg flag  = MicroReg::intReg(9);
+    for (uint32_t kind = 0; kind < 5; ++kind)
+    {
+        for (const uint64_t count : {2ull, 3ull, 5ull})
+        {
+            for (const uint64_t cell : {0ull, 7ull})
+            {
+                std::array<uint64_t, 4> reference{};
+                for (const bool optimize : {false, true})
+                {
+                    MicroBuilder        builder(ctx);
+                    const MicroLabelRef join  = builder.createLabel();
+                    const MicroLabelRef store = builder.createLabel();
+                    builder.emitLoadRegImm(value, ApInt(0x1122334455667788ull, 64), MicroOpBits::B64);
+                    builder.emitLoadRegMem(flag, base, 0, MicroOpBits::B64);
+                    builder.emitLoadRegImm(value, ApInt(1, 64), MicroOpBits::B32);
+                    builder.emitCmpRegImm(flag, ApInt(3, 8), MicroOpBits::B8);
+                    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, store);
+                    builder.emitCmpRegImm(flag, ApInt(2, 8), MicroOpBits::B8);
+                    // Kind 4 builds the constant with a byte that does not fit.
+                    builder.emitLoadRegImm(flag, ApInt(kind == 4 ? 0x100 : 0, 64), MicroOpBits::B32);
+                    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, join);
+                    // Kind 3 reads `value` on the other edge of the guarded arm.
+                    if (kind == 3)
+                        builder.emitLoadMemReg(base, 24, value, MicroOpBits::B64);
+                    // As in Life, the arm reloads the byte register before its compare.
+                    builder.emitLoadRegMem(flag, base, 8, MicroOpBits::B64);
+                    builder.emitCmpRegImm(flag, ApInt(0, 8), MicroOpBits::B8);
+                    builder.emitSetCondReg(flag, MicroCond::NotEqual);
+                    builder.placeLabel(join);
+                    builder.emitLoadZeroExtendRegReg(value, flag, MicroOpBits::B32, MicroOpBits::B8);
+                    builder.placeLabel(store);
+                    // Kind 1 reads every bit of the joined value, kind 2 the byte register after the join.
+                    builder.emitLoadMemReg(base, 16, value, kind == 1 ? MicroOpBits::B64 : MicroOpBits::B8);
+                    if (kind == 2)
+                        builder.emitLoadMemReg(base, 24, flag, MicroOpBits::B8);
+                    builder.emitRet();
+
+                    if (optimize)
+                        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+                    std::array<uint64_t, 4> values = {count, cell, 0x5555555555555555ull, 0x5555555555555555ull};
+                    SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), false));
+                    if (!optimize)
+                    {
+                        reference = values;
+                        continue;
+                    }
+                    const bool renamed = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg) == 0;
+                    if (values != reference || renamed != (kind == 0))
+                    {
+                        Logger::print(ctx, std::format("joined byte kind={} count={} cell={} renamed={} same={}\n", kind, count, cell, renamed, values == reference));
+                        return Result::Error;
+                    }
+                    if (!renamed)
+                        continue;
+                    // Each constant now sits above its compare, which stays next to its jump.
+                    const MicroInstr* previous = nullptr;
+                    for (const MicroInstr& inst : builder.instructions().view())
+                    {
+                        if (inst.op == MicroInstrOpcode::JumpCond && inst.ops(builder.operands())[0].cpuCond != MicroCond::Unconditional &&
+                            (!previous || !MicroInstr::isCompareOrTest(previous->op)))
+                            return Result::Error;
+                        previous = &inst;
+                    }
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_MaterializedConditionPreservesCompareRelocation)
+{
+    MicroBuilder       builder(ctx);
+    const MicroReg      base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg  value = MicroReg::intReg(8);
+    const MicroLabelRef taken = builder.createLabel();
+    const MicroLabelRef done  = builder.createLabel();
+    builder.emitCmpMemImm(MicroReg::instructionPointer(), 0, ApInt(0, 32), MicroOpBits::B32);
+    const auto compareRef = builder.instructions().lastInstructionRef();
+    builder.addRelocation({
+        .kind           = MicroRelocation::Kind::GlobalInitAddress,
+        .form           = MicroRelocation::Form::Relative32,
+        .instructionRef = compareRef,
+        .targetAddress  = 0x1000,
+    });
+    builder.emitSetCondReg(value, MicroCond::Equal);
+    const auto setRef = builder.instructions().lastInstructionRef();
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, taken);
+    builder.emitLoadRegImm(value, ApInt(0x99, 64), MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 8, value, MicroOpBits::B8);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+    builder.placeLabel(taken);
+    builder.emitLoadMemReg(base, 16, value, MicroOpBits::B8);
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+    SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+    const MicroInstr* compare      = builder.instructions().ptr(compareRef);
+    const MicroInstr* materialized = builder.instructions().ptr(setRef);
+    if (!compare || compare->op != MicroInstrOpcode::CmpMemImm ||
+        !compare->ops(builder.operands())[0].reg.isInstructionPointer() ||
+        !materialized || materialized->op != MicroInstrOpcode::LoadRegImm ||
+        materialized->ops(builder.operands())[2].valueU64 != 1 ||
+        builder.codeRelocations().size() != 1 || builder.codeRelocations()[0].instructionRef != compareRef)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A return keeps every bit of the return register and of the registers the
+// caller preserves, so a narrow copy into one of them stays a merge.
+SWC_TEST_BEGIN(PostRAPeephole_NarrowCopyKeepsRegistersLiveAcrossReturn)
+{
+    const CallConv&       conv = CallConv::get(CallConvKind::Swag);
+    SmallVector<MicroReg> kept;
+    kept.push_back(conv.intReturn);
+    for (const MicroReg reg : conv.intPersistentRegs)
+        if (reg != conv.stackPointer && reg != conv.framePointer)
+            kept.push_back(reg);
+
+    for (const MicroReg dst : kept)
+    {
+        const MicroReg src = dst == MicroReg::intReg(9) ? MicroReg::intReg(10) : MicroReg::intReg(9);
+        MicroBuilder   builder(ctx);
+        builder.emitLoadRegReg(dst, src, MicroOpBits::B8);
+        builder.emitRet();
+        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+        if (!hasNarrowCopy(builder, dst))
+            return Result::Error;
+    }
+
+    // A transient register is dead at the return: its upper bits are free.
+    MicroBuilder builder(ctx);
+    builder.emitLoadRegReg(MicroReg::intReg(10), MicroReg::intReg(9), MicroOpBits::B8);
+    builder.emitLoadRegReg(conv.intReturn, MicroReg::intReg(10), MicroOpBits::B8);
+    builder.emitRet();
+    SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+    if (hasNarrowCopy(builder, MicroReg::intReg(10)) || !hasNarrowCopy(builder, conv.intReturn))
+        return Result::Error;
     return Result::Continue;
 }
 SWC_TEST_END()

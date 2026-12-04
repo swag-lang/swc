@@ -236,12 +236,12 @@ private:
     bool                                                                   usesFloatReturnRegOnRet_ = true;
     uint64_t                                                               extraReturnRegsOnRet_    = 0;
     // One bit per 32-bit lane of the float return register that the caller observes.
-    uint8_t floatReturnLaneMask_ = 15;
-    std::vector<Utf8>                                                      printPassOptions_;
-    Runtime::BuildCfgBackend                                               backendBuildCfg_{};
-    std::vector<MicroInstrRef>                                             labels_;
-    std::vector<MicroRelocation>                                           relocations_;
-    bool                                                                   hasRelocationsToPrune_ = false;
+    uint8_t                      floatReturnLaneMask_ = 15;
+    std::vector<Utf8>            printPassOptions_;
+    Runtime::BuildCfgBackend     backendBuildCfg_{};
+    std::vector<MicroInstrRef>   labels_;
+    std::vector<MicroRelocation> relocations_;
+    bool                         hasRelocationsToPrune_ = false;
     // A builder is made for every function lowered, and an empty node-based table still
     // allocates: each of these exists once something is recorded in it.
     std::optional<std::unordered_map<MicroReg, SmallVector<MicroReg>>> virtualRegForbiddenPhysRegs_;

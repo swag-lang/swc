@@ -226,3 +226,32 @@ func makeTrianglePath()->LinePath
     Swag.require(image.pixelColor(8, 8).argb == color.argb)
     Swag.require(image.pixelColor(1, 1).a == 0)
 }
+
+// A combined shape preserves every contour across buffer buckets and before another shape.
+#test
+{
+    const Contour = "M0 0L10 0L5 8L0 0Z"
+    var paths: LinePathList
+    var expected: String = "<path fill=\"#010203\" fill-rule=\"evenodd\" fill-opacity=\"0.502\" d=\""
+    for 128
+    {
+        let path = paths.newPath()
+        path[] = makeTrianglePath()
+        expected += Contour
+    }
+    expected += "\"/>\n"
+    expected += "<path fill=\"#000000\" d=\"M0 0L10 0L5 8L0 0Z\"/>\n"
+
+    var document = Svg.Document.create(16, 16)
+    document.addPath(paths, Color.fromArgb(128_u8, 1_u8, 2_u8, 3_u8), .EvenOdd)
+    document.addPath(makeTrianglePath(), Color.fromRgb(0, 0, 0))
+    let body = document.bodyText()
+    Swag.require(body.toString() == expected.toString())
+
+    var full: String = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\""
+    full += " width=\"16\" height=\"16\" aria-hidden=\"true\">\n"
+    full += expected
+    full += "</svg>\n"
+    let text = document.toString()
+    Swag.require(text.toString() == full.toString())
+}

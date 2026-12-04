@@ -32,6 +32,24 @@ attr Key(name: string)
 #[AttrUsage(AttributeUsage.Struct)]
 attr TypeKey(name: string)
 
+// Defines the stable UUID identity used by TagBin v2 for a record type.
+//
+// Keep this value unchanged when the Swag type or module is renamed.
+#[AttrUsage(AttributeUsage.Struct)]
+attr TagBinTypeId(value: string)
+
+// Defines the stable numeric identity used by TagBin v2 for a serialized field.
+//
+// Field IDs are nonzero and unique within their containing struct.
+#[AttrUsage(AttributeUsage.StructVariable)]
+attr TagBinFieldId(value: u32)
+
+// Marks the single sidecar field that retains TagBin v2 fields unknown to this schema.
+//
+// The field type must be Array!{Serialization.UnknownField} and is excluded from the wire schema.
+#[AttrUsage(AttributeUsage.StructVariable)]
+attr TagBinUnknownFields()
+
 // Excludes a struct or field from serialization.
 #[AttrUsage(AttributeUsage.Struct | AttributeUsage.StructVariable)]
 attr NoSerialize()

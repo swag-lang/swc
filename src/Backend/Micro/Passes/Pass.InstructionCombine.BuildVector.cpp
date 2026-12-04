@@ -1,5 +1,7 @@
 #include "pch.h"
+#include "Backend/Encoder/Encoder.h"
 #include "Backend/Encoder/Immediate.X64.h"
+#include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -1063,6 +1065,164 @@ namespace InstructionCombine
         }
         for (const MicroInstrRef ref : storeRefs)
             ctx.emitErase(ref);
+        return true;
+    }
+
+    namespace
+    {
+        using MicroOptimizationLimits::InstructionCombineBuildVector::K_MAX_LANE_TREE_NODES;
+
+        bool packedFloat64Op(const MicroOp op, MicroOp& outPacked)
+        {
+            switch (op)
+            {
+                case MicroOp::FloatAdd: outPacked = MicroOp::VecAddF64; return true;
+                case MicroOp::FloatSubtract: outPacked = MicroOp::VecSubF64; return true;
+                case MicroOp::FloatMultiply: outPacked = MicroOp::VecMulF64; return true;
+                case MicroOp::FloatDivide: outPacked = MicroOp::VecDivF64; return true;
+                default: return false;
+            }
+        }
+
+        // A pair of lanes is either a pair of matching scalar operations, packed into one,
+        // or a pair of values read at the interleave and interleaved there.
+        struct LaneTreeEntry
+        {
+            MicroReg      low     = MicroReg::invalid();
+            MicroReg      high    = MicroReg::invalid();
+            uint32_t      left    = 0;
+            uint32_t      right   = 0;
+            MicroOp       op      = MicroOp::VecUnpackLo64;
+            bool          leaf    = false;
+            uint32_t      lowId   = 0;
+            uint32_t      highId  = 0;
+            MicroInstrRef lowDef  = MicroInstrRef::invalid();
+            MicroInstrRef highDef = MicroInstrRef::invalid();
+        };
+
+        struct LaneTree
+        {
+            SmallVector<LaneTreeEntry, 16> entries;
+            uint32_t                       nodes  = 0;
+            uint32_t                       leaves = 0;
+        };
+
+        constexpr uint32_t K_NO_LANE_ENTRY = std::numeric_limits<uint32_t>::max();
+
+        uint32_t collectLaneTree(const Context& ctx, LaneTree& tree, const MicroInstrRef unpackRef, const MicroReg low, const MicroInstrRef lowAt, const MicroReg high, const MicroInstrRef highAt)
+        {
+            const auto lowDef  = ctx.ssa->reachingDef(low, lowAt);
+            const auto highDef = ctx.ssa->reachingDef(high, highAt);
+            if (!lowDef.valid() || !highDef.valid() || !low.isAnyFloat() || !high.isAnyFloat())
+                return K_NO_LANE_ENTRY;
+
+            const MicroInstrOperand* lowOps   = lowDef.inst && !lowDef.isPhi ? lowDef.inst->ops(*ctx.operands) : nullptr;
+            const MicroInstrOperand* highOps  = highDef.inst && !highDef.isPhi ? highDef.inst->ops(*ctx.operands) : nullptr;
+            MicroOp                  packedOp = MicroOp::VecUnpackLo64;
+            const bool               packable =
+                tree.nodes < K_MAX_LANE_TREE_NODES && lowOps && highOps && lowDef.instRef != highDef.instRef &&
+                lowDef.inst->op == MicroInstrOpcode::OpBinaryRegRegReg && highDef.inst->op == MicroInstrOpcode::OpBinaryRegRegReg &&
+                lowOps[3].opBits == MicroOpBits::B64 && highOps[3].opBits == MicroOpBits::B64 && lowOps[4].microOp == highOps[4].microOp &&
+                packedFloat64Op(lowOps[4].microOp, packedOp) && lowOps[0].reg == low && highOps[0].reg == high &&
+                ctx.ssa->transitiveInstructionUseCount(lowDef.valueId, 2) == 1 && ctx.ssa->transitiveInstructionUseCount(highDef.valueId, 2) == 1;
+            if (packable)
+            {
+                ++tree.nodes;
+                LaneTreeEntry node;
+                node.op       = packedOp;
+                node.lowDef   = lowDef.instRef;
+                node.highDef  = highDef.instRef;
+                node.left     = collectLaneTree(ctx, tree, unpackRef, lowOps[1].reg, lowDef.instRef, highOps[1].reg, highDef.instRef);
+                if (node.left == K_NO_LANE_ENTRY)
+                    return K_NO_LANE_ENTRY;
+                node.right = collectLaneTree(ctx, tree, unpackRef, lowOps[2].reg, lowDef.instRef, highOps[2].reg, highDef.instRef);
+                if (node.right == K_NO_LANE_ENTRY)
+                    return K_NO_LANE_ENTRY;
+                tree.entries.push_back(node);
+                return static_cast<uint32_t>(tree.entries.size() - 1);
+            }
+
+            // The interleave reads both values where it stands.
+            if (!ctx.ssa->sameValueAt(low, lowAt, unpackRef) || !ctx.ssa->sameValueAt(high, highAt, unpackRef))
+                return K_NO_LANE_ENTRY;
+            for (uint32_t index = 0; index < tree.entries.size(); ++index)
+            {
+                const auto& entry = tree.entries[index];
+                if (entry.leaf && entry.lowId == lowDef.valueId && entry.highId == highDef.valueId)
+                    return index;
+            }
+            LaneTreeEntry leaf;
+            leaf.leaf    = true;
+            leaf.low     = low;
+            leaf.high    = high;
+            leaf.lowId   = lowDef.valueId;
+            leaf.highId  = highDef.valueId;
+            leaf.lowDef  = lowDef.isPhi ? MicroInstrRef::invalid() : lowDef.instRef;
+            leaf.highDef = highDef.isPhi ? MicroInstrRef::invalid() : highDef.instRef;
+            ++tree.leaves;
+            tree.entries.push_back(leaf);
+            return static_cast<uint32_t>(tree.entries.size() - 1);
+        }
+    }
+
+    // Two matching scalar computations whose results are only interleaved into one
+    // vector, as the paired distances of an n-body step feeding one packed square root:
+    //
+    //     s0 = x0 * x0 + y0 * y0
+    //     s1 = x1 * x1 + y1 * y1           X = unpacklo64(x0, x1), Y = unpacklo64(y0, y1)
+    //     v  = unpacklo64(s0, s1)    ->    v = X * X + Y * Y
+    //
+    // Each pair of operations becomes one packed operation, and the interleave moves to
+    // the values the two computations read. Every lane runs the same IEEE operation on
+    // the same operands, so the result is exact. Interleaving costs one shuffle per pair
+    // of inputs, so the rewrite applies when the packed operations save at least as many
+    // instructions as the new shuffles cost; a value read twice is interleaved once.
+    bool tryPackLaneTrees(Context& ctx, const MicroInstrRef unpackRef, const MicroInstr& unpackInst)
+    {
+        if (ctx.isClaimed(unpackRef) || !ctx.ssa || !ctx.builder || !ctx.passContext || !ctx.passContext->encoder)
+            return false;
+        const MicroInstrOperand* ops = unpackInst.ops(*ctx.operands);
+        if (!ops || ops[3].opBits != MicroOpBits::B128 || ops[4].microOp != MicroOp::VecUnpackLo64 || !ops[0].reg.isVirtualFloat())
+            return false;
+        const auto& cfg = ctx.builder->backendBuildCfg();
+        if (!cfg.optimizes() || !cfg.vectorize || !ctx.passContext->encoder->supportsNonDestructiveFloatBinary())
+            return false;
+
+        LaneTree       tree;
+        const uint32_t root = collectLaneTree(ctx, tree, unpackRef, ops[1].reg, unpackRef, ops[2].reg, unpackRef);
+        if (root == K_NO_LANE_ENTRY || tree.entries[root].leaf || tree.nodes < tree.leaves)
+            return false;
+
+        SmallVector<MicroInstrRef, 32> claims;
+        claims.push_back(unpackRef);
+        for (const auto& entry : tree.entries)
+        {
+            for (const MicroInstrRef ref : {entry.lowDef, entry.highDef})
+                if (ref.isValid() && std::ranges::find(claims, ref) == claims.end())
+                    claims.push_back(ref);
+        }
+        ctx.ensureVirtualIndices();
+        if (ctx.nextVirtualFloatRegIndex + tree.entries.size() >= MicroReg::K_MAX_INDEX || !ctx.claimAll(claims.span()))
+            return false;
+
+        // Children precede their parent; the root takes the interleave's place.
+        SmallVector<MicroReg, 16> packed;
+        for (uint32_t index = 0; index < tree.entries.size(); ++index)
+        {
+            const auto&       entry = tree.entries[index];
+            const MicroReg    dst   = index == root ? ops[0].reg : MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
+            MicroInstrOperand binary[5];
+            binary[0].reg     = dst;
+            binary[1].reg     = entry.leaf ? entry.low : packed[entry.left];
+            binary[2].reg     = entry.leaf ? entry.high : packed[entry.right];
+            binary[3].opBits  = MicroOpBits::B128;
+            binary[4].microOp = entry.leaf ? MicroOp::VecUnpackLo64 : entry.op;
+            if (index == root)
+                ctx.emitRewrite(unpackRef, MicroInstrOpcode::OpBinaryRegRegReg, binary);
+            else
+                ctx.emitInsertBefore(unpackRef, MicroInstrOpcode::OpBinaryRegRegReg, binary);
+            packed.push_back(dst);
+        }
         return true;
     }
 }

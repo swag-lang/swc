@@ -15,8 +15,8 @@ private func reverseC8Bits(value, width: u32)->u32
     const Pairs  = 0x5555_5555_u32
     const Quads  = 0x3333_3333_u32
     const Halves = 0x0F0F_0F0F_u32
-    let pairs = ((value >> 1) & Pairs) | ((value & Pairs) << 1)
-    let quads = ((pairs >> 2) & Quads) | ((pairs & Quads) << 2)
+    let pairs  = ((value >> 1) & Pairs) | ((value & Pairs) << 1)
+    let quads  = ((pairs >> 2) & Quads) | ((pairs & Quads) << 2)
     let halves = ((quads >> 4) & Halves) | ((quads & Halves) << 4)
     return Math.byteSwap(halves) >> (32 - width)
 }

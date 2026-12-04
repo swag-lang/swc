@@ -77,7 +77,7 @@ private func rsaDoubleModulo(value: *[64] u64, context: *RsaMontgomery)
     }
 }
 
-private func rsaMontgomeryCreate(modulus: const [..] u8)->RsaMontgomery fail
+private func rsaValidateModulus(modulus: const [..] u8) fail
 {
     if modulus.count < RsaMinModulusSize or
        modulus.count > RsaMaxModulusSize or
@@ -87,6 +87,11 @@ private func rsaMontgomeryCreate(modulus: const [..] u8)->RsaMontgomery fail
     {
         fail Errors.BadParameterError{"RSA modulus must be an odd, full-width value between 2048 and 4096 bits"}
     }
+}
+
+private func rsaMontgomeryCreate(modulus: const [..] u8)->RsaMontgomery fail
+{
+    try rsaValidateModulus(modulus)
 
     var result: RsaMontgomery
     result.byteCount = cast(u32, modulus.count)
@@ -876,8 +881,7 @@ private func rsaLessThan(left, right: const [..] u8)->bool
 
 private func rsaValidatePublicKey(modulus, exponent: const [..] u8) fail
 {
-    var context = try rsaMontgomeryCreate(modulus)
-    defer rsaMontgomeryClear(&context)
+    try rsaValidateModulus(modulus)
     if not rsaValidPublicExponent(exponent) or
        exponent.count > modulus.count or
        not rsaLessThan(exponent, modulus)

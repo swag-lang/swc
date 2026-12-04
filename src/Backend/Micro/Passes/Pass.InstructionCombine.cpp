@@ -100,7 +100,10 @@ namespace
         r.add(MicroInstrOpcode::LoadZeroExtRegMem, tryFoldLoadIntoRegOp);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryFoldIndexedAddressIntoAccess);
+        r.add(MicroInstrOpcode::CmpMemImm, tryFoldIndexedAddressIntoCompare);
+        r.add(MicroInstrOpcode::CmpMemReg, tryFoldIndexedAddressIntoCompare);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryCommuteFloatConstantLhs);
+        r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryPackLaneTrees);
         r.add(MicroInstrOpcode::LoadRegMem, tryLoadDirectlyIntoFloat);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryLoadDirectlyIntoFloat);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoExtend);
@@ -152,6 +155,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);
+        r.add(MicroInstrOpcode::TestRegImm, tryReuseShiftCarryForLowBitTest);
         r.add(MicroInstrOpcode::CmpAmcReg, tryFoldConstAmcCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryBypassByteCopyInIndexedCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, trySelectComparedIndexedLoad);

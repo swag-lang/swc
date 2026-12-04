@@ -608,6 +608,79 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
     Swag.require(Math.sqrt(energy / cast(f64, samples.count)) < tolerance * 32_768.0)
 }
 
+// AC-3 and E-AC-3 5.0 exercise layout-dependent paired synthesis and the odd final channel.
+#test
+{
+    let ac3  = decodeDolbyFixture("ac3-5.0-48000.ac3", .Ac3, 48_000, 5)
+    let eac3 = decodeDolbyFixture("eac3-5.0-48000.eac3", .Eac3, 48_000, 5)
+    requireDolbyPcmRms(ac3.toSlice(), "ac3-5.0-48000.pcm", 0.03)
+    requireDolbyPcmRms(eac3.toSlice(), "eac3-5.0-48000.pcm", 0.03)
+
+    const Frequencies: [5] f64 = [167, 199, 241, 313, 337]
+    for channel in 5
+    {
+        let wanted = dolbyTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
+        let other  = dolbyTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
+        Swag.require(wanted > 8.0 * other)
+
+        let eac3Wanted = dolbyTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
+        let eac3Other  = dolbyTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
+        Swag.require(eac3Wanted > 8.0 * eac3Other)
+    }
+}
+
+// AC-3 3.0 and quad cover the remaining center/surround channel-mode routes with
+// independent tones in each WAVE channel, checked against FFmpeg's PCM reference.
+#test
+{
+    let threeSound = expect SoundFile.load(audioGetTestDataPath("ac3-3.0-48000.ac3").toString(), preloadData: false)
+    let quadSound = expect SoundFile.load(audioGetTestDataPath("ac3-quad-48000.ac3").toString(), preloadData: false)
+    let threeOneSound = expect SoundFile.load(audioGetTestDataPath("ac3-3.1-48000.ac3").toString(), preloadData: false)
+    Swag.require(threeSound.sampleEncoding() == .Ac3 and threeSound.numChannels() == 3 and threeSound.speakerChannelMask() == 0x7)
+    Swag.require(quadSound.sampleEncoding() == .Ac3 and quadSound.numChannels() == 4 and quadSound.speakerChannelMask() == 0x0603)
+    Swag.require(threeOneSound.sampleEncoding() == .Ac3 and threeOneSound.numChannels() == 4 and threeOneSound.speakerChannelMask() == 0x0107)
+
+    let three = decodeDolbyFixture("ac3-3.0-48000.ac3", .Ac3, 48_000, 3)
+    let quad = decodeDolbyFixture("ac3-quad-48000.ac3", .Ac3, 48_000, 4)
+    let threeOne = decodeDolbyFixture("ac3-3.1-48000.ac3", .Ac3, 48_000, 4)
+    requireDolbyPcmRms(three.toSlice(), "ac3-3.0-48000.pcm", 0.03)
+    requireDolbyPcmRms(quad.toSlice(), "ac3-quad-48000.pcm", 0.03)
+    requireDolbyPcmRms(threeOne.toSlice(), "ac3-3.1-48000.pcm", 0.03)
+
+    const ThreeFrequencies: [3] f64 = [167, 199, 241]     // FL, FR, FC.
+    for channel in ThreeFrequencies.count
+    {
+        let wanted = dolbyTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[channel])
+        for other in ThreeFrequencies.count where other != channel
+        {
+            let unrelated = dolbyTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[other])
+            Swag.require(wanted > 8.0 * unrelated)
+        }
+    }
+
+    const QuadFrequencies: [4] f64 = [167, 199, 241, 51]     // FL, FR, SL, SR.
+    for channel in QuadFrequencies.count
+    {
+        let wanted = dolbyTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[channel])
+        for other in QuadFrequencies.count where other != channel
+        {
+            let unrelated = dolbyTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[other])
+            Swag.require(wanted > 8.0 * unrelated)
+        }
+    }
+
+    const ThreeOneFrequencies: [4] f64 = [167, 199, 241, 337]     // FL, FR, FC, BC.
+    for channel in ThreeOneFrequencies.count
+    {
+        let wanted = dolbyTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[channel])
+        for other in ThreeOneFrequencies.count where other != channel
+        {
+            let unrelated = dolbyTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[other])
+            Swag.require(wanted > 8.0 * unrelated)
+        }
+    }
+}
+
 // AC-3 bitstream identifiers 9 and 10 use half and quarter rates. Both the
 // packet duration and bit allocation have to follow the declared rate.
 #test
@@ -629,6 +702,58 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 {
     let samples = decodeDolbyFixture("eac3-mono-32000.eac3", .Eac3, 32_000, 1)
     requireDolbyPcmRms(samples.toSlice(), "eac3-mono-32000.pcm", 0.012)
+}
+
+// E-AC-3 sync frames may carry one, two, three, or six audio blocks. Exercise every
+// duration in one continuous decode so the overlap from each frame reaches its successor.
+#test
+{
+    const BlockCounts: [5] u32 = [6, 1, 2, 3, 6]
+    const SamplesPerBlock = 256
+    let path = audioGetTestDataPath("eac3-mixed-blocks-48000.eac3")
+    let sound = expect SoundFile.load(path.toString(), preloadData: false)
+    Swag.require(sound.sampleEncoding() == .Eac3 and sound.sampleRateHz() == 48_000 and sound.numChannels() == 1)
+    Swag.require(sound.packetCount() == BlockCounts.count)
+
+    var expectedFrames = 0_u64
+    for index in BlockCounts.count
+    {
+        let packet = expect sound.packet(index)
+        let packetFrames = cast(u64, BlockCounts[index]) * SamplesPerBlock
+        Swag.require(packet.sampleFrameCount == packetFrames)
+        expectedFrames += packetFrames
+    }
+
+    Swag.require(expectedFrames == 18 * SamplesPerBlock and sound.sampleFrameCount() == expectedFrames)
+    var decoded: Array!{s16}
+    expect sound.decodePcm16(func|&decoded|(part: const [..] s16)->bool
+    {
+        decoded.add(part)
+        return true
+    })
+    Swag.require(decoded.count == expectedFrames)
+    requireDolbyPcmRms(decoded.toSlice(), "eac3-mixed-blocks-48000.pcm", 0.02)
+
+    // Check neighborhoods on both sides of each duration change against the continuous
+    // FFmpeg decode; a frame-count-only check would miss a lost or stale IMDCT overlap.
+    let reference = expect File.readAllBytes(audioGetTestDataPath("eac3-mixed-blocks-48000.pcm").toString())
+    Swag.require(reference.count == expectedFrames * #sizeof(s16))
+    let wanted = cast(const [*] s16, reference.storage())
+    var boundary = cast(u64, BlockCounts[0]) * SamplesPerBlock
+    for index in 1 until BlockCounts.count
+    {
+        let first = boundary - 64
+        let end = boundary + 64
+        var energy = 0.0_f64
+        for sample in first until end
+        {
+            let difference = cast(f64, decoded[sample]) - cast(f64, wanted[sample])
+            energy += difference * difference
+        }
+
+        Swag.require(Math.sqrt(energy / 128.0) < 0.02 * 32_768.0)
+        boundary += cast(u64, BlockCounts[index]) * SamplesPerBlock
+    }
 }
 
 // Reduced-rate E-AC-3 uses six blocks per frame and selects the rate through fscod2.

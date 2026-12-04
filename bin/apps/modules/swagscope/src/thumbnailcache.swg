@@ -18,6 +18,33 @@ func cachedMediaIsFresh(image: const *Image, nowTicks: u64)->bool
 // Persistent previews are identified by source metadata, archive member and renderer executable.
 struct ThumbnailCache {}
 
+// Optional rendered presentations shared by viewers. Readers opt in for expensive formats and
+// name the viewer, source format, rendition, and renderer settings that define their artifact.
+// The storage inherits ThumbnailCache's source metadata checks, privacy rules, and PNG handling.
+struct ViewerDisplayCache {}
+
+impl ViewerDisplayCache
+{
+    func key(source: string,
+             viewer: string,
+             format: string,
+             rendition: string,
+             settings: string = "",
+             privacy: File.MountPrivacy = {})->String fail
+    {
+        let member = Format.toString("viewer-display-1\n%\n%\n%", viewer, format, rendition)
+        return try ThumbnailCache.key(source, member, settings: settings, privacy: privacy)
+    }
+
+    func read(path: string)->Image => ThumbnailCache.read(path)
+
+    func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}) fail
+    {
+        let options = Png.EncodeOptions{compressionLevel: .BestSpeed, filtering: false}
+        try ThumbnailCache.write(path, image, source, privacy, options)
+    }
+}
+
 private var g_CachePruneLock: Swag.Mutex
 private var g_CachePruned:    bool
 
@@ -261,7 +288,7 @@ impl ThumbnailCache
     }
 
     // Publish only complete PNGs. A competing process may already have published the same key.
-    func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}) fail
+    func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}, pngOptions: any? = null) fail
     {
         if not path.count
         {
@@ -283,7 +310,7 @@ impl ThumbnailCache
         let activation = policy.activation
         try Directory.create(unwrap Path.directoryName(path), recurse: true)
         let temporary     = Path.combine(unwrap Path.directoryName(path), Format.toString("%.png", Guid64.random()))
-        let encoded       = try image.encodeToBytes(temporary)
+        let encoded       = try image.encodeToBytes(temporary, pngOptions)
         var ownsTemporary = false
         defer
         {

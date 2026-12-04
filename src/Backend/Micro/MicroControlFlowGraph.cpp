@@ -137,6 +137,7 @@ void MicroControlFlowGraph::build(const MicroStorage& storage, const MicroOperan
     hasLoop_                                 = false;
     instructionRefs_.reserve(instructionCount);
     SmallVector<ControlFlowSite, 16> controlFlowSites;
+    SmallVector<uint32_t, 2>         jumpTableLabels;
 
     for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
     {
@@ -155,7 +156,8 @@ void MicroControlFlowGraph::build(const MicroStorage& storage, const MicroOperan
         const MicroInstrDef& info         = MicroInstr::info(inst.op);
         const bool           isJump       = info.flags.has(MicroInstrFlagsE::JumpInstruction);
         const bool           isTerminator = info.flags.has(MicroInstrFlagsE::TerminatorInstruction);
-        if (isJump || inst.op == MicroInstrOpcode::LoadLabelAddress || (isTerminator && instructionIndex + 1 < instructionCount))
+        if (isJump || inst.op == MicroInstrOpcode::LoadLabelAddress || inst.op == MicroInstrOpcode::JumpTableData ||
+            (isTerminator && instructionIndex + 1 < instructionCount))
             controlFlowSites.push_back({&inst, instructionIndex});
         if ((inst.op == MicroInstrOpcode::JumpReg && inst.numOperands < 2) || inst.op == MicroInstrOpcode::JumpCondImm)
             hasUnsupportedControlFlowForCfgLiveness_ = true;
@@ -232,11 +234,28 @@ void MicroControlFlowGraph::build(const MicroStorage& storage, const MicroOperan
             continue;
         }
 
+        // A jump table is data: control never runs through it, so it ends every path that reaches it.
+        if (inst->op == MicroInstrOpcode::JumpTableData)
+            continue;
+
         if (inst->op == MicroInstrOpcode::JumpReg)
         {
             const MicroInstrOperand* jumpOps = inst->ops(operands);
             if (!jumpOps || inst->numOperands < 2)
                 continue;
+
+            // The table the jump reads sits right behind it. Its label is reached from the jump, which
+            // gives the graph one entry, and its address names data rather than a way into the code.
+            if (instructionIndex + 2 < instructionCount && instructionRefs_[instructionIndex + 1].isValid())
+            {
+                const MicroInstr* tableLabel = storage.ptr(instructionRefs_[instructionIndex + 1]);
+                const MicroInstr* tableData  = storage.ptr(instructionRefs_[instructionIndex + 2]);
+                if (tableLabel && tableLabel->op == MicroInstrOpcode::Label && tableData && tableData->op == MicroInstrOpcode::JumpTableData)
+                {
+                    addEdge(instructionIndex, instructionIndex + 1);
+                    jumpTableLabels.push_back(instructionIndex + 1);
+                }
+            }
 
             for (uint8_t operandIndex = 1; operandIndex < inst->numOperands; ++operandIndex)
             {
@@ -274,6 +293,13 @@ void MicroControlFlowGraph::build(const MicroStorage& storage, const MicroOperan
     const uint32_t endOfLinearEdges = instructionCount - 1;
     for (; nextLinearEdge < endOfLinearEdges; ++nextLinearEdge)
         addEdge(nextLinearEdge, nextLinearEdge + 1);
+
+    for (const uint32_t tableLabel : jumpTableLabels)
+    {
+        const auto it = std::ranges::find(addressTakenLabelIndices_, tableLabel);
+        if (it != addressTakenLabelIndices_.end())
+            addressTakenLabelIndices_.erase(it);
+    }
 }
 
 SWC_END_NAMESPACE();

@@ -99,6 +99,35 @@ using Swag
     }
 }
 
+// Digits read eight at a time round and stop like the general decimal reader, wherever the
+// point, an exponent or a stray byte falls against the eight-byte boundary.
+#test
+{
+    const Digits = "98765432109876543210"
+    let comma = Globalization.NumberFormatInfo{negativeSign: '-'_u8, positiveSign: '+'_u8, decimalSeparator: ','_u8}
+    for length in 1_u64 to 20
+    {
+        for point in 0_u64 to length
+        {
+            for suffix in ["", "e-3", "x7"]
+            {
+                let dotted   = String.join(Digits[until point], ".", Digits[point until length], suffix)
+                let general  = String.join(Digits[until point], ",", Digits[point until length], suffix)
+                let fast     = expect StrConv.parseF64Invariant(dotted.toString())
+                let expected = expect StrConv.Atod.parse(general.toString(), comma)
+                Swag.require(cast #bit (u64, fast.value) == cast #bit (u64, expected.value))
+                Swag.require(fast.eat == expected.eat and fast.ovf == expected.ovf)
+            }
+
+            let plain    = String.join(Digits[until length], "x7")
+            let fast     = expect StrConv.parseF64Invariant(plain.toString())
+            let expected = expect StrConv.Atod.parse(plain.toString(), comma)
+            Swag.require(cast #bit (u64, fast.value) == cast #bit (u64, expected.value) and fast.eat == length)
+            Swag.require(expected.eat == length)
+        }
+    }
+}
+
 // Integer zeros beyond the decimal digit buffer still contribute to the exponent scale.
 #test
 {

@@ -465,9 +465,8 @@ namespace
                 fn.relocated.insert(relocation.instructionRef.get());
         }
 
-        uint32_t position   = 0;
-        bool     inEntry    = true;
-        bool     hasJumpTab = false;
+        uint32_t position = 0;
+        bool     inEntry  = true;
         for (auto it = fn.storage->view().begin(), end = fn.storage->view().end(); it != end; ++it, ++position)
         {
             const MicroInstr&        inst = *it;
@@ -479,12 +478,21 @@ namespace
                     fn.entryEnd = position;
                 inEntry = false;
             }
-            if (inst.op == MicroInstrOpcode::JumpTableData || inst.op == MicroInstrOpcode::LoadLabelAddress)
-                hasJumpTab = true;
-
             uint32_t target = 0;
             if (MicroLabelHelpers::tryGetJumpTargetLabelId(target, inst, ops))
                 fn.labelReferences.getOrInsert(target)++;
+
+            // A table dispatch reaches every label it names, and its table's label is read for its
+            // address: each counts as a way in, so neither can pass for a loop entered by falling in.
+            if (ops && inst.op == MicroInstrOpcode::JumpReg)
+            {
+                for (uint8_t operandIndex = 1; operandIndex < inst.numOperands; ++operandIndex)
+                    fn.labelReferences.getOrInsert(static_cast<uint32_t>(ops[operandIndex].valueU64))++;
+            }
+            else if (ops && inst.op == MicroInstrOpcode::LoadLabelAddress && inst.numOperands >= 2)
+            {
+                fn.labelReferences.getOrInsert(static_cast<uint32_t>(ops[1].valueU64))++;
+            }
 
             const MicroInstrUseDef useDef = inst.collectUseDef(*fn.operands, context.encoder);
             for (const MicroReg def : useDef.defs)
@@ -497,9 +505,6 @@ namespace
         }
         if (inEntry)
             fn.entryEnd = position;
-        // A jump table names labels the scan does not count as references.
-        if (hasJumpTab)
-            return false;
 
         std::vector<LoopPlan> plans;
 

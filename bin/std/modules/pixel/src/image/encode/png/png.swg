@@ -357,19 +357,20 @@ impl Encoder
         }
 
         let srcPixels  = cast([*] u8, image.pixels.storage())
-        let directRows = not .ihdr.interlaceMethod and not .swapRB and not .encodeFlags.toBigEndian
+        let directRows = not .ihdr.interlaceMethod and not .swapRB
+        let native16Rows = directRows and .encodeFlags.toBigEndian
         for
         {
             let ioffset = ((image.height - y - .rowInfo.rowNum - 1) * image.width + x) * image.bytesPerPixel
             let row     = srcPixels + ioffset
 
-            // Reuse input rows in encoded channel and byte order.
+            // Read non-interlaced native rows directly and convert their output byte order.
             if directRows
             {
                 .scanline = row
             }
 
-            if try .encodeRow(row)
+            if try .encodeRow(row, native16Rows)
             {
                 break
             }

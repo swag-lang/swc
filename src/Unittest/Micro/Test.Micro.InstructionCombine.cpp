@@ -3,6 +3,7 @@
 #if SWC_HAS_UNITTEST
 
 #include "Backend/ABI/CallConv.h"
+#include "Backend/Encoder/Encoder.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -3537,6 +3538,71 @@ SWC_TEST_BEGIN(InstCombine_MaskCompareZero_BecomesTest)
 }
 SWC_TEST_END()
 
+// The Collatz step `x = (x & 1) ? 3 * x + 1 : x >> 1` halves a copy of x and tests its low
+// bit for the select. The halving moves onto the test and its carry answers it. The halved
+// copy read before the test, or a reader that is not a select, keeps the test.
+SWC_TEST_BEGIN(InstCombine_LowBitTestReusesShiftCarry)
+{
+    enum class Case : uint8_t
+    {
+        SelectEqual,
+        SelectNotEqual,
+        HalfReadBeforeTest,
+        SetccReader,
+    };
+
+    for (const Case variant : {Case::SelectEqual, Case::SelectNotEqual, Case::HalfReadBeforeTest, Case::SetccReader})
+    {
+        constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+        constexpr MicroReg value = MicroReg::virtualIntReg(2);
+        constexpr MicroReg half  = MicroReg::virtualIntReg(3);
+        constexpr MicroReg odd   = MicroReg::virtualIntReg(4);
+        constexpr MicroReg flag  = MicroReg::virtualIntReg(5);
+        MicroBuilder       builder(ctx);
+
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(odd, MicroOpBits::B64, value, value, 2, 1, MicroOpBits::B64);
+        builder.emitLoadRegReg(half, value, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(half, ApInt(1, 64), MicroOp::ShiftRight, MicroOpBits::B64);
+        if (variant == Case::HalfReadBeforeTest)
+            builder.emitLoadMemReg(base, 16, half, MicroOpBits::B64);
+        const MicroCond selectCond = variant == Case::SelectNotEqual ? MicroCond::NotEqual : MicroCond::Equal;
+        if (variant == Case::SetccReader)
+            builder.emitSetCondReg(flag, MicroCond::Equal);
+        else
+            builder.emitLoadCondRegReg(odd, half, selectCond, MicroOpBits::B64);
+        const MicroInstrRef readerRef  = builder.instructions().lastInstructionRef();
+        MicroInstrOperand   testOps[3] = {};
+        testOps[0].reg                 = value;
+        testOps[1].opBits              = MicroOpBits::B32;
+        testOps[2].setImmediateValue(ApInt(1, 64));
+        builder.instructions().insertDerivedBefore(builder.operands(), readerRef, MicroInstrOpcode::TestRegImm, std::span(testOps, 3));
+        builder.emitLoadMemReg(base, 8, variant == Case::SetccReader ? flag : odd, variant == Case::SetccReader ? MicroOpBits::B8 : MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const bool folded = variant == Case::SelectEqual || variant == Case::SelectNotEqual;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegImm) != (folded ? 0u : 1u) ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 1)
+            return Result::Error;
+        if (!folded)
+            continue;
+
+        // The shift now sits right before the select, which reads the carry.
+        const MicroInstrRef      shiftRef = builder.instructions().findPreviousInstructionRef(readerRef);
+        const MicroInstr*        shift    = builder.instructions().ptr(shiftRef);
+        const MicroInstrOperand* shiftOps = shift->ops(builder.operands());
+        if (shift->op != MicroInstrOpcode::OpBinaryRegImm || shiftOps[0].reg != half || shiftOps[2].microOp != MicroOp::ShiftRight)
+            return Result::Error;
+        const MicroInstrOperand* selectOps = builder.instructions().ptr(readerRef)->ops(builder.operands());
+        if (selectOps[2].cpuCond != (variant == Case::SelectEqual ? MicroCond::AboveOrEqual : MicroCond::Below))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The masked value is also stored, so the and stays and so does its compare.
 SWC_TEST_BEGIN(InstCombine_MaskCompareZeroWithReadMask_Kept)
 {
@@ -3755,12 +3821,12 @@ namespace
     // demand passes one phi per loop and per join.
     void emitByteSelectInLoopNest(MicroBuilder& builder, MicroReg base, MicroReg merged)
     {
-        constexpr MicroReg   value     = MicroReg::virtualIntReg(2);
-        constexpr uint32_t   numLoops  = 4;
-        constexpr MicroReg   limit     = MicroReg::virtualIntReg(9);
-        MicroReg             counters[numLoops];
-        MicroLabelRef        heads[numLoops];
-        MicroLabelRef        skips[numLoops];
+        constexpr MicroReg value    = MicroReg::virtualIntReg(2);
+        constexpr uint32_t numLoops = 4;
+        constexpr MicroReg limit    = MicroReg::virtualIntReg(9);
+        MicroReg           counters[numLoops];
+        MicroLabelRef      heads[numLoops];
+        MicroLabelRef      skips[numLoops];
         for (uint32_t loop = 0; loop < numLoops; ++loop)
         {
             counters[loop] = MicroReg::virtualIntReg(10 + loop);
@@ -4685,6 +4751,119 @@ SWC_TEST_BEGIN(InstCombine_WideScaleIndexedLoad_NotFoldedIntoOp)
     {
         const MicroInstrOperand* ops = inst.ops(builder.operands());
         if (inst.op == MicroInstrOpcode::OpBinaryRegAmcMem && ops[5].valueU64 != 1 && ops[5].valueU64 != 2 && ops[5].valueU64 != 4 && ops[5].valueU64 != 8)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A comparison through a single-use indexed address compares the indexed cell,
+// as `if flags[i]` over a byte array does. An address another instruction still
+// reads keeps its computation, and a compared cell is never addressed with a
+// scale a memory operand cannot encode.
+SWC_TEST_BEGIN(InstCombine_IndexedAddressFoldsIntoCompare)
+{
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg address = MicroReg::virtualIntReg(3);
+    constexpr MicroReg rhs     = MicroReg::virtualIntReg(4);
+    constexpr MicroReg flag    = MicroReg::virtualIntReg(5);
+    for (const bool withReg : {false, true})
+    {
+        for (const MicroOpBits bits : {MicroOpBits::B8, MicroOpBits::B32, MicroOpBits::B64})
+        {
+            for (const uint32_t scenario : {0u, 1u, 2u})
+            {
+                const uint64_t scale = scenario == 2 ? 16 : (bits == MicroOpBits::B8 ? 1 : 8);
+                MicroBuilder   builder(ctx);
+                builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+                builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+                builder.emitLoadRegReg(rhs, MicroReg::intReg(8), MicroOpBits::B64);
+                builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, scale, 4, MicroOpBits::B64);
+                if (withReg)
+                    builder.emitCmpMemReg(address, 2, rhs, bits);
+                else
+                    builder.emitCmpMemImm(address, 2, ApInt(0, getNumBits(bits)), bits);
+                builder.emitSetCondReg(flag, MicroCond::Equal);
+                builder.emitLoadRegReg(MicroReg::intReg(0), flag, MicroOpBits::B8);
+                if (scenario == 1)
+                    builder.emitLoadRegReg(MicroReg::intReg(1), address, MicroOpBits::B64);
+                builder.emitRet();
+
+                SWC_RESULT(runInstCombinePass(builder));
+
+                const bool             fold    = scenario == 0;
+                const MicroInstrOpcode indexed = withReg ? MicroInstrOpcode::CmpAmcReg : MicroInstrOpcode::CmpAmcImm;
+                const MicroInstrOpcode plain   = withReg ? MicroInstrOpcode::CmpMemReg : MicroInstrOpcode::CmpMemImm;
+                if (scenario == 2)
+                {
+                    // The wide scale may first split into a shifted index; only an encodable scale folds.
+                    for (const MicroInstr& inst : builder.instructions().view())
+                    {
+                        if (inst.op != indexed)
+                            continue;
+                        const MicroInstrOperand* ops = inst.ops(builder.operands());
+                        const uint64_t           mul = withReg ? ops[5].valueU64 : ops[4].valueU64;
+                        if (mul != 1 && mul != 2 && mul != 4 && mul != 8)
+                            return Result::Error;
+                    }
+                    continue;
+                }
+                if (Backend::Unittest::countOpcode(builder, indexed) != (fold ? 1u : 0u) ||
+                    Backend::Unittest::countOpcode(builder, plain) != (fold ? 0u : 1u) ||
+                    Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrAmcRegMem) != (fold ? 0u : 1u))
+                    return Result::Error;
+                for (const MicroInstr& inst : builder.instructions().view())
+                {
+                    if (inst.op != indexed)
+                        continue;
+                    const MicroInstrOperand* ops = inst.ops(builder.operands());
+                    if (ops[0].reg != base || ops[1].reg != index)
+                        return Result::Error;
+                    const MicroOpBits cmpBits = withReg ? ops[4].opBits : ops[2].opBits;
+                    const uint64_t    mul     = withReg ? ops[5].valueU64 : ops[4].valueU64;
+                    const uint64_t    add     = withReg ? ops[6].valueU64 : ops[5].valueU64;
+                    if (cmpBits != bits || mul != scale || add != 6 || (withReg && ops[2].reg != rhs))
+                        return Result::Error;
+                }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(InstCombine_IndexedCompareKeepsWideImmediateForLegalization)
+{
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg address = MicroReg::virtualIntReg(3);
+    constexpr MicroReg flag    = MicroReg::virtualIntReg(4);
+    struct Case
+    {
+        uint64_t immediate;
+        bool     folds;
+    };
+    constexpr Case cases[] = {{0x000000007FFFFFFFull, true},
+                              {0x0000000080000000ull, false},
+                              {0xFFFFFFFF80000000ull, true},
+                              {0xFFFFFFFF7FFFFFFFull, false},
+                              {0x8000000000000000ull, false},
+                              {0x7FFFFFFFFFFFFFFFull, false}};
+    for (const Case& test : cases)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, 8, 0, MicroOpBits::B64);
+        builder.emitCmpMemImm(address, 0, ApInt(test.immediate, 64), MicroOpBits::B64);
+        builder.emitSetCondReg(flag, MicroCond::Equal);
+        builder.emitLoadRegReg(MicroReg::intReg(0), flag, MicroOpBits::B8);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpAmcImm) != (test.folds ? 1u : 0u) ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpMemImm) != (test.folds ? 0u : 1u))
             return Result::Error;
     }
     return Result::Continue;
@@ -7346,6 +7525,83 @@ SWC_TEST_BEGIN(InstCombine_ByteRetestOfOneSetcc_Kept)
 
     if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 0)
         return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(InstCombine_PacksMatchingLaneTreesUnderAnInterleave)
+{
+    // t0 = x0 * x0 + y0 * y0 + c and t1 = x1 * x1 + y1 * y1 + c, interleaved into one
+    // vector, the paired distances of an n-body step. Variants:
+    //   0 - packed: two multiplies and two additions, the interleave moved to x, y and c.
+    //   1 - the partial sum s0 is also stored: only the last addition would pack, kept.
+    //   2 - lane 1 subtracts its squares: the trees differ, kept.
+    //   3 - the build does not vectorize: kept.
+    //   4 - x1 is reloaded between its square and the interleave: kept.
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    for (uint32_t variant = 0; variant < 5; ++variant)
+    {
+        MicroBuilder             builder(ctx);
+        X64Encoder               encoder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+        config.vectorize  = variant != 3;
+        builder.setBackendBuildCfg(config);
+
+        const auto reg = [](uint32_t index) { return MicroReg::virtualFloatReg(index); };
+        builder.emitLoadRegMem(reg(1), base, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(2), base, 8, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(3), base, 16, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(4), base, 24, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg(5), base, 32, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(10), reg(1), reg(1), MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(11), reg(2), reg(2), MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(12), reg(10), reg(11), MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(13), reg(12), reg(5), MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(20), reg(3), reg(3), MicroOp::FloatMultiply, MicroOpBits::B64);
+        if (variant == 4)
+            builder.emitLoadRegMem(reg(3), base, 40, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(21), reg(4), reg(4), MicroOp::FloatMultiply, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(22), reg(20), reg(21), variant == 2 ? MicroOp::FloatSubtract : MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(23), reg(22), reg(5), MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegRegReg(reg(30), reg(13), reg(23), MicroOp::VecUnpackLo64, MicroOpBits::B128);
+        builder.emitLoadMemReg(base, 48, reg(30), MicroOpBits::B128);
+        if (variant == 1)
+            builder.emitLoadMemReg(base, 64, reg(12), MicroOpBits::B64);
+        if (variant == 4)
+            builder.emitLoadMemReg(base, 64, reg(3), MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind = CallConvKind::Swag;
+        SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+        uint32_t packedMultiplies = 0;
+        uint32_t packedAdditions  = 0;
+        uint32_t interleaves      = 0;
+        MicroOp  result           = MicroOp::VecUnpackLo64;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || ops[3].opBits != MicroOpBits::B128)
+                continue;
+            packedMultiplies += ops[4].microOp == MicroOp::VecMulF64;
+            packedAdditions += ops[4].microOp == MicroOp::VecAddF64;
+            interleaves += ops[4].microOp == MicroOp::VecUnpackLo64;
+            if (ops[0].reg == reg(30))
+                result = ops[4].microOp;
+        }
+        const bool packed = variant == 0;
+        if (packed != (result == MicroOp::VecAddF64))
+            return Result::Error;
+        if (packed && (packedMultiplies != 2 || packedAdditions != 2 || interleaves != 3))
+            return Result::Error;
+        if (!packed && (packedMultiplies || packedAdditions || interleaves != 1))
+            return Result::Error;
+    }
     return Result::Continue;
 }
 SWC_TEST_END()

@@ -169,8 +169,28 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   path — the standard way to fill text with an image or a gradient. Modes 1, 2, 4, 5 and 6 are
   drawn as a plain fill; mode 7 paints nothing but also contributes no clip. Outlined display type
   therefore renders solid, and subsequent content ignores the missing text clip.
-- Next: retain text render modes in items and implement stroke, fill-and-stroke, and text-clipping
-  behavior.
+- The reader retains exact fill and stroke flags for all eight modes. The public Chromium
+  `pdfium-text-render-mode.pdf` fixture covers the nonvertical standard Helvetica fill and stroke
+  cases; glyph outlines use the PDF stroke color, width, cap, join and dash settings. A focused
+  native test verifies that stroke-only text produces CPU pixels, and checks all mode flags.
+  For substitute glyph outlines, the dash phase is converted from PDF text space to the
+  1000-unit contour space; dash pattern entries remain ratios of the stroke width. A focused
+  test compares identical 300 pt glyphs at phase 0 and 1 and requires a nonzero raster shift
+  no larger than two pixels. The unscaled phase produces a five-pixel shift and fails.
+  Other font programs and vertical runs keep the old filled fallback when their stroke cannot use
+  that outline path. Modes 4–6 retain the old filled fallback, and mode 7 stays invisible; all four
+  record that the text clip remains unapplied. Type3 clipping is not implemented. Authored text
+  defaults to fill.
+- At 1200 and 2400 px, the public fixture dimensions match PDFium. RGB MAE is 0.726 and 0.737
+  levels (maximum channel difference 255); Swag takes 1.049 and 5.953 ms, versus PDFium's 1.198
+  and 4.171 ms. The coarse 32 × 32 ink-presence check differs because the page contains only two
+  small text runs.
+- Saving and reloading preserves render modes 0–3, including stroke color, width, cap, join, and
+  dash settings. A native roundtrip test checks fill, stroke, fill-and-stroke, and invisible text.
+  Clipping modes still save using the reader's visible-fill or invisible fallback because text
+  clips are not represented by the writer.
+- Next: apply modes 4–7 glyph outlines to the clip, then support stroke painting for other font
+  programs and vertical runs and preserve text clipping when saving.
 - Done when: an item carries its render mode, stroke and fill-and-stroke modes paint with the
   stroke color and width, and the clipping modes contribute the run's outline to the clip.
 
@@ -271,12 +291,21 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.003 — Annotation appearance streams are never drawn
 
-- Intent: `/Annots` is not read. Links, form widgets, stamps, highlights, sticky notes, redaction
-  marks and signature appearances all live in annotation appearance streams, and none of them
-  reach the page. A commented or filled document renders as the blank form underneath it, with no
-  indication that anything is missing.
-- Next: decode and paint normal annotation appearance streams in order with their mapping and
-  visibility flags, without executing actions.
+- The reader paints direct `/AP/N` Form streams after page content and selects a state stream by
+  `/AS` when `/N` is a state dictionary. The transformed appearance `/BBox` is fitted to `/Rect`,
+  then page crop and rotation are applied. Invisible, hidden, and no-view annotations are skipped;
+  invalid or absent appearances are not synthesized. Work is bounded to the first 128 page
+  annotations.
+- A native fixture checks a nonzero BBox origin, nonidentity Matrix, a state dictionary, and a
+  hidden annotation. FileSamples `sample2.pdf` provides a public check: its pinned page has 17
+  normal appearances, including direct streams and `/AS` state dictionaries. The first-page
+  benchmark at 1200 px adds three path items and one text item; Swag takes 6.71 ms after the
+  appearance pass versus 6.02 ms before, and PDFium takes 6.13 ms. Sampled ink counts are 154 for
+  Swag and 165 for PDFium; the benchmark does not initialize PDFium's interactive form renderer.
+- Saving flattens the decoded appearance items into page content; it does not preserve the
+  annotation objects or their state.
+- Next: cover `/NoRotate` and `/NoZoom`, appearance clips and optional-content groups, then retain
+  annotation objects and appearance states when saving.
 - Done when: the normal appearance stream of each annotation is drawn in annotation order
   after the page content, with its `/Rect` to `/BBox` mapping and `/Matrix` applied, hidden and
   no-view flags honoured, and annotations without an appearance stream skipped rather than
@@ -284,33 +313,55 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Note: draw appearances only. Never execute an `/AA`, an `/A` action, or embedded JavaScript.
 - Related: std.gui.pdf.017
 
-### std.gui.pdf.005 — Shading coverage is limited to direct linear axial marks
+### std.gui.pdf.005 — Shading coverage is limited to selected direct shadings
 
-- The reader paints direct axial shadings in DeviceGray or DeviceRGB with a linear Type 2 function. The
-  current clip, shading bounding box, and endpoint extension delimit the paint. The writer emits the
-  retained function and placement as PDF shading resources.
+- The reader paints direct axial shadings with linear Type 2 functions in DeviceGray, DeviceRGB,
+  or DeviceCMYK. The current clip, shading bounding box, and endpoint extension delimit the paint.
+  The writer emits the retained function and placement as PDF shading resources.
   PDFium renders eight classic and seven binary cross-reference round trips identically at three
   sizes, including affine placement, cropped pages, clips, and constant opacity.
-- Next: evaluate sampled and stitching functions, add radial shadings, and reuse the shading paint in
-  patterns selected with `scn`. Support a soft mask on a shading mark in the renderer and writer.
+- The direct CMYK Type 2 path applies all four output ranges and adds gradient stops at each
+  ink-plus-black conversion crossover. Its focused fixture checks eight range clamps and three
+  CMYK-to-RGB breakpoints; save and reload preserve the rendered pixel checksum.
+- Concentric radial shadings with two extended endpoints and a linear Type 2 function reuse
+  the gradient brush under axis-aligned uniform transforms. This also supplies coverage from
+  32 luminosity masks in `perf_transparency_soft_masks.pdf`.
+- The graphics-mask writer still flattens those masks to image alpha. On that public page,
+  the 134,357-byte source saved to 957,573 bytes before radial support and to 976,699 bytes
+  after. The two Flate RGB streams and the alpha-text mask are byte-identical across those
+  saves. Only the previously empty luminosity mask gains nonzero samples. PDFium's mean RGB
+  difference between the source and saved page at 2400 px is 1.175 levels and the corrected
+  luminosity tile interiors differ by at most four levels. Retaining graphics mask groups
+  with the shared JPEG would avoid this existing image expansion (std.gui.pdf.022).
+- Next: evaluate sampled and stitching functions, support nonconcentric and unextended radial
+  shadings, and reuse shading paint in patterns selected with `scn`. Support a soft mask on a
+  shading mark in the renderer and writer.
 - Done when: axial and radial shadings paint through the current clip with their supported functions,
   shading patterns fill paths, and an unsupported shading is reported per item.
 - Related: std.gui.pdf.006
 
-### std.gui.pdf.006 — Tiling patterns are not painted
+### std.gui.pdf.006 — Tiling pattern support is incomplete
 
 - Intent: a type 1 pattern is a content stream tiled over a region — hatching in engineering
-  drawings, texture fills in presentations. None of it is drawn.
+  drawings and texture fills in presentations. The reader paints only a bounded subset.
 - `colorkeymask.pdf` paints one visible image cell through a colored tiling pattern.
   Invoking the same RGB image stream and color key under the original rectangular clip
   restores all 70 sampled ink positions in Swag. In PDFium, the direct invocation
   matches the pattern pixel for pixel at 2400 px, with a one-column alignment difference
   at 400 and 1200 px. The cell uses the initial page or Form coordinate system.
-- Next: decode tiling-pattern cells once and tile them under the pattern matrix, preserving colored
-  and uncolored paint behavior.
-- Done when: a tiling pattern's cell is decoded once through the existing content parser,
-  tiled over the filled region under the pattern matrix, and both paint types are handled, with
-  the uncolored form taking its color from the `scn` operands.
+- `tiling_patterns_variations.pdf` exercises the supported colored subset: opaque single-rectangle
+  cells with solid Gray, RGB, or CMYK fills, non-overlapping tiles, and axis-aligned positive
+  transforms. Across five placements at 400, 800, 1200, and 2400 px, expansion matches the
+  same-engine direct-rectangle raster pixel for pixel. PDFium's pattern raster matches its own
+  expanded-rectangle reference at those sizes. Whole-page comparisons at 1200 and 2400 px agree
+  on dimensions and sampled ink presence; Swag takes 3.52 and 12.49 ms, PDFium 2.63 and 9.28 ms.
+  Painted cells are expanded under rectangular clips; unsupported cells remain on the existing
+  fallback path.
+- Next: support uncolored patterns and general cell content, then patterns with non-rectangular
+  clips, overlap, or transforms outside the current axis-aligned subset.
+- Done when: colored and uncolored tiling cells render through the shared content parser under
+  the pattern matrix, preserve clipping and paint semantics, and agree with PDFium across public
+  pattern fixtures.
 - Related: std.gui.pdf.005
 
 ### std.gui.pdf.008 — Optional content is always drawn
@@ -406,7 +457,17 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Those dictionaries can come from a bounded `/JBIG2Globals` stream. The ISO 32000-1
   example with ASCIIHex globals matches all 3,432 PDFium pixels. Two shared-dictionary
   controls using direct and Flate global streams also match.
-- Next: add Huffman coding, refinements, halftones, and other text placements.
+- Direct arithmetic template 2 dictionaries and bottom-left text placement now decode the
+  public PDF.js `jbig2_symbol_offset.pdf` image. All 1,848 native samples match PDFium,
+  including the final partial byte of every packed row. The focused test rejects eight
+  unsupported dictionary or placement flag variants and keeps the remaining pixel budget intact.
+- Local MMR pattern dictionaries and immediate MMR halftones with OR composition on white
+  decode the public `bitmap-halftone-10bpp-mmr.pdf`. The 625-pattern atlas and ten Gray-code
+  planes match all 159,600 decoded samples in PDFium and MuPDF. The page takes 1.81 ms
+  against PDFium at 3.51 ms at 1200 px, and 6.19 against 16.14 ms at 2400 px.
+  The original and skewed grid examples retain their complete JBIG2 streams on save.
+- Next: add Huffman coding, refinements, arithmetic halftones and other halftone composition
+  modes, template 1 and 3 dictionaries, and right-corner or transposed text placement.
 - Done when: those procedures and regions with multiple dictionaries match independent
   samples in public PDFs.
 - Related: std.gui.pdf.002, std.gui.pdf.015
@@ -427,6 +488,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   On the PDFBox reference, 369 of 2,440,044 source components differ from OpenJPEG
   by one level and the alpha array is identical. The DeviceCMYK to RGB conversion
   uses the same mapping as other Swag PDF ink planes and differs from PDFium.
+- A synthetic ICCBased `/N 4` image follows the DeviceCMYK conversion path and preserves
+  its decoded RGB pixels through save and reopen; the comparison covers all six pixels.
 - SIMD inverse color transforms reduce the CMYK witness from 22.45 to 10.67 ms
   of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
   Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,
@@ -569,6 +632,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   two keyed RGB fixtures save in 0.74 to 0.75 ms, down from 358 to 423 ms, with identical
   PDFium rasters at scales 1 and 0.44. Distinct transform, decode and interpolation
   settings keep separate image objects.
+- A soft-masked RGB JPEG with fractional `/Decode` ranges and explicit `/ColorTransform 0`
+  retains its DCT bytes, soft-mask bytes and `/Matte` through save and reload. The six decode
+  bounds and disabled interpolation also survive, and the reopened decoded pixels match exactly.
+  On a generated 2048-by-1024 color photo with a JPEG soft mask, one-core Release save CPU falls
+  from a 383 ms median to 0.192 ms over 14 warmed writes. The output shrinks from 7.50 to 2.79 MB.
 - Packed BGR rows use the Pixel channel shuffle and fully written sample buffers start
   uninitialized. The large photo takes 313 instead of 343 ms of encode CPU time. The
   progressive RGB control takes 108 instead of 115 ms to save. Twelve PDFs keep the same bytes.
@@ -600,6 +668,28 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 56.83 to 47.89 ms on the thin-line page and from 46.18 to 34.59 ms on the
   forms page. All 76 rewritten corpus documents preserve their decompressed operators.
   The largest file growth is 1.80 percent. Nine timed cases keep their PDFium rasters.
+  Streams with at least 512 KiB of generated operators use level 3 on path-only pages
+  and level 4 on mixed pages. Across 15 Release saves on five path-heavy public PDFs,
+  level 3 reduces median encode CPU by 14–23 percent against level 4: operators 26.510
+  to 21.995 ms, polygons 46.537 to 40.112 ms, map 29.606 to 22.933 ms, hairlines
+  32.217 to 27.580 ms, and graphics states 38.832 to 30.096 ms. Files grow 2.35–7.68
+  percent. The decompressed operators match and PDFium renders all five outputs
+  pixel-identically at scale 0.2. Mixed `pdfbox-survey.pdf` keeps level 4 and its
+  output size (126,868 bytes) is unchanged.
+- Path-only operator streams from 512 KiB to 1 MiB use Deflate level 2. In an
+  18-PDF survey, three pages switch: operators, curves and map use 13.9, 18.6
+  and 24.1 percent less save CPU for 1.69, 2.50 and 1.32 percent larger files.
+  The other 13 successful outputs remain byte-identical; all 40 nonempty page
+  streams decompress identically. PDFium pixels match at 1200 and 2400 px for
+  all three changed outputs, and Swag CRCs match. Hairlines stay at level 3
+  after a level 2 trial grew their output by 11.7 percent.
+- Filled, unstroked paths omit an explicit final line to the contour start when
+  `h` supplies the same closing edge. On the operators and polygons PDFs this
+  removes 6,357 and 12,000 lines, reduces output size by 7.45 and 8.07 percent,
+  and reduces encode CPU by 9.04 and 9.67 percent (13 paired Release runs x3).
+  Decompressed streams otherwise match; Swag and PDFium rasters stay pixel-exact.
+  Map, hairline and graphics-state controls remain exact with 0.28-1.5 percent
+  CPU variation.
 - The writer emits single-digit font resource names directly. Save CPU falls from 23.29
   to 18.37 ms on `sample3.pdf` and from 48.25 to 40.89 ms on the AGG curve document.
   All eight timed documents retain their complete PDF bytes.
@@ -697,6 +787,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The 700-placement transparency control takes 1.43 instead of 32.67 ms to save
   and falls from 318,577 to 20,894 bytes. Its six Flate streams and the PDFium
   source raster at three scales match. Graphical soft masks keep their rendered coverage.
+- Three batches of two saves on CPU 2 compare Swag `Document.encode()` with PDFium
+  `FPDF_SaveAsCopy` on pinned public PDFs after the December 4 master sync. On `pdfbox-jpeg.pdf`, Swag takes 0.030 ms and
+  writes 41,127 bytes; PDFium takes 0.075 ms and writes 41,187 bytes. Both outputs reopen
+  with one page. On `perf_paths_operators.pdf`, PDFium writes 243,034 bytes, the input
+  size, in 0.070 ms; Swag rebuilds the model into 349,966 bytes in 21.995 ms, and both
+  outputs reopen with one page. This measures the respective API paths, not equal amounts
+  of work: PDFium copies existing source objects while Swag decodes and rewrites them.
+  The Python `FPDF_FILEWRITE` callback to a byte array versus a `memfd` shifts measured CPU by
+  0.015 ms on `pdfbox-jpeg.pdf` (0.091 vs 0.106 ms) and 0.008 ms on the operator fixture
+  (0.065 vs 0.073 ms), a material share of small-PDF save time.
 - Next: retain fractional JPEG ranges with soft masks and explicit color transforms.
 - Done when: an image whose source is already a JPEG is passed through as `DCTDecode`, a
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
@@ -829,6 +929,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   SIMD comparison against the native 16-bit color key takes the combined case from
   17.58 to 12.28 ms of load. At 1200 px it takes 17.60 ms end to end against
   PDFium at 36.80 ms. Eight paired bitmaps keep their checksums.
+- CMYK16 color-key coverage now checks inclusive bounds, single-channel misses, original samples
+  before a nontrivial `/Decode` array, and save/reopen pixels. A fused conversion-and-key pass
+  was measured on a generated 8-megapixel image: three interleaved one-core series measured
+  303.74 ms before and 303.54 ms after, with identical raster CRCs. The difference is within
+  run-to-run noise, so the extra pass was discarded.
 - Gray color keys compare packed native 1-, 2-, 4- and 16-bit samples. The one-bit
   key fixture loads in 20.23 instead of 63.24 ms of CPU time. A packed lookup
   also applies fractional Gray decode ranges through four bits. The two-bit
@@ -844,8 +949,18 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   alpha composition. A retained 2573 by 1561 wide mask loads in 32.28 instead
   of 42.83 ms. The two-bit case takes 11.77 instead of 23.75 ms and the
   four-bit case takes 12.88 instead of 24.94 ms. The compared rasters match.
-- Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
-  mask scaling, and remaining alpha composition.
+- Eight-bit DeviceCMYK color-key bounds compare four pixels per SIMD group, with a scalar tail.
+  A 5-by-2 PDF image fixture checks inclusive per-channel ranges, clipped bounds, impossible
+  ranges and exact alpha values.
+  On a generated 2048-by-1024 Flate image, one-core Release page-load CPU falls from 35.91 to
+  4.53 ms over six repeats. The before and after Swag render CRC-32 values match.
+- JPEG DeviceCMYK `/Mask` keys compare the four decoded ink samples before PDF `/Decode` ranges,
+  including Adobe YCCK. The 11-by-13 subsampled CMYK fixture checks exact per-channel hits,
+  one-channel misses and matching BGRA colors; YCCK checks full-range and impossible keys.
+  The YCCK BGRA writer advances 32 bytes per eight-pixel group and matches the unkeyed colors.
+- Next: profile the remaining ICC/tint conversions and generic 16-bit CMYK color-key path before
+  vectorizing. Public indexed, RGB16, CMYK, and ICCBased fixtures are already faster than PDFium
+  end to end, though Swag eagerly materializes their decoded pixels.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
   arrays, and indexed spaces, with separate conversion benchmarks.
 - Related: std.core.042, std.core.044, std.core.047.
@@ -939,6 +1054,15 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   The CPU painter blends the union of stroke bodies, caps and joins once per
   path, moving the curve fixture's mean RGB closer to PDFium. The geometry walk
   still creates every dash outline and the rasterizer samples four subrows.
+- The CPU scanline path sorts rows with up to four stroke intervals using fixed comparison
+  networks, and caches each edge's reciprocal vertical span to replace per-subrow divisions.
+  Five batches of three interleaved one-core runs on `perf_paths_curves.pdf` render at 2400 px
+  in 708.35 ms versus 723.07 ms before; PDFium takes 535.22 ms. At 1200 px the totals are
+  334.91 versus 333.99 ms, with PDFium at 248.63 ms. Swag raster CRC-32 values remain identical
+  at both sizes.
+- The public `jbig2_symbol_offset.pdf` now loads and renders with dimensions and sampled ink
+  presence matching PDFium at 1200 px (0.743 versus 0.860 ms total). Its 132-by-14 decoded
+  source image matches every PDFium sample; the final rendered bitmap CRCs differ.
 - Indexed image decoding
   brings the 1200 px indexed stress page from 389 to 55 ms. Palette conversion
   now happens once per entry. The page loads in 20 ms, down from 356 ms.
@@ -1212,7 +1336,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   from 120 PDFs. At 1200 px, 172 pages agree on bitmap dimensions and sampled
   ink presence. Swag is faster on 70 and the median ratio is 1.17. At 2400 px,
   174 pages meet that check, Swag is faster on 65, and the median ratio is 1.14.
-  The CMYK function shading pages expose a coverage gap in the new controls.
+  The expanded corpus includes CMYK function shading pages.
 - Large axis-aligned glyphs use their contours once they exceed 256 device pixels.
   In the solid-text variant of the Mozilla embedded-font page, total CPU falls
   from 262.88 to 3.78 ms at 2400 px and from 1045.55 to 16.27 ms at 4800 px.
@@ -1245,6 +1369,13 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   1200 by 900 BGRA surface. The Swag triangle route takes 67.37 ms, the scanline
   route 15.18 ms, and AGG 10.09 ms. The stroke workload takes 18.60 ms in Swag
   including 4.29 ms of recording, and 14.68 ms in AGG including stroke preparation.
+- PaintType 2 tiling patterns now cover bounded PaintType 1-shaped cells containing one or two
+  filled rectangles, with inherited DeviceGray or DeviceRGB `scn` colors. `pdf.tiling.swg`
+  checks the Gray tint, two separated RGB bands across two tiles, exact rendered pixels, save and
+  reopen, and rejection of cells with three rectangles. The public PDF.js
+  `tiling_patterns_variations.pdf` now decodes its two-band `P5` pattern; at 1200 px and six
+  interleaved samples, dimensions and sampled ink match PDFium. Swag takes 3.87 ms total against
+  2.58 ms for PDFium on this small page; this campaign expands format coverage, not throughput.
 - Done when: the first-page gap has a stage-level explanation and the dominant work is within 1.25×
   of an equivalent PDFium render, or a concrete fidelity or safety tradeoff justifies the remainder.
 - Related: app.scope.viewers.009.

@@ -108,3 +108,136 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
 - Related: compiler.frontend.006, compiler.query.001, compiler.query.003.
+
+### compiler.frontend.008 — Read every node reference through the syntax tree that owns it
+
+- Evidence: a node reference is an offset local to one Ast, and `Ast::node` does not check
+  ownership, so a reference read through another file's tree silently names an unrelated node
+  (commit 99598d64 fixed one such read for explicit generic arguments).
+  Three paths remain, found by reading; none is observable with today's compilers (release
+  and DevMode pass every reproducer below):
+  - A generic type parameter deduced only from a float default (`func(T) f(x: T = 1.5)`,
+    called as `f()` from another file) records the default's clone as `diagRef`: the clone is
+    made in the declaration's tree (`deduceGenericFunctionArgs`,
+    [SemaGeneric.Deduce.cpp](../src/Compiler/Sema/Generic/SemaGeneric.Deduce.cpp), defaults
+    loop). Since 99598d64, `materializeGenericArgs` hands `finalizeResolvedGenericType` the
+    caller's Sema, which reads that `diagRef` in the caller's tree and may `setConstant` an
+    unrelated caller node. Before 99598d64 the default case was right and the deduced-argument
+    case was wrong: a `GenericResolvedArg` does not record which tree its `diagRef` belongs to.
+  - `Sema::tryCreateDeclSema` ([Sema.cpp](../src/Compiler/Sema/Core/Sema.cpp)) picks the tree
+    from the symbol's source view, which every generic, `where` and deduction path reaches
+    through `tryCreateSemaForGenericDecl`, `tryCreateSemaForSymbolDecl` and
+    `SemaDeclHelpers::tryCreateForSymbol`. `resolveFunctionDecl`
+    ([SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) documents why that is wrong
+    for a declaration cloned by an expansion: the clone keeps its source location but lives in
+    the tree it was expanded into. A generic declared inside a macro or mixin body would read
+    its declaration at a foreign offset. A generic local function in a macro declared in one
+    file and expanded from another did exactly that (`pageIndex < pages->size()` in DevMode,
+    `std::system_error` in release, or a wrong-arity `sema_err_too_many_arguments`): the
+    expansion clones `twice` into the caller's tree, its symbol keeps the macro file's source
+    view, and `tryCreateDeclSema` created a Sema over the macro file's tree for it. Now
+    `tryCreateDeclSema` and `ownerDeclNodeRef` keep the current tree when it holds the
+    declaration pointer (`jit/compiler/macro_generic_local_cross_file_*.swg`). A clone read
+    from a third file, whose tree neither holds the node nor is named by the source view, still
+    takes the source view's tree.
+  - `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
+    guesses the owner by bounds and prefers the clone source. In two large trees most
+    references are in bounds in both, so a caller-tree reference cloned with a foreign
+    `sourceAst` would clone a source node. Every caller in `SemaClone.cpp` and `SemaInline.cpp`
+    is safe only while it passes source-tree references; the one caller-tree reference
+    (`binding->exprRef` under `resolveBindingExprWithParentBindings`) is dead code today.
+    `cloneIdentifier` already finds its node by pointer (`tryFindNodeRef`), which is exact.
+- Next: store the owning `Ast*` beside `GenericResolvedArg::diagRef` and read it through that
+  tree, with a regression pair in `errors/sema` or `sema` like
+  `sema_err_generic_cross_file_args_*` (a float default deducing `T`). Then make
+  `tryCreateDeclSema` find the tree that holds the declaration pointer from any file (the
+  symbol's `declNodePayloadContext`, as `resolveFunctionDecl` does), and have
+  `resolveValidNodeAst` callers pass the owning tree instead of guessing it from bounds.
+- Done when: generic instantiation, deduction and cloning read each reference through the
+  tree that owns it, no tree is chosen from a source view or from bounds, and the
+  cross-file default fixture passes.
+- Related: compiler.frontend.004, compiler.frontend.010.
+
+### compiler.frontend.010 — A paused macro local function restarts its whole expansion forever
+
+- Evidence: a local function with an unknown parameter type in a `#[Swag.Macro]` body spins
+  one core with no output while RSS grows about 10 MB/s; the same declaration in an ordinary
+  function reports `sema_err_unknown_symbol` at once.
+
+  ```swag
+  #[Swag.Macro]
+  func macTwice(v: s32)->s32
+  {
+      func twice(x: Undeclared)->s32 => 0
+      return v + v
+  }
+
+  #test
+  {
+      Swag.require(macTwice(21) == 42)
+  }
+  ```
+
+  Three `gdb` samples of the DevMode compiler all sit under one `Sema::exec` →
+  `semaCallExprCommon` → `SemaInline::tryInlineCall`: the clone, `createInlineResultVariable`,
+  and `predeclareInlineLocalFunctions` → `Sema::prepareFunctionSignature`, which returns
+  `Pause` after `Sema::waitIdentifier` on the parameter type.
+- Cause: `predeclareInlineLocalFunctions`
+  ([SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) runs after the body clone,
+  the `__inline_result` local, the payload and the pushed scopes. A pause there resumes the
+  call node, and `tryInlineCall` starts again with a fresh clone and fresh symbols. Those
+  symbols set the compiler's changed flag, so `Sema::waitDone`
+  ([Sema.cpp](../src/Compiler/Sema/Core/Sema.cpp)) takes `consumeChanged()`, resets the loop
+  guard and wakes every sleeper. The wait checker is never reached. Generic local functions
+  no longer reach this path: the inline clone keeps their generic parameters.
+- Next: make the expansion restart-safe: on a pause, either retry
+  `predeclareInlineLocalFunctions` on the existing substitute instead of re-cloning, or
+  predeclare before any symbol is created. Then an unresolved signature name reaches the wait
+  checker and reports once.
+- Done when: a macro local function with an unknown parameter type reports
+  `sema_err_unknown_symbol` without hanging, under both compiler executables, with an
+  `errors/sema` fixture.
+- Related: compiler.frontend.007, compiler.frontend.008.
+
+### compiler.frontend.011 — A nested function inherits its parent's Inline, NoInline, Macro and Mixin
+
+- Evidence: an `#[Swag.Mixin]` local function inside an `#[Swag.Inline]` function is rejected,
+  although the two attributes sit on different declarations:
+  ```swag
+  #[Swag.Inline]
+  func outer(x: s32)->s32
+  {
+      #[Swag.Mixin]
+      func inc(v: s32)->s32 { return v + 1; }
+      return inc(x)
+  }
+  ```
+  `swc test -f a.swg` reports `a.swg:4:7-17: error[sema_err_attribute_inline_macro_mixin_conflict]:
+  'Swag.Inline', 'Swag.Macro', and 'Swag.Mixin' are mutually exclusive`. A `#[Swag.Macro]` local
+  in an `#[Swag.Inline]` function fails the same way, and an `#[Swag.Inline]` local in an
+  `#[Swag.NoInline]` function reports `sema_err_attribute_inline_noinline_conflict`. Without a
+  conflicting attribute the local function silently takes its parent's Inline or NoInline. The
+  language reference (`010_002_predefined_attributes.swg`) describes these attributes per
+  function and states no inheritance by nested declarations, so this is not by design. Found
+  while optimizing `bin/std/modules/core/src/text/atod.swg`.
+- Cause: `AstFunctionDecl` body entry
+  ([Sema.Function.cpp](../src/Compiler/Sema/Ast/Sema.Function.cpp) lines 703-705) seeds the body
+  frame with the whole `sym.attributes()` and strips only `Propagate`
+  (`keepPropagateOutOfNestedDeclarations`, line 475). A nested declaration then starts from
+  that list: `Symbol::registerAttributes`
+  ([Symbol.cpp](../src/Compiler/Sema/Symbol/Symbol.cpp) line 370) publishes it, and
+  `validateRtAttributeConstraints`
+  ([Sema.Attributes.cpp](../src/Compiler/Sema/Ast/Sema.Attributes.cpp) lines 174-197) checks the
+  local's own attribute against the inherited flags. The compiler-body frames
+  ([Sema.Compiler.Body.cpp](../src/Compiler/Sema/Ast/Sema.Compiler.Body.cpp) lines 465 and 516)
+  copy the attributes the same way.
+- Next: generalize `keepPropagateOutOfNestedDeclarations` into a filter that also removes the
+  flags and instances describing one function's own call contract (`Inline`, `NoInline`,
+  `Macro`, `Mixin`, `CalleeReturn`; review `NoReturn`, `Discardable`, `PlaceHolder`) while
+  keeping scoped ones (safety, sanity, optimization, call convention). The frame readers of
+  `currentAttributes()` only test safety, sanity and call convention, so the filter changes only
+  what nested declarations inherit. Apply it at the compiler-body frames too, and add a language
+  test with the reproducer above and the NoInline/Inline pair.
+- Done when: the reproducer compiles and asserts `outer(1) == 2`, an `#[Swag.Inline]` local
+  inside an `#[Swag.NoInline]` function compiles, and a plain local function in an
+  `#[Swag.Inline]` function is not itself marked Inline, under both compiler executables.

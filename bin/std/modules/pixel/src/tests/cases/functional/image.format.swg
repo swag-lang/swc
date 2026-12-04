@@ -23,6 +23,8 @@ const PackedFormats: [18] PixelFormat = [
     Swag.require(jpeg.matches("photo.jpeg"))
     Swag.require(Image.canLoad("photo.JPE"))
     Swag.require(Image.canLoad("photo.jfif"))
+    Swag.require(Image.canLoad("photo.jif") and Image.canLoad("photo.jfi"))
+    Swag.require(Image.canSave("photo.jif") and Image.canSave("photo.jfi"))
 }
 
 // Every packed format publishes exact storage geometry and alpha/sample traits.

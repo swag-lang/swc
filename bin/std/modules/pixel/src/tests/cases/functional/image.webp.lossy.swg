@@ -65,6 +65,81 @@ using Swag, Core, Core.Errors
     Swag.require(decoded.width == 1 and decoded.height == 1 and decoded.pixels.count == 4)
 }
 
+// Exact predictor matches skip transforms without changing the VP8 bitstream.
+#test
+{
+    const Width  = 65
+    const Height = 61
+    var image = Image.create(Width, Height, .RGB8)
+    for pixel in Width * Height
+    {
+        image.pixels[pixel * 3]     = 51
+        image.pixels[pixel * 3 + 1] = 128
+        image.pixels[pixel * 3 + 2] = 203
+    }
+
+    var reference, candidate, production: ConcatBuffer
+    discard expect Webp.encodeLossyVp8Core!{false, false}(&reference, &image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(&candidate, &image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false}(&production, &image, 100)
+
+    Swag.require(shortcutCount > 0)
+    Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))
+    Swag.require(Slice.equals(reference.toSlice(), production.toSlice()))
+}
+
+// Flat blocks beside a textured block keep VP8 shortcut contexts byte-exact.
+#test
+{
+    const Width  = 33
+    const Height = 35
+    var image = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let offset = (y * Width + x) * 3
+            if x < 16 and y < 16
+            {
+                image.pixels[offset]     = cast(u8, (19 + ((13 * x + 3 * y) & 63)))
+                image.pixels[offset + 1] = cast(u8, (73 + ((5 * x + 11 * y) & 63)))
+                image.pixels[offset + 2] = cast(u8, (147 + ((7 * x + 17 * y) & 63)))
+            }
+            else if x < 16
+            {
+                image.pixels[offset]     = 40
+                image.pixels[offset + 1] = 120
+                image.pixels[offset + 2] = 200
+            }
+            else if y < 16
+            {
+                image.pixels[offset]     = 190
+                image.pixels[offset + 1] = 35
+                image.pixels[offset + 2] = 80
+            }
+            else
+            {
+                image.pixels[offset]     = 67
+                image.pixels[offset + 1] = 181
+                image.pixels[offset + 2] = 92
+            }
+        }
+    }
+
+    var reference, candidate, production: ConcatBuffer
+    discard expect Webp.encodeLossyVp8Core!{false, false}(&reference, &image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true}(&candidate, &image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false}(&production, &image, 100)
+
+    Swag.require(shortcutCount > 0)
+    Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))
+    Swag.require(Slice.equals(reference.toSlice(), production.toSlice()))
+
+    let encoded = expect image.encodeToBytes("mixed-predictor.webp", Webp.EncodeOptions{compression: .Lossy, quality: 100})
+    let decoded = expect Image.decode("mixed-predictor.webp", encoded.toSlice())
+    Swag.require(decoded.width == Width and decoded.height == Height)
+}
+
 // The compressed alpha layer preserves every source value across odd-sized rows.
 #test
 {
@@ -155,5 +230,70 @@ using Swag, Core, Core.Errors
     for index in encodedGray.count
     {
         Swag.require(encodedGray[index] == encodedRgb[index])
+    }
+}
+
+// All gray values match the RGB path in complete macroblocks and at odd edges.
+#test
+{
+    const Sizes: [2] {width: s32, height: s32} = [{16, 16}, {17, 19}]
+    for size in Sizes
+    {
+        for alpha in [false, true]
+        {
+            var gray  = Image.create(size.width, size.height, alpha ? .GrayAlpha8 : .Gray8)
+            var color = Image.create(size.width, size.height, alpha ? .RGBA8 : .RGB8)
+            let grayChannels  = gray.bytesPerPixel
+            let colorChannels = color.bytesPerPixel
+            for i in cast(u64, size.width * size.height)
+            {
+                let value    = cast #wrap(u8, i)
+                let grayAt   = i * grayChannels
+                let colorAt  = i * colorChannels
+                gray.pixels[grayAt] = value
+                for channel in 3
+                {
+                    color.pixels[colorAt + channel] = value
+                }
+
+                if alpha
+                {
+                    let opacity = cast #wrap(u8, 73 * i + 11)
+                    gray.pixels[grayAt + 1] = opacity
+                    color.pixels[colorAt + 3] = opacity
+                }
+            }
+
+            for quality in [0_u8, 80_u8, 100_u8]
+            {
+                let options  = Webp.EncodeOptions{compression: .Lossy, quality: quality}
+                let actual   = expect gray.encodeToBytes("gray.webp", options)
+                let expected = expect color.encodeToBytes("gray.webp", options)
+                Swag.require(Slice.equals(actual.toSlice(), expected.toSlice()))
+            }
+        }
+    }
+}
+
+// The first partition retains its exact bytes after repeated DC macroblock modes.
+#test
+{
+    const Cases: [4] {width, height: s32, quality, quantizerByte: u8, partitionBytes: u32} =
+        [{1, 1, 100, 0x00, 7}, {17, 33, 80, 0x32, 10}, {65, 49, 0, 0xFE, 17}, {521, 65, 80, 0x32, 91}]
+    for sample in Cases
+    {
+        let image = Image.create(sample.width, sample.height, .Gray8)
+        Memory.clear(image.pixels.storage(), image.byteCount)
+        let options   = Webp.EncodeOptions{compression: .Lossy, quality: sample.quality}
+        let packet    = expect image.encodeToBytes("control.webp", options)
+        let container = expect Webp.parseContainer(packet.toSlice())
+        let payload   = unwrap container.image.data
+        Swag.require(container.image.kind == Webp.WEBP_FOURCC_VP8 and container.image.size >= 10)
+        let size = Webp.readU24(payload) >> 5
+        Swag.require(size == sample.partitionBytes and 10 + size <= container.image.size)
+        for i in size
+        {
+            Swag.require(payload[10 + i] == (i == 2 ? sample.quantizerByte : 0))
+        }
     }
 }

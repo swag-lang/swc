@@ -1349,8 +1349,7 @@ public impl Blake3
     #[Swag.NoInline]
     private func writeRootBatchPrefix(output: const *Blake3Output, destination: [..] u8)->u64
     {
-        const KeyedFlags = Blake3KeyedHash | Blake3DeriveKeyContext | Blake3DeriveKeyMaterial
-        if (output.flags & KeyedFlags) or not Swag.hasCpuFeature(.PackedRotate)
+        if (output.flags & Blake3KeyedHash and destination.count < 1024) or not Swag.hasCpuFeature(.PackedRotate)
         {
             let batches = destination.count / Blake3RootBatchBytes
             blake3WriteRootBatches!{Blake3Vector, false}(output, destination.buffer, batches, 0)

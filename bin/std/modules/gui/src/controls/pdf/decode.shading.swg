@@ -34,12 +34,12 @@ private func shadingNumbers(parser: *PdfParser, node: u32, values: [..] f64)->bo
 internal struct LinearShadingFunction
 {
     domain:   [2] f64
-    start:    [3] f64
-    slope:    [3] f64
-    minimum:  [3] f64
-    maximum:  [3] f64
-    last:     [3] f64
-    range:    [6] f64
+    start:    [4] f64
+    slope:    [4] f64
+    minimum:  [4] f64
+    maximum:  [4] f64
+    last:     [4] f64
+    range:    [8] f64
     hasRange: bool
     channels: u64
 }
@@ -65,14 +65,14 @@ private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: 
         return {}
     }
 
-    var last: [3] f64 = [1.0, 1.0, 1.0]
+    var last: [4] f64 = [1.0, 1.0, 1.0, 1.0]
     if (c0 != InvalidNode and not shadingNumbers(parser, parser.resolve(c0), result.start[until channels])) or
        (c1 != InvalidNode and not shadingNumbers(parser, parser.resolve(c1), last[until channels]))
     {
         return {}
     }
 
-    var ranges: [6] f64 = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0]
+    var ranges: [8] f64 = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]
     if range != InvalidNode and not shadingNumbers(parser, parser.resolve(range), ranges[until channels * 2])
     {
         return {}
@@ -103,16 +103,31 @@ private func readLinearShadingFunction(parser: *PdfParser, node: u32, channels: 
     return result
 }
 
-private func linearShadingColor(source: const *LinearShadingFunction, value: f64)->Color
+private func linearShadingComponents(source: const *LinearShadingFunction, value: f64)->[4] f64
 {
     let input = Math.clamp(value, source.domain[0], source.domain[1])
-    var result: [3] f64
+    var result: [4] f64
     for channel in source.channels
     {
         result[channel] = Math.clamp(source.start[channel] + input * source.slope[channel], source.minimum[channel], source.maximum[channel])
     }
 
-    return source.channels == 1 ? grayColor(result[0]) : rgbColor(result[0], result[1], result[2])
+    return result
+}
+
+private func linearShadingColor(source: const *LinearShadingFunction, value: f64)->Color
+{
+    let result = linearShadingComponents(source, value)
+    if source.channels == 1
+    {
+        return grayColor(result[0])
+    }
+    else if source.channels == 4
+    {
+        return cmykColor(result[0], result[1], result[2], result[3])
+    }
+
+    return rgbColor(result[0], result[1], result[2])
 }
 
 // A linear PDF function can acquire extra stops when its input or output reaches a clamp.
@@ -121,7 +136,8 @@ private func addLinearShadingStops(brush: *Brush, source: const *LinearShadingFu
     brush.addGradientStop(0, linearShadingColor(source, first))
     if first != last
     {
-        var changes: [8] f64
+        // Ten domain/clamp boundaries can create at most nine intervals and 27 CMYK crossovers.
+        var changes: [37] f64
         changes[0] = source.domain[0]
         changes[1] = source.domain[1]
         var count = 2_u64
@@ -134,6 +150,43 @@ private func addLinearShadingStops(brush: *Brush, source: const *LinearShadingFu
                 {
                     changes[count] = change
                     count += 1
+                }
+            }
+        }
+
+        // CMYK conversion clamps each ink-plus-black sum, adding up to three more linear breaks.
+        for index in 1 until count
+        {
+            let value = changes[index]
+            var at    = index
+            while at and changes[at - 1] > value
+            {
+                changes[at] = changes[at - 1]
+                at -= 1
+            }
+
+            changes[at] = value
+        }
+
+        let boundaryCount = count
+        if source.channels == 4
+        {
+            for index in 1 until boundaryCount
+            {
+                let segmentStart = changes[index - 1]
+                let segmentEnd   = changes[index]
+                let firstCmyk    = linearShadingComponents(source, segmentStart)
+                let lastCmyk     = linearShadingComponents(source, segmentEnd)
+                for channel in 3
+                {
+                    let firstSum = firstCmyk[channel] + firstCmyk[3]
+                    let lastSum  = lastCmyk[channel] + lastCmyk[3]
+                    if (firstSum < 1 and lastSum > 1) or (firstSum > 1 and lastSum < 1)
+                    {
+                        let fraction = (1 - firstSum) / (lastSum - firstSum)
+                        changes[count] = segmentStart + (segmentEnd - segmentStart) * fraction
+                        count += 1
+                    }
                 }
             }
         }
@@ -219,7 +272,8 @@ internal struct AxialShading
     brush:     Brush
     ctm:       Transform2
     pageSize:  Point
-    coords:    [4] f64
+    coords:    [4] f64     // Axial endpoints, or center and radii for a concentric radial shading.
+    isRadial:  bool
     bbox:      [4] f64
     domain:    [2] f64
     extend:    [2] bool
@@ -234,7 +288,7 @@ internal struct AxialShadingMark
     path:    LinePathList
 }
 
-internal func readAxialShading(parser: *PdfParser, resources: u32, name: string, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
+internal func readGradientShading(parser: *PdfParser, resources: u32, name: string, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
 {
     if clip.isEmpty() or not name.count
     {
@@ -242,7 +296,9 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
     }
 
     let shading = parser.dict(parser.dict(resources, "Shading"), name)
-    if parser.integer(parser.dict(shading, "ShadingType"), -1) != 2
+    let kind    = parser.integer(parser.dict(shading, "ShadingType"), -1)
+    let radial  = kind == 3
+    if kind != 2 and not radial
     {
         return {}
     }
@@ -258,13 +314,32 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
     {
         channels = 3
     }
+    else if space == "DeviceCMYK" and parser.dictRaw(spaces, "DefaultCMYK") == InvalidNode
+    {
+        channels = 4
+    }
     else
     {
         return {}
     }
 
+    let coordinates = parser.dict(shading, "Coords")
     var coords: [4] f64
-    if not shadingNumbers(parser, parser.dict(shading, "Coords"), coords)
+    if radial
+    {
+        var circles: [6] f64
+        if not shadingNumbers(parser, coordinates, circles) or
+           circles[0] != circles[3] or
+           circles[1] != circles[4] or
+           circles[2] < 0 or
+           circles[5] <= circles[2]
+        {
+            return {}
+        }
+
+        coords = [circles[0], circles[1], circles[2], circles[5]]
+    }
+    else if not shadingNumbers(parser, coordinates, coords)
     {
         return {}
     }
@@ -300,6 +375,13 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
         }
     }
 
+    // A clamped radial brush needs both endpoints extended. The unpainted portions of
+    // non-extended radial shadings require a different clip than their bounding box.
+    if radial and not (extend[0] and extend[1])
+    {
+        return {}
+    }
+
     let source = readLinearShadingFunction(parser, parser.dict(shading, "Function"), channels)
     if not source.channels
     {
@@ -314,37 +396,72 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
     let tx          = cast(f64, transform.tx)
     let ty          = cast(f64, transform.ty)
     let determinant = m11 * m22 - m12 * m21
-    let dx          = coords[2] - coords[0]
-    let dy          = coords[3] - coords[1]
-    let squared     = dx * dx + dy * dy
-    if not determinant or not Math.isFinite(determinant) or not squared or not Math.isFinite(squared)
+    if not determinant or not Math.isFinite(determinant)
     {
         return {}
     }
 
-    // Express the rate of change of the source projection on the page. Transforming the
-    // endpoints alone would rotate its level lines incorrectly under a shear.
-    let inverseX      = ShadingPoint{m22 / determinant, -m21 / determinant}
-    let inverseY      = ShadingPoint{-m12 / determinant, m11 / determinant}
-    let nx            = inverseX.x * (dx / squared) + inverseY.x * (dy / squared)
-    let ny            = inverseX.y * (dx / squared) + inverseY.y * (dy / squared)
-    let normalSquared = nx * nx + ny * ny
-    let startX        = m11 * coords[0] + m21 * coords[1] + tx
-    let startY        = m12 * coords[0] + m22 * coords[1] + ty
-    if not normalSquared or not Math.isFinite(normalSquared)
+    let inverseX = ShadingPoint{m22 / determinant, -m21 / determinant}
+    let inverseY = ShadingPoint{-m12 / determinant, m11 / determinant}
+    let startX   = m11 * coords[0] + m21 * coords[1] + tx
+    let startY   = m12 * coords[0] + m22 * coords[1] + ty
+    let first    = Vector2{cast(f32, startX), cast(f32, startY)}
+    if not first.isFinite()
     {
         return {}
     }
 
-    let first       = Vector2{cast(f32, startX), cast(f32, startY)}
-    let last        = Vector2{cast(f32, startX + nx / normalSquared), cast(f32, startY + ny / normalSquared)}
-    let brushLength = (last - first).lengthSquared()
-    if not first.isFinite() or
-       not last.isFinite() or
-       brushLength <= 0.000001 or
-       not Math.isFinite(brushLength)
+    var brush:  Brush
+    var nx, ny: f64
+    if radial
     {
-        return {}
+        let scale = Math.abs(m11)
+        if m12 or m21 or scale != Math.abs(m22)
+        {
+            return {}
+        }
+
+        let inner = cast(f32, coords[2] * scale)
+        let outer = cast(f32, coords[3] * scale)
+        if not Math.isFinite(outer) or outer - inner <= 0.000001
+        {
+            return {}
+        }
+
+        brush.type = .RadialGradient
+        brush.gradientStart   = first
+        brush.gradientRadius0 = inner
+        brush.gradientRadius1 = outer
+    }
+    else
+    {
+        let dx      = coords[2] - coords[0]
+        let dy      = coords[3] - coords[1]
+        let squared = dx * dx + dy * dy
+        if not squared or not Math.isFinite(squared)
+        {
+            return {}
+        }
+
+        // Under a shear, transforming only the endpoints would rotate the level lines.
+        nx = inverseX.x * (dx / squared) + inverseY.x * (dy / squared)
+        ny = inverseX.y * (dx / squared) + inverseY.y * (dy / squared)
+        let normalSquared = nx * nx + ny * ny
+        if not normalSquared or not Math.isFinite(normalSquared)
+        {
+            return {}
+        }
+
+        let last        = Vector2{cast(f32, startX + nx / normalSquared), cast(f32, startY + ny / normalSquared)}
+        let brushLength = (last - first).lengthSquared()
+        if not last.isFinite() or brushLength <= 0.000001 or not Math.isFinite(brushLength)
+        {
+            return {}
+        }
+
+        brush.type          = .LinearGradient
+        brush.gradientStart = first
+        brush.gradientEnd   = last
     }
 
     var polygon: ShadingPolygon
@@ -403,10 +520,9 @@ internal func readAxialShading(parser: *PdfParser, resources: u32, name: string,
     }
 
     path.close()
-    result.shading.brush.type          = .LinearGradient
-    result.shading.brush.gradientStart = first
-    result.shading.brush.gradientEnd   = last
-    addLinearShadingStops(&result.shading.brush, &source, domain[0], domain[1])
+    addLinearShadingStops(&brush, &source, domain[0], domain[1])
+    result.shading.brush     = #move brush
+    result.shading.isRadial  = radial
     result.shading.ctm       = ctm
     result.shading.pageSize  = pageSize
     result.shading.coords    = coords

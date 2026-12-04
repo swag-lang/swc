@@ -92,3 +92,69 @@ with the modular lossy palette option on 23 × 13 procedural RGB8 samples.
 Its group has a local prediction tree, 31 stored colors, 128 delta entries
 and the Average4 predictor. FFmpeg and libjxl agree on the decoded raster.
 SHA-256 d9056186e1f821cc5fccf9ffe0c5894de09f35397d2d8b51d18d4d9b73362845.
+
+### JPEG vertical-only chroma sampling
+
+`jpeg-440-odd.jpg` is a synthetic 37×29 RGB8 image encoded with libjpeg-turbo
+3.2.1 at quality 89. The Y component uses sampling factor 1×2 while Cb and Cr
+use 1×1, exercising JPEG 4:4:0 decoding on odd image edges. Source channels
+are generated in top-down order with `v = (x*(31 + 7*c) + y*(17 + 13*c) +
+x*y*(3 + 2*c) + 71*c) & 255`, then XORed with `(x/5 + y/4 + c)*29`.
+`jpeg-440-odd.ppm` is the libjpeg-turbo RGB decode with fancy upsampling
+disabled. Both fixtures are synthetic and use this repository's license.
+
+| Fixture | Layout and dimensions | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `jpeg-440-odd.jpg` | RGB, Y 1×2 / CbCr 1×1, 37×29 | 1608 | `3cc568755f32c2b6675f9a6763252ba16555b053190514ab7acfaab8c97121c0` |
+| `jpeg-440-odd.ppm` | RGB reference, 37×29 | 3232 | `811f4983516f3b3e69f8d81f25623f0bbf4f75a4458fe49c2c14ee63254c9544` |
+
+### JPEG progressive refinement restart
+
+`progressive-refinement-restart-run.jpg` is a synthetic 129×49 RGB8 image encoded with Pillow
+12.3.0 at quality 86. Textured columns 4, 11, and 16 use `(47*x + 23*y + x*y) % 256`; every
+other source sample is 96. A restart marker follows every seven MCUs, crossing the 17-MCU rows.
+The fixture uses this repository's license. SHA-256 `55de23636fa6b725e6ffe667c051d27682e19d51b6962a3ffeecf3a32c8b4f14`.
+
+### JPEG progressive asymmetric sampling
+
+`sampling-thirds-progressive.jpg` was encoded with ImageMagick at quality 86 using
+progressive scans from the repository's synthetic `sampling-thirds.jpg`. The 43×35
+image uses Y 1×1, Cb 3×1, and Cr 1×3 sampling, exercising asymmetric component
+layouts and padded MCU blocks. It uses this repository's license. SHA-256
+`5dfabebdb6edd837291c67e5d4c2fa3296ba51234ff18147b25f20491625c460`.
+
+### XWD Filesamples fixture
+
+`filesamples-sample.xwd` is `files/sample.xwd` from the
+[image-extension-dataset](https://github.com/Shin-Aska/image-extension-dataset)
+at revision `501d37367cceafbeaa0aff739ec29cc1d8c1dd2f`. The dataset is licensed
+under the MIT License, copyright © 2025 Richard Orilla. The image is a 640 × 426
+X11 XWD TrueColor ZPixmap with a 24-bit RGB raster. SHA-256:
+`65acebfb931c524f06573bb2a49ee3cee8e43335970910fd466a7da279b5feda`.
+
+The upstream MIT license is available at
+https://github.com/Shin-Aska/image-extension-dataset/blob/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/LICENSE.
+
+```text
+MIT License
+
+Copyright (c) 2025 Richard Orilla
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

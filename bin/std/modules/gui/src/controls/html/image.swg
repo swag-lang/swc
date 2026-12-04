@@ -49,6 +49,8 @@ struct HtmlImageEntry
     image:        Image
     drawing:      Svg.Drawing
     texture:      Texture
+    tiles:        ViewportTileCache!{ViewportImageTile}
+    tileSize:     Math.Vector2
     naturalSize:  Math.Vector2     // Layout dimensions; cached raster resolution may differ.
     rasterSize:   Math.Vector2     // Largest physical size requested by layout before any texture is drawn.
     loaded:       bool
@@ -92,14 +94,160 @@ impl HtmlImageCache
         let renderer = .renderer
         if renderer
         {
-            for &entry in .entries where entry.uploaded
+            for &entry in .entries
             {
-                renderer.removeTexture(&entry.texture)
-                entry.uploaded = false
+                entry.tiles.clear()
+                if entry.uploaded
+                {
+                    renderer.removeTexture(&entry.texture)
+                    entry.uploaded = false
+                }
             }
         }
 
         .renderer = null
+    }
+
+    private mtd prepareVector(entry: *HtmlImageEntry, source: string)->bool
+    {
+        if not entry.needsParsing
+        {
+            return entry.drawing.width > 0
+        }
+
+        let slot = .index.find(String.from(source)).value
+        for parsing in .parsing where parsing.slot == slot
+        {
+            return false
+        }
+
+        if .parsing.count < HtmlImageParseLimit
+        {
+            let parsing = Memory.new!{HtmlImageParse}()
+            parsing.slot     = slot
+            parsing.fileName = htmlLocalResourcePath(.basePath.toString(), source)
+            .parsing.add(parsing)
+            parsing.task.submit(func|parsing|() fail
+            {
+                let text = try File.readAllText(parsing.fileName)
+                parsing.drawing = try Svg.Drawing.parse(text.toString())
+            })
+        }
+
+        return false
+    }
+
+    // Keep the source aspect ratio: CSS may stretch the image independently.
+    private func vectorRasterSize(entry: const *HtmlImageEntry, pixelWidth, pixelHeight: f32)->Math.Vector2
+    {
+        let size           = entry.naturalSize
+        let requestedScale = Math.max(Math.max(pixelWidth, entry.rasterSize.x) / size.x, Math.max(pixelHeight, entry.rasterSize.y) / size.y)
+        let scale          = Math.min(requestedScale, HtmlSvgRasterLimit / Math.max(size.x, size.y), Math.sqrt(cast(f32, HtmlSvgRasterPixels) / size.x / size.y))
+        let capped         = scale < requestedScale
+        let width          = Math.max(capped ? Math.floor(size.x * scale) : Math.ceil(size.x * scale), 1)
+        let height         = Math.max(capped ? Math.floor(size.y * scale) : Math.ceil(size.y * scale), 1)
+        return {width, height}
+    }
+
+    // Paints an image, rasterizing only the visible tiles of an oversized SVG.
+    mtd paintImage(painter: *Painter, source: string, frame: Math.Rectangle, density: f32, tint: Color)->bool
+    {
+        let renderer = painter.renderer()
+        let extent   = renderer.targetSize()
+        let width    = frame.width * density
+        let height   = frame.height * density
+        if extent.width > 0 and extent.height > 0 and width * height > 2.0_f32 * extent.width * extent.height and
+           painter.hasClippingRect() and painter.transform().isTranslationOnly()
+        {
+            .finishParsing()
+            if let entry = .fetch(source) where entry.isVector
+            {
+                if not .prepareVector(entry, source)
+                {
+                    return false
+                }
+
+                .renderer = renderer
+                .paintVectorTiles(painter, entry, frame, vectorRasterSize(entry, width, height), tint)
+                return true
+            }
+        }
+
+        let texture = .texture(renderer, source, width, height)
+        if not texture
+        {
+            return false
+        }
+
+        let interpolation = painter.interpolationMode()
+        painter.setInterpolationMode(.Linear)
+        defer painter.setInterpolationMode(interpolation)
+        painter.drawTexture(frame, texture[], tint)
+        return true
+    }
+
+    private mtd paintVectorTiles(painter: *Painter, entry: *HtmlImageEntry, frame: Math.Rectangle, size: Math.Vector2, tint: Color)
+    {
+        let base    = painter.transform()
+        let visible = Math.Rectangle.intersect(frame, base.inverse().transformBounds(painter.clippingRect()))
+        if visible.isEmpty()
+        {
+            return
+        }
+
+        if entry.tileSize != size
+        {
+            entry.tiles.clear()
+            entry.tileSize = size
+        }
+
+        let scale = Math.Vector2{size.x / frame.width, size.y / frame.height}
+        let area  = Math.Rectangle{(visible.x - frame.x) * scale.x, (visible.y - frame.y) * scale.y,
+                                   visible.width * scale.x, visible.height * scale.y}
+        let grid  = ViewportTileGrid.create({size.x, size.y}, area)
+        let interpolation = painter.interpolationMode()
+        painter.setInterpolationMode(.Linear)
+        defer painter.setInterpolationMode(interpolation)
+        for row in grid.firstRow until grid.endRow
+        {
+            for column in grid.firstColumn until grid.endColumn
+            {
+                let bounds  = grid.bounds(column, row)
+                var samples = bounds
+                // Bilinear sampling needs the adjacent texel at each shared edge.
+                samples.inflate(1)
+                samples.intersect({0, 0, size.x, size.y})
+                var tile = entry.tiles.find(bounds)
+                if not tile or not tile.texture.isValid()
+                {
+                    let image = entry.drawing.rasterizeRegion(samples.x, samples.y, cast(s32, samples.width), cast(s32, samples.height), size)
+                    if not image.isValid()
+                    {
+                        continue
+                    }
+
+                    let renderer = painter.renderer()
+                    var stored = ViewportImageTile{renderer, renderer.addImage(image)}
+                    if tile
+                    {
+                        tile[] = #move stored
+                    }
+                    else
+                    {
+                        tile = entry.tiles.add(bounds, #move stored)
+                    }
+                }
+
+                if tile.texture.isValid()
+                {
+                    painter.pushClippingRect({frame.x + bounds.x / scale.x, frame.y + bounds.y / scale.y,
+                                              bounds.width / scale.x, bounds.height / scale.y})
+                    painter.drawTexture({frame.x + samples.x / scale.x, frame.y + samples.y / scale.y,
+                                         samples.width / scale.x, samples.height / scale.y}, tile.texture, tint)
+                    painter.popClippingRect()
+                }
+            }
+        }
     }
 
     // Paint publishes completed drawings without waiting for another image's decoder.
@@ -254,13 +402,9 @@ impl HtmlImageCache
 
         if entry.isVector
         {
-            // Keep the source aspect ratio: CSS may stretch the uploaded texture independently.
-            let size           = entry.naturalSize
-            let requestedScale = Math.max(Math.max(pixelWidth, entry.rasterSize.x) / size.x, Math.max(pixelHeight, entry.rasterSize.y) / size.y)
-            let scale          = Math.min(requestedScale, HtmlSvgRasterLimit / Math.max(size.x, size.y), Math.sqrt(cast(f32, HtmlSvgRasterPixels) / size.x / size.y))
-            let capped         = scale < requestedScale
-            let width          = cast(s32, Math.max(capped ? Math.floor(size.x * scale) : Math.ceil(size.x * scale), 1))
-            let height         = cast(s32, Math.max(capped ? Math.floor(size.y * scale) : Math.ceil(size.y * scale), 1))
+            let size   = vectorRasterSize(entry, pixelWidth, pixelHeight)
+            let width  = cast(s32, size.x)
+            let height = cast(s32, size.y)
             if entry.image.width < width or entry.image.height < height
             {
                 if entry.uploaded
@@ -269,29 +413,8 @@ impl HtmlImageCache
                     entry.uploaded = false
                 }
 
-                if .asynchronous and entry.needsParsing
+                if not .prepareVector(entry, source)
                 {
-                    // Parse visible drawings off-thread, then rasterize through the surface
-                    // renderer. A software raster here bypasses the application's GPU entirely.
-                    let slot = .index.find(String.from(source)).value
-                    for parsing in .parsing where parsing.slot == slot
-                    {
-                        return null
-                    }
-
-                    if .parsing.count < HtmlImageParseLimit
-                    {
-                        let parsing = Memory.new!{HtmlImageParse}()
-                        parsing.slot     = slot
-                        parsing.fileName = htmlLocalResourcePath(.basePath.toString(), source)
-                        .parsing.add(parsing)
-                        parsing.task.submit(func|parsing|() fail
-                        {
-                            let text = try File.readAllText(parsing.fileName)
-                            parsing.drawing = try Svg.Drawing.parse(text.toString())
-                        })
-                    }
-
                     return null
                 }
 

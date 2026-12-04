@@ -379,6 +379,50 @@ func decodeUncompressedDirect(result: *Image, src, last: const [*] u8, bitCount:
     }
 }
 
+func decodeRegionRow(layout: const *Layout, region: ImageRegion, source: const [*] u8, target: [*] u8, width: s32) fail
+{
+    let bits   = layout.header.biBitCount
+    let direct = bits == 24 or (bits == 32 and layout.header.biCompression == BI_RGB)
+    let bytes  = layout.format.bitsPerPixel() / 8
+    if direct and region.step == 1
+    {
+        Memory.copy(target, source + cast(u64, region.x) * bytes, cast(u64, width) * bytes)
+        return
+    }
+
+    var destination = target
+    for column in width
+    {
+        let x = region.sampleX(column)
+        if direct
+        {
+            Memory.copy(destination, source + cast(u64, x) * bytes, bytes)
+        }
+        else if bits <= 8
+        {
+            let index = packedIndex(source, bits, x)
+            if index >= layout.paletteCount
+            {
+                fail InvalidFormatError{"BMP pixel index exceeds its palette"}
+            }
+
+            writePalettePixel(destination, layout.palette, layout.paletteEntrySize, index)
+        }
+        else if bits == 16
+        {
+            let pixel = cast(const [*] u16, source)[x]
+            writeMaskedPixel(destination, pixel, layout.masks, hasAlpha: false)
+        }
+        else
+        {
+            let pixel = cast(const [*] u32, source)[x]
+            writeMaskedPixel(destination, pixel, layout.masks, hasAlpha: true)
+        }
+
+        destination += bytes
+    }
+}
+
 enum RowFormat16
 {
     Scalar

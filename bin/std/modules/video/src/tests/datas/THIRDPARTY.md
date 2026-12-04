@@ -408,6 +408,49 @@ chunk offset where it was.
 
 ## Generated for this repository
 
+`synthetic-rgb565-bitfields-odd-bottom-up.avi` contains three 17x9 uncompressed RGB565 frames.
+FFmpeg 7.1.5 generates the synthetic RGB24 source with `testsrc=size=17x9:rate=5`; a small
+fixture writer quantizes its channels to 5:6:5, stores each bottom-up row in a 36-byte padded
+stride, and wraps the pixels in an AVI `BI_BITFIELDS` header with masks `0xF800`, `0x07E0`, and
+`0x001F`. The companion `.rgb` file is FFmpeg's RGB24 decode of that AVI, with each frame's rows
+reversed to match `Pixel.Image` storage order. The source and decoded references differ by at most
+four channel levels. Both files are synthetic and contain no third-party media.
+
+`synthetic-rgb565-bitfields-v2-odd-bottom-up.avi` changes only the bitmap header size to 52 bytes,
+so the same three masks form the extension of a `BITMAPV2INFOHEADER`; its frame payloads are
+unchanged. FFmpeg 7.1.5 decodes it to the same RGB24 bytes as the 40-byte-header fixture, so the
+test reuses `synthetic-rgb565-bitfields-odd-bottom-up.rgb` as the full-frame oracle.
+
+`synthetic-rgb555-bitfields-odd-bottom-up.avi` uses the same source, geometry, row stride, and
+frame timing with 5:5:5 pixels and `BI_BITFIELDS` masks `0x7C00`, `0x03E0`, and `0x001F`. FFmpeg
+7.1.5 reports this AVI as `rgb565le`, so its RGB24 oracle decodes the same packed RGB555 pixels
+through the rawvideo input with `-pixel_format rgb555le`, then reverses each frame's rows to match
+`Pixel.Image` storage order. `synthetic-rgb555-bitfields-odd-bottom-up.rgb555le` is the tight-packed,
+top-down 17x9x3 RGB555 stream used by that decode. Recreate it from FFmpeg's RGB24 `testsrc` output
+by rounding each component with `(component * 31 + 127) // 255`, packing each pixel as
+`(r5 << 10) | (g5 << 5) | b5` in little-endian order, and writing rows top-down without padding.
+It is also exactly the AVI's pixel payload after reversing its nine bottom-up rows and removing
+each row's two padding bytes. Generate the RGB24 oracle with:
+
+```sh
+ffmpeg -f rawvideo -pixel_format rgb555le -video_size 17x9 -framerate 5 \
+  -i synthetic-rgb555-bitfields-odd-bottom-up.rgb555le -fps_mode passthrough \
+  -pix_fmt rgb24 -f rawvideo decoded.rgb
+```
+
+Reverse each frame's nine rows in `decoded.rgb` to match `Pixel.Image` storage order. The source
+and decoded references differ by at most four channel levels. These files are synthetic and
+contain no third-party media.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `synthetic-rgb565-bitfields-odd-bottom-up.avi` | 1232 | `67a3f0ab8c00deea9470d7620eea34b1ab7968557436e1bed7fd12ae8f711817` |
+| `synthetic-rgb565-bitfields-v2-odd-bottom-up.avi` | 1232 | `4bde799aee14ebb15582366524e296f9a6b03b63ba65d7fd89f19158aaebaec0` |
+| `synthetic-rgb565-bitfields-odd-bottom-up.rgb` | 1377 | `78438501b078c9e16975602d0c9af407f5bf9f102ca75d0c6f4eeadf6baa360a` |
+| `synthetic-rgb555-bitfields-odd-bottom-up.avi` | 1232 | `9aeb33429b7f7de635c2bf242e9ceb8752eae1a4216e2412000381f63dcae1cc` |
+| `synthetic-rgb555-bitfields-odd-bottom-up.rgb555le` | 918 | `d765188a4cbb46e98351f833d2e6df8ae02a4a8164289acf79486ba804963ef1` |
+| `synthetic-rgb555-bitfields-odd-bottom-up.rgb` | 1377 | `da58caa84b1e947b81174945e4ffe80da2cbec76211db4aaac4ce150811d9a1c` |
+
 `matroska-video-laced-{xiph,fixed,ebml}.mkv` contain two synthetic MPEG-4 Part 2 intra pictures
 generated from FFmpeg's `testsrc2` pattern and packaged as one video block with the named
 Matroska lacing mode. They exercise per-lace indexing, timestamps, and picture decode. The
@@ -628,6 +671,32 @@ done
 | `ffmpeg-h264-c422-cavlc.mp4` | 7980 | `f5011295fd8116951d90ca5bba142bf0adf6a7268dac09a62a21e33c9d434022` |
 | `../goldens/ffmpeg-h264-c422-cabac.yuv` | 28000 | `5ba5279b406fdc8871e246d0e5db6fbc92c9429c14d33f0fb7a9824b8628a65b` |
 | `../goldens/ffmpeg-h264-c422-cavlc.yuv` | 28000 | `8ec0597136727fcb70bbad54625894ce559afa2948910d4836ae2790c7d71c21` |
+
+`ffmpeg-h264-avc3.mp4` is an eight-frame 64x48 High-profile 4:2:0 stream generated from
+FFmpeg's synthetic `testsrc2` pattern at 25 fps. libx264 writes an `avc3` MP4 sample entry,
+two closed GOPs, B pictures, and repeats the SPS and PPS in each IDR access unit. FFprobe 7.1.5
+reports presentation timestamps 0.00 through 0.28 seconds in 0.04-second steps. The test checks
+that both IDR samples contain those parameter sets and compares every decoded Y, Cb and Cr plane
+with FFmpeg's output, including backward seeks.
+
+Generate the MP4 and planar reference with FFmpeg 7.1.5 and libx264 core 164:
+
+```sh
+ffmpeg -threads 1 -filter_threads 1 -f lavfi \
+  -i 'testsrc2=size=64x48:rate=25:duration=0.32' -frames:v 8 -an \
+  -c:v libx264 -threads 1 -profile:v high -preset medium -qp 25 -pix_fmt yuv420p \
+  -x264-params 'repeat-headers=1:keyint=4:min-keyint=4:scenecut=0:bframes=2:ref=2' \
+  -tag:v avc3 -movflags +faststart -fflags +bitexact ffmpeg-h264-avc3.mp4
+ffmpeg -threads 1 -i ffmpeg-h264-avc3.mp4 -an -c:v rawvideo -threads 1 \
+  -pix_fmt yuv420p -f rawvideo ../goldens/ffmpeg-h264-avc3.yuv
+```
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-avc3.mp4` | 4617 | `c95286ad998dde913526f119e5820b184c030ff37f2b82ab9222c0a9d961cab4` |
+| `../goldens/ffmpeg-h264-avc3.yuv` | 36864 | `02f416af97b6edf3e9ad36f93845b4ccc3a80ba6d66b9b072dac1a7aa3ee8c9a` |
+
+The synthetic fixture and reference use the same license as this repository.
 
 `ffmpeg-h264-c444-lowqp.mp4` is a 160x128, 12-frame clip generated for this repository and
 encoded with libx264 through PyAV 17.1 in the same profile, at a quality that keeps the

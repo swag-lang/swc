@@ -460,7 +460,7 @@ const HuffmanNodes: [2635, 2] s16 = [
     [-61, -69]]
 
 // Short codes finish in a single lookup. Longer prefixes retain their tree node.
-const HuffmanPrefixBits        = 6
+const HuffmanPrefixBits        = 7
 private const HuffmanBookCount = 48 + AllocationBookRoots.count + ScaleBookRoots.count
 
 struct HuffmanLookup

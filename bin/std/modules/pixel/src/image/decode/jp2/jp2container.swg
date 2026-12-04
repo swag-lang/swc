@@ -106,9 +106,9 @@ internal struct Geometry
     tileX0, tileY0, tileWidth, tileHeight: u32
     tilesX, tilesY:       u32
     count:                u32
-    precisions:           [4] u32
-    samplingX, samplingY: [4] u32
-    signedSamples:        [4] bool
+    precisions:           [5] u32
+    samplingX, samplingY: [5] u32
+    signedSamples:        [5] bool
 }
 
 internal impl Geometry
@@ -215,12 +215,12 @@ internal struct Stream
     bytes:            const [..] u8
     geometry:         Geometry
     coding:           Coding
-    quantization:     [4] const [..] u8
+    quantization:     [5] const [..] u8
     waveletOverrides: u32
-    roiShifts:        [4] u32
-    channels:         [4] u32
+    roiShifts:        [5] u32
+    channels:         [5] u32
     channelCount:     u32
-    paletteColumns:   [4] u32
+    paletteColumns:   [5] u32
     palette:          Palette
     sycc:             bool
     tilesOffset:      u64
@@ -266,9 +266,9 @@ private struct Header
 {
     width, height, count, color: u32
     channelCount:   u32
-    channels:       [4] u32 = [0, 1, 2, 3]
-    sources:        [4] u32 = [0, 1, 2, 3]
-    paletteColumns: [4] u32 = [DirectChannel, DirectChannel, DirectChannel, DirectChannel]
+    channels:       [5] u32 = [0, 1, 2, 3, 4]
+    sources:        [5] u32 = [0, 1, 2, 3, 4]
+    paletteColumns: [5] u32 = [DirectChannel, DirectChannel, DirectChannel, DirectChannel, DirectChannel]
     palette:        Palette
     hasAlpha:       bool
     icc:            const [..] u8
@@ -284,7 +284,7 @@ private func readDefinitions(box: const [..] u8, header: *Header) fail
     }
 
     let colors = header.color == 12 ? 4_u32 : (header.channelCount <= 2 ? 1_u32 : 3_u32)
-    var mapping: [4] u32 = [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max]
+    var mapping: [5] u32 = [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max]
     var seen:    u32
     for count
     {
@@ -454,7 +454,7 @@ private func readImageHeader(bytes: const [..] u8, width: u32 = 0, height: u32 =
             header.height = try body.long()
             header.width  = try body.long()
             header.count  = try body.word()
-            if not header.width or not header.height or not header.count or header.count > 4
+            if not header.width or not header.height or not header.count or header.count > 5
             {
                 fail UnsupportedFormatError{"JPEG 2000 image header dimensions or channel count are unsupported"}
             }
@@ -570,7 +570,7 @@ private func readSize(bytes: const [..] u8)->Geometry fail
 
     result.tilesX = divideCeiling(canvas.x1 - result.tileX0, result.tileWidth)
     result.tilesY = divideCeiling(canvas.y1 - result.tileY0, result.tileHeight)
-    if cast(u64, result.tilesX) * result.tilesY > Swag.U16.Max or result.count > 4
+    if cast(u64, result.tilesX) * result.tilesY > Swag.U16.Max or result.count > 5
     {
         fail UnsupportedFormatError{"JPEG 2000 tile or component count exceeds the supported range"}
     }
@@ -777,7 +777,7 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
         fail UnsupportedFormatError{"JPEG 2000 exceeds the encoded byte limit"}
     }
 
-    var result = Stream{bytes: "", quantization: ["", "", "", ""], icc: ""}
+    var result = Stream{bytes: "", quantization: ["", "", "", "", ""], icc: ""}
     var header = Header{icc: ""}
     if not embedded and
        input.count >= Signature.count and
@@ -845,9 +845,9 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
     }
 
     var defaultQuant:    const [..] u8     = ""
-    var quantization:    [4] const [..] u8 = ["", "", "", ""]
-    var componentCoding: [4] const [..] u8 = ["", "", "", ""]
-    var roiShifts:       [4] u32
+    var quantization:    [5] const [..] u8 = ["", "", "", "", ""]
+    var componentCoding: [5] const [..] u8 = ["", "", "", "", ""]
+    var roiShifts:       [5] u32
     var roiSeen:         u32
     while true
     {
@@ -997,6 +997,11 @@ internal func readStream(input: const [..] u8, options: DecodeOptions, cmyk = fa
         }
 
         return #move result
+    }
+
+    if result.geometry.count > 4
+    {
+        fail UnsupportedFormatError{"JPEG 2000 decoded images support at most four components"}
     }
 
     result.channelCount = header.count ? header.channelCount : count

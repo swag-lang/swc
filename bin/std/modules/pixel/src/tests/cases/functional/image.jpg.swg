@@ -33,7 +33,8 @@ func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
 // Direct RGB output keeps the existing JPEG colours and reuses matching pixel storage.
 #test
 {
-    for name in ["gray.jpg", "h1v1.jpg", "h2v1.jpg", "h2v2.jpg", "sampling-thirds.jpg", "progh1v1.jpg", "cmyk.jpg", "ycck-odd-grid.jpg"]
+    for name in ["gray.jpg", "h1v1.jpg", "h2v1.jpg", "h2v2.jpg", "restart-sequential.jpg", "restart-progressive.jpg",
+                 "sampling-thirds.jpg", "progh1v1.jpg", "cmyk.jpg", "ycck-odd-grid.jpg"]
     {
         let input    = expect File.readAllBytes(getTestDataPath(name))
         let expected = (expect Image.decode(name, input.toSlice())).convertedTo(.RGB8)
@@ -190,10 +191,30 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(not Jpg.matchesFileName("photo.jxl"))
     Swag.require(not Image.canLoad("photo.unsupported"))
     Swag.require(not Image.canSave("photo.jps"))
-    Swag.require(not Image.canSave("photo.pjp"))
-    Swag.require(not Image.canSave("photo.pjpeg"))
     Swag.require(Image.canSave("photo.jpg"))
     Swag.require(Image.canSave("photo.jpeg"))
+    for extension in ["jpe", "jfif", "pjp", "pjpeg"]
+    {
+        Swag.require(Image.canSave(Format.toString("photo.%", extension).toString()))
+    }
+}
+
+// Every advertised JPEG encoder alias writes bytes that decode through the same suffix.
+#test
+{
+    var source = Image.create(9, 7, .RGB8)
+    fillSolidImage(&source, 24, 96, 180, 255)
+    for extension in ["jpe", "jfif", "pjp", "pjpeg"]
+    {
+        let name  = Format.toString("photo.%", extension).toString()
+        let bytes = nnBytes((expect source.encode(name)).toSlice())
+        Swag.require(bytes.count > 4 and bytes[0] == 0xFF and bytes[1] == 0xD8)
+        Swag.require(bytes[bytes.count - 2] == 0xFF and bytes[bytes.count - 1] == 0xD9)
+        let decoded = expect Image.decode(name, bytes, {})
+        Swag.require(decoded.width == source.width and decoded.height == source.height)
+        Swag.require(decoded.pixelFormat == .BGR8)
+        assertJpgPixelNear(decoded, 24, 96, 180, 1)
+    }
 }
 
 // Load real baseline JPEG fixtures with different sampling layouts.
@@ -210,6 +231,15 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let image = expect Image.load(getTestDataPath("sampling-thirds.jpg"))
     Swag.require(image.width == 43 and image.height == 35 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 14265801161445841991_u64)
+}
+
+// Encode sampling-thirds.jpg with ImageMagick at quality 86 using progressive scans
+// and sampling factors 1x1, 3x1, and 1x3. The odd dimensions leave padded MCU blocks.
+#test
+{
+    let image = expect Image.load(getTestDataPath("sampling-thirds-progressive.jpg"))
+    Swag.require(image.width == 43 and image.height == 35 and image.pixelFormat == .BGR8)
+    Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 16640517855835253306_u64)
 }
 
 // Pillow 12.3.0 baseline JPEG of one gray sample at 128, saved at quality 77.
@@ -315,7 +345,9 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let direct   = expect Jpg.decodeCmyk(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}])
     let reversed = expect Jpg.decodeCmyk(bytes.toSlice(), [{1, 0}, {1, 0}, {1, 0}, {1, 0}])
     let remapped = expect Jpg.decodeCmyk(bytes.toSlice(), [{1, 1}, {0, 0}, {0, 0}, {0.25, 0.25}])
+    let keyed    = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], [20, 20, 80, 80, 140, 140, 50, 50])
     Swag.require(direct.pixelFormat == .BGR8)
+    Swag.require(keyed.pixelFormat == .BGRA8)
     for y in 13_s32
     {
         for x in 11_s32
@@ -323,6 +355,25 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
             Swag.require(direct.pixelColor(x, y) == Color.fromRgb(189, 141, 92))
             Swag.require(reversed.pixelColor(x, y) == Color.fromRgb(4, 16, 27))
             Swag.require(remapped.pixelColor(x, y) == Color.fromRgb(0, 191, 191))
+            Swag.require(keyed.pixelColor(x, y).a == 0)
+            Swag.require(keyed.pixelColor(x, y).r == 189)
+            Swag.require(keyed.pixelColor(x, y).g == 141)
+            Swag.require(keyed.pixelColor(x, y).b == 92)
+        }
+    }
+
+    for channel in 4
+    {
+        var colorKey: [8] s64 = [20, 20, 80, 80, 140, 140, 50, 50]
+        colorKey[channel * 2] += 1
+        colorKey[channel * 2 + 1] += 1
+        let opaque = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], colorKey)
+        for y in 13_s32
+        {
+            for x in 11_s32
+            {
+                Swag.require(opaque.pixelColor(x, y).a == 255)
+            }
         }
     }
 }
@@ -331,9 +382,29 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // Channel c of pixel (x, y) is (23*x + 17*y + c*(7*x + 3*y + 43)) % 256.
 #test
 {
+    let bytes = expect File.readAllBytes(getTestDataPath("ycck-odd-grid.jpg"))
     let image = expect Image.load(getTestDataPath("ycck-odd-grid.jpg"))
     Swag.require(image.width == 13 and image.height == 11 and image.pixelFormat == .BGR8)
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 12978266227832538400_u64)
+
+    let color = expect Jpg.decodeCmyk(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}])
+    let keyed = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], [0, 255, 0, 255, 0, 255, 0, 255])
+    Swag.require(keyed.pixelFormat == .BGRA8)
+    let impossible = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], [256, 257, 0, 255, 0, 255, 0, 255])
+    Swag.require(impossible.pixelFormat == .BGRA8)
+    for y in 11_s32
+    {
+        for x in 13_s32
+        {
+            let expected = color.pixelColor(x, y)
+            let transparent = keyed.pixelColor(x, y)
+            let opaque = impossible.pixelColor(x, y)
+            Swag.require(transparent.a == 0)
+            Swag.require(opaque.a == 255)
+            Swag.require(transparent.r == expected.r and transparent.g == expected.g and transparent.b == expected.b)
+            Swag.require(opaque.r == expected.r and opaque.g == expected.g and opaque.b == expected.b)
+        }
+    }
 }
 
 // Decode from preloaded bytes and verify .jpeg extension routing.
@@ -560,6 +631,17 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
             Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == ExpectedPixels)
         }
     }
+}
+
+// Flat blocks in these refinement scans alternate with textured blocks. The seven-MCU
+// restart interval also cuts across the seventeen-MCU rows.
+// Generated with Pillow 12.3.0 at quality 86. Textured columns 4, 11, and 16 use
+// (47*x + 23*y + x*y) % 256. All other samples are 96.
+#test
+{
+    let image = expect Image.load(getTestDataPath("progressive-refinement-restart-run.jpg"))
+    Swag.require(image.width == 129 and image.height == 49 and image.pixelFormat == .BGR8)
+    Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 1293689605102947012_u64)
 }
 
 // A DC Huffman symbol can request at most fifteen amplitude bits.
@@ -949,6 +1031,30 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         Jpg.Decoder.idctFull!{true}(coefficients, sparse)
         Swag.require(Memory.compare(full, sparse, 64) == 0)
     }
+}
+
+// Dense coefficient blocks cover both rounding passes and the final unsigned clamp.
+#test
+{
+    var checksum: Hash.Crc64
+    var rng = 0x6B1F724E_u32
+    for block in 256
+    {
+        var coefficients: [64] s16
+        for index in 64
+        {
+            rng *= #wrap 1664525
+            rng += #wrap 1013904223
+            let coefficient = cast #bit(s16, cast(u16, rng >> 16))
+            coefficients[index] = coefficient >> (block & 7)
+        }
+
+        var samples: [64] u8
+        Jpg.Decoder.idctFull!{false}(coefficients, samples)
+        checksum.update(samples)
+    }
+
+    Swag.require(checksum.value() == 0x2302380fe3db762_u64)
 }
 
 // Separate components remain available in sequential and progressive 4:2:0 JPEGs.

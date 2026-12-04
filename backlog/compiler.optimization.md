@@ -821,4 +821,22 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   now pays on each iteration.
 - Done when: `nbody` improves measurably with bench, bench2 and bench3 controls flat, or the
   counters show the step at a bound no rewrite under the release math flags can lower.
+
+### compiler.optimization.145 — Decide whether a math flag may reassociate float reductions
+
+- Evidence: bench2 `dot` (`sum += a[i] * b[i]` in f32 over 1M elements, 200 passes) runs at
+  the latency of its single `addss` chain in every compiler: one dependent `addss` costs
+  0.54 ns on the campaign machine, 200M of them 108 ms. Swag emits gcc's loop (6 instructions
+  per element, 1.2G instructions under cachegrind; clang unrolls by four with folded loads,
+  0.75G), and interleaved runs give swag 114.0, clang 111.8, gcc 108.6 ms: instruction count
+  does not matter, and no contraction to FMA happens, which would lengthen the chain to 4
+  cycles. Only independent accumulators or vector lanes would beat the floor, and they change
+  rounding. Release sets `fma`, `noNaN`, `noInf` and `noSignedZero`; none permits
+  reassociation, and `math.unsafe` is reserved and read by no pass.
+- Next: decide whether `math.unsafe` (or a new `reassociate` flag) grants reassociation, and
+  stays off in release by default. With it, compiler.optimization.138's reduction
+  vectorization can split a float sum across lanes and accumulators.
+- Done when: the decision is recorded in the build configuration documentation, and, if
+  granted, an opted-in `dot` vectorizes its reduction with C++ tests on the split and the
+  epilogue.
 - Related: compiler.optimization.138.

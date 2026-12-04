@@ -373,6 +373,11 @@ impl TagBin2
         let isRoot = .rootPending and .records.isEmpty()
         var record: TagBin2WriteRecord
         record.isRoot = isRoot
+        if plan.fields.count > Serialization.TagBin2.MaxItems
+        {
+            fail SerializationError{"TagBin v2 record exceeds the item limit"}
+        }
+
         if plan.hasUnknownFields
         {
             record.sidecar = assume cast(const *Array!{Serialization.UnknownField},
@@ -415,6 +420,11 @@ impl TagBin2
                 previous = id
                 record.unknownCount += 1
             }
+        }
+
+        if record.unknownCount > Serialization.TagBin2.MaxItems - plan.fields.count
+        {
+            fail SerializationError{"TagBin v2 record exceeds the item limit"}
         }
 
         if isRoot

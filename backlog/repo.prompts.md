@@ -1,12 +1,12 @@
 # Campaign Prompts
 
-Seven campaigns, one prompt each, ready to copy into a fresh session. These are not individual
+Eight campaigns, one prompt each, ready to copy into a fresh session. These are not individual
 tasks: each one is a target that takes many rounds to reach, and each prompt is written to keep an
 agent working through the rounds instead of stopping at the first thing that does not work.
 
 Each prompt names the goal, the evidence to collect, the loop to run, the rules that must not be
 broken, and — most importantly — the condition under which the campaign is allowed to end.
-Prompts 2 through 7 use the shared working protocol below; copy-pasting one of them into a fresh
+Prompts 2 through 8 use the shared working protocol below; copy-pasting one of them into a fresh
 session works because it explicitly points back to that protocol. Numbers quoted below are
 historical context unless a prompt says otherwise; re-measure them when a campaign needs them,
 and use a fresh source inventory for code-quality campaigns.
@@ -14,7 +14,7 @@ and use a fresh source inventory for code-quality campaigns.
 ## Backlog policy for every campaign
 
 The backlog is a shrinking list of unfinished work, not a campaign diary. This rule applies to all
-seven prompts, including campaign-specific protocols below. Keep each entry focused on one
+eight prompts, including campaign-specific protocols below. Keep each entry focused on one
 unresolved outcome and the minimum evidence needed to choose its next action.
 
 - Add a new entry only for a new, concrete, actionable issue that remains unresolved; search the
@@ -38,6 +38,7 @@ findings. Put campaign results in their reports and Git history.
 | [5. Compiler memory](#5-compiler-memory) | A fraction of the resident set, at the same speed |
 | [6. Compiler code health](#6-compiler-code-health) | Apply risk-free mechanical cleanup to swc itself |
 | [7. Swag code health](#7-swag-code-health) | Review runtime and app-used standard modules, including APIs |
+| [8. Executable size](#8-executable-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
 
 Campaign 6 cleans up swc itself; campaign 7 reviews `bin/runtime/` and the `bin/std/modules/`
 modules used by shipped applications, in both substance and presentation. Semantic refactoring,
@@ -52,9 +53,9 @@ Campaign 4 changes compiler work to reduce compilation time; campaign 6 improves
 source without changing that work. Assign an idea by its intended result: a faster compiler belongs
 to 4, while a mechanically equivalent cleanup belongs to 6, even when both touch the same file.
 
-### Shared working protocol (prompts 2–7)
+### Shared working protocol (prompts 2–8)
 
-Read and follow this entire protocol for any of prompts 2 through 7. Give each campaign its own
+Read and follow this entire protocol for any of prompts 2 through 8. Give each campaign its own
 branch and worktree outside the main checkout, from the current `master` commit, placed beside
 the main checkout as the `modify-swag-codebase` skill requires. Use a unique branch
 name and path when another agent may already run the same campaign. Keep its compiler binary and
@@ -124,7 +125,7 @@ external blocker must be described precisely; it does not make the campaign comp
 specific restrictions on planned improvements do not prevent a focused defect repair, including
 the compiler executable and tests needed to validate that repair.
 
-Campaign 1 runs directly on `master`. Campaigns 2 through 7 follow the shared protocol in separate
+Campaign 1 runs directly on `master`. Campaigns 2 through 8 follow the shared protocol in separate
 worktrees. A shared tree picks up foreign uncommitted edits, and MSBuild can then link another
 agent's in-flight code into the binary being validated.
 
@@ -1170,4 +1171,71 @@ refactorings and simplifications,
 API contract changes and caller migrations, defects fixed, platform findings, documentation updates,
 and every validation command and result. Include the final semantic and visual coverage table and
 any remaining blockers or uncertain cases so the whole-tree review can be verified.
+```
+
+---
+
+## 8. Executable size
+
+```
+Read and follow the shared working protocol for prompts 2 through 8 in backlog/repo.prompts.md.
+Read AGENTS.md, the applicable skills, tools/README.md, and the open work in
+backlog/compiler.build.md, backlog/compiler.codegen.md, backlog/compiler.optimization.md, and the
+relevant application and module backlogs.
+
+Reduce the size of Release executables produced by Swag on Linux and Windows. Use all three
+official applications — Swag Capture, Swag Vault, and Swag Scope — as real consumers. Prefer
+improvements shared by both operating systems and by multiple applications. Also create small,
+temporary Swag applications outside the checkout when needed to compare executable size with
+other compilers using identical Swag source and equivalent build settings.
+
+The campaign may change compiler code, application Swag code, or Swag source in modules the apps
+use. Choose work by measured bytes in the final executable, not by source-line counts, object-file
+size, or an intermediate artifact alone. Keep each app's behavior and shipped features intact.
+Do not trade away execution speed or DevMode safety: bounds checks, runtime guards, diagnostics,
+and other safety behavior stay enabled in their intended configurations. An optimization is kept
+only when focused correctness checks pass and measurements show no reproducible runtime slowdown
+in affected consumers. Measure compilation time as well as binary size when the change adds
+compile-time work. A worthwhile size reduction may justify some extra compile time, but seek and
+measure compiler optimizations that compensate for that cost.
+
+BASELINES AND COMPARISONS
+
+  - Record the starting revision and exact compiler, linker, SDK, target, configuration, and
+    relevant flags. Capture byte sizes for each official Release executable on Linux and Windows.
+    Keep the app source and build inputs fixed in every before/after comparison.
+  - Compare final Release artifacts with the same stripping, debug-info, runtime, and hardening
+    policy. Record file bytes and useful PE/ELF section totals; distinguish packaged files from
+    the executable itself. Do not compare unlike configurations as if they were equivalent.
+  - For other compiler comparisons, use the same temporary Swag source and target ABI where
+    possible. Record compiler versions, flags, linked runtime and any unavailable equivalent.
+    Label unavoidable differences; report size ratios without claiming a compiler win when the
+    resulting contracts or shipped dependencies differ.
+  - Preserve baseline executables, source revisions, inputs and logs outside the checkout. Use
+    the same host and measurement boundary for runtime comparisons, warm both binaries, alternate
+    order, and include unchanged-binary controls. Do not overlap timing with builds or tests.
+    Repeat a suspected slowdown in an independent block.
+
+WORK IN FOCUSED CAMPAIGNS
+
+  1. Start from the user's size concern or existing measurements. Identify which executable
+     sections, linked modules, static data, generated code, or compiler output dominate the bytes.
+     Prefer an opportunity that benefits both Linux and Windows or more than one official app.
+  2. Make one coherent change at a time. Build only the affected Release consumers and run the
+     smallest focused correctness checks, including DevMode checks whenever safety behavior is
+     touched. Compare outputs and runtime on the same inputs. Broad app and module validation is a
+     milestone after several retained batches, after a risky change, and before the final report.
+  3. Keep a batch only when its byte savings are durable and its runtime and safety constraints
+     hold. Include compiler build-time effects and the method used to isolate caches and compare
+     outputs. If the idea regresses performance or safety, revise or revert it before retaining
+     the batch.
+  4. Commit every focused-validated batch with a `[prompt 8]` prefix and integrate or push it as
+     soon as the campaign protocol allows. Continue from the combined revision and remeasure only
+     work invalidated by integration.
+
+Continue while the requested time budget permits and a material, credible opportunity remains.
+Honor the requested cutoff. Leave the best validated revision integrated, report exact before/after
+sizes for all three apps on both systems, runtime and DevMode evidence, compilation-time effects,
+other-compiler comparisons, commits, and any unmeasured platform or open opportunity. Elapsed time
+alone does not complete the campaign.
 ```

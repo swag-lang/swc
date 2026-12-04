@@ -1179,11 +1179,23 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the function starts at 0x41d3b0, 0x30 mod 64 (`.text` at 0x419340 with alignment 32), and the
   loop spans 0x41d470-0x41d4ce: three lines. The line rule assumes a 64-byte start that the
   final ELF image does not give this function.
-- Next: find where the 64-byte `codeAlignment` from `Pass.Emit` is lost on the Linux path
-  (machine-code cache reuse, `NativeImageBuilder` text offsets, or the ELF object/image writer
-  section alignment, `ImageWriter.ELF.cpp`), then rebuild bench3 and check that benchLife starts
-  at 0 mod 64 and the inner loop touches two lines. Measure `life` against gcc over several
-  shifted builds per side, as compiler.optimization.121 requires for layout effects.
+- Evidence: the alignment is not lost on the Linux path. `Pass.Emit.cpp:1202` raises
+  `context.codeAlignment` to the pinned 64; `MachineCode.cpp:164` copies it; the machine-code
+  cache stores and restores it (`MachineCodeCache.cpp:813`, `:658`, capped at 4096);
+  `NativeImageBuilder.cpp:89-90` raises the `.text` requirement and places each function at an
+  aligned offset; `SectionProperties.COFF.h:13-14` carries it to `LinkSection::align`;
+  `ObjectWriter.ELF.cpp:103` writes it as `sh_addralign`; `ImageWriter.ELF.cpp:606-619` aligns
+  the contribution and keeps the largest section alignment, and `:1469`/`:1490` align the
+  section address. The PE path shares the builder and `NativeObjFileWriter.COFF.cpp:170-171`.
+  bench3 rebuilt at 16:42 UTC with the campaign binary (6c9121024b and later) links `.text`
+  with alignment 64 at 0x419340, and benchLife (found by its first 24 bytes, one match) starts
+  at 0x419e40, 0 mod 64, so its loop at +0xc0 sits on two lines. The 0x41d3b0 / alignment-32
+  image was produced by a compiler that requested no 64-byte function: no fix is needed in the
+  image writers. Not checked: per-function counts for bench and bench2 (the image has no
+  symbol table to map functions to requests).
+- Next: measure `life` against gcc on a build from the current compiler, over several
+  shifted builds per side as compiler.optimization.121 requires, and add a test that a
+  line-fitted function lands at 0 mod 64 in a linked Linux image.
 - Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
   linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.

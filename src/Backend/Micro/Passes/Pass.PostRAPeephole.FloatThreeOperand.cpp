@@ -300,6 +300,16 @@ namespace PostRaPeephole
                 demand.read(ops[2].reg, 15);
                 return;
             }
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegRegImm && ops[0].reg.isFloat() && ops[3].opBits == MicroOpBits::B128 &&
+                (ops[4].microOp == MicroOp::VecCmpF32 || ops[4].microOp == MicroOp::VecCmpF64))
+            {
+                // A packed compare writes a mask over the whole destination from every lane of
+                // both sources.
+                demand.clear(ops[0].reg);
+                demand.read(ops[1].reg, 15);
+                demand.read(ops[2].reg, 15);
+                return;
+            }
             if (inst.op == MicroInstrOpcode::OpBinaryRegRegImm && ops[2].opBits == MicroOpBits::B128 &&
                 ops[3].microOp == MicroOp::VecShiftRightBytes && ops[4].valueU64 % 4 == 0)
             {

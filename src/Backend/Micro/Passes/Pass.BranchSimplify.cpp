@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.BranchSimplify.h"
+#include "Backend/Micro/Passes/Pass.BranchSimplify.Internal.h"
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroCompare.h"
@@ -8667,6 +8668,15 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
     {
         changed = true;
         diamondCache.invalidate();
+        if (context.builder)
+            context.builder->invalidateControlFlowGraph();
+    }
+
+    if (BranchSimplify::convertFloatStoreTriangles(context))
+    {
+        changed = true;
+        diamondCache.invalidate();
+        ssaScratch.invalidate();
         if (context.builder)
             context.builder->invalidateControlFlowGraph();
     }

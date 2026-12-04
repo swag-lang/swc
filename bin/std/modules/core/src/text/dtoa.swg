@@ -53,10 +53,31 @@ func dtoa(dst: *ConcatBuffer, precision: s64, fmt: u8, neg, forceSign: bool, man
     formatDigits(dst, shortest, neg, forceSign, digs, prec, fmt, numberFormat)
 }
 
+// Copies `count` digits of `d` from index `from` to `destination`, which has room for 24 bytes.
+// Shortest digits number at most 17, so three 8-byte moves copy them when `d` has 24 bytes there.
+#[Swag.Inline]
+private func copyDigits(destination: [*] u8, d: DecimalSlice, from, count: s64)
+{
+    let source = d.d.buffer + from
+    if cast(u64, from) + 24 <= d.d.count
+    {
+        let words  = cast(const [*] u64, source)
+        let target = cast([*] u64, destination)
+        target[0] = words[0]
+        target[1] = words[1]
+        target[2] = words[2]
+    }
+    else
+    {
+        Memory.copy(destination, source, cast(u64, count))
+    }
+}
+
 // Shortest binary64 has at most 17 digits, and general notation bounds the padding.
 private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, fmt: u8, numberFormat: NumberFormatInfo)
 {
-    var token: [32] u8
+    // A token fits in 32 bytes, and a digit copy starting within it may write 24 bytes.
+    var token: [48] u8
     let start = cast([*] u8, &token[0])
     var next  = start
     if neg or forceSign
@@ -73,7 +94,7 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
         if d.nd > 1
         {
             next[] = numberFormat.decimalSeparator
-            Memory.copy(next + 1, &d.d[1], cast(u64, d.nd - 1))
+            copyDigits(next + 1, d, 1, d.nd - 1)
             next += cast(u64, d.nd)
         }
 
@@ -97,7 +118,7 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
         let integerDigits = Math.min(point, d.nd)
         if integerDigits
         {
-            Memory.copy(next, d.d.buffer, cast(u64, integerDigits))
+            copyDigits(next, d, 0, integerDigits)
             next += cast(u64, integerDigits)
         }
 
@@ -120,7 +141,7 @@ private func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: 
             }
 
             let fractionDigits = cast(u64, d.nd - point)
-            Memory.copy(next, d.d.buffer + point, fractionDigits)
+            copyDigits(next, d, point, cast(s64, fractionDigits))
             next += fractionDigits
         }
     }
@@ -556,13 +577,18 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
             }
         }
 
-        var tmp:  [32] u8
+        // Shortest digits fill at most 18 bytes; the rest lets the general format copy 24 at once.
+        var tmp:  [48] u8
         var digs: DecimalSlice
         digs.d   = tmp
         digs.nd  = 0
         digs.dp  = 0
         digs.neg = false
         ryuShortest(&digs, mant, exp - cast(s64, Swag.F64.MantBits))
+        if fmt == 'g' or fmt == 'G'
+        {
+            return formatShortestGeneral(buf, neg, forceSign, digs, fmt, numberFormat)
+        }
 
         // Precision for shortest representation mode.
         switch fmt

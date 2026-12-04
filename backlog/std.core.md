@@ -323,19 +323,6 @@ outcomes owned by `core` together.
   encode/decode throughput for compact, nested, large-binary, and evolving-schema corpora.
 - Related: std.core.038, app.capture, app.scope.binary
 
-### std.core.057 — Shortest float formatting takes twice the time of `std::to_chars`
-
-- Evidence: formatting 1M random doubles (magnitudes 1e0 to 1e12) with
-  `Dtoa.appendInvariant(..., 'g', -1)` takes 85 ms in Release; libstdc++ `std::to_chars` on the
-  same values takes 44 ms with gcc -O2 and clang -O2. `FloatExt.shortestDecimal`, the Grisu path
-  ported from the former Go `extfloat`, executes 42% of the instructions: a 32-bit `div` by a
-  table power of ten per integral digit, a multiply per fractional digit, and the digit count
-  updated through the `DecimalSlice` pointer on every step.
-- Next: port the shortest path to Ryu, as Go's `ftoaryu.go` did (one 128-bit product by a table
-  entry, then digits by constant divisors), and keep `fixedDecimal` and the formatting code.
-- Done when: shortest `g`, `e` and `f` output stays identical on the existing tests and a
-  random round-trip sweep, and the benchmark is within 10% of `std::to_chars`.
-
 ### std.core.058 — Short float parsing stays a fifth slower than `std::from_chars` on exponents
 
 - Evidence: `Atod.parse` reads a token of at most nineteen digits and a three-digit exponent in
@@ -345,11 +332,11 @@ outcomes owned by `core` together.
   26.2 ms (398) for libstdc++ `std::from_chars`, and 31.4 ms (393) against 28.9 ms (385) on the
   `std::to_chars` text (`1347514631.7234123`). The SWAR constants are still reloaded with
   `movabs` inside the digit loops (compiler.optimization.140), and each loop entry executes
-  its alignment padding (compiler.optimization.146).
+  its alignment padding (compiler.optimization.147).
 - Next: compare `eiselLemire64` and the result copies through hidden return pointers with
   fast_float instruction by instruction. A four-digit step after the eight-digit chunks, or
   converting the digits that end a run from one chunk by a trailing-zero count, saved
   instructions but no time: the next position then waits on the count.
 - Done when: the exponent-form benchmark is within 15% of `std::from_chars`, with the
   `text/parse.swg` rounding tests unchanged.
-- Related: compiler.optimization.140, compiler.optimization.146.
+- Related: compiler.optimization.140, compiler.optimization.147.

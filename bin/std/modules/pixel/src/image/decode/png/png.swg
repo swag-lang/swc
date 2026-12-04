@@ -998,8 +998,10 @@ impl Decoder
             .dstPixels = null
         }
 
-        let intoResult     = .header.bitDepth >= 8 and .inChannels == .outChannels
-        let gray16InResult = is16Bit and .header.colorType == .Grayscale and .seenTRSN
+        let nativeDepth    = .header.bitDepth >= 8
+        let intoResult     = nativeDepth and .inChannels == .outChannels
+        let expandInResult = nativeDepth and .seenTRSN and
+                             (.header.colorType == .Grayscale or .header.colorType == .Color)
         let oneBitPalette  = .header.bitDepth == 1 and
                              .header.colorType & .Paletted and
                              .header.interlaceMethod == .None and
@@ -1009,7 +1011,7 @@ impl Decoder
         {
             result.allocPixels()
         }
-        else if not gray16InResult
+        else if not expandInResult
         {
             .dstPixels      = Memory.alloc(.dstPixelsSize)
             ownsDestination = true
@@ -1033,14 +1035,15 @@ impl Decoder
             return
         }
 
-        if gray16InResult
+        if expandInResult
         {
             result.allocPixels()
         }
 
-        // Gray16 samples occupy the upper half until forward expansion adds alpha.
-        let storage = intoResult or gray16InResult ? result.pixels.storage() : .safeDstPixels()
-        let pixels  = storage + (gray16InResult ? .dstPixelsSize : 0)
+        // For a color key, reconstruct samples at the end of the final buffer. Forward
+        // expansion adds one sample per pixel without reaching any unread source samples.
+        let storage = intoResult or expandInResult ? result.pixels.storage() : .safeDstPixels()
+        let pixels  = storage + (expandInResult ? result.byteCount - .dstPixelsSize : 0)
         if not .defilter(pixels)
         {
             fail InvalidFormatError{"invalid PNG row filter"}
@@ -1066,21 +1069,22 @@ impl Decoder
             return
         }
 
-        if gray16InResult
+        if expandInResult
         {
-            .convert16(result, pixels)
+            if is16Bit
+            {
+                .convert16(result, pixels)
+            }
+            else
+            {
+                .convert8(result, pixels)
+            }
+
             return
         }
 
         result.allocPixels()
-        if is16Bit
-        {
-            .convert16(result, .safeDstPixels())
-        }
-        else
-        {
-            .convert8(result)
-        }
+        .convert8(result, .safeDstPixels())
     }
 }
 

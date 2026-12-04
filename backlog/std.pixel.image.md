@@ -193,6 +193,12 @@ ships; history lives in Git, not here.
   The four-window captures are pixel-identical. Warm-cache results are mixed:
   essentially flat at one worker and noisier/slower at four. The matched resvg
   ratios are 1.50× and 1.22× for the candidate, including Scope's extra UI work.
+- Evidence: on the current CPU path, Scope opens the same SVG in 405.8 ms cold
+  at one worker and 302.7 ms at four, against 273.3 and 279.8 ms for resvg 0.50.0
+  on the same viewport and CPU affinity. Seven paired runs give cold ratios of
+  1.48× and 1.10×. Warm Scope opens in 197.8 and 161.0 ms; repaints take 66.7
+  and 27.0 ms. Four captured RGBA images match exactly, with mean luminance error
+  0.8033/255 against resvg. Scope timing includes classification, load and first paint.
 - Evidence: direct bounds updates on flattened points
   reduce the largest-original raster time from 174 to 157 ms on one logical CPU
   and from 124 to 116 ms on four, with unchanged pixels.
@@ -528,7 +534,12 @@ ships; history lives in Git, not here.
   without transparency keys are byte-swapped eight at a time, and grayscale keys
   are compared eight at a time; RGB keys are compared two pixels at a time. Earlier rejections of other packed
   Sub and gray shuffles predate cross-module SIMD inlining and do not settle the current cost.
-- Next: profile current decoding by filter and bit depth, then compare the packed 16-bit
+- Evidence: keyed Gray8, RGB8 and RGB16 conversion now reconstructs samples at the end of
+  the final output buffer and expands forward in place. Eleven fixtures match every output
+  byte; PNG/Adam7/JNG pass 63 tests in Release and DevMode. Peak RSS falls by 64 MiB on
+  4097×2731 RGB16, 8 MiB on 2049×1367 RGB8 and 2.62 MiB on Gray8. Full RGB16 decode time
+  drops 23–26% and RGB8 photo decode 16–17%; Gray8 timing remains within noise.
+- Next: profile current decoding by filter and bit depth, then compare the remaining packed 16-bit
   sample and transparency-key paths against their scalar forms in the same process. Keep Inflate's
   share separate from image conversion so a microkernel gain has an end-to-end
   interpretation.

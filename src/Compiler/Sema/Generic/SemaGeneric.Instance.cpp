@@ -126,7 +126,7 @@ namespace SemaGeneric
             return Result::Continue;
         }
 
-        Result finalizeResolvedGenericValue(Sema& sema, const Symbol& root, std::span<const GenericParamDesc> params, std::span<GenericResolvedArg> resolvedArgs, size_t paramIndex, AstNodeRef errorNodeRef)
+        Result finalizeResolvedGenericValue(Sema& sema, Sema& nodeSema, const Symbol& root, std::span<const GenericParamDesc> params, std::span<GenericResolvedArg> resolvedArgs, size_t paramIndex, AstNodeRef errorNodeRef)
         {
             GenericResolvedArg& arg = resolvedArgs[paramIndex];
             if (!arg.present)
@@ -147,15 +147,17 @@ namespace SemaGeneric
                     // Value generic arguments are constants, but the instance key
                     // must store them in the declared type. Reuse normal implicit
                     // cast rules so diagnostics match a value expression context.
+                    // The argument node belongs to the Ast of 'nodeSema': read through
+                    // the declaration's Ast, its reference names an unrelated node.
                     CastRequest castRequest(CastKind::Implicit);
                     castRequest.errorNodeRef = errorNodeRef;
                     castRequest.srcConstRef  = arg.cstRef;
 
-                    const auto res = Cast::castAllowed(sema, castRequest, constantTypeRef, declaredTypeRef);
+                    const auto res = Cast::castAllowed(nodeSema, castRequest, constantTypeRef, declaredTypeRef);
                     if (res != Result::Continue)
                     {
                         if (res == Result::Error)
-                            return Cast::emitCastFailure(sema, castRequest.failure);
+                            return Cast::emitCastFailure(nodeSema, castRequest.failure);
 
                         return res;
                     }
@@ -212,7 +214,10 @@ namespace SemaGeneric
             return Result::Continue;
         }
 
-        Result materializeGenericArgs(Sema& sema, const Symbol& root, std::span<const GenericParamDesc> params, std::span<GenericResolvedArg> ioResolvedArgs, std::span<const AstNodeRef> genericArgNodes, AstNodeRef fallbackNodeRef)
+        // 'sema' analyzes the declaration. 'nodeSema' owns the argument nodes, the fallback node
+        // and each deduced argument's diagnostic node; it is the caller's Sema when the
+        // declaration lives in another Ast.
+        Result materializeGenericArgs(Sema& sema, Sema& nodeSema, const Symbol& root, std::span<const GenericParamDesc> params, std::span<GenericResolvedArg> ioResolvedArgs, std::span<const AstNodeRef> genericArgNodes, AstNodeRef fallbackNodeRef)
         {
             for (size_t i = 0; i < params.size(); ++i)
             {
@@ -233,9 +238,9 @@ namespace SemaGeneric
                     return Result::Continue;
 
                 if (params[i].kind == GenericParamKind::Type)
-                    SWC_RESULT(finalizeResolvedGenericType(sema, ioResolvedArgs[i]));
+                    SWC_RESULT(finalizeResolvedGenericType(nodeSema, ioResolvedArgs[i]));
                 else
-                    SWC_RESULT(finalizeResolvedGenericValue(sema, root, params, ioResolvedArgs, i, genericErrorNodeRef(genericArgNodes, i, fallbackNodeRef)));
+                    SWC_RESULT(finalizeResolvedGenericValue(sema, nodeSema, root, params, ioResolvedArgs, i, genericErrorNodeRef(genericArgNodes, i, fallbackNodeRef)));
             }
 
             return Result::Continue;
@@ -277,6 +282,11 @@ namespace SemaGeneric
                                                          SymbolStructFlagsE::Union;
 
             return root.structFlags().mask(inheritedFlags);
+        }
+
+        SourceCodeRef callerCodeRef(Sema& sema, AstNodeRef nodeRef)
+        {
+            return nodeRef.isValid() ? sema.node(nodeRef).codeRef() : SourceCodeRef::invalid();
         }
 
         GenericInstanceOrigin genericInstanceOrigin(Sema& sema)
@@ -467,7 +477,9 @@ namespace SemaGeneric
             return Result::Continue;
         }
 
-        Result createGenericInstance(Sema& sema, Symbol& root, std::span<const GenericParamDesc> params, std::span<const GenericResolvedArg> resolvedArgs, Symbol*& outInstance, const GenericInstanceOrigin& origin, AstNodeRef errorNodeRef = AstNodeRef::invalid())
+        // 'errorCodeRef' locates a failed 'where' constraint at the caller. It is a code
+        // reference because 'sema' analyzes the declaration, whose Ast can differ from the caller's.
+        Result createGenericInstance(Sema& sema, Symbol& root, std::span<const GenericParamDesc> params, std::span<const GenericResolvedArg> resolvedArgs, Symbol*& outInstance, const GenericInstanceOrigin& origin, SourceCodeRef errorCodeRef = SourceCodeRef::invalid())
         {
             // A struct instance is named by its arguments, so its fields cannot see the argument
             // an erased parameter would hide.
@@ -505,7 +517,7 @@ namespace SemaGeneric
                 if (!isGenericNodeCompleted(*outInstance))
                 {
                     if (root.isStruct())
-                        result = validateGenericStructWhereConstraints(sema, root.cast<SymbolStruct>(), params, resolvedArgs, errorNodeRef);
+                        result = validateGenericStructWhereConstraints(sema, root.cast<SymbolStruct>(), params, resolvedArgs, errorCodeRef);
 
                     if (result == Result::Continue)
                         result = runGenericInstanceNode(sema, root, *outInstance);
@@ -743,7 +755,7 @@ namespace SemaGeneric
                     resolveStructArgsFromContext(sema, *genericStruct, params.span(), resolvedArgs.span());
             }
 
-            SWC_RESULT(materializeGenericArgs(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), genericArgNodes, errorNodeRef));
+            SWC_RESULT(materializeGenericArgs(*sourceSema, sema, genericRoot, params.span(), resolvedArgs.span(), genericArgNodes, errorNodeRef));
 
             if (hasMissingGenericArgs(resolvedArgs.span()))
             {
@@ -772,7 +784,7 @@ namespace SemaGeneric
                 SWC_RESULT(eraseGenericArgs(sema, *sourceSema, *function, params.span(), resolvedArgs.span(), errorNodeRef, nullptr, erased));
             }
 
-            return createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), outInstance, genericInstanceOrigin(sema), errorNodeRef);
+            return createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), outInstance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef));
         }
 
         void resolveArgsFromGenericContext(std::span<const GenericParamDesc> contextParams, std::span<const GenericInstanceKey> contextArgs, std::span<const GenericParamDesc> targetParams, std::span<GenericResolvedArg> resolvedArgs, bool allowKindFallback)
@@ -1055,7 +1067,7 @@ namespace SemaGeneric
         if (hasMissingGenericArgs(resolvedArgs.span()))
             resolveArgsFromAmbientFunctions(sema, params.span(), resolvedArgs.span(), false);
 
-        SWC_RESULT(materializeGenericArgs(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), {}, errorNodeRef));
+        SWC_RESULT(materializeGenericArgs(*sourceSema, sema, genericRoot, params.span(), resolvedArgs.span(), {}, errorNodeRef));
         if (hasMissingGenericArgs(resolvedArgs.span()))
         {
             if (outFailure)
@@ -1104,7 +1116,7 @@ namespace SemaGeneric
             return Result::Continue;
 
         Symbol* instance = nullptr;
-        SWC_RESULT(createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), errorNodeRef));
+        SWC_RESULT(createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef)));
 
         outInstance = instance ? &instance->cast<SymbolFunction>() : nullptr;
         return Result::Continue;
@@ -1141,7 +1153,7 @@ namespace SemaGeneric
         SWC_RESULT(eraseGenericArgs(sema, *sourceSema, genericRoot, params.span(), resolvedArgs.span(), errorNodeRef, nullptr, erased));
 
         Symbol*      instance = nullptr;
-        const Result result   = createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), errorNodeRef);
+        const Result result   = createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef));
         if (instance)
             genericRoot.setErasedInstance(sema.ctx(), &instance->cast<SymbolFunction>());
         return result;
@@ -1179,12 +1191,12 @@ namespace SemaGeneric
         SmallVector<GenericResolvedArg> resolvedArgs(targetParams.size());
         resolveStructArgsFromContext(sema, genericRoot, targetParams.span(), resolvedArgs.span());
 
-        SWC_RESULT(materializeGenericArgs(*targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), {}, genericDeclNodeRef(genericRoot)));
+        SWC_RESULT(materializeGenericArgs(*targetSema, *targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), {}, genericDeclNodeRef(genericRoot)));
         if (hasMissingGenericArgs(resolvedArgs.span()))
             return Result::Continue;
 
         Symbol* instance = nullptr;
-        SWC_RESULT(createGenericInstance(*targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), sema.curNodeRef()));
+        SWC_RESULT(createGenericInstance(*targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, sema.curNodeRef())));
 
         outInstance = instance ? &instance->cast<SymbolStruct>() : nullptr;
         return Result::Continue;

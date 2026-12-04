@@ -526,6 +526,7 @@ public:
     bool   hasDeferredStatements() const { return hasDeferredStatements_; }
     Result emitDeferredActionsForReturn();
     Result emitDeferredActionsUntilScopeRef(AstNodeRef scopeRef, bool popErrorScope = true);
+    bool   hasFailureCleanup(AstNodeRef scopeRef, bool toHandler);
     Result emitDeferredActionsUntilBreakOwner(AstNodeRef breakOwnerRef);
     Result emitDeferredActionsUntilSwitchCase(AstNodeRef switchCaseRef);
     Result emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef);

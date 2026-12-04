@@ -2040,6 +2040,39 @@ Result CodeGen::emitDeferredActionsUntilScopeRef(AstNodeRef scopeRef, const bool
     return emitDeferredActionsFrom(deferScopes_.size() - 1, deferScopes_.back().actions.size(), stopScopeIndex, true, popErrorScope);
 }
 
+// Whether a failure edge toward 'scopeRef' could emit any cleanup: a temporary drop,
+// or a deferred action that emitDeferredActionsForReturn or emitDeferredActionsUntilScopeRef
+// would walk. Conservative: any registered action counts, even one that emits nothing.
+bool CodeGen::hasFailureCleanup(AstNodeRef scopeRef, const bool toHandler)
+{
+    if (!temporaryDrops_.empty())
+        return true;
+    if (!hasDeferredStatements_ || deferScopes_.empty())
+        return false;
+
+    size_t stopScopeIndex = 0;
+    if (toHandler)
+    {
+        scopeRef = resolvedNodeRef(scopeRef);
+        if (scopeRef.isInvalid() || !findInnermostDeferScopeIndex(scopeRef, stopScopeIndex))
+            return false;
+    }
+
+    for (size_t scopeIndex = deferScopes_.size(); scopeIndex != stopScopeIndex; --scopeIndex)
+    {
+        const CodeGenDeferScope& scope = deferScopes_[scopeIndex - 1];
+        for (const CodeGenDeferredAction& action : scope.actions)
+        {
+            // A handler keeps its own error frame: that pop is not emitted on the edge.
+            if (toHandler && scopeIndex - 1 == stopScopeIndex && action.kind == CodeGenDeferredAction::Kind::PopErrorScope)
+                continue;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
 {
     if (deferScopes_.empty())

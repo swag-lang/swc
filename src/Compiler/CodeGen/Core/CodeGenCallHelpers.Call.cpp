@@ -1748,7 +1748,7 @@ Result CodeGenCallHelpers::codeGenCallExprCommon(CodeGen& codeGen, AstNodeRef ca
     {
         if (!callTargetReg.isValid() && calledFunction->neverReturnsSuccess())
             SWC_RESULT(emitFallibleFailureJump(codeGen));
-        else
+        else if (!isReturnedTryWithPlainFailure(codeGen, *calledFunction, usesDirectReturnStorage))
             SWC_RESULT(emitFallibleFailureJumpIfHasError(codeGen));
     }
 

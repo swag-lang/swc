@@ -302,10 +302,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   with 4 context lookups through `pthread_getspecific`.
 - Refused: a per-module "an error was ever raised" flag would skip the call, but each module has
   its own data segment while the context is shared, so a test in one module would miss a failure
-  raised in another. Skipping the test after a `try` whose call is the returned value
-  (`return try g()`, both edges are the same return) is sound for lifecycle-free results with no
-  cleanup, but it does not reach `Atod.parse`: its two anonymous result structs are distinct
-  types and are copied field by field.
+  raised in another. A `try` whose call is the returned value (`return try g()`) already
+  skips its test for lifecycle-free results with no cleanup, but that does not reach
+  `Atod.parse`: its two anonymous result structs are distinct types and are copied field by
+  field.
 - Next: give Linux an inline context read with no C call, an initial-exec ELF TLS slot holding
   the context pointer (needs PT_TLS and TPOFF relocations, see platform.portability.095), or make
   the Linux Swag convention treat xmm6 to xmm15 as volatile and measure the new spills across
@@ -313,24 +313,3 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a `try` test and `Swag.getContext()` on Linux save no register around a C call,
   with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
-
-### compiler.codegen.027 — A forwarding `try` beside an unrelated handler still parks its error
-
-- Evidence: `containsDeferredActions` (`src/Compiler/CodeGen/Core/CodeGen.cpp`) now counts an
-  error-management node only for `catch`, `expect` and `assume`, so a bare forwarding `try`
-  (`func fwdParse(x: u64)->Parsed fail => try innerParse(x)`) no longer sets
-  `hasDeferredStatements_` and its failure edge is a plain return. A function that also holds an
-  unrelated `catch`, `expect` or `assume` elsewhere keeps the flag, and every `try` failure edge
-  in it still emits `call __pushErr; call __popErr` with nothing between them whenever no defer,
-  drop or handler scope lies between that `try` and the function exit. `emitFallibleJump`
-  (`src/Compiler/CodeGen/Ast/CodeGen.Function.Post.cpp`) keys the pair on the flag alone.
-  The success and failure edges of `fwdParse` are now both `pop rsi; ret`, differing only in the
-  `rax` copy, so the error test after the call is still emitted.
-- Next: in `emitFallibleJump`, skip the pair when `emitFallibleDeferredActions` would emit nothing:
-  no temporary drop for the target and no deferred action between the innermost scope and the
-  target. Then revisit dropping the error test of a `try` call that is the returned value, which
-  needs both edges to be the same plain return.
-- Done when: a `try` failure edge with no cleanup emits no `__pushErr`/`__popErr` pair even in a
-  function that holds a handler elsewhere, while `defer`, `catch`, `expect`, droppable-local and
-  value-borrow failure tests in the compiler and `std` suites still pass on Linux and Windows.
-- Related: compiler.codegen.026.

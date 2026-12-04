@@ -445,13 +445,31 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: separately compiled functions lose call-site constants and callback identities. Existing
   generics and constant folding do not constitute a general intermodule residual-function pipeline.
-- Evidence: the `swag` bench `murmur` passes the constant length 13 to core `Hash.murmur3`
-  and runs 65 instructions a hash under cachegrind; gcc -O2 clones the hash for that length and
-  runs 36. A copy of the hash marked `#[Swag.Inline]` in the bench runs 44: its `len & 7`
-  switch reduces to the five-byte tail, but its one-trip block loop stays a loop and `len * m`
-  stays an `imul` of the wide multiplier.
-- Next: clone an ordinary function for a proven constant scalar/enum/mode argument, simplify it,
-  and redirect eligible calls without requiring generics in source. Extend to lengths, alignment,
+- Evidence: the `swag` bench `murmur` calls core `Hash.murmur3` with the length
+  `13 + (off & 31)`, where `off` steps by 64 from zero; gcc -O2 proves it is 13 and clones the
+  hash for it (36 instructions a hash, cachegrind), Swag calls the general body (65).
+  Explicit inlining is the whole measured gap: core `murmur3` marked `Inline` runs 44 a hash
+  (bench murmur best of 31: 7.3 ms against 8.1 ms, same binary size), and the Micro passes then
+  fold the length to 13 themselves: the `len & 7` switch keeps only the five-byte tail and
+  `len * m` is hoisted. A non-inlined call with the literal 13 still runs 65.
+- Evidence: neither sema-level route reaches this call. The length is not a sema constant, so
+  a constant-argument bonus or a clone keyed by constant arguments never fires on it, and the
+  callee belongs to another module: the consumer sees it through the exported API as a
+  `Foreign` declaration without a body (compiler.optimization.106), and `shouldAutoInline`
+  volunteers only same-module callees, a public one only without calls and within 128 tokens,
+  while `murmur3` has calls (`littleEndianToNative`, `memcpy`) and several hundred tokens.
+  No bench has a sema constant argument to a call the inliner refuses, so a constant bonus
+  alone has no measured case. The constant-length calls that do exist are core's own `hash64` of a plain struct,
+  `murmur3(&value, #sizeof(T), 0)`, instantiated in the consumer and so also cross-module.
+- Residual after inlining (44 against 36): the one-trip block loop stays a loop (`words` is
+  compared with `words + 8` before and after the body; neither compare folds), and the wide
+  multiplier is rematerialized three times a hash (compiler.optimization.140).
+- Next: the bench payoff needs a callee body in the consumer (compiler.optimization.106,
+  compiler.optimization.107) and a cross-module selection that admits a leaf of this size at
+  a loop call site (compiler.optimization.111); only then is a value-keyed clone measurable.
+  Then clone an ordinary function for a proven constant scalar/enum/mode argument, including a
+  value the Micro passes prove (known bits through an induction variable), simplify it, and
+  redirect eligible calls without requiring generics in source. Extend to lengths, alignment,
   known callback targets, and profitable type/context facts.
 - Sharing: intern semantic specialization keys so callers reuse variants. Propagate through wrappers
   and recursive components with bounded variant counts; preserve a general version where needed.

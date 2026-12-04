@@ -42,15 +42,15 @@ namespace
         Exit,
     };
 
-    // One nop, then a loop of `bodyNops` nops closed by `cmp rax, rcx; jb header`, then ret.
+    // `leadNops` nops, then a loop of `bodyNops` nops closed by `cmp rax, rcx; jb header`, then ret.
     // With the header on its 16-byte boundary the closing pair starts at 16 + bodyNops.
-    Result emitLoop(TaskContext& ctx, const uint32_t bodyNops, EmittedLoop& out, const EntryBranch entryBranch = EntryBranch::None)
+    Result emitLoop(TaskContext& ctx, const uint32_t bodyNops, EmittedLoop& out, const EntryBranch entryBranch = EntryBranch::None, const uint32_t leadNops = 1)
     {
         MicroBuilder        builder(ctx);
         const MicroLabelRef header = builder.createLabel();
         const MicroLabelRef exit   = builder.createLabel();
         const bool          nested = entryBranch == EntryBranch::Interior || entryBranch == EntryBranch::WideInterior;
-        for (uint32_t i = 0; i < (entryBranch == EntryBranch::WideInterior ? 33u : 1u); ++i)
+        for (uint32_t i = 0; i < (entryBranch == EntryBranch::WideInterior ? 33u : leadNops); ++i)
             builder.emitNop();
         builder.placeLabel(header);
         for (uint32_t i = 0; i < bodyNops; ++i)
@@ -208,6 +208,24 @@ SWC_TEST_BEGIN(MicroEmit_LoopBranchGroupAvoidsBoundary)
     EmittedLoop longLoop;
     SWC_RESULT(emitLoop(ctx, 45, longLoop));
     if (!groupClearOfBoundary(longLoop) || longLoop.codeAlignment != 64 || longLoop.groupStart != 64 + 45)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A header that needs at most 10 bytes of padding keeps its 16-byte boundary, as gcc's
+// `.p2align 4,,10` does, even with its closing pair across the 32-byte boundary: the
+// unpadded position measured slower on the bench3 `strcmp` compare loop. With 15 bytes
+// of padding the same loop still takes its unpadded position.
+SWC_TEST_BEGIN(MicroEmit_LoopHeaderKeepsShortPadding)
+{
+    EmittedLoop kept;
+    SWC_RESULT(emitLoop(ctx, 12, kept, EntryBranch::None, 7));
+    if (kept.codeAlignment != 64 || kept.groupStart != 16 + 12 || groupClearOfBoundary(kept))
+        return Result::Error;
+    EmittedLoop compact;
+    SWC_RESULT(emitLoop(ctx, 12, compact));
+    if (compact.codeAlignment != 64 || compact.groupStart != 1 + 12 || !groupClearOfBoundary(compact))
         return Result::Error;
     return Result::Continue;
 }

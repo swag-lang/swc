@@ -60,6 +60,7 @@ namespace
     using MicroOptimizationLimits::Emit::K_LOOP_FETCH_BOUNDARY;
     using MicroOptimizationLimits::Emit::K_LOOP_FIT_MAX_SIZE;
     using MicroOptimizationLimits::Emit::K_LOOP_HEADER_ALIGNMENT;
+    using MicroOptimizationLimits::Emit::K_LOOP_HEADER_MAX_KEPT_PADDING;
 
     // The smallest multiple of the header alignment that lets a loop of `size` bytes at `start`
     // touch as few fetch lines as its size allows, zero when it already does.
@@ -880,14 +881,23 @@ bool MicroEmitPass::pinLoopBranchGroups()
             continue;
         if (!needsBoundaryPadding(pending.groupStart, pending.groupEnd))
             continue;
-        const auto start = static_cast<uint32_t>(label->offset);
+        const auto     start   = static_cast<uint32_t>(label->offset);
+        const uint32_t padding = label->paddingBytes;
+
+        // A short loop whose unpadded position would clear the boundary only needs a few
+        // bytes to stay aligned: it keeps its header on 16, as gcc's `.p2align 4,,10` does,
+        // and its closing group across the boundary. Dropping the padding put the bench3
+        // `strcmp` compare loop (`movzx; cmp mem; jne; add; cmp; jb`) at 7 mod 64 with
+        // both its branches in one 32-byte block: 105 ms against 93 at 16 mod 64, where
+        // gcc -O2 also places it; moving it by 16 instead gave 104-108 ms.
+        const bool compactFits = padding && !needsBoundaryPadding(start - padding, pending.groupEnd - padding);
+        if (compactFits && padding <= K_LOOP_HEADER_MAX_KEPT_PADDING)
+            continue;
         pinCandidates_.push_back({.labelRef = pending.labelRef, .start = start, .end = pending.groupEnd, .alignment = K_BRANCH_BOUNDARY, .phaseShift = K_LOOP_HEADER_ALIGNMENT});
 
         // A short isolated loop may fit in the window it had before header
         // padding. This keeps both entry work and the closing group small.
-        const uint32_t padding = label->paddingBytes;
-        if (!padding || (compactLoop && compactLoop->start <= start) ||
-            needsBoundaryPadding(start - padding, pending.groupEnd - padding))
+        if (!compactFits || (compactLoop && compactLoop->start <= start))
             continue;
 
         const bool overlappingLoop = std::ranges::any_of(pendingLabelJumps_, [&](const PendingLabelJump& other) {

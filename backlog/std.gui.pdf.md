@@ -629,7 +629,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Filled, unstroked paths omit an explicit final line to the contour start when
   `h` supplies the same closing edge. On the operators and polygons PDFs this
   removes 6,357 and 12,000 lines, reduces output size by 7.45 and 8.07 percent,
-  and reduces encode CPU by 9.30 and 10.98 percent (13 paired Release runs x3).
+  and reduces encode CPU by 9.04 and 9.67 percent (13 paired Release runs x3).
   Decompressed streams otherwise match; Swag and PDFium rasters stay pixel-exact.
   Map, hairline and graphics-state controls remain exact with 0.28-1.5 percent
   CPU variation.

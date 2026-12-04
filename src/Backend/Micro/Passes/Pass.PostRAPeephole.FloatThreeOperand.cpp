@@ -888,6 +888,15 @@ namespace PostRaPeephole
         //     fmul  p, a, b          load        p, [m]
         //     load  a, [m]       ->  vfmadd231   p, a, b
         //     fadd  a, p             mov         a, p
+        //
+        // When the addition writes the product register, the result is already where it
+        // belongs, and the load disappears from the accumulator register when nothing reads
+        // it later. That register may be of its own or a factor, which then keeps the value
+        // the fused operation reads.
+        //
+        //     fmul  p, a, b          load        p, [m]
+        //     load  v, [m]       ->  vfmadd231   p, a, b
+        //     fadd  p, v, p
         bool tryFuseProductIntoItsOwnRegister(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
             if (accumulateIndex < blockBegin + 2)
@@ -924,11 +933,13 @@ namespace PostRaPeephole
             else
                 return false;
             const MicroReg factor = loadOps[0].reg;
-            if (!factor.isFloat() || factor == product || (factor != multiply.left && factor != multiply.right))
+            if (!factor.isFloat() || factor == product)
                 return false;
+            const bool    intoProduct = accumulate.dst == product;
+            const uint8_t upperLanes  = ~FloatLaneDemand::mask(accumulate.bits);
 
             MicroOp fusedOp;
-            if (accumulate.dst != factor)
+            if (!intoProduct && (accumulate.dst != factor || (factor != multiply.left && factor != multiply.right)))
                 return false;
             if (accumulate.left == factor && accumulate.right == product)
                 fusedOp = accumulate.op == MicroOp::FloatAdd ? MicroOp::FloatAddProduct : MicroOp::FloatSubtractProduct;
@@ -938,8 +949,11 @@ namespace PostRaPeephole
                 return false;
 
             // The product register must die, and the move gives the accumulator the zeroed upper
-            // lanes of the load whatever the addition would have kept.
-            if (demand.lanes[product.index()] || (demand.lanes[factor.index()] & ~FloatLaneDemand::mask(accumulate.bits)))
+            // lanes of the load whatever the addition would have kept. Ending in the product
+            // register instead, the accumulator register must die, and the result keeps the
+            // load's zeroed upper lanes where the addition took them from the product.
+            if (intoProduct ? (demand.lanes[factor.index()] || (accumulate.left == product && (demand.lanes[product.index()] & upperLanes)))
+                            : (demand.lanes[product.index()] || (demand.lanes[factor.index()] & upperLanes)))
                 return false;
 
             MicroInstrOperand moved[7] = {};
@@ -959,7 +973,7 @@ namespace PostRaPeephole
             copy[2].opBits             = MicroOpBits::B128;
             if (!encoderAcceptsAsIs(ctx, load->op, std::span{moved, numLoad}) ||
                 !encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
-                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy))
+                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -970,7 +984,10 @@ namespace PostRaPeephole
             const MicroInstrOpcode loadOp = load->op;
             ctx.emitRewrite(multiplyRef, loadOp, std::span{moved, numLoad}, true);
             ctx.emitRewrite(loadRef, MicroInstrOpcode::OpTernaryRegRegReg, fused, true);
-            ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
+            if (intoProduct)
+                ctx.emitErase(accumulateRef);
+            else
+                ctx.emitRewrite(accumulateRef, MicroInstrOpcode::LoadRegReg, copy, true);
             return true;
         }
     }

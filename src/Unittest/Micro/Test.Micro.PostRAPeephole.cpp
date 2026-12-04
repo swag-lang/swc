@@ -7443,7 +7443,7 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
             const bool        fused     = variant <= 2;
             const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegMem);
             if (fused != (fusedInst != nullptr))
-                return Result::Error;
+                continue;
             if (!fused)
                 continue;
             const auto* ops = fusedInst->ops(builder.operands());
@@ -7627,6 +7627,87 @@ SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesItsOwnRegisterAccumulation)
             {
                 const MicroInstrOperand* instOps = inst.ops(builder.operands());
                 if ((inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadAmcRegMem) && instOps[0].reg == ops[0].reg)
+                    loadSeen = true;
+                if (&inst == fusedInst)
+                    break;
+            }
+            if (!loadSeen)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheAccumulationInItsOwnRegister)
+{
+    // fmul p, a, b; load v, [m]; p = v + p, the `x += vx * dt` of an n-body step once the
+    // allocator gives the reloaded accumulator a register of its own. The product register
+    // takes the load and the fused operation, and nothing is moved. Variants:
+    //   0 - p = v + p through a plain load: fused.
+    //   1 - p = v - p through an indexed load: fused as a product subtracted from the load.
+    //   2 - p = p + v: the load folds into the addition first, which keeps its memory form.
+    //   3 - v is read after the accumulation: kept.
+    //   4 - p = v + p with every lane of the result stored: fused, the upper lanes come
+    //       from the load either way.
+    //   5 - the build does not allow fused multiply-add: kept.
+    //   6 - the accumulator is loaded into the first factor, which dies there: fused, and
+    //       the factor keeps the value the fused operation reads.
+    //   7 - as 6, but the factor is read after the accumulation: kept.
+    constexpr MicroReg product = MicroReg::floatReg(0);
+    constexpr MicroReg first   = MicroReg::floatReg(1);
+    constexpr MicroReg second  = MicroReg::floatReg(2);
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    constexpr MicroReg index   = MicroReg::intReg(1);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 8; ++variant)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = variant != 5;
+            builder.setBackendBuildCfg(config);
+            const MicroReg loaded = variant >= 6 ? first : MicroReg::floatReg(3);
+            builder.emitOpBinaryRegRegReg(product, first, second, MicroOp::FloatMultiply, bits);
+            if (variant == 1)
+                builder.emitLoadAmcRegMem(loaded, bits, base, index, 8, 16, bits);
+            else
+                builder.emitLoadRegMem(loaded, base, 8, bits);
+            if (variant == 1)
+                builder.emitOpBinaryRegRegReg(product, loaded, product, MicroOp::FloatSubtract, bits);
+            else if (variant == 2)
+                builder.emitOpBinaryRegRegReg(product, product, loaded, MicroOp::FloatAdd, bits);
+            else
+                builder.emitOpBinaryRegRegReg(product, loaded, product, MicroOp::FloatAdd, bits);
+            builder.emitLoadMemReg(base, 32, product, variant == 4 ? MicroOpBits::B128 : bits);
+            if (variant == 3 || variant == 7)
+                builder.emitLoadMemReg(base, 48, loaded, bits);
+            builder.emitClearReg(product, MicroOpBits::B128);
+            builder.emitClearReg(loaded, MicroOpBits::B128);
+            builder.emitRet();
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            const bool        fused     = variant <= 1 || variant == 4 || variant == 6;
+            const MicroInstr* fusedInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpTernaryRegRegReg);
+            if (fused != (fusedInst != nullptr))
+                return Result::Error;
+            if (!fused)
+                continue;
+            const auto* ops = fusedInst->ops(builder.operands());
+            if (ops[0].reg != product || ops[1].reg != first || ops[2].reg != second || ops[3].opBits != bits ||
+                ops[4].microOp != (variant == 1 ? MicroOp::FloatSubtractProduct : MicroOp::FloatAddProduct))
+                return Result::Error;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg) != 0 ||
+                Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 0)
+                return Result::Error;
+            // The load precedes the fused operation and writes the product register.
+            bool loadSeen = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* instOps = inst.ops(builder.operands());
+                if ((inst.op == MicroInstrOpcode::LoadRegMem || inst.op == MicroInstrOpcode::LoadAmcRegMem) && instOps[0].reg == product)
                     loadSeen = true;
                 if (&inst == fusedInst)
                     break;

@@ -35,6 +35,10 @@ using Core, Gui, Pixel, Viewers
     window.sendCommandEvent(ViewerCommands.Outline)
     Swag.require(not panel.gallery.isVisible())
     journey.waitFor("second PDF page", func|panel|()->bool => panel.pdfView.pageIndex == 1)
+    panel.pdfView.setZoom(8)
+    panel.pdfView.showPage(1)
+    journey.waitFor("magnified PDF page", func|panel|()->bool =>
+                    panel.pdfView.effectiveZoom() == 8 and panel.pdfView.pageIndex == 1)
     panel.pdfView.zoomToFitWidth()
     Swag.require(panel.pdfView.zoomMode == .FitWidth)
 

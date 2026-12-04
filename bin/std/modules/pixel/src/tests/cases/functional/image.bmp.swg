@@ -470,6 +470,34 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     Swag.require(img.pixels.buffer[6] == 1_u8)
     Swag.require(img.pixels.buffer[7] == 2_u8)
     Swag.require(img.pixels.buffer[8] == 3_u8)
+
+    var reader = expect ImageReader.map(path.toString())
+    Swag.require(reader.canReadRegion(0) and not reader.canReadRegion(1))
+    let right = expect reader.readRegion(0, 1, 0, 1, 2)
+    Swag.require(right.pixelColor(0, 0) == img.pixelColor(1, 0))
+    Swag.require(right.pixelColor(0, 1) == img.pixelColor(1, 1))
+    let reduced = expect reader.readRegion(0, 0, 0, 2, 2, 2)
+    Swag.require(reduced.width == 1 and reduced.height == 1)
+    Swag.require(reduced.pixelColor(0, 0) == img.pixelColor(1, 1))
+    let outside = catch reader.readRegion(0, 1, 0, 2, 1) orelse Image{}
+    let zeroStep = catch reader.readRegion(0, 0, 0, 1, 1, 0) orelse Image{}
+    Swag.require(not outside.isValid() and not zeroStep.isValid())
+    #static if #os == Swag.TargetOs.Windows
+    {
+        var denied: Swag.Error
+        discard catch File.open(path.toString(), .Open, .Write, .ReadWrite | .Delete) as denied
+        Swag.require(not denied.isEmpty())
+    }
+    else
+    {
+        discard expect File.writeAllText(path.toString(), "replaced")
+        let snapshot = expect reader.readRegion(0, 1, 0, 1, 1)
+        Swag.require(snapshot.pixelColor(0, 0) == img.pixelColor(1, 0))
+    }
+
+    reader.close()
+    Swag.require(not reader.canReadRegion(0) and right.isValid())
+    discard expect File.writeAllText(path.toString(), "closed")
 }
 
 // Decode an 8-bit indexed BMP through its palette.
@@ -875,6 +903,18 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
 
             cb.makeLinear()
             let image = expect Image.decode("indexed-rows.bmp", nnBytes(cb.toSlice()))
+            let reader = expect ImageReader.decode("indexed-rows.bmp", nnBytes(cb.toSlice()))
+            let region = expect reader.readRegion(0, 2, 3, 31, 14, 4)
+            Swag.require(region.width == 8 and region.height == 4)
+            for row in region.height
+            {
+                for column in region.width
+                {
+                    let x = Math.min(4 + column * 4, Width - 1)
+                    let y = Math.min(5 + row * 4, Height - 1)
+                    Swag.require(region.pixelColor(column, row) == image.pixelColor(x, y))
+                }
+            }
             for y in Height
             {
                 for x in Width

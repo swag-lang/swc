@@ -232,9 +232,9 @@ ships; history lives in Git, not here.
 
 ### std.pixel.019 — Image pipelines always materialize full intermediates
 
-- Evidence: image operations mutate a complete owned buffer and use a complete working image.
-  `Image.workingBuffer` and the eager crop/resize/filter implementations have no region producer
-  or streaming sink, so even a local operation requires whole-image storage.
+- Evidence: `ImageReader` can produce tiles for addressable BMP and TIFF data (std.pixel.image.039).
+  The eager crop/resize/filter implementations still use complete buffers and have no streaming
+  sink, so a sequence of local operations requires whole-image storage.
 - Next: measure real large-image consumers, then design a read-only region producer and streaming
   sink for the subset of local operations that can be tiled; keep global analyses such as
   `Image.smartCrop` explicitly separate.
@@ -389,9 +389,12 @@ ships; history lives in Git, not here.
   displacement, transfer curves, and lighting. Pixel has eager `applyKernel`, but the planned graph
   covers only blur, transform, color matrix, blend, and merge; SVG also cannot model `in`, `in2`,
   named `result` values, `filterUnits`, or `primitiveUnits`.
+- Evidence: `Svg.Drawing.paintFilteredShape` allocates its layer at the scaled view-box size
+  for each filtered shape that meets the clip.
 - Next: after std.pixel.012 lands, rank the missing node families against SVG filters, capture
   effects, and image-editor consumers; commit only the smallest coherent v1 set and map SVG filter
-  references onto the same DAG.
+  references onto the same DAG. Propagate the viewport back through filter offsets and blur to
+  bound the input and intermediate targets for cropped SVG rasters.
 - Done when: the v1 node matrix records support, fallback, bounds, and color behavior for CPU
   and GPU, and SVG no longer maintains a separate effect execution model.
 - Related: std.pixel.012, std.pixel.image.010, std.pixel.001

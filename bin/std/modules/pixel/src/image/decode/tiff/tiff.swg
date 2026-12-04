@@ -44,6 +44,7 @@ internal struct Decoder
 {
     bytes:       const [..] u8?
     directories: Array!{u32}
+    regions:     Array!{bool}
 }
 
 func checkBuffer(ptr, last: const [*] u8, size: u64) fail
@@ -374,6 +375,78 @@ private struct StripReader
 
 private impl StripReader
 {
+    mtd const decodeRegion(region: ImageRegion) fail
+    {
+        let rowBytes = cast(u64, .width) * .samples
+        let width    = region.sampleWidth()
+        let height   = region.sampleHeight()
+        let grayMask = .photometric == PHOTO_WHITE_IS_ZERO ? 255_u8 : 0_u8
+        var strip = .base
+        var current = Swag.U32.Max
+        for y in height
+        {
+            let sourceY = cast(u32, region.sampleY(y))
+            let index   = sourceY / .rowsPerStrip
+            if index != current
+            {
+                current = index
+                strip   = .base + .offsets.read(index)
+                let count = .counts.read(index)
+                try checkBuffer(strip, .last, count)
+                let rows = Math.min(.rowsPerStrip, .height - index * .rowsPerStrip)
+                if count < rowBytes * rows
+                {
+                    fail InvalidFormatError{"invalid source buffer"}
+                }
+            }
+
+            let source = strip + rowBytes * (sourceY % .rowsPerStrip)
+            var target = .destination + cast(u64, height - 1 - y) * .rowStride
+            if region.step == 1
+            {
+                let span = source + cast(u64, region.x) * .samples
+                if .samples != 1
+                {
+                    Memory.copy(target, span, cast(u64, width) * .samples)
+                }
+                else if .photometric == PHOTO_PALETTE
+                {
+                    try expandPaletteRow(span, target, cast(u64, width), .palette)
+                }
+                else
+                {
+                    expandGrayRow(span, target, cast(u64, width), grayMask, false)
+                }
+
+                continue
+            }
+
+            for x in width
+            {
+                let sample = source + cast(u64, region.sampleX(x)) * .samples
+                if .samples != 1
+                {
+                    Memory.copy(target, sample, .samples)
+                    target += .samples
+                }
+                else
+                {
+                    if .photometric == PHOTO_PALETTE
+                    {
+                        try expandPaletteRow(sample, target, 1, .palette)
+                    }
+                    else
+                    {
+                        let gray = sample[0] ^ grayMask
+                        target[0], target[1], target[2] = gray
+                    }
+
+                    target += 3
+                }
+            }
+        }
+    }
+
     mtd const decodeRange(first, end: u64) fail
     {
         let rowBytes = cast(u64, .width) * .samples
@@ -462,7 +535,8 @@ private impl StripReader
 
 impl Decoder
 {
-    mtd decodePage(buffer: const [..] u8, options: DecodeOptions, directory: u32 = 0, applyOrientation = true)->Image fail
+    mtd const decodePage(buffer: const [..] u8, options: DecodeOptions, directory: u32 = 0, applyOrientation = true,
+                         region: const *ImageRegion? = null, supportsRegion: *bool? = null)->Image fail
     {
         let base    = buffer.buffer
         let countof = buffer.count
@@ -662,7 +736,20 @@ impl Decoder
             fail UnsupportedFormatError{"TIFF image row exceeds the image limits"}
         }
 
-        try options.checkImage(cast(s32, width), cast(s32, height), pf)
+        let regional = compression == COMPRESSION_NONE and predictor == 1 and orientation == 1
+        if supportsRegion
+        {
+            supportsRegion[] = regional
+        }
+
+        if region and not regional
+        {
+            fail UnsupportedFormatError{"TIFF page does not support regional decoding"}
+        }
+
+        let outputWidth  = region ? region.sampleWidth() : cast(s32, width)
+        let outputHeight = region ? region.sampleHeight() : cast(s32, height)
+        try options.checkImage(outputWidth, outputHeight, pf)
 
         var result: #returntype
         if not options.decodePixels
@@ -679,7 +766,7 @@ impl Decoder
             return result
         }
 
-        result.init(cast(s32, width), cast(s32, height), pf, alphaMode)
+        result.init(outputWidth, outputHeight, pf, alphaMode)
 
         // Palette (for photometric=palette)
         var palette: Array!{u32}     // packed RGB byte order
@@ -738,6 +825,12 @@ impl Decoder
             .photometric  = photometric
         }
 
+        if region
+        {
+            try strips.decodeRegion(region[])
+            return result
+        }
+
         // Large true-color LZW strips cost enough to amortize the worker dispatch.
         const MinParallelLzwBytes = 2 * 1024 * 1024
         const MaxLzwLanes         = 4
@@ -790,9 +883,11 @@ impl IImageSetDecoder for Decoder
     {
         .bytes = buffer
         .directories.clear()
+        .regions.clear()
         var probeOptions = options
         probeOptions.decodePixels = false
-        var probe  = try .decodePage(buffer, probeOptions)
+        var supportsRegion: bool
+        var probe  = try .decodePage(buffer, probeOptions, supportsRegion: &supportsRegion)
         let le     = buffer[0] == 0x49
         var offset = rd32(buffer.buffer + 4, le)
         var result:        #returntype
@@ -840,11 +935,12 @@ impl IImageSetDecoder for Decoder
 
             if .directories.count
             {
-                probe = try .decodePage(buffer, probeOptions, offset)
+                probe = try .decodePage(buffer, probeOptions, offset, supportsRegion: &supportsRegion)
             }
 
             result.frames.add({kind: ImageFrameKind.Page, width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
             .directories.add(offset)
+            .regions.add(supportsRegion)
             offset = rd32(buffer.buffer + next, le)
         }
 
@@ -859,5 +955,15 @@ impl IImageSetDecoder for Decoder
         }
 
         return try .decodePage(unwrap .bytes, options, .directories[index])
+    }
+}
+
+impl IImageRegionDecoder for Decoder
+{
+    mtd const impl supportsRegion(_: const [..] u8, index: u32)->bool => index < .regions.count and .regions[index]
+
+    mtd const impl decodeRegion(buffer: const [..] u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+    {
+        return try .decodePage(buffer, options, .directories[index], region: &region)
     }
 }

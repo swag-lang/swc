@@ -220,6 +220,7 @@ struct Drawing
     patterns:        HashTable!{u64, Pattern}       // Resolved repeating paint servers by their interned identifier.
     filters:         HashTable!{u64, SvgFilter}     // Resolved filter primitive chains by their interned identifier.
     preferScanFills: bool
+    scanInk:         u32 = Swag.U32.Max
 }
 
 private struct ClipRange
@@ -6475,6 +6476,11 @@ impl Drawing
 
         result.measureItems()
         result.measurePaintBlocks()
+        if result.preferScanFills
+        {
+            result.scanInk = result.monochromeScanInk()
+        }
+
         if result.items.count >= PaintBlockSize * 64
         {
             var index: PaintIndex
@@ -7485,6 +7491,59 @@ impl Drawing
         return .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide)
     }
 
+    // Rasterizes a region of the drawing into an owned, transparent image.
+    //
+    // `x` and `y` are pixel offsets from the top left of the scaled view box.
+    // `scale` is the number of pixels per view-box unit.
+    // Adjacent regions at the same scale share a pixel grid when their offsets differ
+    // by whole pixels. Returns an invalid image for invalid dimensions or on allocation failure.
+    mtd const rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
+    {
+        return .rasterizeRegionTransformed(width, height, {m11: scale, m22: scale, tx: -x, ty: -y})
+    }
+
+    // Rasterizes a region of the image that [[Pixel.Svg.Drawing.rasterize]] would produce
+    // at `viewport` dimensions, in pixels, including the root SVG aspect rule.
+    //
+    // `x` and `y` locate the region within the full image. Returns an invalid image for
+    // invalid dimensions or on allocation failure.
+    mtd const rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
+    {
+        if viewport.x <= 0 or viewport.y <= 0 or
+           not Math.isFinite(viewport.x) or not Math.isFinite(viewport.y)
+        {
+            return {}
+        }
+
+        var transform = .rasterViewBoxTransform(viewport.x, viewport.y)
+        transform.tx -= x
+        transform.ty -= y
+        return .rasterizeRegionTransformed(width, height, transform)
+    }
+
+    private mtd const rasterizeRegionTransformed(width, height: s32, transform: Transform2)->Image
+    {
+        if width <= 0 or height <= 0 or transform.m11 <= 0 or transform.m22 <= 0 or
+           not Math.isFinite(transform.tx) or not Math.isFinite(transform.ty) or
+           not Math.isFinite(transform.m11) or not Math.isFinite(transform.m22)
+        {
+            return {}
+        }
+
+        if .scanInk != Swag.U32.Max
+        {
+            // A scanline uses rows of scratch, independent of the width of the whole view box.
+            // Scan the requested region together so a contour is collected only once.
+            return .rasterizeScanFills(width, height, Math.max(width, height), transform)
+        }
+
+        var cpu:      RenderCpu
+        let renderer: IRenderer = &cpu
+        renderer.init()
+        defer renderer.end()
+        return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, &cpu, transform, viewport: true)
+    }
+
     private mtd const rasterViewBoxTransform(width, height: f32)->Transform2
     {
         if not .hasRasterAspect or cast(f64, width) * cast(f64, .height) == cast(f64, height) * cast(f64, .width)
@@ -7506,22 +7565,23 @@ impl Drawing
 
         let ss        = cast(s32, Math.max(supersample, 1_u8))
         let transform = .rasterViewBoxTransform(cast(f32, width) * cast(f32, ss), cast(f32, height) * cast(f32, ss))
+        return .rasterizeTransformed(renderer, width, height, ss, sampleTileSide, cpu, transform)
+    }
+
+    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: *RenderCpu?, transform: Transform2, viewport = false)->Image
+    {
         if cpu and
-           .preferScanFills and
+           .scanInk != Swag.U32.Max and
            (ss == 1 or
             (width <= sampleTileSide / ss and height <= sampleTileSide / ss))
         {
-            let ink = .monochromeScanInk()
-            if ink != Swag.U32.Max
+            let samples = .rasterizeScanFills(width * ss, height * ss, sampleTileSide, transform)
+            if ss == 1 or not samples.isValid()
             {
-                let samples = .rasterizeScanFills(width * ss, height * ss, sampleTileSide, transform)
-                if ss == 1 or not samples.isValid()
-                {
-                    return samples
-                }
-
-                return resolveScanFillSamples(&samples, width, height, ss, ink)
+                return samples
             }
+
+            return resolveScanFillSamples(&samples, width, height, ss, .scanInk)
         }
 
         let tileWidth     = Math.min(width, Math.max(sampleTileSide / ss, 1))
@@ -7616,7 +7676,14 @@ impl Drawing
                     painter.setColorMaskFull()
                     painter.clear(Color.fromArgb(matte == 0 and mask != .Black ? Argb.Black : Argb.White))
                     painter.setColorMaskColor()
-                    painter.pushClippingSurfaceRect({0, 0, cast(f32, sampledWidth), cast(f32, sampledHeight)})
+                    let clipWidth  = viewport ? copyWidth * ss : sampledWidth
+                    let clipHeight = viewport ? copyHeight * ss : sampledHeight
+                    painter.pushClippingSurfaceRect({0, 0, cast(f32, clipWidth), cast(f32, clipHeight)})
+                    if viewport
+                    {
+                        painter.setFlattenScale(Math.max(transform.m11, transform.m22, 1.0_f32 / 64))
+                    }
+
                     let x = transform.tx - cast(f32, tileX * ss)
                     let y = transform.ty - cast(f32, tileY * ss)
                     if transform.m11 == transform.m22
@@ -8061,8 +8128,22 @@ impl Drawing
 
         // Keep the raster API's transparent white in pixels untouched by any fill.
         result.fill(Color.fromArgb(0x00FF_FFFF))
+        let visible = Rectangle{0, 0, cast(f32, width), cast(f32, height)}
+        var candidates: Array!{u32}
+        var selected:   Array!{DrawingItem}
+        var items = .items.toSlice()
+        if .collectPaintCandidates(transform, visible, true, &candidates)
+        {
+            selected.reserve(candidates.count)
+            for index in candidates
+            {
+                selected.add(.items[index])
+            }
+
+            items = selected.toSlice()
+        }
+
         var scratch: ScanScratch
-        let items     = .items.toSlice()
         if items.count < 512 or Swag.workerCount() <= 1
         {
             for item in items

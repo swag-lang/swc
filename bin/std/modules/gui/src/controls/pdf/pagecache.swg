@@ -13,12 +13,14 @@ struct PdfResidentPage
     // a page that cannot be read is not decoded again by every frame that reaches it.
     failure: String
 
-    // Textures of the page's image items, uploaded to the application renderer once per page and
-    // reused by every subsequent paint, in item order.
+    // Textures of the page's visible image items and masks, in item order.
     textures:    Array!{Texture}
     hasTextures: bool
 
     fonts: Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
+    tiles: ViewportTileCache!{PdfPageTile}
+    tileDensity: f32
+    tileFlatten: f32
 
     textIndex:    Pdf.TextIndex     // The page's text, indexed when selection or search first asks for it.
     hasTextIndex: bool
@@ -30,52 +32,37 @@ struct PdfResidentPage
 
 impl PdfResidentPage
 {
-    // Uploads the page's images and soft mask coverages to the application renderer, once per page.
-    //
-    // The decoded page keeps the pixels; the textures are the renderer-side copies every
-    // subsequent paint reuses, whatever the zoom.
-    mtd ensureTextures(renderer: Pixel.IRenderer)
+    mtd prepareTextures()
     {
         if .hasTextures
         {
             return
         }
 
-        for item in .page.items
+        for &item in .page.items where item.kind == .Image or item.hasMask
         {
-            var uploaded: Pixel.Texture
-            if item.kind == .Image
-            {
-                uploaded = renderer.addImage(item.imageValue()![])
-            }
-            else if item.hasMask
-            {
-                uploaded = renderer.addImage(item.maskImage)
-            }
-            else
-            {
-                continue
-            }
-
-            if not uploaded.isValid()
-            {
-                for &texture in .textures
-                {
-                    renderer.removeTexture(texture)
-                }
-
-                .textures.clear()
-                return
-            }
-
-            .textures.add(uploaded)
+            .textures.add({})
         }
 
         .hasTextures = true
     }
 
+    // Uploads images and mask coverage only when a visible mark asks for their pixels.
+    mtd textureFor(renderer: IRenderer, item: const *Pdf.Item, index: u64)->Texture
+    {
+        let texture = &.textures[index]
+        if not texture.isValid()
+        {
+            let image = item.kind == .Image ? (unwrap item.imageValue()) : &item.maskImage
+            texture[] = renderer.addImage(image[])
+        }
+
+        return texture[]
+    }
+
     mtd releaseTextures(renderer: Pixel.IRenderer)
     {
+        .tiles.clear()
         if .hasTextures
         {
             for &texture in .textures

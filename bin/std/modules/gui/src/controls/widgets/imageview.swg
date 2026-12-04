@@ -35,12 +35,11 @@ struct ImageView
     lastPointer:          Math.Point     // Previous surface position of a pan gesture.
     reportedMovieFailure: bool
 
-    // Vector document shown instead of a bitmap, or an empty drawing.
-    //
-    // A drawing is not rasterized once and magnified: every paint draws the contours at the
-    // scale the view is showing them at, so the picture is as sharp at 800% as at 100% and a
-    // zoom step costs a repaint rather than a re-rasterization.
     drawing: Svg.Drawing
+    regionReader: ImageReader
+    regionIndex: u32
+    tileRender: ImageViewTileRender
+    tiledImage: bool
 
     // Size of the planar picture the view shows, in its own pixels.
     //
@@ -78,7 +77,12 @@ private impl ImageView
     internal mtd const hasDrawing()->bool => .drawing.width > 0 and .drawing.height > 0
 
     // Reports whether the view has something to paint, whatever kind of content it holds.
-    internal mtd const hasContent()->bool => .currentImage().isValid() or .planarWidth > 0 or .hasDrawing()
+    internal mtd const hasContent()->bool => .hasPicture() or .planarWidth > 0 or .hasDrawing()
+
+    internal mtd const regionFrame()->const *ImageFrameInfo?
+    {
+        return .regionReader.isOpen() ? &.regionReader.info.frames[.regionIndex] : null
+    }
 
     // Returns the size the content is laid out and drawn at.
     //
@@ -95,6 +99,11 @@ private impl ImageView
         if .hasDrawing()
         {
             return {width: cast(s32, Math.max(Math.round(.drawing.width), 1.0_f32)), height: cast(s32, Math.max(Math.round(.drawing.height), 1.0_f32))}
+        }
+
+        if let frame = .regionFrame()
+        {
+            return {width: frame.width, height: frame.height}
         }
 
         let source = .currentImage()
@@ -162,7 +171,7 @@ private impl ImageView
     }
 
     // Returns the untransformed draw rectangle centred inside the transformed content bounds.
-    mtd const sourceRect()->Math.Rectangle
+    internal mtd const sourceRect()->Math.Rectangle
     {
         let content = .contentRect()
         let source  = .sourceSize()
@@ -173,7 +182,7 @@ private impl ImageView
     }
 
     // Composes the source-space reflection and rotation beneath the window's paint transform.
-    mtd const transformedPaint(base: Math.Transform2, center: Math.Point)->Math.Transform2
+    internal mtd const transformedPaint(base: Math.Transform2, center: Math.Point)->Math.Transform2
     {
         var result = Math.Transform2.Identity
         if .isMirrored
@@ -183,7 +192,15 @@ private impl ImageView
 
         if .rotationQuarterTurns
         {
-            result.multiply(Math.Transform2.createRotation(Math.toRadians(cast(f32, .rotationQuarterTurns) * 90), center.x, center.y))
+            var rotation: Math.Transform2
+            switch .rotationQuarterTurns
+            {
+            case 1: rotation = {0, 1, -1, 0, center.x + center.y, center.y - center.x}
+            case 2: rotation = {-1, 0, 0, -1, 2 * center.x, 2 * center.y}
+            case 3: rotation = {0, -1, 1, 0, center.x - center.y, center.y + center.x}
+            }
+
+            result.multiply(rotation)
         }
 
         result.multiply(base)
@@ -260,74 +277,6 @@ private impl ImageView
         }
     }
 
-    // Draws the vector document at the scale the view currently shows it at.
-    //
-    // Nothing is rasterized: the contours go through the painter under the view's own zoom,
-    // which is what keeps a magnified drawing sharp instead of magnifying pixels. The clip
-    // keeps a zoomed document inside the view, and the ground under it is the same
-    // transparency check a picture with an alpha channel gets.
-    mtd paintDrawing(painter: *Painter, client: Math.Rectangle)
-    {
-        painter.fillRect(client, .themeColors().view_Bk)
-
-        let content = .sourceRect()
-        let scale   = .effectiveZoom()
-        if content.width <= 0 or content.height <= 0 or scale <= 0
-        {
-            return
-        }
-
-        painter.pushClippingRect(client)
-        defer painter.popClippingRect()
-        painter.fillRect(.contentRect(), Brush.createHatch(.CheckBoardLarge, .themeColors().colorPicker_BackAlpha))
-
-        // A bounded raster is prepared with the drawing on its loader worker. At scales where
-        // that raster still has enough samples, reusing its texture makes refresh, pan, and wheel
-        // zoom a texture transform instead of replaying every SVG element. Above its native
-        // sample scale, keep the vector path so the picture remains sharp when inspected closely.
-        let cacheScale = .drawingCacheScale()
-
-        // A modest upsample keeps wheel zoom on the fast texture path while the view moves
-        // between cache levels; beyond that, switch to the authored contours for sharp detail.
-        if .uploadedTexture.isValid() and scale <= cacheScale * 1.5
-        {
-            let source = .sourceRect()
-            if .rotationQuarterTurns or .isMirrored
-            {
-                let base = painter.transform()
-                painter.setTransform(.transformedPaint(base, Math.Point{source.horzCenter(), source.vertCenter()}))
-                painter.drawTexture(source, .uploadedTexture, .themeColors().imageRect_Fg)
-                painter.setTransform(base)
-            }
-            else
-            {
-                painter.drawTexture(source, .uploadedTexture, .themeColors().imageRect_Fg)
-            }
-
-            return
-        }
-
-        let base = painter.transform()
-        if .rotationQuarterTurns or .isMirrored
-        {
-            painter.setTransform(.transformedPaint(base, Math.Point{content.horzCenter(), content.vertCenter()}))
-        }
-
-        .drawing.paint(painter, content.x, content.y, scale)
-        painter.setTransform(base)
-    }
-
-    mtd const drawingCacheScale()->f32
-    {
-        if not .image.isValid() or .drawing.width <= 0 or .drawing.height <= 0
-        {
-            return 0
-        }
-
-        return Math.min(cast(f32, .image.width) / .drawing.width,
-                        cast(f32, .image.height) / .drawing.height)
-    }
-
     mtd applyTransform(quarterTurns: u32, mirrored: bool)
     {
         .rotationQuarterTurns = quarterTurns & 3
@@ -355,6 +304,14 @@ impl IWnd for ImageView
         }
     }
 
+    mtd impl onTaskEvent(evt: *TaskEvent)
+    {
+        if evt.task == &.tileRender.task
+        {
+            .invalidate()
+        }
+    }
+
     mtd impl onPaint(evt: *PaintEvent)
     {
         let painter = evt.paintContext.painter
@@ -372,9 +329,9 @@ impl IWnd for ImageView
             .sigDecodeFailed.call(me)
         }
 
-        if .hasDrawing()
+        if .hasDrawing() or .tiledImage
         {
-            .paintDrawing(painter, client)
+            .paintTiledContent(painter, client)
             return
         }
 
@@ -530,10 +487,9 @@ impl ImageView
         }
 
         .movie.clear()
+        .clearDrawing()
         Swag.drop(&.image, 1)
         Swag.init(&.image, 1)
-        Swag.drop(&.drawing, 1)
-        Swag.init(&.drawing, 1)
         .planarWidth          = 0
         .planarHeight         = 0
         .zoom                 = 1
@@ -546,10 +502,9 @@ impl ImageView
 
     // Displays a vector document and fits it to the viewport.
     //
-    // The view takes ownership of `drawing` and paints its contours at the scale it is
-    // showing them at, so zooming stays sharp and costs a repaint instead of a new
-    // rasterization. Zoom, pan, fit, rotation, and mirroring behave as they do for a
-    // picture; the document's view box is the size they work from.
+    // The view owns `drawing` and uses its view box for zoom, pan, fit, and orientation.
+    // Pass a full-view-box raster in `displayCache` to show immediately while visible
+    // regions are rendered at the display resolution.
     //
     // ```swag
     // view.setDrawing(try Svg.Drawing.parse(source))
@@ -559,7 +514,6 @@ impl ImageView
         let uploaded = displayCache.isValid() ? .app().renderer.addImage(displayCache) : Texture{}
         .clear()
         .drawing         = drawing
-        .image           = displayCache
         .uploadedTexture = uploaded
         .zoomToFit()
     }
@@ -590,10 +544,12 @@ impl ImageView
     // Borrows the renderer texture of the picture currently presented.
     //
     // The view may replace the resource on its next update. Use the returned texture immediately
-    // with the same renderer. Empty views and vector drawings return an invalid texture.
+    // with the same renderer. For tiled content, this returns the overview texture if supplied.
+    // Returns an invalid texture when the view has no such texture.
     mtd const presentationTexture()->Texture => .uploadedTexture
 
     // Returns a bitmap of the displayed vector drawing with its longer side at most `maxSide`.
+    //
     // The caller owns the pixels. Returns an empty image when no drawing is displayed.
     mtd const rasterizeDrawing(maxSide: s32)->Image
     {
@@ -602,16 +558,66 @@ impl ImageView
             return {}
         }
 
+        // A visible-region job may be updating the drawing's geometry caches.
+        cast #unconst (*ImageView, me).tileRender.task.wait()
         let scale  = Math.min(1, cast(f32, maxSide) / Math.max(.drawing.width, .drawing.height))
         let width  = Math.max(1, cast(s32, Math.round(.drawing.width * scale)))
         let height = Math.max(1, cast(s32, Math.round(.drawing.height * scale)))
         return .drawing.rasterize(width, height, 1)
     }
 
+    // Takes a reader and displays one image by decoding visible regions on demand.
+    //
+    // `overview`, when supplied, must depict the entire image before view transforms. The view
+    // borrows it for the upload and owns `reader` after success. Returns false if `index` cannot
+    // be decoded regionally or the overview cannot be uploaded. On failure both values stay
+    // unchanged. On success the view fits the new picture to the viewport.
+    mtd takeImageReader(reader: *ImageReader, index: u32, overview: const *Image? = null)->bool
+    {
+        if not reader.canReadRegion(index)
+        {
+            return false
+        }
+
+        var uploaded: Texture
+        if overview and overview.isValid()
+        {
+            uploaded = .app().renderer.addImage(overview[])
+            if not uploaded.isValid()
+            {
+                return false
+            }
+        }
+
+        .clear()
+        .regionReader    = #move reader[]
+        .regionIndex     = index
+        .tiledImage      = true
+        .uploadedTexture = uploaded
+        .zoomToFit()
+        return true
+    }
+
+    // Reports whether the view shows a bitmap with readable source pixels.
+    mtd const hasPicture()->bool => .regionReader.isOpen() or .picture() != null
+
+    // Reports whether the source bitmap has an alpha channel.
+    mtd const pictureHasAlpha()->bool
+    {
+        if let frame = .regionFrame()
+        {
+            return frame.pixelFormat.hasAlpha()
+        }
+
+        let bitmap = .picture()
+        return bitmap != null and bitmap.pixelFormat.hasAlpha()
+    }
+
     // Returns the decoded bitmap shown by the view, before rotation, mirroring, and zoom.
     //
-    // This is the still image or current movie frame. Returns null for a vector drawing or an
-    // empty view.
+    // This is the decoded still image or current movie frame. Returns null for a drawing,
+    // a region-backed bitmap, or an empty view. Use [[Gui.ImageView.readPicture]] to obtain
+    // owned pixels for any bitmap.
     mtd const picture()->const *Image?
     {
         if .hasDrawing()
@@ -621,6 +627,58 @@ impl ImageView
 
         let image = .currentImage()
         return image.isValid() ? image : null
+    }
+
+    // Returns owned pixels for the source bitmap before rotation, mirroring, and zoom.
+    //
+    // Copies the current decoded picture or decodes the complete indexed image. Returns an
+    // empty image when there is no bitmap. May fail when the source cannot be decoded.
+    mtd const readPicture()->Image fail
+    {
+        if let bitmap = .picture()
+        {
+            return bitmap[]
+        }
+
+        if let frame = .regionFrame()
+        {
+            return try .regionReader.readRegion(.regionIndex, 0, 0, frame.width, frame.height)
+        }
+
+        return {}
+    }
+
+    // Reads a color at zero-based source coordinates before rotation, mirroring, and zoom.
+    //
+    // Returns `found: false` outside the bitmap, when decoding fails, or when there is no bitmap.
+    mtd const pictureColor(x, y: s32)->{color: Color, found: bool}
+    {
+        var result: #returntype
+        if x < 0 or y < 0
+        {
+            return result
+        }
+
+        if let bitmap = .picture()
+        {
+            if x < bitmap.width and y < bitmap.height
+            {
+                return {bitmap.pixelColor(x, y), true}
+            }
+        }
+        else if let frame = .regionFrame()
+        {
+            if x < frame.width and y < frame.height
+            {
+                let sample = catch .regionReader.readRegion(.regionIndex, x, y, 1, 1) orelse Image{}
+                if sample.isValid()
+                {
+                    return {sample.pixelColor(0, 0), true}
+                }
+            }
+        }
+
+        return result
     }
 
     // Returns the pixel of the content drawn under `local`, a point in the view's own
@@ -674,6 +732,11 @@ impl ImageView
             x = x * cast(f32, image.width) / cast(f32, source.width)
             y = y * cast(f32, image.height) / cast(f32, source.height)
         }
+        else if let frame = .regionFrame()
+        {
+            x = x * cast(f32, frame.width) / cast(f32, source.width)
+            y = y * cast(f32, frame.height) / cast(f32, source.height)
+        }
 
         result.x      = cast(s32, Math.floor(x))
         result.y      = cast(s32, Math.floor(y))
@@ -686,8 +749,9 @@ impl ImageView
     // `image` is left empty after a successful upload; on GPU allocation failure both values
     // stay unchanged. Use this after a one-shot decode when the caller has no reason to
     // retain a second pixel buffer; use [[Gui.ImageView.setImage]] when the caller keeps its own
-    // independent image.
-    mtd takeImage(image: *Image)
+    // independent image. A valid `overview` covering the whole image enables on-demand upload
+    // of visible tiles. The view borrows the overview only during this call.
+    mtd takeImage(image: *Image, overview: const *Image? = null)
     {
         if not image.isValid()
         {
@@ -695,15 +759,18 @@ impl ImageView
             return
         }
 
-        let uploaded = .app().renderer.addImage(image[])
+        let tiled    = overview and overview.isValid()
+        let renderer = .app().renderer
+        let uploaded = tiled ? renderer.addImage(overview![]) : renderer.addImage(image[])
         if not uploaded.isValid()
         {
             return
         }
 
         .clear()
-        .image = #move image[]
+        .image           = #move image[]
         .uploadedTexture = uploaded
+        .tiledImage       = tiled
         .zoomToFit()
     }
 
@@ -728,6 +795,12 @@ impl ImageView
            image.pixelFormat != .image.pixelFormat
         {
             .setImage(image[])
+            return
+        }
+
+        if .tiledImage
+        {
+            .replaceImage(image[], 1)
             return
         }
 
@@ -854,6 +927,22 @@ impl ImageView
             return
         }
 
+        if .tiledImage
+        {
+            let uploaded = .app().renderer.addImage(image[])
+            if not uploaded.isValid()
+            {
+                return
+            }
+
+            .clearDrawing()
+            .app().renderer.removeTexture(&.uploadedTexture)
+            .uploadedTexture = uploaded
+            swap(&.image, image)
+            .invalidate()
+            return
+        }
+
         swap(&.image, image)
         if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
         {
@@ -897,25 +986,31 @@ impl ImageView
         .invalidate()
     }
 
-    // Takes `image` as a new rendering of the current content, preserving the view as in
-    // [[Gui.ImageView.replaceImage]]. The caller keeps its image if the texture allocation fails.
-    mtd takeReplacementImage(image: *Image, scaleRatio: f32)
+    // Takes `image` as a new rendering of the current content while preserving the view.
+    //
+    // Preserves the view as in [[Gui.ImageView.replaceImage]]. A whole-image `overview` enables
+    // tiled upload as in [[Gui.ImageView.takeImage]]. The caller keeps its image if texture
+    // allocation fails.
+    mtd takeReplacementImage(image: *Image, scaleRatio: f32, overview: const *Image? = null)
     {
         if scaleRatio <= 0 or not image.isValid()
         {
-            .takeImage(image)
+            .takeImage(image, overview)
             return
         }
 
-        let uploaded = .app().renderer.addImage(image[])
+        let tiled    = overview and overview.isValid()
+        let renderer = .app().renderer
+        let uploaded = tiled ? renderer.addImage(overview![]) : renderer.addImage(image[])
         if not uploaded.isValid()
         {
             return
         }
 
         .clearForReplacement(scaleRatio)
-        .image = #move image[]
+        .image           = #move image[]
         .uploadedTexture = uploaded
+        .tiledImage       = tiled
         .sigZoomChanged.call(me)
         .invalidate()
     }
@@ -978,10 +1073,9 @@ impl ImageView
             .app().renderer.removeTexture(&.uploadedTexture)
         }
 
+        .clearDrawing()
         Swag.drop(&.image, 1)
         Swag.init(&.image, 1)
-        Swag.drop(&.drawing, 1)
-        Swag.init(&.drawing, 1)
         .planarWidth, .planarHeight = 0
         swap(&.movie, movie)
         .reportedMovieFailure = false

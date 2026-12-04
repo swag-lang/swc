@@ -18,6 +18,8 @@ func pictureModeTitle(mode: PictureComparisonMode)->string
 struct ComparedDrawing
 {
     source:  *ImageView?
+    overview: Texture
+    pixels:   const *u8?
     image:   Image
     texture: Texture
 }
@@ -36,27 +38,54 @@ impl SceneComparison
     private mtd comparisonTexture(side: u64, view: *ImageView)->Texture
     {
         let raster = view.presentationTexture()
-        if raster.isValid()
+        let cached = &.vectors[side]
+        if let picture = view.picture()
         {
-            return raster
-        }
-
-        let vector = &.vectors[side]
-        if vector.source != view or not vector.texture.isValid()
-        {
-            let image = view.rasterizeDrawing(2048)
-            if not image.isValid()
+            if not raster.isValid() or (raster.width == picture.width and raster.height == picture.height)
             {
-                return {}
+                return raster
             }
 
-            .app().renderer.removeTexture(&vector.texture)
-            vector.source  = view
-            vector.texture = .app().renderer.addImage(image)
-            vector.image   = image
+            // Pixel alignment in comparison uses the full source grid.
+            if cached.source != view or cached.overview.handle != raster.handle or
+               cached.pixels != picture.pixels.buffer or not cached.texture.isValid()
+            {
+                .app().renderer.removeTexture(&cached.texture)
+                cached.source   = view
+                cached.overview = raster
+                cached.pixels   = picture.pixels.buffer
+                cached.image    = {}
+                cached.texture  = .app().renderer.addImage(picture[])
+            }
+
+            return cached.texture.isValid() ? cached.texture : raster
         }
 
-        return vector.texture
+        if cached.source != view or cached.overview.handle != raster.handle or not cached.image.isValid()
+        {
+            var image: Image
+            if view.hasPicture()
+            {
+                image = #move catch view.readPicture() orelse Image{}
+            }
+            else
+            {
+                image = view.rasterizeDrawing(2048)
+            }
+            if not image.isValid()
+            {
+                return raster
+            }
+
+            .app().renderer.removeTexture(&cached.texture)
+            cached.source   = view
+            cached.overview = raster
+            cached.pixels   = null
+            cached.texture  = .app().renderer.addImage(image)
+            cached.image    = #move image
+        }
+
+        return cached.texture.isValid() ? cached.texture : raster
     }
 
     private mtd comparisonImage(side: u64, view: *ImageView)->const *Image?

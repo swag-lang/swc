@@ -40,8 +40,7 @@ func viewerPlugin()->Viewer.Plugin
 // narrower side insets leave more of the information band to the file details at small widths.
 private const InfoWidth              = Viewer.ZoomButtonWidth + 2 * 6.0
 private const SvgRasterLimit         = 2048.0
-private const ViewerDisplayCacheSide = 1280
-private const SvgDisplayRenderer     = "svg-scanfill-v2"
+private const SvgDisplayRenderer     = "svg-overview-v3"
 private const ImageItemSelectorWidth = 272.0
 private const ImageItemSelectorLimit = 128
 private const ImageThumbnailWidth    = 32
@@ -51,6 +50,9 @@ private const ImageThumbnailHeight   = 24
 private const SvgzSourceLimit = 64 * 1024 * 1024
 
 private func isSvgExtension(extension: string)->bool => extension == ".svg" or extension == ".svgz"
+
+private func isRegionalExtension(extension: string)->bool =>
+    extension == ".bmp" or extension == ".dib" or extension == ".tif" or extension == ".tiff"
 
 private func commandWidth(metrics: const *ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + 2 * themeDropDownButtonWidth(metrics) + 16
 private func imageSetCommandWidth(metrics: const *ThemeMetrics, animated: bool)->f32 =>
@@ -103,7 +105,8 @@ private func imageItemDescription(info: const *ImageFrameInfo, index, count: s32
 struct ViewerContent
 {
     image:       Image
-    drawingCache: Image
+    overview:    Image
+    regional:    ImageReader
     movie:       Movie
     drawing:     Svg.Drawing     // Vector document, for a format that has no pixels of its own.
     facts:       ViewerFacts
@@ -118,6 +121,26 @@ private struct EarlyPictureReadyEvent
 
 impl IEvent for EarlyPictureReadyEvent {}
 
+private func readRegionalThumbnail(fileName: string, index: u32, width, height: f32)->Image fail
+{
+    let reader = try ImageReader.map(fileName)
+    if not reader.canReadRegion(index)
+    {
+        return {}
+    }
+
+    let frame = &reader.info.frames[index]
+    let fit   = Math.min(width / frame.width, height / frame.height)
+    if fit > 0.25 or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    // Keep at least two samples per final pixel for the thumbnail filter.
+    let step = cast(s32, Math.min(0.5 / fit, 1 << 20))
+    return try reader.readRegion(index, 0, 0, frame.width, frame.height, step)
+}
+
 // Decodes only one indexed image on a worker and bounds the largest temporary pixel buffer.
 private func loadItemThumbnail(fileName: string, index: u32)->Image fail
 {
@@ -126,16 +149,26 @@ private func loadItemThumbnail(fileName: string, index: u32)->Image fail
         return Image{}
     }
 
-    var reader = try ImageReader.load(fileName, {maxPixels: 4 * 1024 * 1024,
-                                                 maxDecodedBytes: 16 * 1024 * 1024,
-                                                 maxInputBytes: 128 * 1024 * 1024})
-    if Swag.isCancelled()
+    var result: Image
+    if isRegionalExtension(Path.lowercaseExtension(fileName))
     {
-        return Image{}
+        result = catch readRegionalThumbnail(fileName, index, ImageThumbnailWidth, ImageThumbnailHeight) orelse Image{}
     }
 
-    var result = try reader.read(index)
-    result.orient(Exif.orientationOf(result.metadata.toSlice()))
+    if not result.isValid()
+    {
+        var reader = try ImageReader.load(fileName, {maxPixels: 4 * 1024 * 1024,
+                                                     maxDecodedBytes: 16 * 1024 * 1024,
+                                                     maxInputBytes: 128 * 1024 * 1024})
+        if Swag.isCancelled()
+        {
+            return Image{}
+        }
+
+        result = try reader.read(index)
+        result.orient(Exif.orientationOf(result.metadata.toSlice()))
+    }
+
     if result.width > ImageThumbnailWidth or result.height > ImageThumbnailHeight
     {
         result.fitInside(ImageThumbnailWidth, ImageThumbnailHeight, .Bilinear)
@@ -195,7 +228,8 @@ private func loadHeifPreview(fileName: string, preferredSide: u32, options: Deco
 // softer picture than sampling twice per axis at the size that is kept.
 func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
-    if not isSvgExtension(Path.lowercaseExtension(fileName))
+    let extension = Path.lowercaseExtension(fileName)
+    if not isSvgExtension(extension)
     {
         let side = Math.max(maxSide, 1_u32)
         var image: Image
@@ -223,7 +257,15 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         }
         else
         {
-            image = try loadViewerImage(fileName)
+            if isRegionalExtension(extension)
+            {
+                image = catch readRegionalThumbnail(fileName, 0, cast(f32, side), cast(f32, side)) orelse Image{}
+            }
+
+            if not image.isValid()
+            {
+                image = try loadViewerImage(fileName)
+            }
         }
 
         let largest = Math.max(image.width, image.height)
@@ -286,13 +328,32 @@ func loadEarlyRawPreview(fileName: string)->Image fail
     return #move preview.image
 }
 
-// Loads an image for the viewer and fills the facts shown beside it.
-private func loadViewerContent(fileName: string)->ViewerContent fail
+private func loadRegionalPicture(fileName: string, size: Math.Point, content: *ViewerContent) fail
 {
-    return try loadViewerContentWithProgress(fileName, {})
+    if size.x <= 0 or size.y <= 0
+    {
+        return
+    }
+
+    var reader = try ImageReader.map(fileName, {maxFrames: 1})
+    if not reader.canReadRegion(0)
+    {
+        return
+    }
+
+    let frame = &reader.info.frames[0]
+    let fit   = Math.min(size.x / frame.width, size.y / frame.height)
+    if fit > 0.5 or Swag.isCancelled()
+    {
+        return
+    }
+
+    let step = Math.max(2, cast(s32, Math.min(1 / fit, 1 << 20)))
+    content.overview = try reader.readRegion(0, 0, 0, frame.width, frame.height, step)
+    content.regional = #move reader
 }
 
-private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress)->ViewerContent fail
+private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress, overviewSize: Math.Point = {})->ViewerContent fail
 {
     var result: #returntype
     let extension = String.toLower(Path.extension(fileName))
@@ -303,22 +364,24 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         var options: Svg.ParseOptions
         options.preferScanFills = true
         result.drawing      = try loadViewerDrawing(fileName, options)
-        let largest         = Math.max(result.drawing.width, result.drawing.height, 1)
-        let scale           = Math.min(cast(f32, ViewerDisplayCacheSide) / largest, 1)
-        let width           = Math.max(cast(s32, Math.round(result.drawing.width * scale)), 1)
-        let height          = Math.max(cast(s32, Math.round(result.drawing.height * scale)), 1)
-        let cachePath = catch ViewerDisplayCache.key(fileName,
-                                                    "image",
-                                                    extension.toString(),
-                                                    Format.toString("display-%×%", width, height),
-                                                    SvgDisplayRenderer) orelse ""
-        result.drawingCache = ViewerDisplayCache.read(cachePath)
-        if not result.drawingCache.isValid()
+        if overviewSize.x > 0 and overviewSize.y > 0 and not Swag.isCancelled()
         {
-            result.drawingCache = result.drawing.rasterize(width, height, 1)
-            if cachePath.count and not Swag.isCancelled()
+            // Persist only the fit overview. ImageView owns the zoom-dependent tiles.
+            let fit    = Math.min(overviewSize.x / result.drawing.width, overviewSize.y / result.drawing.height, 1)
+            let width  = Math.max(cast(s32, Math.round(result.drawing.width * fit)), 1)
+            let height = Math.max(cast(s32, Math.round(result.drawing.height * fit)), 1)
+            let cachePath = catch ViewerDisplayCache.key(fileName, "image", extension.toString(),
+                                                        Format.toString("fit-%×%", width, height),
+                                                        SvgDisplayRenderer) orelse ""
+            result.overview = ViewerDisplayCache.read(cachePath)
+            if not result.overview.isValid()
             {
-                catch ViewerDisplayCache.write(cachePath, &result.drawingCache, fileName)
+                let scale = Math.min(cast(f32, width) / result.drawing.width, cast(f32, height) / result.drawing.height)
+                result.overview = result.drawing.rasterizeRegion(0, 0, width, height, scale)
+                if cachePath.count and not Swag.isCancelled()
+                {
+                    catch ViewerDisplayCache.write(cachePath, &result.overview, fileName)
+                }
             }
         }
         result.facts.width  = formatViewBoxExtent(result.drawing.width)
@@ -332,6 +395,25 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         let heif  = Video.Heif.matchesFileName(fileName)
         let still = heif or Jpg.matchesFileName(fileName) or Jp2.matchesFileName(fileName)
         var originalMetadata: Array!{ImageMetadata}
+
+        if isRegionalExtension(extension)
+        {
+            catch loadRegionalPicture(fileName, overviewSize, &result)
+        }
+
+        if result.regional.isOpen()
+        {
+            let frame = &result.regional.info.frames[0]
+            let depth = frame.pixelFormat.bitsPerPixel()
+            result.facts.width  = Format.toString("%", frame.width)
+            result.facts.height = Format.toString("%", frame.height)
+            result.facts.bits   = depth
+            result.facts.frames = 1
+            result.information.add(.Dimensions, Format.toString("% × % px", frame.width, frame.height))
+            result.information.add(.PixelFormat, Reflection.enumName(PixelFormat, &frame.pixelFormat, fullyQualified: false))
+            result.information.add(.Depth, Format.toString("%", depth))
+            return result
+        }
 
         // RAW previews and still images decode straight into the picture the view will own.
         if raw
@@ -440,6 +522,21 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         if result.movie.frameCount == 1
         {
             result.movie.clear()
+        }
+
+        if result.image.isValid() and not Swag.isCancelled()
+        {
+            let width  = result.image.width
+            let height = result.image.height
+            let fit    = Math.min(overviewSize.x / width, overviewSize.y / height)
+            let area   = cast(f64, width) * height
+            // A whole upload is cheaper when the source already fits in the viewport's memory budget.
+            if fit > 0 and fit < 1 and area > 2 * cast(f64, overviewSize.x) * overviewSize.y
+            {
+                result.overview = result.image.resized(Math.max(1, cast(s32, Math.round(width * fit))),
+                                                       Math.max(1, cast(s32, Math.round(height * fit))),
+                                                       .Bilinear)
+            }
         }
     }
 
@@ -586,6 +683,7 @@ struct Panel
 
     services:                   Viewer.HostServices
     information:                MediaInfoData
+    regionalTransparencyPending: bool
     lastCompletedLoops:         u32      // Playback cycles observed by the latest frame refresh.
     handedOff:                  bool     // The host was told the animation has run its cycle, and answered that it moves on.
     load:                       Viewer.BackgroundLoad!{ViewerContent}
@@ -614,6 +712,16 @@ impl Panel
 {
     mtd describeInformation(sheet: *InfoSheet)
     {
+        if .regionalTransparencyPending
+        {
+            .regionalTransparencyPending = false
+            let image = catch .imageView.readPicture() orelse Image{}
+            if image.isValid()
+            {
+                .information.add(.Transparency, transparencyText(&image))
+            }
+        }
+
         .information.describe(sheet)
     }
 
@@ -1114,7 +1222,7 @@ impl Panel
                      "scope.image.reset",
                      .theme().icon(.Update, themeRowIconSize(.themeMetrics())),
                      rightName: .keyShortcutName("scope.image.resetTransform", "Ctrl R"))
-        if .imageView.picture()
+        if .imageView.hasPicture()
         {
             menu.addSeparator()
             menu.addItem(texts.ui_CopyImage,
@@ -1131,20 +1239,18 @@ impl Panel
     mtd probedColorText()->String
     {
         var result: #returntype
-        let picture = .imageView.picture()
-        if not .hasProbe or not picture
+        if not .hasProbe
         {
             return result
         }
 
-        let x = cast(s32, .probed.x)
-        let y = cast(s32, .probed.y)
-        if x >= picture.width or y >= picture.height
+        let pixel = .imageView.pictureColor(cast(s32, .probed.x), cast(s32, .probed.y))
+        if not pixel.found
         {
             return result
         }
 
-        let color = picture.pixelColor(x, y)
+        let color = pixel.color
         result = Format.toString("#%{X02}%{X02}%{X02}", color.r, color.g, color.b)
         if color.a != 255
         {
@@ -1172,6 +1278,16 @@ impl Panel
         if picture
         {
             Clipboard.addImage(picture[])
+            return
+        }
+
+        if .imageView.hasPicture()
+        {
+            let image = catch .imageView.readPicture() orelse Image{}
+            if image.isValid()
+            {
+                Clipboard.addImage(image)
+            }
         }
     }
 
@@ -1188,7 +1304,7 @@ impl Panel
         entries.add(texts.ui_MirrorHorizontal, .MirrorHorizontal, func|view = me|() { view.mirrorHorizontally() }, defaultKey: {modifiers: .None, key: .H}, bindId: "scope.image.mirrorHorizontal")
         entries.add(texts.ui_MirrorVertical, .MirrorVertical, func|view = me|() { view.mirrorVertically() }, defaultKey: {modifiers: .None, key: .V}, bindId: "scope.image.mirrorVertical")
         entries.add(texts.ui_ResetTransform, .Update, func|view = me|() { view.resetTransform() }, defaultKey: {modifiers: .Control, key: .R}, bindId: "scope.image.resetTransform")
-        if .imageView.picture()
+        if .imageView.hasPicture()
         {
             entries.add(texts.ui_CopyImage, .Copy, func|view = me|() { view.copyPicture() }, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.image.copyImage")
         }
@@ -1356,6 +1472,7 @@ private impl IWnd for Panel
         }
 
         .measureProbeExtent(&content)
+        .regionalTransparencyPending = content.regional.isOpen() and content.regional.info.frames[0].pixelFormat.hasAlpha()
         if content.movie.isValid()
         {
             if .services.reportFinished
@@ -1376,7 +1493,14 @@ private impl IWnd for Panel
         }
         else if content.drawing.width > 0 and content.drawing.height > 0
         {
-            .imageView.setDrawing(#move content.drawing, #move content.drawingCache)
+            .imageView.setDrawing(#move content.drawing, #move content.overview)
+        }
+        else if content.regional.isOpen()
+        {
+            if not .imageView.takeImageReader(&content.regional, 0, &content.overview)
+            {
+                discard .imageView.takeImageReader(&content.regional, 0)
+            }
         }
         else
         {
@@ -1385,11 +1509,11 @@ private impl IWnd for Panel
             {
                 let oldSide = Math.max(previous.width, previous.height)
                 let newSide = Math.max(content.image.width, content.image.height)
-                .imageView.takeReplacementImage(&content.image, cast(f32, newSide) / cast(f32, oldSide))
+                .imageView.takeReplacementImage(&content.image, cast(f32, newSide) / cast(f32, oldSide), &content.overview)
             }
             else
             {
-                .imageView.takeImage(&content.image)
+                .imageView.takeImage(&content.image, &content.overview)
             }
         }
 
@@ -1488,11 +1612,22 @@ private impl Panel
     mtd startContentLoad(fileName: string)
     {
         .waitingForPicture = true
+        let client = .imageView.paddedClientRect()
+        let density = .surface ? .surface.dpiScale : 1
+        var size = Math.Point{client.width * density, client.height * density}
+        if (size.x <= 0 or size.y <= 0) and .surface
+        {
+            let surface = .surface.position
+            size = {surface.width, surface.height}
+        }
+
         let raw = Raw.matchesFileName(fileName)
         let jp2 = Jp2.matchesFileName(fileName)
         if not raw and not jp2 and not Video.Heif.matchesFileName(fileName)
         {
-            .load.start(fileName, &loadViewerContent, me)
+            let load = &.load
+            load.fileName = fileName
+            load.start(func|load, size|()->ViewerContent fail => try loadViewerContentWithProgress(load.fileName, {}, size), me)
             return
         }
 
@@ -1516,7 +1651,7 @@ private impl Panel
         }
 
         .load.fileName = fileName
-        .load.start(func|view, app, raw, jp2|()->ViewerContent fail
+        .load.start(func|view, app, raw, jp2, size|()->ViewerContent fail
         {
             let publish = func|view, app|(image: *Image, orientation: u32)
             {
@@ -1565,10 +1700,10 @@ private impl Panel
 
             if raw
             {
-                return try loadViewerContentWithProgress(name, {minFullPixels: 4_000_000, onReady: publish})
+                return try loadViewerContentWithProgress(name, {minFullPixels: 4_000_000, onReady: publish}, size)
             }
 
-            return try loadViewerContent(name)
+            return try loadViewerContentWithProgress(name, {}, size)
         },
                     me)
     }
@@ -1805,10 +1940,10 @@ private impl Panel
         result    = Format.toString(texts().ui_ProbePixel, pixel.x, pixel.y)
         .probed   = {cast(f32, pixel.x), cast(f32, pixel.y)}
         .hasProbe = true
-        let picture = .imageView.picture()
-        if picture
+        let sample = .imageView.pictureColor(pixel.x, pixel.y)
+        if sample.found
         {
-            let color = picture.pixelColor(pixel.x, pixel.y)
+            let color = sample.color
             result += Format.toString(" · #%{X02}%{X02}%{X02}", color.r, color.g, color.b)
             if color.a != 255
             {
@@ -1825,11 +1960,10 @@ private impl Panel
     mtd widestProbeText()->String
     {
         var result  = Format.toString(texts().ui_ProbePixel, Math.max(.probeWidth - 1, 0), Math.max(.probeHeight - 1, 0))
-        let picture = .imageView.picture()
-        if picture
+        if .imageView.hasPicture()
         {
             result += " · #000000"
-            if picture.pixelFormat.hasAlpha()
+            if .imageView.pictureHasAlpha()
             {
                 result += Format.toString(" · %", Format.toString(texts().ui_ProbeAlpha, "99%"))
             }
@@ -1883,6 +2017,12 @@ private impl Panel
         {
             .probeWidth  = cast(s32, Math.max(Math.round(content.drawing.width), 1))
             .probeHeight = cast(s32, Math.max(Math.round(content.drawing.height), 1))
+        }
+        else if content.regional.isOpen()
+        {
+            let frame = &content.regional.info.frames[0]
+            .probeWidth  = frame.width
+            .probeHeight = frame.height
         }
     }
 

@@ -106,11 +106,9 @@ internal struct PdfCanvas
 // A page that has not arrived yet shows as the paper it will be, at the exact place and size it
 // will occupy, so nothing moves under the reader when it lands.
 //
-// A page is vector art, and it is painted as such: every paint draws the decoded items straight
-// through the widget's painter — the application renderer, not an offline rasterization — at the
-// exact scale the page is shown at, zoom and monitor scale included. A zoom or scroll step is
-// therefore a transform change, not a raster: a page's images are uploaded to the renderer once,
-// its typefaces are resolved once, and path tessellations are cached inside the decoded page.
+// The application renderer draws at the current zoom and monitor scale. A magnified page
+// that extends beyond the viewport retains visible tiles for scrolling. Each decoded page
+// also retains its uploaded images, typefaces, and path tessellations.
 //
 // The wheel scrolls the document, `Ctrl` alone and the wheel zoom around the pointer, dragging pans,
 // a double click toggles between fitted and actual size, and the arrow, page, `Home` and `End` keys
@@ -676,6 +674,10 @@ internal impl PdfView
         let count    = .pageSizes.count
         let keepFrom = range.first ? range.first - 1 : 0
         let keepTo   = Math.min(range.last + 1, count - 1)
+        for page in .cache.pages where page!.index < range.first or page.index > range.last
+        {
+            page.tiles.clear()
+        }
 
         // The page about to be evicted must not be the one the flattening worker is on.
         if .preparing and
@@ -904,6 +906,7 @@ internal impl PdfView
         let devicePerPoint = scale * .deviceScale()
         let wantedFlatten  = Painter.quantizeFlattenScale(devicePerPoint)
         let base = painter.transform()
+        let viewport = .viewportSize()
 
         for index in range.first to range.last
         {
@@ -928,7 +931,7 @@ internal impl PdfView
                 continue
             }
 
-            entry.ensureTextures(.app().renderer)
+            entry.prepareTextures()
 
             // The page's curves are flattened for the scale it is shown at. Raising that is the
             // whole page's work, so the frame asks for what the page holds and lets a worker
@@ -947,9 +950,22 @@ internal impl PdfView
             // The widget's base transform only translates, so composing the page scale under it
             // keeps item clips axis-aligned.
             let pageToSurface = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
+            let renderer = painter.renderer()
+            let textures = func|entry, renderer|(item: const *Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
             .pageLock.lock()
             var pageErrorOutcome: Swag.Error
-            catch Pdf.drawPageItems(painter, &entry.page, pageToSurface, devicePerPoint, flatten, &entry.fonts, "", entry.textures.toSlice()) as pageErrorOutcome
+            catch
+            {
+                if devicePerPoint > 1 and (box.width > viewport.x or box.height > viewport.y)
+                {
+                    try entry.paintTiles(painter, box, {0, 0, viewport.x, viewport.y}, scale, flatten, textures)
+                }
+                else
+                {
+                    entry.tiles.clear()
+                    try Pdf.drawPageItems(painter, &entry.page, pageToSurface, devicePerPoint, flatten, &entry.fonts, "", textures)
+                }
+            } as pageErrorOutcome
             let pageError = pageErrorOutcome.value()
             .pageLock.unlock()
             painter.setTransform(base)

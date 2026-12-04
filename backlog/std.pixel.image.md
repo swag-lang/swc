@@ -225,6 +225,13 @@ ships; history lives in Git, not here.
   paired ratios are 1.417× and 1.023×. Scope cache PNG writing shows no measurable change
   after the filter scorer: 21.725/20.142 ms versus 21.386/20.437 ms at one/four workers,
   within run variation. Four captures keep the same pixel SHA, CRC64 and MAE as before.
+- Evidence: at source `64895237d5`, five Scope/resvg E2E pairs for the 7.9 MiB SVG show
+  that disabling PNG row filtering for the display cache lowers Scope cold medians from
+  425.6 to 386.5 ms at one worker and 379.5 to 320.1 ms at four; cache size falls from
+  479,614 to 440,581 bytes. Scope capture CRC64 remains `9958913099586742104` and MAE
+  versus resvg is 0.8515/255. The earlier compiler build was used for this timing campaign;
+  the cache regression passes 9/9 with the current compiler. The resvg medians vary between
+  campaigns, so the four-worker relative ratio does not show a reliable gain.
 - Evidence: direct bounds updates on flattened points
   reduce the largest-original raster time from 174 to 157 ms on one logical CPU
   and from 124 to 116 ms on four, with unchanged pixels.

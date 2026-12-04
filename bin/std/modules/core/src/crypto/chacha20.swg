@@ -781,21 +781,25 @@ private func(Seal: bool) chacha20XorBatches(key, nonce: const [..] u8, counter: 
 private func chacha20XorWide(key, nonce, source: const [..] u8, destination: [..] u8, counterStart: u32)
 {
     const WideBatchSize       = 8 * ChaCha20BlockSize
-    const WideBatchesPerChunk = 8
+    const WideBatchesPerChunk  = 8_u64
+    const LargeInputThreshold = 1_048_576_u64
+    const LargeInputBatchCount = 32_u64
     const MaxSerialBytes      = 32 * 1024
     let packedRotate = Swag.hasCpuFeature(.PackedRotate)
     let wideBatches  = source.count / WideBatchSize
-    let chunks       = (wideBatches + WideBatchesPerChunk - 1) / WideBatchesPerChunk
+    let batchesPerChunk = source.count >= LargeInputThreshold ? LargeInputBatchCount : WideBatchesPerChunk
+    let chunks          = (wideBatches + batchesPerChunk - 1) / batchesPerChunk
     if wideBatches and (source.count <= MaxSerialBytes or Swag.workerCount() <= 1)
     {
         chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer, destination.buffer, counterStart, wideBatches, packedRotate)
     }
     else if wideBatches
     {
-        parallel for |&key, &nonce, &source, &destination, counterStart, wideBatches, packedRotate| chunk in chunks
+        parallel for |&key, &nonce, &source, &destination, counterStart, wideBatches, packedRotate,
+                      batchesPerChunk| chunk in chunks
         {
-            let first   = chunk * WideBatchesPerChunk
-            let count   = Math.min(wideBatches - first, WideBatchesPerChunk)
+            let first   = chunk * batchesPerChunk
+            let count   = Math.min(wideBatches - first, batchesPerChunk)
             let start   = first * WideBatchSize
             let counter = counterStart + cast(u32, (first * 8))
             chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer + start, destination.buffer + start, counter, count, packedRotate)

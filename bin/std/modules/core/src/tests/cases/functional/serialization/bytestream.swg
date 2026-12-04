@@ -467,7 +467,7 @@ using Swag
 #test
 {
     var input: [6] u8 = [0x10, 0x20, 0x30, 0x40, 0x50, 0x60]
-    var reader = ByteStream.openRead(input)
+    var reader        = ByteStream.openRead(input)
     expect reader.readBytes(&input[1], 4)
     Swag.require(Slice.equals(input, [0x10, 0x10, 0x20, 0x30, 0x40, 0x60]))
     Swag.require(reader.position() == 4 and not reader.isEof())

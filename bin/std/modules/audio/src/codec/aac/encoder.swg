@@ -913,14 +913,14 @@ private impl Encoder
             var sample = 0_u64
             while sample < EncoderFrames
             {
-                let previous = Simd.load(&.previous[channel, sample])
-                let input0   = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample))
-                let input1   = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample + 8))
-                let current  = channel == 0 ? Simd.deinterleaveEven(input0, input1) : Simd.deinterleaveOdd(input0, input1)
-                let first    = cast #bit(Simd.S16x8, previous)
-                let second   = cast #bit(Simd.S16x8, current)
-                let firstLow = convertPcmVector(Simd.widenLow(first))
-                let firstHi  = convertPcmVector(Simd.widenHigh(first))
+                let previous  = Simd.load(&.previous[channel, sample])
+                let input0    = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample))
+                let input1    = cast #bit(Simd.U16x8, Simd.load(samples.buffer + 2 * sample + 8))
+                let current   = channel == 0 ? Simd.deinterleaveEven(input0, input1) : Simd.deinterleaveOdd(input0, input1)
+                let first     = cast #bit(Simd.S16x8, previous)
+                let second    = cast #bit(Simd.S16x8, current)
+                let firstLow  = convertPcmVector(Simd.widenLow(first))
+                let firstHi   = convertPcmVector(Simd.widenHigh(first))
                 let secondLow = convertPcmVector(Simd.widenLow(second))
                 let secondHi  = convertPcmVector(Simd.widenHigh(second))
                 Simd.store(&windowed[sample], firstLow * Simd.load(&.window[sample]))

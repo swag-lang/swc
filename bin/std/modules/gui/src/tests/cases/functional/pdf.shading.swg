@@ -49,13 +49,19 @@ private func shadingDocument(definition, content: string)->Document
     let page     = document.editPage(0)
     Swag.require(page.items.count == 1 and page.items[0].hasAxialShading)
     let image = expect page.render()
-    Swag.require(image.pixelColor(0, 50).r >= 126 and image.pixelColor(0, 50).r <= 130 and
-                 image.pixelColor(0, 50).g >= 138 and image.pixelColor(0, 50).g <= 142 and
-                 image.pixelColor(0, 50).b >= 113 and image.pixelColor(0, 50).b <= 117)
+    Swag.require(image.pixelColor(0, 50).r >= 126 and
+                 image.pixelColor(0, 50).r <= 130 and
+                 image.pixelColor(0, 50).g >= 138 and
+                 image.pixelColor(0, 50).g <= 142 and
+                 image.pixelColor(0, 50).b >= 113 and
+                 image.pixelColor(0, 50).b <= 117)
     let mid = image.pixelColor(100, 50)
     Swag.require(mid.r >= 8 and mid.r <= 14 and mid.g >= 2 and mid.g <= 8 and mid.b >= 34 and mid.b <= 41)
     let blueCrossover = image.pixelColor(115, 50)
-    Swag.require(blueCrossover.r == 0 and blueCrossover.g == 0 and blueCrossover.b >= 11 and blueCrossover.b <= 15)
+    Swag.require(blueCrossover.r == 0 and
+                 blueCrossover.g == 0 and
+                 blueCrossover.b >= 11 and
+                 blueCrossover.b <= 15)
     Swag.require(image.pixelColor(130, 50).argb == Argb.Black)
     let end = image.pixelColor(199, 50)
     Swag.require(end.r == 0 and end.g == 0 and end.b == 0)

@@ -68,10 +68,10 @@ func(Color: bool = false, Depth: u32 = 8) sequenceHeader(width, height: u32)->Ar
     var header: HeaderBits
     let widthBits  = Math.max(1_u32, bitWidth(width - 1))
     let heightBits = Math.max(1_u32, bitWidth(height - 1))
-    let profile = Color ? 1_u32 : Depth == 12 ? 2_u32 : 0_u32
+    let profile    = Color ? 1_u32 : Depth == 12 ? 2_u32 : 0_u32
     header.write(profile, 3)     // High 4:4:4, Professional 12-bit monochrome, or Main monochrome.
-    header.write(1, 1)     // Still picture.
-    header.write(1, 1)     // Reduced still picture header.
+    header.write(1, 1)           // Still picture.
+    header.write(1, 1)           // Reduced still picture header.
     header.write(imageLevel(width, height), 5)
     header.write(widthBits - 1, 4)
     header.write(heightBits - 1, 4)
@@ -337,7 +337,7 @@ func(Color: bool = false, Adaptive: bool = false, Sample = u8, Depth: u32 = 8) e
     }
 
     var tile = TileWriterFor!{Sample, Depth}{width: width, height: height, pixels: pixels, bottomUp: bottomUp,
-                                      paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
+                                             paddedWidth: (width + 7) & ~7_u32, paddedHeight: (height + 7) & ~7_u32}
     return finishAv1!{Color, Adaptive, false, Sample, Depth}(&tile)
 }
 

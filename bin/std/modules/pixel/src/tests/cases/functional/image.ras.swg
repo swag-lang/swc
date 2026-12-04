@@ -152,7 +152,7 @@ private func rasterFile(width, height, depth, kind: u32, raster: const [..] u8, 
     let bgrImage = Image.create(1, 2, .BGR8, BgrStored)
     let encoded  = expect bgrImage.encodeToBytes("bgr.ras")
     Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
-    let decoded = expect Image.decode("bgr.ras", encoded.toSlice())
+    let decoded   = expect Image.decode("bgr.ras", encoded.toSlice())
     let converted = bgrImage.convertedTo(.RGB8)
     Swag.require(Slice.equals(decoded.pixels.toSlice(), converted.pixels.toSlice()))
 }

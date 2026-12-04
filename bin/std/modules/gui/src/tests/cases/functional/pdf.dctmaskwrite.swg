@@ -89,15 +89,18 @@ using Core, Pixel, Pdf
     const Base      = "/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode"
     const Transform = "/DecodeParms << /ColorTransform 0 >>"
     const Ranges    = "/Decode [0.08 0.91 0.14 0.86 0.21 0.79]"
-    let image = Format.toString(
-        "% /Width % /Height % % % /Interpolate false /SMask 6 0 R",
-        Base, Width, Height, Transform, Ranges)
+    let image = Format.toString("% /Width % /Height % % % /Interpolate false /SMask 6 0 R",
+                                Base,
+                                Width,
+                                Height,
+                                Transform,
+                                Ranges)
     addStreamObject(&objects, 5, image.toString(), jpeg.toSlice())
 
-    let content = cast(const [..] u8, "q 48 0 0 32 0 0 cm /Image Do Q")
-    let input   = singlePagePdf("/XObject << /Image 5 0 R >>", content, objects.toSlice())
-    let source  = expect Document.decode(input.toSlice())
-    let original  = source.pages[0].items[0]
+    let content       = cast(const [..] u8, "q 48 0 0 32 0 0 cm /Image Do Q")
+    let input         = singlePagePdf("/XObject << /Image 5 0 R >>", content, objects.toSlice())
+    let source        = expect Document.decode(input.toSlice())
+    let original      = source.pages[0].items[0]
     let sourceEncoded = original.image.encoded()
     Swag.require(sourceEncoded.filter == .Dct and sourceEncoded.jpegColorTransform == 0)
     Swag.require(Slice.equals(sourceEncoded.decodeBounds.toSlice(), [0.08, 0.91, 0.14, 0.86, 0.21, 0.79]))

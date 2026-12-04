@@ -12,10 +12,10 @@ public struct UnknownField
 {
     public
     {
-        id:             u32    // Stable field identifier from the wire.
-        value:          Value  // Decoded generic value retained for re-encoding.
-        ownsStringView: bool   // True when this entry owns backing storage for a borrowed string field.
-        stringOwner:    String // Owned UTF-8 storage backing a borrowed string field view.
+        id:             u32        // Stable field identifier from the wire.
+        value:          Value      // Decoded generic value retained for re-encoding.
+        ownsStringView: bool       // True when this entry owns backing storage for a borrowed string field.
+        stringOwner:    String     // Owned UTF-8 storage backing a borrowed string field view.
     }
 }
 
@@ -59,6 +59,7 @@ public func validateTagBin2FieldIds(type: const *Swag.TypeInfoStruct) fail
             {
                 fail SerializationError{"TagBin v2 unknown-field sidecar must be Array!{Serialization.UnknownField}", field: field}
             }
+
             continue
         }
 

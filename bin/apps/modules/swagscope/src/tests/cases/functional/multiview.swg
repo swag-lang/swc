@@ -60,6 +60,7 @@ using Core, Gui, Pixel, Audio
     openViews(&host, workspace)
     Swag.require(workspace.scenes.count == 2 and workspace.tabs.isLocallyVisible())
     Swag.require(workspace.scenes[0]!.views[1].document == null)
+
     // The tabs sit in the strip itself; the scenes keep the whole window under it.
     let strip = host.surfaceWnd.stripInset()
     Swag.require(workspace.tabs.surfaceRect().y >= 0 and workspace.tabs.surfaceRect().bottom() <= strip)

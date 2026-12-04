@@ -75,12 +75,12 @@ namespace
 
     struct Access
     {
-        AccessKind kind = AccessKind::None;
-        MicroReg   base;
-        MicroReg   index;
-        uint64_t   scale = 0;
-        uint64_t   disp  = 0;
-        MicroOpBits bits = MicroOpBits::Zero;
+        AccessKind  kind = AccessKind::None;
+        MicroReg    base;
+        MicroReg    index;
+        uint64_t    scale = 0;
+        uint64_t    disp  = 0;
+        MicroOpBits bits  = MicroOpBits::Zero;
         MicroReg    value; // the register loaded or stored, when the access moves a whole register
         bool        plainMove = false;
     };
@@ -103,9 +103,9 @@ namespace
 
     struct ScanState
     {
-        std::unordered_map<uint32_t, uint32_t>                       versions;
-        std::unordered_map<uint32_t, std::pair<uint32_t, Address>>   addressDefs;
-        std::vector<TrackedStore>                                     stores;
+        std::unordered_map<uint32_t, uint32_t>                     versions;
+        std::unordered_map<uint32_t, std::pair<uint32_t, Address>> addressDefs;
+        std::vector<TrackedStore>                                  stores;
 
         uint32_t versionOf(MicroReg reg) const
         {
@@ -392,8 +392,8 @@ namespace
 
             if (inst->op == MicroInstrOpcode::LoadAddrAmcRegMem || inst->op == MicroInstrOpcode::LoadAddrRegMem)
             {
-                const bool amc     = inst->op == MicroInstrOpcode::LoadAddrAmcRegMem;
-                const auto dst     = ops[0].reg;
+                const bool amc = inst->op == MicroInstrOpcode::LoadAddrAmcRegMem;
+                const auto dst = ops[0].reg;
                 Address    address;
                 const bool resolved = amc ? (ops[3].opBits == MicroOpBits::B64 && resolveAddress(address, state, ops[1].reg, ops[2].reg, ops[5].valueU64, ops[6].valueU64))
                                           : (ops[2].opBits == MicroOpBits::B64 && resolveAddress(address, state, ops[1].reg, MicroReg::invalid(), 0, ops[3].valueU64));
@@ -471,8 +471,8 @@ namespace
         if (!fallthroughPredicate(out.predicate, jumpOps[0].cpuCond))
             return false;
 
-        out.jumpRef    = jumpRef;
-        out.compareRef = storage.findPreviousInstructionRef(jumpRef);
+        out.jumpRef               = jumpRef;
+        out.compareRef            = storage.findPreviousInstructionRef(jumpRef);
         const MicroInstr* compare = out.compareRef.isValid() ? storage.ptr(out.compareRef) : nullptr;
         if (!compare || compare->op != MicroInstrOpcode::CmpRegReg)
             return false;
@@ -485,7 +485,7 @@ namespace
 
         // The arm: straight-line instructions from the jump to its join label, with one store
         // at least, before any block analysis.
-        out.armFirstRef = storage.findNextInstructionRef(jumpRef);
+        out.armFirstRef   = storage.findNextInstructionRef(jumpRef);
         uint32_t armCount = 0;
         bool     anyStore = false;
         for (MicroInstrRef ref = out.armFirstRef;; ref = storage.findNextInstructionRef(ref))
@@ -744,8 +744,8 @@ namespace
         for (const ArmLoad& load : candidate.loads)
         {
             MicroInstrOperand ops[3];
-            ops[0].reg    = load.dst;
-            ops[1].reg    = load.fromMask ? mask : load.source;
+            ops[0].reg = load.dst;
+            ops[1].reg = load.fromMask ? mask : load.source;
             // A whole-register move: a scalar one merges into the destination's other lanes
             // and would chain each iteration to the register's previous value.
             ops[2].opBits = MicroOpBits::B128;

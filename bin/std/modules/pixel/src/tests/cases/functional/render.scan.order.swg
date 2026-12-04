@@ -62,7 +62,7 @@ using Core
 #test
 {
     var scratch: ScanScratch
-    var line: Array!{Crossing}
+    var line:    Array!{Crossing}
     for count in [9_u64, 127]
     {
         line.clear()
@@ -97,7 +97,7 @@ using Core
         [{2, 3}, {0, 1}, {0, 0}, {0, 0}],
         [{2.5, 4}, {0, 2}, {1.5, 3}, {0, 0}],
         [{2, 3}, {0, 1}, {0.5, 2.5}, {3.5, 4}]]
-    const Counts: [3] u64 = [2, 3, 4]
+    const Counts:   [3] u64     = [2, 3, 4]
     const Expected: [3] [4] f32 = [
         [1, 0, 1, 0],
         [1, 1, 1, 1],

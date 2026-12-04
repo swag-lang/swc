@@ -364,6 +364,7 @@ struct AppStrings
     cmd_Explore:              string = "Explore Folder"             // Command showing the folder of the open file as a contact sheet.
     cmd_ReturnToExplorer:     string = "Return to Explorer"         // Command returning to the folder after opening one of its files.
     cmd_Reload:               string = "Reload"                     // Command reading the open file again.
+    cmd_Quit:                 string = "Quit"                       // Command leaving Swag Scope.
     cmd_PreviousFile:         string = "Previous File"              // Command opening the file before this one in its folder.
     cmd_NextFile:             string = "Next File"                  // Command opening the file after this one in its folder.
     cmd_ClearHistory:         string = "Clear History…"             // Command emptying the list of recent files, after a confirmation.

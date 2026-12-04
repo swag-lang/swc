@@ -199,10 +199,9 @@ private func tileDestination(bounds, source: Math.Rectangle, density: Math.Point
             bounds.width / density.x, bounds.height / density.y}
 }
 
-private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, bounds: Math.Rectangle,
-                                source: Math.Rectangle, density: Math.Point, ratio: f32, overview: Brush)
+private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, bounds: Math.Rectangle, source: Math.Rectangle, density: Math.Point, ratio: f32, overview: Brush)
 {
-    let area = Math.Rectangle{bounds.x * ratio, bounds.y * ratio, bounds.width * ratio, bounds.height * ratio}
+    let area   = Math.Rectangle{bounds.x * ratio, bounds.y * ratio, bounds.width * ratio, bounds.height * ratio}
     let shared = Math.Rectangle.intersect(area, layer.coverage)
     if shared.isEmpty()
     {
@@ -212,10 +211,10 @@ private func paintPreviousTiles(painter: *Painter, layer: *ImageViewTileLayer, b
 
     // Draw the two resolutions in disjoint rectangles so translucent content is blended once.
     let oldDensity = Math.Point{density.x * ratio, density.y * ratio}
-    let margins = [Math.Rectangle{area.x, area.y, area.width, shared.y - area.y},
-                   Math.Rectangle{area.x, shared.bottom(), area.width, area.bottom() - shared.bottom()},
-                   Math.Rectangle{area.x, shared.y, shared.x - area.x, shared.height},
-                   Math.Rectangle{shared.right(), shared.y, area.right() - shared.right(), shared.height}]
+    let margins    = [Math.Rectangle{area.x, area.y, area.width, shared.y - area.y},
+                      Math.Rectangle{area.x, shared.bottom(), area.width, area.bottom() - shared.bottom()},
+                      Math.Rectangle{area.x, shared.y, shared.x - area.x, shared.height},
+                      Math.Rectangle{shared.right(), shared.y, area.right() - shared.right(), shared.height}]
     for margin in margins where not margin.isEmpty()
     {
         painter.fillRect(tileDestination(margin, source, oldDensity), overview)
@@ -341,7 +340,7 @@ impl ImageView
             {
                 let reader = &.regionReader
                 let index  = .regionIndex
-                rasterize  = func|reader, index, step|(bounds: Math.Rectangle)->Image => readImageTile(reader, index, bounds, step)
+                rasterize = func|reader, index, step|(bounds: Math.Rectangle)->Image => readImageTile(reader, index, bounds, step)
             }
             else
             {
@@ -360,8 +359,7 @@ impl ImageView
                     retainPrevious: vector and overview.isValid())
     }
 
-    private mtd paintTiles(painter: *Painter, source, pixels, viewport: Math.Rectangle, size, density: Math.Point, scale: f32,
-                           rasterize: PaintImageRegion, retainPrevious: bool)
+    private mtd paintTiles(painter: *Painter, source, pixels, viewport: Math.Rectangle, size, density: Math.Point, scale: f32, rasterize: PaintImageRegion, retainPrevious: bool)
     {
         let render   = &.tileRender
         let renderer = painter.renderer()
@@ -388,7 +386,7 @@ impl ImageView
         render.current.tiles.begin()
         render.previous.tiles.trim(capacity)
         render.previous.tiles.begin()
-        var coverage = Math.Rectangle.intersect(render.current.coverage, viewport)
+        var coverage    = Math.Rectangle.intersect(render.current.coverage, viewport)
         let usePrevious = retainPrevious and render.previous.tiles.count() != 0
 
         if render.task.isPending() and (render.taskScale != scale or not render.taskViewport.intersects(viewport))
@@ -473,8 +471,10 @@ impl ImageView
         if usePrevious and not usedFallback
         {
             let full = ViewportTileGrid.create(size, viewport)
-            if grid.firstColumn == full.firstColumn and grid.endColumn == full.endColumn and
-               grid.firstRow == full.firstRow and grid.endRow == full.endRow
+            if grid.firstColumn == full.firstColumn and
+               grid.endColumn == full.endColumn and
+               grid.firstRow == full.firstRow and
+               grid.endRow == full.endRow
             {
                 render.previous = {}
             }

@@ -9,9 +9,9 @@ public struct TagBin2PlanField
 {
     public
     {
-        value:      Swag.TypeValue // Reflected field metadata used by the direct backend.
-        id:         u32             // Stable nonzero field identifier written on the wire.
-        compressed: bool            // Whether compression is requested by an attribute.
+        value:      Swag.TypeValue     // Reflected field metadata used by the direct backend.
+        id:         u32      // Stable nonzero field identifier written on the wire.
+        compressed: bool     // Whether compression is requested by an attribute.
     }
 }
 
@@ -21,14 +21,14 @@ public struct TagBin2Plan
 {
     public
     {
-        structType: const *Swag.TypeInfoStruct? // Reflected record schema that produced this plan.
-        typeId:     Guid128                     // Stable nonzero UUID for the record.
-        version:    u32                         // Schema version written in the document header.
-        fields:     Array!{TagBin2PlanField}    // Serialized fields in ascending ID order.
-        idToIndex:  HashTable!{u32, u64}        // Lookup from stable field ID to `fields` index.
-        hasUnknownFields: bool                  // Whether the schema has an unknown-field sidecar.
-        unknownFieldsOffset: u64                // Byte offset of that sidecar in the struct.
-        hasISerialize: bool                      // Whether this record supplies custom serialization.
+        structType:          const *Swag.TypeInfoStruct?     // Reflected record schema that produced this plan.
+        typeId:              Guid128                         // Stable nonzero UUID for the record.
+        version:             u32                             // Schema version written in the document header.
+        fields:              Array!{TagBin2PlanField}        // Serialized fields in ascending ID order.
+        idToIndex:           HashTable!{u32, u64}            // Lookup from stable field ID to `fields` index.
+        hasUnknownFields:    bool                            // Whether the schema has an unknown-field sidecar.
+        unknownFieldsOffset: u64                             // Byte offset of that sidecar in the struct.
+        hasISerialize:       bool                            // Whether this record supplies custom serialization.
     }
 }
 
@@ -36,8 +36,8 @@ public impl TagBin2Plan
 {
     private mtd build(type: const *Swag.TypeInfoStruct) fail
     {
-        .structType = type
-        .typeId     = try Serialization.validateTagBin2Schema(type)
+        .structType    = type
+        .typeId        = try Serialization.validateTagBin2Schema(type)
         .hasISerialize = Reflection.hasInterface(type, Serialization.ISerialize)
         let version = Reflection.attributeValue(type, Serialization.Version, "v")
         if version != null
@@ -53,9 +53,10 @@ public impl TagBin2Plan
             {
                 if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
                 {
-                    .hasUnknownFields = true
+                    .hasUnknownFields    = true
                     .unknownFieldsOffset = field.offset
                 }
+
                 continue
             }
 
@@ -90,6 +91,7 @@ public impl TagBin2Plan
         {
             return null
         }
+
         return .fields.storage() + found.value
     }
 }

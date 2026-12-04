@@ -39,11 +39,10 @@ using Core
     let long: [4] Math.Vector2 = [{2.125, 0.125}, {4.125, 0.125},
                                   {8.375, 3.125}, {6.375, 3.125}]
     var actual, reference: ScanScratch
-    let rows          = actual.startIntervalRows(Height)
-    let expectedRows  = reference.startIntervalRows(Height)
+    let rows         = actual.startIntervalRows(Height)
+    let expectedRows = reference.startIntervalRows(Height)
 
-    func compareQuad(quad: const [4] Math.Vector2, rows, expectedRows: [..] StrokeIntervalRow,
-                     transform: const *Math.Transform2, width: s32)
+    func compareQuad(quad: const [4] Math.Vector2, rows, expectedRows: [..] StrokeIntervalRow, transform: const *Math.Transform2, width: s32)
     {
         Swag.require(addStrokeIntervals(rows, quad, transform, {}, true, 0, 0, width))
 
@@ -74,7 +73,7 @@ using Core
     compareQuad(long, rows, expectedRows, &transform, Width)
     for row in Height
     {
-        let actualCoverage    = actual.resolveIntervals(rows, row, Width)
+        let actualCoverage   = actual.resolveIntervals(rows, row, Width)
         let expectedCoverage = reference.resolveIntervals(expectedRows, row, Width)
         Swag.require(actualCoverage.first == expectedCoverage.first and
                      actualCoverage.end == expectedCoverage.end)
@@ -503,8 +502,8 @@ using Core
 {
     const Contour: [5] Math.Vector2 = [{1, 2.25}, {6.25, 1}, {9.25, 3.5}, {6.5, 6}, {1.5, 5}]
     const Density = 1.75_f32
-    let identity  = Math.Transform2.Identity
-    let origin    = Math.Vector2{3, 5}
+    let identity = Math.Transform2.Identity
+    let origin   = Math.Vector2{3, 5}
     for transform in [Math.Transform2{1.25, 0, 0, 0.75, 4, 3},
                       Math.Transform2{-1.25, 0, 0, 0.75, 16, 3},
                       Math.Transform2{1.25, 0.25, -0.5, 0.75, 4, 3}]
@@ -578,7 +577,7 @@ using Core
     const Contour: [4] Math.Vector2 = [{1.01, 1.01}, {2, 1.01}, {2, 3}, {1.01, 3}]
     let transform = Math.Transform2{1.1, 0, 0, 1.2, -0.5, -0.837}
     var scratch: ScanScratch
-    let rows = scratch.startRows(4)
+    let rows      = scratch.startRows(4)
     addScanContour(rows, Contour, &transform, 1, Math.Vector2.Zero, false, 4)
 
     Swag.require(rows[0].crossings.isEmpty())

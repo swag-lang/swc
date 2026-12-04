@@ -1050,8 +1050,8 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
         var pixel  = source.pixels.storage()
         for i in Width * Height
         {
-            let x = i % Width
-            let y = i / Width
+            let x    = i % Width
+            let y    = i / Width
             let red  = cast(u8, x * 15)
             let blue = cast(u8, ((x * 13 + y * 7) & 255))
             pixel[0] = withAlpha ? blue : red

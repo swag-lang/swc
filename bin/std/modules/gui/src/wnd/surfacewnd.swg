@@ -247,12 +247,11 @@ impl IWnd for SurfaceWnd
 
         // The buttons keep one size whatever the height of the strip, and sit on its middle line
         // with the glyph and the title.
-        let strip = .stripHeight()
-        var pos   = clientRect
-        pos.height = Math.max(0, Math.min(strip - 2 * metrics.wnd_CaptionButtonMargin, metrics.wnd_CaptionButtonHeight))
-        pos.width  = Math.max(metrics.wnd_CaptionButtonMinWidth, pos.height * metrics.wnd_CaptionButtonAspect)
-        pos.x      = clientRect.right() - pos.width - metrics.wnd_CaptionButtonMargin
-        pos.y      = Math.round((strip - pos.height) * 0.5)
+        let strip        = .stripHeight()
+        let buttonHeight = Math.max(0, Math.min(strip - 2 * metrics.wnd_CaptionButtonMargin, metrics.wnd_CaptionButtonHeight))
+        let windowWidth  = Math.max(metrics.wnd_CaptionButtonMinWidth, buttonHeight * metrics.wnd_CaptionButtonAspect)
+        let actionWidth  = Math.max(metrics.wnd_CaptionButtonGlyph + 2 * metrics.wnd_CaptionButtonMargin, buttonHeight * 0.75)
+        let buttonY      = Math.round((strip - buttonHeight) * 0.5)
 
         var leadingButtonX = clientRect.x + metrics.wnd_CaptionMarginTitle
         var icon = .icon
@@ -266,18 +265,11 @@ impl IWnd for SurfaceWnd
             leadingButtonX += icon.sizeX + metrics.wnd_CaptionMarginTitle
         }
 
-        for button in .leadingCaptionButtons
+        for button in .leadingCaptionButtons where isShownCaptionButton(button)
         {
-            if not isShownCaptionButton(button)
-            {
-                continue
-            }
-
-            var leadingPos = pos
-            leadingPos.width = Math.max(button.preferredSize.x, Math.max(metrics.wnd_CaptionButtonGlyph + 2 * metrics.wnd_CaptionButtonMargin, pos.height * 0.75))
-            leadingPos.x     = leadingButtonX
-            button.setPosition(leadingPos)
-            leadingButtonX = leadingPos.right() + metrics.wnd_CaptionActionGap
+            let width = Math.max(button.preferredSize.x, actionWidth)
+            button.setPosition(leadingButtonX, buttonY, width, buttonHeight)
+            leadingButtonX += width + metrics.wnd_CaptionActionGap
         }
 
         // The window's own buttons, from the trailing edge.
@@ -285,9 +277,9 @@ impl IWnd for SurfaceWnd
         var right        = trailingEdge
         for button in [.closeBtn, .maximizeBtn, .minimizeBtn] where button
         {
-            pos.x = right - pos.width
-            button.setPosition(pos)
-            right = pos.x - metrics.wnd_CaptionButtonGap
+            let left = right - windowWidth
+            button.setPosition(left, buttonY, windowWidth, buttonHeight)
+            right = left - metrics.wnd_CaptionButtonGap
         }
 
         // The application actions stand apart from them, across a rule centred in the gap.
@@ -301,11 +293,10 @@ impl IWnd for SurfaceWnd
 
         for button in .captionButtons where isShownCaptionButton(button)
         {
-            var appButtonPos = pos
-            appButtonPos.width = Math.max(button.preferredSize.x, Math.max(metrics.wnd_CaptionButtonGlyph + 2 * metrics.wnd_CaptionButtonMargin, pos.height * 0.75))
-            appButtonPos.x     = right - appButtonPos.width
-            button.setPosition(appButtonPos)
-            right = appButtonPos.x - metrics.wnd_CaptionActionGap
+            let width = Math.max(button.preferredSize.x, actionWidth)
+            let left  = right - width
+            button.setPosition(left, buttonY, width, buttonHeight)
+            right = left - metrics.wnd_CaptionActionGap
         }
 
         .base.IWnd.onResizeEvent(evt)

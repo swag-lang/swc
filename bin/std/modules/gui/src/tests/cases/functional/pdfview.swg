@@ -219,10 +219,10 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     view.scroll.setScrollPos(420, 20)
     settlePdfView(&host, view)
 
-    let frame = host.render()
-    let entry = unwrap view.cache.resident(0)
+    let frame  = host.render()
+    let entry  = unwrap view.cache.resident(0)
     let bounds = Math.Rectangle{1024, 0, 1024, 1024}
-    let tile = unwrap entry.tiles.find(bounds)
+    let tile   = unwrap entry.tiles.find(bounds)
     let handle = tile.texture.handle
     Swag.require(entry.tiles.count() >= 2)
     Swag.require(entry.textures[0].isValid() and not entry.textures[1].isValid())

@@ -489,10 +489,10 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     const SampleRate = 44_100.0_f64
     const Channels   = 2_u64
     const Frames     = 22_528_u64
-    let path         = audioGetTestDataPath("dts-stereo-44100.dts")
-    let source       = expect File.readAllBytes(path.toString())
-    let info         = expect Dts.frameInfo(source.toSlice())
-    var sound        = expect SoundFile.load(path.toString(), preloadData: false)
+    let path   = audioGetTestDataPath("dts-stereo-44100.dts")
+    let source = expect File.readAllBytes(path.toString())
+    let info   = expect Dts.frameInfo(source.toSlice())
+    var sound  = expect SoundFile.load(path.toString(), preloadData: false)
 
     Swag.require(info.sampleRate == 44_100 and info.channels == Channels and info.speakerMask == 0x3)
     Swag.require(info.frames == 512 and sound.packetCount() == 44)
@@ -513,9 +513,9 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     }
 
     // Analyze the center of the file so priming and end padding do not affect channel isolation.
-    let samples = decoded.storage()
-    let leftTone  = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 440.0, SampleRate)
-    let leftOther = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 660.0, SampleRate)
+    let samples    = decoded.storage()
+    let leftTone   = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 440.0, SampleRate)
+    let leftOther  = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 660.0, SampleRate)
     let rightTone  = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 1, 660.0, SampleRate)
     let rightOther = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 1, 440.0, SampleRate)
     Swag.require(leftTone > 1_000.0 * leftOther and rightTone > 1_000.0 * rightOther)
@@ -528,10 +528,10 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     const Channels   = 5_u64
     const Frames     = 12_288_u64
     const Frequencies: [5] f64 = [311, 421, 523, 647, 809]
-    let path           = audioGetTestDataPath("dts-5.0-24000.dts")
-    let source         = expect File.readAllBytes(path.toString())
-    let info           = expect Dts.frameInfo(source.toSlice())
-    var sound          = expect SoundFile.load(path.toString(), preloadData: false)
+    let path   = audioGetTestDataPath("dts-5.0-24000.dts")
+    let source = expect File.readAllBytes(path.toString())
+    let info   = expect Dts.frameInfo(source.toSlice())
+    var sound  = expect SoundFile.load(path.toString(), preloadData: false)
 
     Swag.require(info.sampleRate == 24_000 and info.channels == Channels and info.speakerMask == 0x37)
     Swag.require(info.frames == 512 and sound.packetCount() == 24)
@@ -551,6 +551,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     {
         maximumDelta = Math.max(maximumDelta, Math.abs(cast(s32, decoded[index]) - cast(s32, wanted[index])))
     }
+
     Swag.require(maximumDelta <= 1)
 
     // Analyze the center after priming to verify the WAVE-order channel-to-tone mapping.
@@ -563,6 +564,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
         {
             otherPower = Math.max(otherPower, dtsTonePowerAtRate(samples, 2_048, 8_192, Channels, channel, Frequencies[other], SampleRate))
         }
+
         Swag.require(wantedPower > 1_000.0 * otherPower)
     }
 }

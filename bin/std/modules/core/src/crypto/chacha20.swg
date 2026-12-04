@@ -460,9 +460,7 @@ private func(PackedRotate: bool) chacha20WideQuarterRound(a, c: *ChaChaWide, b, 
 }
 
 #[Swag.Inline]
-private func(PackedRotate: bool) chacha20WideQuarterRoundsPairInterleaved(
-    a0, c0, a1, c1: *ChaChaWide,
-    b0, d0, b1, d1: [*] ChaChaWide)
+private func(PackedRotate: bool) chacha20WideQuarterRoundsPairInterleaved(a0, c0, a1, c1: *ChaChaWide, b0, d0, b1, d1: [*] ChaChaWide)
 {
     var wordB0 = b0[0]
     var wordB1 = b1[0]
@@ -780,13 +778,13 @@ private func(Seal: bool) chacha20XorBatches(key, nonce: const [..] u8, counter: 
 
 private func chacha20XorWide(key, nonce, source: const [..] u8, destination: [..] u8, counterStart: u32)
 {
-    const WideBatchSize       = 8 * ChaCha20BlockSize
+    const WideBatchSize        = 8 * ChaCha20BlockSize
     const WideBatchesPerChunk  = 8_u64
-    const LargeInputThreshold = 1_048_576_u64
+    const LargeInputThreshold  = 1_048_576_u64
     const LargeInputBatchCount = 32_u64
-    const MaxSerialBytes      = 32 * 1024
-    let packedRotate = Swag.hasCpuFeature(.PackedRotate)
-    let wideBatches  = source.count / WideBatchSize
+    const MaxSerialBytes       = 32 * 1024
+    let packedRotate    = Swag.hasCpuFeature(.PackedRotate)
+    let wideBatches     = source.count / WideBatchSize
     let batchesPerChunk = source.count >= LargeInputThreshold ? LargeInputBatchCount : WideBatchesPerChunk
     let chunks          = (wideBatches + batchesPerChunk - 1) / batchesPerChunk
     if wideBatches and (source.count <= MaxSerialBytes or Swag.workerCount() <= 1)
@@ -796,7 +794,7 @@ private func chacha20XorWide(key, nonce, source: const [..] u8, destination: [..
     else if wideBatches
     {
         parallel for |&key, &nonce, &source, &destination, counterStart, wideBatches, packedRotate,
-                      batchesPerChunk| chunk in chunks
+            batchesPerChunk| chunk in chunks
         {
             let first   = chunk * batchesPerChunk
             let count   = Math.min(wideBatches - first, batchesPerChunk)

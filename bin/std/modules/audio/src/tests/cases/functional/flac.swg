@@ -220,11 +220,18 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
             var value = 0_s64
             switch order
             {
-            case 1: value = expected[sample - 1]
-            case 2: value = 2 * expected[sample - 1] - expected[sample - 2]
-            case 3: value = 3 * expected[sample - 1] - 3 * expected[sample - 2] + expected[sample - 3]
-            default: value = 4 * expected[sample - 1] - 6 * expected[sample - 2] +
-                             4 * expected[sample - 3] - expected[sample - 4]
+            case 1:
+                value = expected[sample - 1]
+
+            case 2:
+                value = 2 * expected[sample - 1] - expected[sample - 2]
+
+            case 3:
+                value = 3 * expected[sample - 1] - 3 * expected[sample - 2] + expected[sample - 3]
+
+            default:
+                value = 4 * expected[sample - 1] - 6 * expected[sample - 2] +
+                        4 * expected[sample - 3] - expected[sample - 4]
             }
 
             expected[sample] = cast(s16, value)
@@ -240,7 +247,7 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
         frame.add(cast(u8, checksum >> 8))
         frame.add(cast(u8, checksum & 0xFF))
 
-        var codec: Flac.Codec
+        var codec:   Flac.Codec
         let decoder: IPacketCodec = &codec
         let config = flacMonoTestConfig(cast(u8, Frames))
         expect decoder.initialize(config.toSlice(), 48_000, 1)

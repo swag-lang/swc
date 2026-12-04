@@ -3046,6 +3046,18 @@ impl IAllocator for Allocator
 
 func defaultAllocator()->*Allocator => &g_DefaultAllocator
 
+// A job can borrow a short-lived allocator. Drop its thread cache before the caller can
+// observe completion and release that allocator. The process allocator stays cached.
+#[Swag.Inline]
+internal func releaseWorkAllocatorThreadCache()
+{
+    let heap = currentAllocatorThreadHeap()
+    if heap and heap.allocator != defaultAllocator()
+    {
+        releaseAllocatorThreadCache()
+    }
+}
+
 // Gives the calling thread's pages back without waiting for the thread to exit.
 func releaseAllocatorThreadCache()
 {

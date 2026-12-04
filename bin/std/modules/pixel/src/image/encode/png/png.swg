@@ -356,8 +356,8 @@ impl Encoder
             .encodeFlags.filterChoice = .All
         }
 
-        let srcPixels  = cast([*] u8, image.pixels.storage())
-        let directRows = not .ihdr.interlaceMethod and not .swapRB
+        let srcPixels    = cast([*] u8, image.pixels.storage())
+        let directRows   = not .ihdr.interlaceMethod and not .swapRB
         let native16Rows = directRows and .encodeFlags.toBigEndian
         for
         {

@@ -25,6 +25,27 @@ using Swag, Core, Pixel
     Swag.require(host.surfaceWnd.minimizeBtn.themeColors().btnIcon_Icon == applicationInk)
 }
 
+// Each caption button keeps its full hit area and remains apart from its neighbors.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    buildChromeWindow(&host)
+
+    let close    = unwrap host.surfaceWnd.closeBtn
+    let maximize = unwrap host.surfaceWnd.maximizeBtn
+    let minimize = unwrap host.surfaceWnd.minimizeBtn
+    let metrics  = host.theme.metrics
+    for button in [close, maximize, minimize]
+    {
+        Swag.require(button.position.width >= metrics.wnd_CaptionButtonMinWidth)
+        Swag.require(button.position.height == metrics.wnd_CaptionButtonHeight)
+    }
+
+    Swag.require(minimize.position.right() + metrics.wnd_CaptionButtonGap <= maximize.position.x)
+    Swag.require(maximize.position.right() + metrics.wnd_CaptionButtonGap <= close.position.x)
+}
+
 // The window glyph is the shape of the mark alone, in white, so the chrome can tint it with one
 // ink in either theme: its Voltage and its ink tile are both gone.
 #test

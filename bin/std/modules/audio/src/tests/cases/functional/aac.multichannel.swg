@@ -22,14 +22,15 @@ using Core
     Swag.require(decoded.count == 25_600 * 6)
 
     let expected = cast(const [*] s16, reference.storage())
-    var maximum = 0_s32
-    var squares = 0_u64
+    var maximum  = 0_s32
+    var squares  = 0_u64
     for sample, index in decoded
     {
         let delta = Math.abs(cast(s32, sample) - cast(s32, expected[index]))
         maximum = Math.max(maximum, delta)
         squares += cast(u64, delta * delta)
     }
+
     let rms = Math.sqrt(cast(f64, squares) / cast(f64, decoded.count))
     Swag.require(maximum < 64 and rms < 2.0)
 }

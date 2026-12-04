@@ -431,12 +431,12 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.kind == .Scc)
     Swag.require(doc.report.formatName == "SCC")
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "2 chunks"))
-    Swag.require(rowValue(&doc.report, "FormatMajor") == "1")
+    Swag.require(rowValue(&doc.report, "FormatMajor") == Format.toString("%", Scc.FormatMajor))
     Swag.require(rowValue(&doc.report, Binary.texts().scc_Manifest) == "fixture container")
     Swag.require(rowValue(&doc.report, "StoredSize") == "0x0000000000000008 (8)")
     Swag.require(rowValue(&doc.report, Binary.texts().scc_Tags) == "probe")
 
-    var foundKnown  = false
+    var foundKnown   = false
     var foundUnknown = false
     for row in doc.report.rows
     {

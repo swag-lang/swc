@@ -285,7 +285,9 @@ impl ScanFill
             return
         }
 
-        if .bands.isEmpty() and not .measuredBuckets and (bottom - top > tileSide or area.height * 2 < bounds.height)
+        if .bands.isEmpty() and
+           not .measuredBuckets and
+           (bottom - top > tileSide or area.height * 2 < bounds.height)
         {
             .measureBuckets(paths)
         }

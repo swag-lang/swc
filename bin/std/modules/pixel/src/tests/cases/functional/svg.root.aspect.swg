@@ -33,8 +33,10 @@ using Swag, Core
                     case "meet":
                         inked = (x >= 24 and x < 36 and y < 12) or
                                 (x >= 54 and x < 66 and y >= 32 and y < 44)
+
                     case "slice":
                         inked = x >= 60 and x < 84 and y >= 16 and y < 40
+
                     case "none":
                         inked = (x < 24 and y < 12) or
                                 (x >= 60 and x < 84 and y >= 32 and y < 44)

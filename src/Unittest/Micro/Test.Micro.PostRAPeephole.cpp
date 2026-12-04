@@ -7632,10 +7632,10 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedUnaryEndsTheProductOfItsDestination)
     // t = a * a; s = s + t; t = sqrtpd(s), the `dz * dz` term of an n-body distance whose
     // register a packed square root takes over. The packed unary defines every lane of t,
     // so the product dies at the accumulation and contracts into it.
-    constexpr MicroReg term   = MicroReg::floatReg(4);
-    constexpr MicroReg sum    = MicroReg::floatReg(2);
-    constexpr MicroReg factor = MicroReg::floatReg(9);
-    constexpr MicroReg base   = MicroReg::intReg(8);
+    constexpr MicroReg       term   = MicroReg::floatReg(4);
+    constexpr MicroReg       sum    = MicroReg::floatReg(2);
+    constexpr MicroReg       factor = MicroReg::floatReg(9);
+    constexpr MicroReg       base   = MicroReg::intReg(8);
     MicroBuilder             builder(ctx);
     Runtime::BuildCfgBackend config{};
     config.math.fma = true;
@@ -10405,7 +10405,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(PostRAPeephole_MaterializedConditionPreservesCompareRelocation)
 {
-    MicroBuilder       builder(ctx);
+    MicroBuilder        builder(ctx);
     const MicroReg      base  = CallConv::get(CallConvKind::C).intArgRegs[0];
     constexpr MicroReg  value = MicroReg::intReg(8);
     const MicroLabelRef taken = builder.createLabel();

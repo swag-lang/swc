@@ -13,18 +13,18 @@ func writeTg7OrfEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
 
 func makeTg7OrfSensorFixture()->Array!{u8}
 {
-    const Entries = 14_u16
-    const Make = 182_u32
-    const Model = Make + 21
-    const Exif = Model + 5
-    const Pattern = Exif + 18
-    const Strip = Pattern + 8
+    const Entries    = 14_u16
+    const Make       = 182_u32
+    const Model      = Make + 21
+    const Exif       = Model + 5
+    const Pattern    = Exif + 18
+    const Strip      = Pattern + 8
     const StripBytes = 25_u32
 
     var bytes: Array!{u8}
     var writer = ByteStream.openWrite(&bytes)
     writer.writeLittleEndian(0x4949_u16)
-    writer.writeLittleEndian(0x4F52_u16) // IIRO, the standard Olympus RAW magic.
+    writer.writeLittleEndian(0x4F52_u16)     // IIRO, the standard Olympus RAW magic.
     writer.writeLittleEndian(8_u32)
     writer.writeLittleEndian(Entries)
     writeTg7OrfEntry(&writer, 256, 4, 1, 4)
@@ -44,7 +44,7 @@ func makeTg7OrfSensorFixture()->Array!{u8}
     writer.writeLittleEndian(0_u32)
 
     const MakeText: [21] u8 = ['O', 'M', ' ', 'D', 'i', 'g', 'i', 't', 'a', 'l', ' ',
-                                 'S', 'o', 'l', 'u', 't', 'i', 'o', 'n', 's', 0]
+                               'S', 'o', 'l', 'u', 't', 'i', 'o', 'n', 's', 0]
     const ModelText: [5] u8 = ['T', 'G', '-', '7', 0]
     writer.writeBytes(MakeText)
     writer.writeBytes(ModelText)
@@ -62,7 +62,7 @@ func makeTg7OrfSensorFixture()->Array!{u8}
     for sample in 16_u32
     {
         let bit = sample * 8 + 3
-        let at = Strip + 7 + (bit >> 3)
+        let at  = Strip + 7 + (bit >> 3)
         bytes[at] |= cast(u8, 1 << (7 - (bit & 7)))
     }
 
@@ -72,7 +72,7 @@ func makeTg7OrfSensorFixture()->Array!{u8}
 #test
 {
     let bytes = makeTg7OrfSensorFixture()
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-tg7-sensor-%.orf", Guid128.random()))
+    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-tg7-sensor-%.orf", Guid128.random()))
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 

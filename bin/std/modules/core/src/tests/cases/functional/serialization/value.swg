@@ -7,12 +7,12 @@ using Swag, Core.Errors
 {
     let nullValue = Serialization.Value.nullValue()
     let boolValue = Serialization.Value.fromBool(true)
-    let signed = Serialization.Value.fromS64(-9223372036854775808)
-    let unsigned = Serialization.Value.fromU64(0xFFFF_FFFF_FFFF_FFFF_u64)
-    let single = Serialization.Value.fromF32(1.5)
-    let double = Serialization.Value.fromF64(-2.25)
-    let text = expect Serialization.Value.fromText("TagBin value")
-    let bytes = Serialization.Value.fromBytes([0_u8, 1, 0xFE, 0xFF])
+    let signed    = Serialization.Value.fromS64(-9223372036854775808)
+    let unsigned  = Serialization.Value.fromU64(0xFFFF_FFFF_FFFF_FFFF_u64)
+    let single    = Serialization.Value.fromF32(1.5)
+    let double    = Serialization.Value.fromF64(-2.25)
+    let text      = expect Serialization.Value.fromText("TagBin value")
+    let bytes     = Serialization.Value.fromBytes([0_u8, 1, 0xFE, 0xFF])
 
     Swag.require(nullValue.valueKind() == .Null)
     Swag.require(boolValue.valueKind() == .Boolean and expect boolValue.asBool())
@@ -35,7 +35,7 @@ using Swag, Core.Errors
 
 #test
 {
-    let item = Serialization.Value.fromU64(19)
+    let item  = Serialization.Value.fromU64(19)
     var array = Serialization.Value.array()
     expect array.append(item)
     Swag.require(array.valueKind() == .Array and array.count() == 1)
@@ -98,7 +98,7 @@ using Swag, Core.Errors
 
 #test
 {
-    let typeId = expect Guid128.parse("ffeeddcc-bbaa-9988-7766-554433221100")
+    let typeId    = expect Guid128.parse("ffeeddcc-bbaa-9988-7766-554433221100")
     let extension = expect Serialization.Value.extension(typeId, 7, [1_u8, 2, 3])
     Swag.require(extension.valueKind() == .Extension)
     Swag.require(expect extension.getTypeId() == typeId)

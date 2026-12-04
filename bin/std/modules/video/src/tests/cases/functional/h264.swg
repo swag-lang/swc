@@ -274,7 +274,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
         for lengthSize
         {
             nalSize = (nalSize << 8) | cast(u64, sample[offset])
-            offset += 1
+            offset  += 1
         }
 
         Swag.require(nalSize and nalSize <= sample.count - offset)
@@ -306,7 +306,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
     Swag.require(Slice.findSubslice(bytes.toSlice(), "avc3") < bytes.count)
 
     var source = expect ByteSource.openFile(path)
-    var decoder: Mp4.Decoder
+    var decoder:  Mp4.Decoder
     let idecoder: IDecoder = &decoder
     discard expect idecoder.open(&source)
     Swag.require(decoder.video.avc.frames.count == 8)

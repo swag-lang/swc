@@ -48,10 +48,10 @@ namespace TagBin2
 
     private struct DecodeState
     {
-        nodes:               u64
-        maxNodes:            u64
-        allocationBytes:     u64
-        maxAllocationBytes:  u64
+        nodes:              u64
+        maxNodes:           u64
+        allocationBytes:    u64
+        maxAllocationBytes: u64
     }
 
     private struct EncodeState
@@ -160,15 +160,18 @@ namespace TagBin2
             {
                 return -1
             }
+
             if leftByte > rightByte
             {
                 return 1
             }
+
             if not leftMore and not rightMore
             {
                 return 0
             }
-            leftValue >>= 7
+
+            leftValue  >>= 7
             rightValue >>= 7
         }
     }
@@ -182,6 +185,7 @@ namespace TagBin2
         {
             return lengthOrder
         }
+
         return compareBytes(left.bytes, right.bytes)
     }
 
@@ -529,8 +533,8 @@ namespace TagBin2
             fail SerializationError{"TagBin v2 record exceeds the item limit"}
         }
 
-        let fields = try value.recordFields()
-        var isSorted = true
+        let fields     = try value.recordFields()
+        var isSorted   = true
         var previousId = 0_u32
         for index in fields.count
         {
@@ -543,6 +547,7 @@ namespace TagBin2
             {
                 isSorted = false
             }
+
             previousId = fields[index].id
         }
 
@@ -553,6 +558,7 @@ namespace TagBin2
             {
                 order.add({id: fields[index].id, index: index})
             }
+
             order.sort(func(left, right: EncodedEntry)->s32 => left.id <=> right.id)
         }
 
@@ -561,7 +567,7 @@ namespace TagBin2
         for index in fields.count
         {
             let fieldIndex = isSorted ? index : order[index].index
-            let field = &fields[fieldIndex]
+            let field      = &fields[fieldIndex]
             if field.id == previous
             {
                 fail SerializationError{"TagBin v2 record field IDs must be unique"}
@@ -762,8 +768,8 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 map exceeds the item limit"}
             }
 
-            let mapEntries      = try value.mapEntries()
-            var textOnly = true
+            let mapEntries = try value.mapEntries()
+            var textOnly   = true
             for index in mapEntries.count
             {
                 if mapEntries[index].key.valueKind() != .Text
@@ -780,9 +786,10 @@ namespace TagBin2
                 {
                     order.add({bytes: expect mapEntries[index].key.textBytes(), index: index})
                 }
+
                 order.sort(func||(left, right: TextKeyRef)->s32 => compareTextKeyRefs(left, right))
                 try appendBoundedVarint(output, mapEntries.count)
-                var hasPrevious   = false
+                var hasPrevious = false
                 var previousKey: TextKeyRef = {bytes: cast(const [..] u8, ""), index: 0_u64}
                 for index in order.count
                 {
@@ -797,48 +804,48 @@ namespace TagBin2
                     try writeValue(output, &mapEntries[keyRef.index].value, state, depth + 1)
                     try ensurePayloadCapacity(output, payloadStart, 0)
                     previousKey = keyRef
-                    hasPrevious   = true
+                    hasPrevious = true
                 }
             }
             else
             {
-            var entries: Array!{EncodedMapEntry}
-            var order:   Array!{u64}
-            var encodedKeyBytes = 0_u64
-            for index in mapEntries.count
-            {
-                let entry = &mapEntries[index]
-                var key: Array!{u8}
-                try writeValue(&key, &entry.key, state, depth + 1)
-                if key.count > MaxDocumentBytes - encodedKeyBytes
+                var entries: Array!{EncodedMapEntry}
+                var order:   Array!{u64}
+                var encodedKeyBytes = 0_u64
+                for index in mapEntries.count
                 {
-                    fail SerializationError{"TagBin v2 encoded map keys exceed the document limit"}
+                    let entry = &mapEntries[index]
+                    var key: Array!{u8}
+                    try writeValue(&key, &entry.key, state, depth + 1)
+                    if key.count > MaxDocumentBytes - encodedKeyBytes
+                    {
+                        fail SerializationError{"TagBin v2 encoded map keys exceed the document limit"}
+                    }
+
+                    encodedKeyBytes += key.count
+                    entries.add({key: #move key, index: index})
+                    order.add(index)
                 }
 
-                encodedKeyBytes += key.count
-                entries.add({key: #move key, index: index})
-                order.add(index)
-            }
-
-            order.sort(func|entries = &entries|(left, right: u64)->s32 => compareBytes(entries[left].key.toSlice(), entries[right].key.toSlice()))
-            try appendBoundedVarint(output, value.count())
-            var previousIndex = 0_u64
-            var hasPrevious   = false
-            for index in order.count
-            {
-                let entry = &entries[order[index]]
-                if hasPrevious and compareBytes(entries[previousIndex].key.toSlice(), entry.key.toSlice()) == 0
+                order.sort(func|entries = &entries|(left, right: u64)->s32 => compareBytes(entries[left].key.toSlice(), entries[right].key.toSlice()))
+                try appendBoundedVarint(output, value.count())
+                var previousIndex = 0_u64
+                var hasPrevious   = false
+                for index in order.count
                 {
-                    fail SerializationError{"TagBin v2 map contains duplicate encoded keys"}
-                }
+                    let entry = &entries[order[index]]
+                    if hasPrevious and compareBytes(entries[previousIndex].key.toSlice(), entry.key.toSlice()) == 0
+                    {
+                        fail SerializationError{"TagBin v2 map contains duplicate encoded keys"}
+                    }
 
-                try appendValueBytes(output, payloadStart, entry.key.toSlice())
-                previousIndex = order[index]
-                hasPrevious   = true
-                let mapEntry = &mapEntries[entry.index]
-                try writeValue(output, &mapEntry.value, state, depth + 1)
-                try ensurePayloadCapacity(output, payloadStart, 0)
-            }
+                    try appendValueBytes(output, payloadStart, entry.key.toSlice())
+                    previousIndex = order[index]
+                    hasPrevious   = true
+                    let mapEntry = &mapEntries[entry.index]
+                    try writeValue(output, &mapEntry.value, state, depth + 1)
+                    try ensurePayloadCapacity(output, payloadStart, 0)
+                }
             }
 
         case .Record:
@@ -953,7 +960,7 @@ namespace TagBin2
         }
 
         let subtype = input.readU8()
-        let count = try readVarint(input)
+        let count   = try readVarint(input)
         if not count or count > MaxItems
         {
             fail SerializationError{"TagBin v2 packed array count is invalid"}
@@ -1323,9 +1330,9 @@ namespace TagBin2
 
         var stream = ByteStream.openRead(bytes)
         var state: DecodeState
-        state.maxNodes           = MaxNodes
+        state.maxNodes = MaxNodes
         state.maxAllocationBytes = maxDecodedAllocationBytes
-        let value  = try decodeValue(&stream, &state, 0)
+        let value = try decodeValue(&stream, &state, 0)
         if stream.position() != stream.length()
         {
             fail SerializationError{"TagBin v2 value contains trailing bytes"}
@@ -1344,8 +1351,8 @@ namespace TagBin2
 
         var stream = ByteStream.openRead(bytes)
         var state: DecodeState
-        state.nodes              = nodeCount[]
-        state.maxNodes           = maxNodes
+        state.nodes    = nodeCount[]
+        state.maxNodes = maxNodes
         state.maxAllocationBytes = maxDecodedAllocationBytes
         let value = try decodeValue(&stream, &state, depth)
         nodeCount[] = state.nodes
@@ -1483,6 +1490,7 @@ namespace TagBin2
         let major = try stream.readLittleEndian!{u16}()
         let minor = try stream.readLittleEndian!{u16}()
         let flags = try stream.readLittleEndian!{u32}()
+
         // Major-2 minor versions are additive-only and retain this core framing grammar.
         // Unknown header flags remain reserved and invalid for major 2.
         discard minor
@@ -1515,9 +1523,9 @@ namespace TagBin2
 
         var payloadStream = ByteStream.openRead(payload)
         var state: DecodeState
-        state.maxNodes           = MaxNodes
+        state.maxNodes = MaxNodes
         state.maxAllocationBytes = MaxDecodedAllocationBytes
-        let result        = try decodeRecordBody(&payloadStream, &state, 0, typeId, version)
+        let result = try decodeRecordBody(&payloadStream, &state, 0, typeId, version)
         if payloadStream.position() != payloadStream.length()
         {
             fail SerializationError{"TagBin v2 root payload contains trailing bytes"}

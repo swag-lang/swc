@@ -363,16 +363,14 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     {
         var options: Svg.ParseOptions
         options.preferScanFills = true
-        result.drawing      = try loadViewerDrawing(fileName, options)
+        result.drawing = try loadViewerDrawing(fileName, options)
         if overviewSize.x > 0 and overviewSize.y > 0 and not Swag.isCancelled()
         {
             // Persist only the fit overview. ImageView owns the zoom-dependent tiles.
-            let fit    = Math.min(overviewSize.x / result.drawing.width, overviewSize.y / result.drawing.height, 1)
-            let width  = Math.max(cast(s32, Math.round(result.drawing.width * fit)), 1)
-            let height = Math.max(cast(s32, Math.round(result.drawing.height * fit)), 1)
-            let cachePath = catch ViewerDisplayCache.key(fileName, "image", extension.toString(),
-                                                        Format.toString("fit-%×%", width, height),
-                                                        SvgDisplayRenderer) orelse ""
+            let fit       = Math.min(overviewSize.x / result.drawing.width, overviewSize.y / result.drawing.height, 1)
+            let width     = Math.max(cast(s32, Math.round(result.drawing.width * fit)), 1)
+            let height    = Math.max(cast(s32, Math.round(result.drawing.height * fit)), 1)
+            let cachePath = catch ViewerDisplayCache.key(fileName, "image", extension.toString(), Format.toString("fit-%×%", width, height), SvgDisplayRenderer) orelse ""
             result.overview = ViewerDisplayCache.read(cachePath)
             if not result.overview.isValid()
             {
@@ -384,6 +382,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
                 }
             }
         }
+
         result.facts.width  = formatViewBoxExtent(result.drawing.width)
         result.facts.height = formatViewBoxExtent(result.drawing.height)
         result.facts.vector = true
@@ -530,6 +529,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
             let height = result.image.height
             let fit    = Math.min(overviewSize.x / width, overviewSize.y / height)
             let area   = cast(f64, width) * height
+
             // A whole upload is cheaper when the source already fits in the viewport's memory budget.
             if fit > 0 and fit < 1 and area > 2 * cast(f64, overviewSize.x) * overviewSize.y
             {
@@ -681,31 +681,31 @@ struct Panel
         frameLabel:      *IconButton
     }
 
-    services:                   Viewer.HostServices
-    information:                MediaInfoData
+    services:                    Viewer.HostServices
+    information:                 MediaInfoData
     regionalTransparencyPending: bool
-    lastCompletedLoops:         u32      // Playback cycles observed by the latest frame refresh.
-    handedOff:                  bool     // The host was told the animation has run its cycle, and answered that it moves on.
-    load:                       Viewer.BackgroundLoad!{ViewerContent}
-    waitingForPicture:          bool     // A new picture has not replaced the one retained while loading.
-    failureReason:              String
-    shownItem:                  String                // What the summary last said of the item in view.
-    selectorStart:              s32                   // First movie index represented by the bounded item selector.
-    thumbnailPixels:            Image                 // Fixed 128-cell RGBA8 atlas (384 KiB CPU and GPU).
-    thumbnailList:              ImageList             // GPU atlas borrowed by selector and popup icons.
-    thumbnailReady:             Array!{bool}          // Decoded cells in the current selector window.
-    thumbnailFailed:            Array!{bool}          // Failed cells are not retried until the window changes.
-    thumbnailRequested:         Array!{bool}          // Requested cells in this window, for bounded scheduling and verification.
-    thumbnailPopup:             *PopupListCtrl?       // Borrowed popup while its selector is open.
-    thumbnailGeneration:        u32                   // Invalidates work from an old selector window or file.
-    thumbnailRequestLocalIndex: u32                   // Selector position receiving the in-flight result.
-    thumbnailRequestGeneration: u32                   // Window generation captured when work was submitted.
-    thumbnailTask:              Swag.Task!{Image}     // At most one visible-first decode at a time.
-    probed:                     Math.Point            // Pixel of the stored picture the pointer last read.
-    hasProbe:                   bool                  // Whether the pointer has read a pixel of the picture shown.
-    probeShown:                 bool                  // Whether the probe slot shows a reading, or fades towards one.
-    probeWidth:                 s32                   // Widest content the pointer reads, in its own pixels; zero before any.
-    probeHeight:                s32                   // Tallest content the pointer reads, in its own pixels.
+    lastCompletedLoops:          u32      // Playback cycles observed by the latest frame refresh.
+    handedOff:                   bool     // The host was told the animation has run its cycle, and answered that it moves on.
+    load:                        Viewer.BackgroundLoad!{ViewerContent}
+    waitingForPicture:           bool     // A new picture has not replaced the one retained while loading.
+    failureReason:               String
+    shownItem:                   String                // What the summary last said of the item in view.
+    selectorStart:               s32                   // First movie index represented by the bounded item selector.
+    thumbnailPixels:             Image                 // Fixed 128-cell RGBA8 atlas (384 KiB CPU and GPU).
+    thumbnailList:               ImageList             // GPU atlas borrowed by selector and popup icons.
+    thumbnailReady:              Array!{bool}          // Decoded cells in the current selector window.
+    thumbnailFailed:             Array!{bool}          // Failed cells are not retried until the window changes.
+    thumbnailRequested:          Array!{bool}          // Requested cells in this window, for bounded scheduling and verification.
+    thumbnailPopup:              *PopupListCtrl?       // Borrowed popup while its selector is open.
+    thumbnailGeneration:         u32                   // Invalidates work from an old selector window or file.
+    thumbnailRequestLocalIndex:  u32                   // Selector position receiving the in-flight result.
+    thumbnailRequestGeneration:  u32                   // Window generation captured when work was submitted.
+    thumbnailTask:               Swag.Task!{Image}     // At most one visible-first decode at a time.
+    probed:                      Math.Point            // Pixel of the stored picture the pointer last read.
+    hasProbe:                    bool                  // Whether the pointer has read a pixel of the picture shown.
+    probeShown:                  bool                  // Whether the probe slot shows a reading, or fades towards one.
+    probeWidth:                  s32                   // Widest content the pointer reads, in its own pixels; zero before any.
+    probeHeight:                 s32                   // Tallest content the pointer reads, in its own pixels.
 }
 
 impl Panel
@@ -1612,9 +1612,9 @@ private impl Panel
     mtd startContentLoad(fileName: string)
     {
         .waitingForPicture = true
-        let client = .imageView.paddedClientRect()
+        let client  = .imageView.paddedClientRect()
         let density = .surface ? .surface.dpiScale : 1
-        var size = Math.Point{client.width * density, client.height * density}
+        var size    = Math.Point{client.width * density, client.height * density}
         if (size.x <= 0 or size.y <= 0) and .surface
         {
             let surface = .surface.position
@@ -1959,7 +1959,7 @@ private impl Panel
     // face, so the longest reading is also the widest.
     mtd widestProbeText()->String
     {
-        var result  = Format.toString(texts().ui_ProbePixel, Math.max(.probeWidth - 1, 0), Math.max(.probeHeight - 1, 0))
+        var result = Format.toString(texts().ui_ProbePixel, Math.max(.probeWidth - 1, 0), Math.max(.probeHeight - 1, 0))
         if .imageView.hasPicture()
         {
             result += " · #000000"

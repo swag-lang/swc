@@ -23,9 +23,9 @@ using Swag, Core
         return true
     }
 
-    let encoded = expect File.readAllBytes(getTestDataPath("jpeg-440-odd.jpg"))
+    let encoded  = expect File.readAllBytes(getTestDataPath("jpeg-440-odd.jpg"))
     let expected = expect Image.load(getTestDataPath("jpeg-440-odd.ppm"))
-    let image = expect Image.decode("jpeg-440-odd.jpg", encoded.toSlice())
+    let image    = expect Image.decode("jpeg-440-odd.jpg", encoded.toSlice())
 
     var frameMarker: u64
     for index in encoded.count - 1
@@ -36,6 +36,7 @@ using Swag, Core
             break
         }
     }
+
     Swag.require(frameMarker > 0)
     Swag.require(encoded[frameMarker + 11] == 0x12)
     Swag.require(encoded[frameMarker + 14] == 0x11 and encoded[frameMarker + 17] == 0x11)

@@ -59,7 +59,8 @@ impl LzBlockMatchFinder
                 {
                     matchBytes = matchLength(source + at, source + previous, matchEnd - at)
                 }
-                let end    = at + matchBytes
+
+                let end = at + matchBytes
                 if end <= lastStart
                 {
                     let preceding = cast(const [*] u32, source + end - 1)[0]

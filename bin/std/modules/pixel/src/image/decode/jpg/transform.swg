@@ -677,9 +677,9 @@ impl Decoder
         let green = bias.gc
         let blue  = bias.bc
         storeColorPair!{Rgb}(d0, d1, y,
-                            pairLow(red, red), pairLow(green, green), pairLow(blue, blue))
+                             pairLow(red, red), pairLow(green, green), pairLow(blue, blue))
         storeColorPair!{Rgb}(d0 + 24, d1 + 24, y + 64,
-                            pairHigh(red, red), pairHigh(green, green), pairHigh(blue, blue))
+                             pairHigh(red, red), pairHigh(green, green), pairHigh(blue, blue))
     }
 
     mtd(Rgb: bool) convertH2V2(output0, output1: [*] u8, clipTail: bool)
@@ -857,17 +857,17 @@ impl Decoder
                     let black = channels[3]
                     if .hasCmykColorKey
                     {
-                    let first = packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[First], black))
+                        let first = packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[First], black))
                         let green = packUnsigned(multiplyLight(channels[1], black), multiplyLight(channels[1], black))
-                    let last  = packUnsigned(multiplyLight(channels[Last], black), multiplyLight(channels[Last], black))
-                    const FirstOffset = Rgb ? 2_u64 : 0_u64
-                    const LastOffset  = 2 - FirstOffset
+                        let last  = packUnsigned(multiplyLight(channels[Last], black), multiplyLight(channels[Last], black))
+                        const FirstOffset = Rgb ? 2_u64 : 0_u64
+                        const LastOffset  = 2 - FirstOffset
                         for lane in 8
                         {
-                        destination[lane * 4 + FirstOffset] = first[lane]
-                        destination[lane * 4 + 1]           = green[lane]
-                        destination[lane * 4 + LastOffset]  = last[lane]
-                            destination[lane * 4 + 3] = .cmykColorKeyCanMatch and colorKeyOutside[lane] == 0 ? 0 : 255
+                            destination[lane * 4 + FirstOffset] = first[lane]
+                            destination[lane * 4 + 1]           = green[lane]
+                            destination[lane * 4 + LastOffset]  = last[lane]
+                            destination[lane * 4 + 3]           = .cmykColorKeyCanMatch and colorKeyOutside[lane] == 0 ? 0 : 255
                         }
                     }
                     else

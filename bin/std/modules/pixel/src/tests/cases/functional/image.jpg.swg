@@ -365,7 +365,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     for channel in 4
     {
         var colorKey: [8] s64 = [20, 20, 80, 80, 140, 140, 50, 50]
-        colorKey[channel * 2] += 1
+        colorKey[channel * 2]     += 1
         colorKey[channel * 2 + 1] += 1
         let opaque = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], colorKey)
         for y in 13_s32
@@ -396,12 +396,14 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     {
         for x in 13_s32
         {
-            let expected = color.pixelColor(x, y)
+            let expected    = color.pixelColor(x, y)
             let transparent = keyed.pixelColor(x, y)
-            let opaque = impossible.pixelColor(x, y)
+            let opaque      = impossible.pixelColor(x, y)
             Swag.require(transparent.a == 0)
             Swag.require(opaque.a == 255)
-            Swag.require(transparent.r == expected.r and transparent.g == expected.g and transparent.b == expected.b)
+            Swag.require(transparent.r == expected.r and
+                         transparent.g == expected.g and
+                         transparent.b == expected.b)
             Swag.require(opaque.r == expected.r and opaque.g == expected.g and opaque.b == expected.b)
         }
     }
@@ -1054,7 +1056,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         checksum.update(samples)
     }
 
-    Swag.require(checksum.value() == 0x2302380fe3db762_u64)
+    Swag.require(checksum.value() == 0x2302380FE3DB762_u64)
 }
 
 // Separate components remain available in sequential and progressive 4:2:0 JPEGs.

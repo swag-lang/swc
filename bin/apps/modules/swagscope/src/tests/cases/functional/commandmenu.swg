@@ -144,6 +144,43 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
     Swag.require(document.informationOpen())
 }
 
+// Quit is available from the general command menu and the searchable lens.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = commandMenuWorkspace(&host)
+    defer host.shutdown()
+    let document = workspace.activeDocument()
+    Swag.require(not document.needsSelectedCell(ViewerCommands.Quit))
+
+    document.lens.open(appStrings().cmd_Quit)
+    Swag.require(document.lens.chosenEntry()!.id == ViewerCommands.Quit)
+    document.lens.close()
+
+    openCommandMenu(&host, workspace, func|host = &host|(_)
+    {
+        Swag.require(host.openPopupSubMenu(Gui.strings().lens_Application))
+        let application = unwrap host.capturedPopupMenu()
+        var found: bool
+        for item in application.items where item and item.id == ViewerCommands.Quit
+        {
+            found = item.name.text == appStrings().cmd_Quit
+        }
+
+        Swag.require(found)
+        Swag.require(host.dismissPopupMenu())
+    })
+}
+
+// Alt+F4 is bound to the same application exit command as the lens.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = commandMenuWorkspace(&host)
+    defer host.shutdown()
+    Swag.require(workspace.primary.keyShortcut(.Alt, .F4) == ViewerCommands.Quit)
+}
+
 // What cannot run now stays in place, faint, and cannot be chosen; a check shows the choice in force.
 #test
 {

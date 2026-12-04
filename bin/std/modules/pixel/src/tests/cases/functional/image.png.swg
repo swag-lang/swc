@@ -334,7 +334,7 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
 #test
 {
     const Neighbors = [0_u8, 1, 2, 63, 64, 127, 128, 191, 192, 253, 254, 255]
-    const Lanes = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    const Lanes     = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
     for left in Neighbors
     {
         for up in Neighbors
@@ -342,7 +342,7 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
             for group in 16
             {
                 let corners = Lanes + cast(u8, group * 16)
-                let actual = Png.paethPredictorBytes(Math.Simd.splat(left), Math.Simd.splat(up), corners)
+                let actual  = Png.paethPredictorBytes(Math.Simd.splat(left), Math.Simd.splat(up), corners)
                 for lane in 16
                 {
                     let expected = Png.paethScalar(left, up, corners[lane])
@@ -755,7 +755,7 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
                 encodedPrevious[2 + (i ^ 1)] = previous[2 + i]
             }
 
-            let nativeScores = Png.filterAllScores(&source[1], &previous[2], count, pixelBytes)
+            let nativeScores  = Png.filterAllScores(&source[1], &previous[2], count, pixelBytes)
             let encodedScores = Png.filterAllScores(&encodedSource[1], &encodedPrevious[2], count, pixelBytes)
             Swag.require(nativeScores == encodedScores)
 
@@ -1879,7 +1879,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 // Gray8 expansion uses the same keyed sample for both its vector and scalar output.
 #test
 {
-    const Width = 17_u32
+    const Width       = 17_u32
     const Key: [2] u8 = [0, 0x37]
     var row: ConcatBuffer
     row.addNative(0_u8)
@@ -1944,8 +1944,8 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 {
     const Width  = 17_s32
     const Height = 9_s32
-    let width    = cast(u64, Width)
-    let height   = cast(u64, Height)
+    let width  = cast(u64, Width)
+    let height = cast(u64, Height)
 
     var samples: Array!{u16}
     for i in width * height
@@ -1975,6 +1975,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
                 {
                     Swag.require(raw[4 * target + channel] == samples[3 * source + channel])
                 }
+
                 Swag.require(raw[4 * target + 3] == ((source & 1) != 0 ? 0xFFFF_u16 : 0_u16))
             }
         }

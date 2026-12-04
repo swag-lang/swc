@@ -42,14 +42,15 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     var found = false
     for index in sound.packetCount()
     {
-        let packet = expect sound.packet(index)
-        let frame = bytes.toSlice()[packet.sourceOffset until packet.sourceOffset + packet.byteSize]
+        let packet   = expect sound.packet(index)
+        let frame    = bytes.toSlice()[packet.sourceOffset until packet.sourceOffset + packet.byteSize]
         let prepared = expect Mp3.prepareFrame(frame,
                                                cast(u64, packet.sampleFrameCount) * sound.numChannels() * #sizeof(s16),
                                                sampleRate,
                                                sound.numChannels())
         found = found or prepared.mainDataBegin > 0
     }
+
     Swag.require(found)
 }
 

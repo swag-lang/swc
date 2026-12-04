@@ -52,9 +52,9 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     gpu.setCurrentContext(first)
     gpu.init()
 
-    let face = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
-    let bitmapFont = gpu.fontCache().createFont(face, 20, .Bitmap)
-    let msdfFont   = gpu.fontCache().createFont(face, 20, .Msdf)
+    let face        = expect TypeFace.load(getTestDataPath("segoeui.ttf"))
+    let bitmapFont  = gpu.fontCache().createFont(face, 20, .Bitmap)
+    let msdfFont    = gpu.fontCache().createFont(face, 20, .Msdf)
     var firstTarget = gpu.createRenderTarget(64, 32)
     defer gpu.deleteRenderTarget(&firstTarget)
     let bitmapBaseline = renderFontSamplerScene(gpu, bitmapFont, .Bitmap, &firstTarget)

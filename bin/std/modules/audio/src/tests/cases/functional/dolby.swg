@@ -633,15 +633,21 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 // independent tones in each WAVE channel, checked against FFmpeg's PCM reference.
 #test
 {
-    let threeSound = expect SoundFile.load(audioGetTestDataPath("ac3-3.0-48000.ac3").toString(), preloadData: false)
-    let quadSound = expect SoundFile.load(audioGetTestDataPath("ac3-quad-48000.ac3").toString(), preloadData: false)
+    let threeSound    = expect SoundFile.load(audioGetTestDataPath("ac3-3.0-48000.ac3").toString(), preloadData: false)
+    let quadSound     = expect SoundFile.load(audioGetTestDataPath("ac3-quad-48000.ac3").toString(), preloadData: false)
     let threeOneSound = expect SoundFile.load(audioGetTestDataPath("ac3-3.1-48000.ac3").toString(), preloadData: false)
-    Swag.require(threeSound.sampleEncoding() == .Ac3 and threeSound.numChannels() == 3 and threeSound.speakerChannelMask() == 0x7)
-    Swag.require(quadSound.sampleEncoding() == .Ac3 and quadSound.numChannels() == 4 and quadSound.speakerChannelMask() == 0x0603)
-    Swag.require(threeOneSound.sampleEncoding() == .Ac3 and threeOneSound.numChannels() == 4 and threeOneSound.speakerChannelMask() == 0x0107)
+    Swag.require(threeSound.sampleEncoding() == .Ac3 and
+                 threeSound.numChannels() == 3 and
+                 threeSound.speakerChannelMask() == 0x7)
+    Swag.require(quadSound.sampleEncoding() == .Ac3 and
+                 quadSound.numChannels() == 4 and
+                 quadSound.speakerChannelMask() == 0x0603)
+    Swag.require(threeOneSound.sampleEncoding() == .Ac3 and
+                 threeOneSound.numChannels() == 4 and
+                 threeOneSound.speakerChannelMask() == 0x0107)
 
-    let three = decodeDolbyFixture("ac3-3.0-48000.ac3", .Ac3, 48_000, 3)
-    let quad = decodeDolbyFixture("ac3-quad-48000.ac3", .Ac3, 48_000, 4)
+    let three    = decodeDolbyFixture("ac3-3.0-48000.ac3", .Ac3, 48_000, 3)
+    let quad     = decodeDolbyFixture("ac3-quad-48000.ac3", .Ac3, 48_000, 4)
     let threeOne = decodeDolbyFixture("ac3-3.1-48000.ac3", .Ac3, 48_000, 4)
     requireDolbyPcmRms(three.toSlice(), "ac3-3.0-48000.pcm", 0.03)
     requireDolbyPcmRms(quad.toSlice(), "ac3-quad-48000.pcm", 0.03)
@@ -709,8 +715,8 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
 #test
 {
     const BlockCounts: [5] u32 = [6, 1, 2, 3, 6]
-    const SamplesPerBlock = 256
-    let path = audioGetTestDataPath("eac3-mixed-blocks-48000.eac3")
+    const SamplesPerBlock      = 256
+    let path  = audioGetTestDataPath("eac3-mixed-blocks-48000.eac3")
     let sound = expect SoundFile.load(path.toString(), preloadData: false)
     Swag.require(sound.sampleEncoding() == .Eac3 and sound.sampleRateHz() == 48_000 and sound.numChannels() == 1)
     Swag.require(sound.packetCount() == BlockCounts.count)
@@ -718,7 +724,7 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
     var expectedFrames = 0_u64
     for index in BlockCounts.count
     {
-        let packet = expect sound.packet(index)
+        let packet       = expect sound.packet(index)
         let packetFrames = cast(u64, BlockCounts[index]) * SamplesPerBlock
         Swag.require(packet.sampleFrameCount == packetFrames)
         expectedFrames += packetFrames
@@ -738,12 +744,12 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
     // FFmpeg decode; a frame-count-only check would miss a lost or stale IMDCT overlap.
     let reference = expect File.readAllBytes(audioGetTestDataPath("eac3-mixed-blocks-48000.pcm").toString())
     Swag.require(reference.count == expectedFrames * #sizeof(s16))
-    let wanted = cast(const [*] s16, reference.storage())
+    let wanted   = cast(const [*] s16, reference.storage())
     var boundary = cast(u64, BlockCounts[0]) * SamplesPerBlock
     for index in 1 until BlockCounts.count
     {
-        let first = boundary - 64
-        let end = boundary + 64
+        let first  = boundary - 64
+        let end    = boundary + 64
         var energy = 0.0_f64
         for sample in first until end
         {

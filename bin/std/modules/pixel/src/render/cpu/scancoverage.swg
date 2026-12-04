@@ -505,12 +505,13 @@ internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vect
 
     if not uniform and transform.m12 == 0 and transform.m21 == 0
     {
-        let scaleX        = transform.m11
-        let scaleY        = transform.m22
-        let translationX  = transform.tx
-        let translationY  = transform.ty
-        let last          = points[points.count - 1]
-        var previousX     = last.x
+        let scaleX       = transform.m11
+        let scaleY       = transform.m22
+        let translationX = transform.tx
+        let translationY = transform.ty
+        let last         = points[points.count - 1]
+        var previousX    = last.x
+
         // Keep the product rounding used by full point projection before adding the translation.
         var previousY     = Math.mulAdd(last.y, scaleY, translationY) * density - origin.y
         var previousRow   = Math.isFinite(previousY) ? rowIndex(previousY, first, limit) : -1_s64
@@ -536,9 +537,9 @@ internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vect
                 }
             }
 
-            previousX    = x
-            previousY    = y
-            previousRow  = row
+            previousX     = x
+            previousY     = y
+            previousRow   = row
             hasProjectedX = crosses
         }
 

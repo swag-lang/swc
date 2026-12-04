@@ -7,7 +7,7 @@ public const AesSivTagSize = 16
 
 private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, associatedData, plaintext: const [..] u8)->[AesSivTagSize] u8 fail
 {
-    var cmac = try AesCmac.create(macKey)
+    var cmac  = try AesCmac.create(macKey)
     var zero: [AesSivTagSize] u8
     var value = try cmac.appendAndFinishKeepingKey(zero)
     defer Crypto.secureClear(value)
@@ -24,6 +24,7 @@ private func aesSivComputeTag(macKey: const [..] u8, hasAssociatedData: bool, as
             try cmac.update(associatedData)
             associatedTag = try cmac.finalizeKeepingKey()
         }
+
         defer Crypto.secureClear(associatedTag)
         for index in AesSivTagSize
         {

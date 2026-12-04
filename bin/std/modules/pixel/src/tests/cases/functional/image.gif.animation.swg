@@ -49,13 +49,16 @@ func gifQualityGlyph(character, row, column: s32)->bool
     var rows: [7] u8
     switch character
     {
-    case 0: // S
+    case 0:     // S
         rows = [14, 17, 16, 14, 1, 17, 14]
-    case 1: // W
+
+    case 1:     // W
         rows = [17, 17, 17, 21, 21, 21, 10]
-    case 2: // A
+
+    case 2:     // A
         rows = [14, 17, 17, 31, 17, 17, 17]
-    default: // G
+
+    default:     // G
         rows = [14, 17, 16, 23, 17, 17, 15]
     }
 
@@ -91,7 +94,9 @@ func gifQualityFrame(textShift: s32)->Image
                         let character = sx / (6 * 32)
                         let column    = (sx / 32) % 6
                         let row       = sy / 32
-                        if character < 4 and column < 5 and row < 7 and
+                        if character < 4 and
+                           column < 5 and
+                           row < 7 and
                            gifQualityGlyph(character, row, column)
                         {
                             covered += 1
@@ -101,7 +106,7 @@ func gifQualityFrame(textShift: s32)->Image
             }
 
             // Blend a light foreground over the gradient using the measured coverage.
-            let at = cast(u64, (Height - 1 - y) * result.rowStride + x * 3)
+            let at     = cast(u64, (Height - 1 - y) * result.rowStride + x * 3)
             let pixels = result.pixels.storage()
             pixels[at]     = cast(u8, (red * cast(s32, 16 - covered) + 255 * cast(s32, covered) + 8) / 16)
             pixels[at + 1] = cast(u8, (green * cast(s32, 16 - covered) + 250 * cast(s32, covered) + 8) / 16)
@@ -121,9 +126,9 @@ func gifRgbMeanSquaredError(decoded: Image, source: Image)->u64
         {
             let actual   = decoded.pixelColor(x, y)
             let expected = source.pixelColor(x, y)
-            let dr = cast(s64, actual.r) - cast(s64, expected.r)
-            let dg = cast(s64, actual.g) - cast(s64, expected.g)
-            let db = cast(s64, actual.b) - cast(s64, expected.b)
+            let dr       = cast(s64, actual.r) - cast(s64, expected.r)
+            let dg       = cast(s64, actual.g) - cast(s64, expected.g)
+            let db       = cast(s64, actual.b) - cast(s64, expected.b)
             error += cast(u64, dr * dr + dg * dg + db * db)
         }
     }
@@ -420,8 +425,8 @@ func localPaletteFlags(bytes: const [..] u8)->Array!{bool}
 {
     const Width  = 280
     const Height = 112
-    let first  = gifQualityFrame(0)
-    let second = gifQualityFrame(2)
+    let first     = gifQualityFrame(0)
+    let second    = gifQualityFrame(2)
     let plainPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                                  Format.toString("gif-quality-plain-%.gif", Guid64.random()))
     let ditherPath = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
@@ -441,13 +446,13 @@ func localPaletteFlags(bytes: const [..] u8)->Array!{bool}
     expect dithered.addFrame(second, 100_000)
     expect dithered.end()
 
-    let plainBytes  = expect File.readAllBytes(plainPath)
-    let ditherBytes = expect File.readAllBytes(ditherPath)
-    var plainReader = expect ImageReader.decode("quality-plain.gif", plainBytes.toSlice())
+    let plainBytes   = expect File.readAllBytes(plainPath)
+    let ditherBytes  = expect File.readAllBytes(ditherPath)
+    var plainReader  = expect ImageReader.decode("quality-plain.gif", plainBytes.toSlice())
     var ditherReader = expect ImageReader.decode("quality-dither.gif", ditherBytes.toSlice())
     Swag.require(plainReader.info.frames.count == 2 and ditherReader.info.frames.count == 2)
-    let plainFrame   = expect plainReader.read(0)
-    let ditherFrame  = expect ditherReader.read(0)
+    let plainFrame  = expect plainReader.read(0)
+    let ditherFrame = expect ditherReader.read(0)
     Swag.require(gifRgbMeanSquaredError(plainFrame, first) <= 120)
     Swag.require(gifRgbMeanSquaredError(ditherFrame, first) <= 120)
 }

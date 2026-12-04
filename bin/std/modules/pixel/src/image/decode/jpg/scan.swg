@@ -28,7 +28,7 @@ impl Decoder
     {
         // Every MCU in this row uses the same component layout and quantization tables.
         var blocks: [MaxBlocksPerMcu] ProgressiveRowBlock
-        var blockCount = 0
+        var blockCount      = 0
         let singleComponent = .compsInScan == 1
         for componentNum in .compsInScan
         {
@@ -44,7 +44,7 @@ impl Decoder
                 for x in horizontal
                 {
                     blocks[blockCount] = {coefficients + 64 * x, weights, cast(u64, horizontal) * 64}
-                    blockCount += 1
+                    blockCount         += 1
                 }
             }
         }

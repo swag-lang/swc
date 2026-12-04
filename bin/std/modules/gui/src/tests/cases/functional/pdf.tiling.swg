@@ -5,8 +5,8 @@ using Core, Pixel, Pdf
 // A colored cell keeps its phase under a later CTM, and the paint and clip both limit it.
 #test
 {
-    const Pattern  = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /Resources << >>"
-    const Content  = """
+    const Pattern   = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /Resources << >>"
+    const Content   = """
         q /Pattern cs /A scn 10 5 38 18 re f Q
         q /Cs cs /B scn 60 4 25 20 re f Q
         q /Cs cs /A scn 1 0 0 1 33 35 cm 5 0 13 15 re W n 0 0 30 30 re f Q
@@ -14,7 +14,9 @@ using Core, Pixel, Pdf
         """
     const Resources = "/ColorSpace << /Cs [/Pattern] >> /Pattern << /A 5 0 R /B 6 0 R >>"
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, Format.toString("% %", Pattern, "/BBox [0 0 20 20] /XStep 20 /YStep 20").toString(),
+    addStreamObject(&extra,
+                    5,
+                    Format.toString("% %", Pattern, "/BBox [0 0 20 20] /XStep 20 /YStep 20").toString(),
                     cast(const [..] u8, "0.2 0.4 0.8 rg 5 5 10 10 re f"))
 
     var zlib: Compress.ZLib
@@ -66,7 +68,9 @@ using Core, Pixel, Pdf
     addStreamObject(&extra, 8, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 1 1] /XStep 1 /YStep 1").toString(), cast(const [..] u8, "0 g 0 0 1 1 re f"))
     addStreamObject(&extra, 9, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(), cast(const [..] u8, "0 g 0 0 10 10 re f 1 1 m 5 5 l S"))
     addStreamObject(&extra, 10, Format.toString("% %", Base, "/PaintType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(), cast(const [..] u8, ""))
-    addStreamObject(&extra, 11, Format.toString("% %", Base, "/PaintType 2 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(),
+    addStreamObject(&extra,
+                    11,
+                    Format.toString("% %", Base, "/PaintType 2 /BBox [0 0 10 10] /XStep 10 /YStep 10").toString(),
                     cast(const [..] u8, "0 0 2 10 re f 4 0 2 10 re f 8 0 2 10 re f"))
     let input    = singlePagePdf(Resources, cast(const [..] u8, Content), extra.toSlice(), "[0 0 100 80]")
     let document = #move expect Document.decode(input.toSlice())
@@ -80,7 +84,9 @@ using Core, Pixel, Pdf
     const Resources = "/ColorSpace << /Cs [/Pattern /DeviceRGB] >> /Pattern << /Bands 5 0 R >>"
     const Content   = "/Cs cs 0.8 0.2 0.2 /Bands scn 0 0 60 30 re f"
     var extra: Array!{u8}
-    addStreamObject(&extra, 5, "/Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 30 30] /XStep 30 /YStep 30 /Resources << >>",
+    addStreamObject(&extra,
+                    5,
+                    "/Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 30 30] /XStep 30 /YStep 30 /Resources << >>",
                     cast(const [..] u8, "0 0 10 30 re f 20 0 10 30 re f"))
     let input    = singlePagePdf(Resources, cast(const [..] u8, Content), extra.toSlice(), "[0 0 60 30]")
     let document = #move expect Document.decode(input.toSlice())
@@ -129,8 +135,8 @@ using Core, Pixel, Pdf
     step += ".0"
     let finiteStep = expect StrConv.toF64(step.toString())
     Swag.require(Core.Math.isFinite(finiteStep) and finiteStep > 1e299)
-    let hugeX = Format.toString("% % /XStep % /YStep 1", Pattern, Matrix, step.toString())
-    let hugeY = Format.toString("% % /XStep 1 /YStep %", Pattern, Matrix, step.toString())
+    let hugeX   = Format.toString("% % /XStep % /YStep 1", Pattern, Matrix, step.toString())
+    let hugeY   = Format.toString("% % /XStep 1 /YStep %", Pattern, Matrix, step.toString())
     let regular = Format.toString("% /XStep 1 /YStep 1", Pattern)
     var extra: Array!{u8}
     addStreamObject(&extra, 5, hugeX.toString(), cast(const [..] u8, "1 0 0 rg 0 0 1 1 re f"))

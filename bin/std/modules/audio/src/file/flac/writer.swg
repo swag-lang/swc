@@ -621,20 +621,20 @@ private impl Writer
     {
         const FirstLeft = cast(Math.Simd.U32x4, [0_u32, 3, 6, 1])
         const FirstNext = cast(Math.Simd.U32x4, [0_u32, 1, 2, 5])
-        const MidLeft = cast(Math.Simd.U32x4, [1_u32, 4, 7, 0])
-        const MidNext = cast(Math.Simd.U32x4, [0_u32, 1, 2, 6])
-        const LastLeft = cast(Math.Simd.U32x4, [2_u32, 5, 0, 0])
-        const LastNext = cast(Math.Simd.U32x4, [0_u32, 1, 4, 7])
+        const MidLeft   = cast(Math.Simd.U32x4, [1_u32, 4, 7, 0])
+        const MidNext   = cast(Math.Simd.U32x4, [0_u32, 1, 2, 6])
+        const LastLeft  = cast(Math.Simd.U32x4, [2_u32, 5, 0, 0])
+        const LastNext  = cast(Math.Simd.U32x4, [0_u32, 1, 4, 7])
         var index = 0_u32
         while count - index >= 4
         {
-            let input = cast(const [*] u32, source + index * 6)
-            let first = Math.Simd.load(input)
+            let input  = cast(const [*] u32, source + index * 6)
+            let first  = Math.Simd.load(input)
             let second = Math.Simd.load(input + 4)
-            let third = Math.Simd.load(input + 8)
-            let row01 = Math.Simd.permute2(Math.Simd.permute2(first, second, FirstLeft), third, FirstNext)
-            let row23 = Math.Simd.permute2(Math.Simd.permute2(first, second, MidLeft), third, MidNext)
-            let row45 = Math.Simd.permute2(Math.Simd.permute2(first, second, LastLeft), third, LastNext)
+            let third  = Math.Simd.load(input + 8)
+            let row01  = Math.Simd.permute2(Math.Simd.permute2(first, second, FirstLeft), third, FirstNext)
+            let row23  = Math.Simd.permute2(Math.Simd.permute2(first, second, MidLeft), third, MidNext)
+            let row45  = Math.Simd.permute2(Math.Simd.permute2(first, second, LastLeft), third, LastNext)
             fillPackedPlanes(planes + index, count, row01)
             fillPackedPlanes(planes + 2 * count + index, count, row23)
             fillPackedPlanes(planes + 4 * count + index, count, row45)
@@ -654,10 +654,10 @@ private impl Writer
     func fillPackedPlanes(output: [*] s16, stride: u32, pairs: Math.Simd.U32x4)
     {
         const Even = cast(Math.Simd.U8x16, [0_u8, 1, 4, 5, 8, 9, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0])
-        const Odd = cast(Math.Simd.U8x16, [2_u8, 3, 6, 7, 10, 11, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0])
+        const Odd  = cast(Math.Simd.U8x16, [2_u8, 3, 6, 7, 10, 11, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0])
         let bytes = cast #bit(Math.Simd.U8x16, pairs)
-        let even = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Even))
-        let odd = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Odd))
+        let even  = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Even))
+        let odd   = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Odd))
         cast([*] u64, output)[0] = even[0]
         cast([*] u64, output + stride)[0] = odd[0]
     }

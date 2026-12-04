@@ -8,6 +8,7 @@ namespace ViewerCommands
 {
     const Lens              = "scope.lens"
     const About             = "scope.about"
+    const Quit              = "scope.quit"
     const Information       = "scope.information"
     const Open              = "scope.open"
     const Explore           = "scope.explore"
@@ -220,6 +221,7 @@ impl ViewerWindow
         // offers Theme and Language as submenus, then About.
         .appearanceButton.addToLens(.lens)
         .lens.addCommand(func()->string => Gui.strings().lens_Application, ViewerCommands.About, menuSection: 2, inLens: false)
+        .lens.addCommand(func()->string => Gui.strings().lens_Application, ViewerCommands.Quit, menuSection: 3)
         if .workspace
         {
             .addSceneCommands()
@@ -227,6 +229,7 @@ impl ViewerWindow
 
         // The lens uses one chord everywhere.
         .registerKeyShortcut(.Control, .Space, ViewerCommands.Lens)
+        .registerKeyShortcut(.Alt, .F4, ViewerCommands.Quit)
         .registerKeyShortcut(.None, .Escape, ViewerCommands.Dismiss)
         .registerKeyShortcut(.None, .I, ViewerCommands.Information)
         .registerKeyShortcut(Input.KeyModifiers.Control | .Shift, .O, ViewerCommands.Outline)
@@ -838,9 +841,10 @@ impl ViewerWindow
     {
         switch id
         {
-        case ViewerCommands.Open, ViewerCommands.Explore, ViewerCommands.Lens, ViewerCommands.About,
-             ViewerCommands.FullScreen, ViewerCommands.Dismiss, ViewerCommands.GeneralOptions,
-             ViewerCommands.ClearHistory, ViewerCommands.OnlineMovies, ViewerCommands.OnlineMusic:
+        case ViewerCommands.Open, ViewerCommands.Explore, ViewerCommands.Lens,
+             ViewerCommands.About, ViewerCommands.Quit, ViewerCommands.FullScreen,
+             ViewerCommands.Dismiss, ViewerCommands.GeneralOptions, ViewerCommands.ClearHistory,
+             ViewerCommands.OnlineMovies, ViewerCommands.OnlineMusic:
             return false
 
         case ViewerCommands.Information:
@@ -914,6 +918,10 @@ impl ViewerWindow
         case ViewerCommands.About:
             name = Gui.strings().appearance_About
             icon = .commandGlyph(.About)
+
+        case ViewerCommands.Quit:
+            name = texts.cmd_Quit
+            icon = .commandGlyph(.Quit)
 
         case ViewerCommands.Open:
             name = texts.cmd_Open
@@ -1436,6 +1444,9 @@ impl ViewerWindow
 
         case ViewerCommands.About:
             .showAbout()
+
+        case ViewerCommands.Quit:
+            .postQuitEvent()
 
         case ViewerCommands.Open:
             .chooseFile()

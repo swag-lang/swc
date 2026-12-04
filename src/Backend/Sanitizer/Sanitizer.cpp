@@ -1694,7 +1694,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 {
                     const SanitizerValue* stored = state.stack.find(slot);
                     info.value                   = stored ? *stored : SanitizerValue{};
-                    if (info.value.storedBytes && info.value.storedBytes * 8 < loadBits)
+                    if (info.value.storedBytes && static_cast<uint32_t>(info.value.storedBytes) * 8 < loadBits)
                         info.value = {};
                     else if (loadBits < 64)
                     {

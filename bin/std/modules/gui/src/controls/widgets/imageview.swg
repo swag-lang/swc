@@ -35,11 +35,11 @@ struct ImageView
     lastPointer:          Math.Point     // Previous surface position of a pan gesture.
     reportedMovieFailure: bool
 
-    drawing: Svg.Drawing
+    drawing:      Svg.Drawing
     regionReader: ImageReader
-    regionIndex: u32
-    tileRender: ImageViewTileRender
-    tiledImage: bool
+    regionIndex:  u32
+    tileRender:   ImageViewTileRender
+    tiledImage:   bool
 
     // Size of the planar picture the view shows, in its own pixels.
     //
@@ -770,7 +770,7 @@ impl ImageView
         .clear()
         .image           = #move image[]
         .uploadedTexture = uploaded
-        .tiledImage       = tiled
+        .tiledImage      = tiled
         .zoomToFit()
     }
 
@@ -1010,7 +1010,7 @@ impl ImageView
         .clearForReplacement(scaleRatio)
         .image           = #move image[]
         .uploadedTexture = uploaded
-        .tiledImage       = tiled
+        .tiledImage      = tiled
         .sigZoomChanged.call(me)
         .invalidate()
     }

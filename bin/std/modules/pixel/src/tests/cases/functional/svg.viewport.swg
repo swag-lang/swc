@@ -12,7 +12,7 @@ using Swag, Core
         </svg>
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
-    let whole = drawing.rasterize(384, 192, 1)
+    let whole   = drawing.rasterize(384, 192, 1)
     for offset in [99_s32, 161]
     {
         let region = drawing.rasterizeRegion(offset, 13, 62, 140, 2)

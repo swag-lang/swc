@@ -13,12 +13,12 @@ func writeOrfParityEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
 
 func makeOrfParityOddWidthFixture()->Array!{u8}
 {
-    const Entries = 14_u16
-    const Make = 182_u32
-    const Model = Make + 8
-    const Exif = Model + 8
-    const Pattern = Exif + 18
-    const Strip = Pattern + 8
+    const Entries    = 14_u16
+    const Make       = 182_u32
+    const Model      = Make + 8
+    const Exif       = Model + 8
+    const Pattern    = Exif + 18
+    const Strip      = Pattern + 8
     const StripBytes = 13_u32
 
     var bytes: Array!{u8}
@@ -42,7 +42,7 @@ func makeOrfParityOddWidthFixture()->Array!{u8}
     writeOrfParityEntry(&writer, 284, 3, 1, 1)
     writeOrfParityEntry(&writer, 34665, 4, 1, Exif)
     writer.writeLittleEndian(0_u32)
-    const MakeText: [8] u8 = ['O', 'L', 'Y', 'M', 'P', 'U', 'S', 0]
+    const MakeText:  [8] u8 = ['O', 'L', 'Y', 'M', 'P', 'U', 'S', 0]
     const ModelText: [8] u8 = ['O', 'M', '-', '1', 0, 0, 0, 0]
     writer.writeBytes(MakeText)
     writer.writeBytes(ModelText)
@@ -60,7 +60,7 @@ func makeOrfParityOddWidthFixture()->Array!{u8}
     for sample in 6_u32
     {
         let bit = sample * 8 + 3
-        let at = Strip + 7 + (bit >> 3)
+        let at  = Strip + 7 + (bit >> 3)
         bytes[at] |= cast(u8, 1 << (7 - (bit & 7)))
     }
 
@@ -70,7 +70,7 @@ func makeOrfParityOddWidthFixture()->Array!{u8}
 #test
 {
     let bytes = makeOrfParityOddWidthFixture()
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-orf-parity-odd-%.orf", Guid128.random()))
+    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-orf-parity-odd-%.orf", Guid128.random()))
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 

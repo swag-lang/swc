@@ -1000,13 +1000,14 @@ impl Decoder
 
         let nativeDepth    = .header.bitDepth >= 8
         let intoResult     = nativeDepth and .inChannels == .outChannels
-        let expandInResult = nativeDepth and .seenTRSN and
+        let expandInResult = nativeDepth and
+                             .seenTRSN and
                              (.header.colorType == .Grayscale or .header.colorType == .Color)
-        let oneBitPalette  = .header.bitDepth == 1 and
-                             .header.colorType & .Paletted and
-                             .header.interlaceMethod == .None and
-                             .paletteCount == 2 and
-                             .dstPixelsSize >= 64 * 1024
+        let oneBitPalette = .header.bitDepth == 1 and
+                            .header.colorType & .Paletted and
+                            .header.interlaceMethod == .None and
+                            .paletteCount == 2 and
+                            .dstPixelsSize >= 64 * 1024
         if intoResult or oneBitPalette
         {
             result.allocPixels()

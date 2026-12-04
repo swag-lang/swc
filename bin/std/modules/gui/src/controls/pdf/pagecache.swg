@@ -17,8 +17,8 @@ struct PdfResidentPage
     textures:    Array!{Texture}
     hasTextures: bool
 
-    fonts: Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
-    tiles: ViewportTileCache!{PdfPageTile}
+    fonts:       Pdf.RenderFontCache     // Typefaces resolved once per page rather than once per paint.
+    tiles:       ViewportTileCache!{PdfPageTile}
     tileDensity: f32
     tileFlatten: f32
 

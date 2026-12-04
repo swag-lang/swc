@@ -40,9 +40,9 @@ func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
     painter.drawTexture({48, 4, 27, 23}, {2, 1, 1, 6}, texture)
     painter.drawTexture({4, 32, 31, 23}, {1.25, 1.25, 5.5, 5.5}, texture)
 
-    // Alternate filtering on the same clamped texture; the next draw must not inherit the previous sampler.
+    // Alternate filtering without placing nearest samples on a texel boundary at any test scale.
     painter.setInterpolationMode(.Pixel)
-    painter.drawTexture({84, 32, 31, 23}, {1, 1, 6, 6}, texture)
+    painter.drawTexture({84, 32, 32, 24}, {1, 1, 6, 6}, texture)
     painter.setInterpolationMode(.Linear)
     painter.drawTexture({120, 32, 31, 23}, {1, 1, 6, 6}, texture)
 

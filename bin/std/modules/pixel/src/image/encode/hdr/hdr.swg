@@ -14,6 +14,7 @@ private func encodePixel(red, green, blue: f32, target: [*] u8) fail
     {
         fail UnsupportedFormatError{"Radiance HDR encoding does not support non-finite samples"}
     }
+
     if red < 0 or green < 0 or blue < 0
     {
         fail UnsupportedFormatError{"Radiance HDR encoding does not support negative samples"}
@@ -30,8 +31,8 @@ private func encodePixel(red, green, blue: f32, target: [*] u8) fail
     }
 
     // The highest set bit of a subnormal supplies its missing leading 1.
-    let bits  = cast #bit(u32, maximum)
-    let field = cast(s32, bits >> Swag.F32.MantBits)
+    let bits     = cast #bit(u32, maximum)
+    let field    = cast(s32, bits >> Swag.F32.MantBits)
     var exponent = field + Swag.F32.Bias + 1
     if not field
     {
@@ -79,10 +80,12 @@ private func writePlaneRle(result: *ConcatBuffer, row: const [*] u8, width: u64,
             {
                 run += 1
             }
+
             if run >= 3
             {
                 break
             }
+
             let available = 128 - (x - start)
             x += Math.min(run, available)
         }
@@ -106,16 +109,18 @@ internal impl IImageEncoder for Encoder
         {
             fail BadParameterError{"Radiance HDR encoder does not take options"}
         }
+
         if image.width <= 0 or image.height <= 0 or not image.isValid()
         {
             fail InvalidFormatError{"Radiance HDR encoding requires a valid image"}
         }
+
         if image.pixelFormat != .GrayF32 and image.pixelFormat != .RGBF32
         {
             fail UnsupportedFormatError{"Radiance HDR encoding accepts GrayF32 and RGBF32; alpha is unsupported"}
         }
 
-        let width = cast(u64, image.width)
+        let width  = cast(u64, image.width)
         let height = cast(u64, image.height)
         if width > 32767 or height > cast(u64, Swag.U32.Max)
         {
@@ -124,9 +129,9 @@ internal impl IImageEncoder for Encoder
 
         result.addBytes("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n")
         Format.append(result, "-Y % +X %\n", cast(u32, height), cast(u32, width))
-        let source = cast(const [*] f32, image.pixels.storage())
+        let source       = cast(const [*] f32, image.pixels.storage())
         let sourceStride = cast(u64, image.rowStride) / 4
-        let channels = image.pixelFormat == .GrayF32 ? 1_u64 : 3_u64
+        let channels     = image.pixelFormat == .GrayF32 ? 1_u64 : 3_u64
         var rowBytes: Array!{u8}
         rowBytes.resize(width * 4)
         let rowStorage = unwrap rowBytes.buffer
@@ -136,9 +141,9 @@ internal impl IImageEncoder for Encoder
             let src = source + (height - y - 1) * sourceStride
             for x in width
             {
-                let red = src[x * channels]
+                let red   = src[x * channels]
                 let green = channels == 1 ? red : src[x * channels + 1]
-                let blue = channels == 1 ? red : src[x * channels + 2]
+                let blue  = channels == 1 ? red : src[x * channels + 2]
                 try encodePixel(red, green, blue, rowStorage + x * 4)
             }
 

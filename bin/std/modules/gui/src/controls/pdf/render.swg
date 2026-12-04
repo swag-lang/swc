@@ -311,6 +311,7 @@ private func paintTextOutline(painter: *Painter, item: const *Item, outline: *Li
     {
         painter.fillPath(outline, item.fillColor, .NonZero)
     }
+
     if item.hasStroke and not item.textStrokeFallback and not item.textClips
     {
         // The contour is in 1000-unit font space. Undo that local font scaling for
@@ -392,10 +393,14 @@ private func drawVerticalSubstitute(painter: *Painter, item: const *Item, resour
 // exactly that advance.
 private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item: const *Item, base: Transform2, resource: const *FontResource, face: *TypeFace, font: *Font, fontSlot: u32, preferOutline: bool, devicePerPoint: f32)
 {
-    let info        = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
+    let info = Painter.computeTextDrawInfo(font, 1, painter.textTransformScale())
+
     // Pixel snapping only stabilizes filled glyphs. Text that carries a PDF stroke needs its
     // scalable contour even when the ordinary fill path would snap to the pixel grid.
-    let useOutlines = preferOutline and (item.hasStroke or not info.snapPixels) and not font.forceBold and not font.forceItalic
+    let useOutlines = preferOutline and
+                      (item.hasStroke or not info.snapPixels) and
+                      not font.forceBold and
+                      not font.forceItalic
 
     // Authored or edited runs have no encoded codes yet. Their standard PDF metrics must
     // already govern the preview, just as they will after encoding and decoding the page.
@@ -530,6 +535,7 @@ private func drawSubstitutedRun(painter: *Painter, fonts: *RenderFontCache, item
         let color = item.hasFill or item.textStrokeFallback ? item.fillColor : item.strokeColor
         painter.drawShapedRun(0, baselineOffset(item, font), &shaped, font, Brush.createSolid(color))
     }
+
     painter.setTransform(base)
 }
 
@@ -609,15 +615,15 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
     }
 
     // Large or transformed glyphs can draw their contours directly on the CPU.
-    let vertical      = item.verticalOffsets.hasValues()
+    let vertical             = item.verticalOffsets.hasValues()
     let preserveTextFallback = item.textClips or (item.hasStroke and item.textStrokeFallback)
-    let preferOutline = not preserveTextFallback and
-                        (item.hasStroke or
-                         (fonts.scanText and
-                          not vertical and
-                          item.blend == .Alpha and
-                          not item.hasMask and
-                          (upright ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)))
+    let preferOutline        = not preserveTextFallback and
+                               (item.hasStroke or
+                                (fonts.scanText and
+                                 not vertical and
+                                 item.blend == .Alpha and
+                                 not item.hasMask and
+                                 (upright ? effectiveSize > 256 : effectiveSize >= 12 and effectiveSize <= 512)))
 
     if resource.programBytes().count
     {
@@ -625,7 +631,9 @@ private func drawTextItem(painter: *Painter, fonts: *RenderFontCache, cache: *Fo
         if embedded
         {
             let font = cache.createFont(embedded, fontSize, mode)
-            if preferOutline and not font.forceBold and not font.forceItalic and
+            if preferOutline and
+               not font.forceBold and
+               not font.forceItalic and
                drawEmbeddedOutlines(painter, fonts, item, resource, embedded, font, base, devicePerPoint)
             {
                 return
@@ -1220,7 +1228,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
 
     // A region render shifts every mark by the region origin; the whole page is the identity
     // region, so the same path serves both.
-    let slots = textures.toSlice()
+    let slots         = textures.toSlice()
     let textureSource = func|slots|(_: const *Item, index: u64)->Texture => slots[index]
     try drawPageItems(&painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, &fonts, options.fallbackFontFile, textureSource, scanClips: not paintAlpha)
 

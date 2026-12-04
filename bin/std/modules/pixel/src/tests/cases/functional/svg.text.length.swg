@@ -27,8 +27,8 @@ private func measureTextLengthInk(image: const *Image, top: s32)->{width, widest
 
         if covered
         {
-            first = Math.min(first, x)
-            last  = x
+            first   = Math.min(first, x)
+            last    = x
             columns += 1
             result.widestGlyph = Math.max(result.widestGlyph, columns)
         }
@@ -67,10 +67,10 @@ private func measureTextLengthInk(image: const *Image, top: s32)->{width, widest
 // A span owns its length. A length on a split parent leaves its runs at their normal sizes.
 #test
 {
-    let image   = rasterTextLengthFixture()
-    let scaled  = measureTextLengthInk(&image, 60)
-    let span    = measureTextLengthInk(&image, 90)
-    let split   = measureTextLengthInk(&image, 120)
+    let image  = rasterTextLengthFixture()
+    let scaled = measureTextLengthInk(&image, 60)
+    let span   = measureTextLengthInk(&image, 90)
+    let split  = measureTextLengthInk(&image, 120)
     Swag.require(span.width == scaled.width and span.widestGlyph == scaled.widestGlyph)
     Swag.require(split.width > 0 and split.width < 25)
 }

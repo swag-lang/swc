@@ -54,10 +54,8 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     let painter     = &canvas.painter
     painter.fillRect({left, top, tableWidth, rowHeight}, Color.fromRgb(232, 235, 238))
 
-    let face       = try Gui.embeddedTypeFace(false, .Regular)
-    let fonts      = painter.renderer().fontCache()
-    let headerFont = fonts.createFont(face, 10, .Bitmap, true)
-    let bodyFont   = fonts.createFont(face, 10, .Bitmap, false)
+    let face = try Gui.embeddedTypeFace(false, .Regular)
+    let font = painter.renderer().fontCache().createFont(face, 10, .Bitmap)
     for rowIndex in 0 to shownRows
     {
         let header = rowIndex == 0
@@ -78,7 +76,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 
             var text:   RichString = String.from(value)
             var format: RichStringFormat
-            format.font.regular = header ? headerFont : bodyFont
+            format.font.regular = font
             format.palette      = [Color.fromRgb(45, 52, 59), Color.fromRgb(45, 52, 59),
                                    Color.fromRgb(45, 52, 59), Color.fromRgb(45, 52, 59)]
             format.minLineHeight = format.font.regular.height

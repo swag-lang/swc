@@ -192,6 +192,7 @@ func exrTiledRgbHalfFixture(width, height, tileWidth, tileHeight: u32, samples: 
         exrAddU32(&channels, 1)
         exrAddU32(&channels, 1)
     }
+
     channels.addNative(0_u8)
 
     var compression: [1] u8 = [0]
@@ -363,8 +364,8 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 #test
 {
     const Expected: [15] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500,
-                                 0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
-                                 0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
+                                0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
+                                0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
     let bytes = exrTiledFixture(5, 3, 3, 2, Expected, xMin: -5, yMin: 7)
     let image = expect Image.decode("tiled.exr", nnBytes(bytes.toSlice()))
     assertImage(image, 5, 3, .GrayF16)
@@ -375,10 +376,10 @@ func exrUnalignedFloatFixture(names: const [..] string, width = 1_u32)->ConcatBu
 #test
 {
     const Expected: [30] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500, 0x4600,
-                                 0x4700, 0x4800, 0x4900, 0x4A00, 0x4B00, 0x4C00,
-                                 0x4D00, 0x4E00, 0x4F00, 0x5000, 0x5100, 0x5200,
-                                 0x5300, 0x5400, 0x5500, 0x5600, 0x5700, 0x5800,
-                                 0x5900, 0x5A00, 0x5B00, 0x5C00, 0x5D00, 0x5E00]
+                                0x4700, 0x4800, 0x4900, 0x4A00, 0x4B00, 0x4C00,
+                                0x4D00, 0x4E00, 0x4F00, 0x5000, 0x5100, 0x5200,
+                                0x5300, 0x5400, 0x5500, 0x5600, 0x5700, 0x5800,
+                                0x5900, 0x5A00, 0x5B00, 0x5C00, 0x5D00, 0x5E00]
     let bytes = exrTiledRgbHalfFixture(5, 2, 3, 1, Expected, xMin: 13, yMin: -4)
     let image = expect Image.decode("tiled-rgb.exr", nnBytes(bytes.toSlice()))
     assertImage(image, 5, 2, .RGBF16)

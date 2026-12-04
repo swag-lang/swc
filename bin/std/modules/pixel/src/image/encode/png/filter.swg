@@ -44,8 +44,8 @@ private func(Swap16: bool) storeFilterBytes(destination: [*] u8, residual: Math.
 
 func(Swap16: bool = false) filterUpRow(source, previous: const [*] u8, destination: [*] u8, count: u64)
 {
-    const VectorBytes = #sizeof(Math.Simd.U8x16)
-    const BatchBytes  = 4 * VectorBytes
+    const VectorBytes   = #sizeof(Math.Simd.U8x16)
+    const BatchBytes    = 4 * VectorBytes
     const OutputByteXor = Swap16 ? 1_u64 : 0_u64
     var offset = 0_u64
     while count - offset >= BatchBytes
@@ -72,8 +72,8 @@ func(Swap16: bool = false) filterUpRow(source, previous: const [*] u8, destinati
 
 func(Swap16: bool = false) filterSubRow(source: const [*] u8, destination: [*] u8, count, bytesPerPixel: u64)
 {
-    const VectorBytes = #sizeof(Math.Simd.U8x16)
-    const BatchBytes  = 4 * VectorBytes
+    const VectorBytes   = #sizeof(Math.Simd.U8x16)
+    const BatchBytes    = 4 * VectorBytes
     const OutputByteXor = Swap16 ? 1_u64 : 0_u64
     var offset = 0_u64
     while offset < bytesPerPixel and offset < count
@@ -418,7 +418,7 @@ func filterAllScores(source, previous: const [*] u8, count, bytesPerPixel: u64)-
     var upTotal      = Math.Simd.splat(0_u64)
     var averageTotal = Math.Simd.splat(0_u64)
     var paethTotal   = Math.Simd.splat(0_u64)
-    var offset = prefix
+    var offset       = prefix
     while count - offset >= VectorBytes
     {
         let current   = Math.Simd.load(source + offset)
@@ -430,7 +430,7 @@ func filterAllScores(source, previous: const [*] u8, count, bytesPerPixel: u64)-
         upTotal      = accumulateResidual(upTotal, current - above, zero)
         averageTotal = accumulateResidual(averageTotal, current - averagePredictor(left, above), zero)
         paethTotal   = accumulateResidual(paethTotal, current - paethPredictorBytes(left, above, aboveLeft), zero)
-        offset      += VectorBytes
+        offset       += VectorBytes
     }
 
     none    += cast(s32, Math.Simd.sum(noneTotal))
@@ -491,7 +491,7 @@ impl Encoder
             }
 
             let scores = filterAllScores(scanline, previous, size, .bytesPerPixel)
-            var best = 0
+            var best   = 0
             for i in 1 until scores.count
             {
                 if scores[i] < scores[best]
@@ -499,6 +499,7 @@ impl Encoder
                     best = cast(s32, i)
                 }
             }
+
             return .filterFromIndex(best)
         }
 

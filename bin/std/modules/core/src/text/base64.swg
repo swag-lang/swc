@@ -12,7 +12,7 @@ private const Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 
 // Only high nibbles 2 through 7 contain base64 digits. The low nibble selects the
 // set of high-nibble classes in which it spells a digit.
-private const DecodeHighClasses = cast(Simd.U8x16, [0_u8, 0, 1, 2, 4, 8, 16, 32, 0, 0, 0, 0, 0, 0, 0, 0])
+private const DecodeHighClasses   = cast(Simd.U8x16, [0_u8, 0, 1, 2, 4, 8, 16, 32, 0, 0, 0, 0, 0, 0, 0, 0])
 private const DecodeLowClassBytes = #run
 {
     var result: [16] u8
@@ -25,16 +25,17 @@ private const DecodeLowClassBytes = #run
     result['_'_u8 & 15] |= 8
     return result
 }
+
 private const DecodeLowClasses = cast(Simd.U8x16, DecodeLowClassBytes)
 
 // Offsets are added modulo 256 to map ASCII byte ranges to sextets.
 private const DecodeOffsets = cast(Simd.U8x16, [0_u8, 0, 62 - '+', 52 - '0', 256 - 'A', 256 - 'A', 256 + 26 - 'a', 256 + 26 - 'a',
-                                              0, 0, 0, 0, 0, 0, 0, 0])
+                                                0, 0, 0, 0, 0, 0, 0, 0])
 
 private const DecodePadding = 253_u8
 private const DecodeSpace   = 254_u8
 private const DecodeInvalid = 255_u8
-private const DecodeDigits = #run
+private const DecodeDigits  = #run
 {
     var result: [256] u8
     for index in result.count
@@ -72,7 +73,7 @@ func encode(bytes: const [..] u8)->String
     {
         // Duplicate the middle byte of each triple to expose two overlapping 16-bit words.
         // The high and low halves of the products shift the four sextets into byte lanes.
-        let words = cast #bit(Simd.U16x8, Simd.shuffle(Simd.load(input), EncodeGather))
+        let words    = cast #bit(Simd.U16x8, Simd.shuffle(Simd.load(input), EncodeGather))
         let evenMask = cast #bit(Simd.U16x8, Simd.splat(0x0FC0_FC00_u32))
         let oddMask  = cast #bit(Simd.U16x8, Simd.splat(0x003F_03F0_u32))
         let even     = Simd.mulHigh(words & evenMask, cast #bit(Simd.U16x8, Simd.splat(0x0400_0040_u32)))
@@ -255,12 +256,12 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
             let firstByte  = cast(u8, ((cast(u32, digits[0]) << 2) | (cast(u32, digits[1]) >> 4)))
             let secondByte = cast(u8, ((cast(u32, (digits[1] & 15)) << 4) | (cast(u32, digits[2]) >> 2)))
             let thirdByte  = cast(u8, ((cast(u32, (digits[2] & 3)) << 6) | digits[3]))
-            let output = result.storage() + result.count
-            output[0] = firstByte
-            output[1] = secondByte
-            output[2] = thirdByte
+            let output     = result.storage() + result.count
+            output[0]    = firstByte
+            output[1]    = secondByte
+            output[2]    = thirdByte
             result.count += 3
-            count = 0
+            count        = 0
         }
     }
 

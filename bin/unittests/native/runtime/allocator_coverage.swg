@@ -25,6 +25,25 @@ func freeOne(itf: IAllocator, address: *void?)
     itf.free(&req)
 }
 
+// A joined job can leave live blocks, but must return its cache before the allocator can go away.
+#test
+{
+    var allocator: Allocator
+    let backing = makeAllocator(&allocator)
+    var block:     *void?
+    var task:      Task
+    task.submit(func|backing, &block|()
+    {
+        block = allocOne(backing, 32)
+    })
+    task.wait()
+
+    Swag.require(block != null)
+    Swag.require(allocator.firstHeap == null)
+    freeOne(backing, block)
+    Swag.require(allocator.stats().countAlloc == 0)
+}
+
 // ----------------------------------------------------------------------------
 // Pure size-class mapping: classSize() must be strictly increasing and
 // sizeClass() must invert it on the boundaries.

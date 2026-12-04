@@ -85,17 +85,17 @@ public interface IImageSetDecoder
 
 struct ImageRegion
 {
-    x, y:          s32
+    x, y: s32
     width, height: s32
-    step:          s32
+    step: s32
 }
 
 impl ImageRegion
 {
-    mtd const sampleWidth()->s32 => (.width - 1) / .step + 1
-    mtd const sampleHeight()->s32 => (.height - 1) / .step + 1
+    mtd const sampleWidth()->s32        => (.width - 1) / .step + 1
+    mtd const sampleHeight()->s32       => (.height - 1) / .step + 1
     mtd const sampleX(column: s32)->s32 => .x + cast(s32, Math.min(cast(s64, column) * .step + .step / 2, .width - 1))
-    mtd const sampleY(row: s32)->s32 => .y + cast(s32, Math.min(cast(s64, row) * .step + .step / 2, .height - 1))
+    mtd const sampleY(row: s32)->s32    => .y + cast(s32, Math.min(cast(s64, row) * .step + .step / 2, .height - 1))
 }
 
 interface IImageRegionDecoder
@@ -626,8 +626,13 @@ public impl ImageReader
         }
 
         let frame = &.info.frames[index]
-        if x < 0 or y < 0 or width <= 0 or height <= 0 or step <= 0 or
-           x > frame.width - width or y > frame.height - height
+        if x < 0 or
+           y < 0 or
+           width <= 0 or
+           height <= 0 or
+           step <= 0 or
+           x > frame.width - width or
+           y > frame.height - height
         {
             fail InvalidFormatError{"region lies outside the image"}
         }

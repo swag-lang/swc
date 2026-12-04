@@ -29,7 +29,7 @@ private func type3Page(content: string, secondGlyph: const [..] u8, filter = "")
         }
         else if item.kind == .Text
         {
-            Swag.require(item.invisibleText)
+            Swag.require(item.invisibleText and not item.textClips)
             Swag.require(item.textAdvances[0] == 24)
         }
     }

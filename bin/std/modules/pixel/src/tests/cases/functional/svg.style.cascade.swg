@@ -5,9 +5,9 @@ using Swag, Core
 // Inline declarations override presentation and stylesheet values before opacity and paint are resolved.
 #test
 {
-    let source  = expect File.readAllText(getTestDataPath("svg.style.cascade.svg"))
-    let drawing = expect Svg.Drawing.parse(source.toString())
-    let image   = drawing.rasterize(64, 16, 1)
+    let source   = expect File.readAllText(getTestDataPath("svg.style.cascade.svg"))
+    let drawing  = expect Svg.Drawing.parse(source.toString())
+    let image    = drawing.rasterize(64, 16, 1)
     let expected = image.pixelColor(4, 4)
     Swag.require(expected.r == 255 and expected.g == 0 and expected.b == 0)
     Swag.require(Math.abs(cast(s32, expected.a) - 128) <= 1)

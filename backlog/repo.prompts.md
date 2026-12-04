@@ -1199,6 +1199,11 @@ in affected consumers. Measure compilation time as well as binary size when the 
 compile-time work. A worthwhile size reduction may justify some extra compile time, but seek and
 measure compiler optimizations that compensate for that cost.
 
+Prioritize opportunities expected to remove at least 1 MiB from a representative executable, or
+to accumulate that scale across the three official applications. Treat smaller reductions as
+diagnostic evidence unless they are a necessary part of a larger change. Do not spend campaign
+time shipping isolated sub-megabyte savings while a credible multi-megabyte opportunity remains.
+
 BASELINES AND COMPARISONS
 
   - Record the starting revision and exact compiler, linker, SDK, target, configuration, and

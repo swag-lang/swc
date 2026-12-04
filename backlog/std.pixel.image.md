@@ -448,6 +448,13 @@ ships; history lives in Git, not here.
   Fusing grayscale preparation with prediction lowers the large Gray8 encode
   from 49.74 to 39.89 ms wall time, and the large GrayAlpha8 from 39.46 to
   34.46 ms process CPU. The output bytes match before and after the fusion.
+  Batching the 18 zero-probability VP8 macroblock control decisions preserves
+  every packet byte. Across 21 paired runs, median Gray8 UI encode time falls
+  5.1–5.4% and GrayAlpha8 UI falls 3.2–4.1%; Gray8/GrayAlpha8 photo medians
+  fall 1.5–2.3% at one and four workers. RGB photo and noisy Gray/GrayAlpha
+  controls show no clear timing signal. All seven streams match byte for byte
+  across variants and worker counts, and the first partition is checked at four
+  macroblock counts and qualities 0, 80 and 100.
   A shorter writer path for grayscale runs saves another 7.7% CPU time on
   the large Gray8 photo and 11.9% on the large GrayAlpha8 photo, with identical
   encoded bytes. A chroma profile preserving compact decoder lookup pairs

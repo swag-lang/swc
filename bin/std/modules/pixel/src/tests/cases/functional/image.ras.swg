@@ -130,3 +130,61 @@ private func rasterFile(width, height, depth, kind: u32, raster: const [..] u8, 
     catch { discard try Image.decode("bad-index.ras", encoded.toSlice()) } as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+
+// RGB RAS output is byte-exact, uses big-endian headers, top-down rows, and even row strides.
+#test
+{
+    const Stored: [6] u8 = [14, 125, 246, 201, 22, 33]
+    const Raster: [8] u8 = [201, 22, 33, 0, 14, 125, 246, 0]
+    let expected = rasterFile(1, 2, 24, 3, Raster)
+    let image    = Image.create(1, 2, .RGB8, Stored)
+    for name in ["image.ras", "image.sun", "image.sunras"]
+    {
+        Swag.require(Image.canSave(name))
+        let encoded = expect image.encodeToBytes(name)
+        Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
+        let decoded = expect Image.decode(name, encoded.toSlice())
+        Swag.require(decoded.pixelFormat == .RGB8 and decoded.width == 1 and decoded.height == 2)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
+    }
+
+    const BgrStored: [6] u8 = [246, 125, 14, 33, 22, 201]
+    let bgrImage = Image.create(1, 2, .BGR8, BgrStored)
+    let encoded  = expect bgrImage.encodeToBytes("bgr.ras")
+    Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
+    let decoded = expect Image.decode("bgr.ras", encoded.toSlice())
+    let converted = bgrImage.convertedTo(.RGB8)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), converted.pixels.toSlice()))
+}
+
+// Gray8 uses the standard depth-eight, no-map form and even row padding.
+#test
+{
+    const Stored: [6] u8 = [4, 5, 6, 1, 2, 3]
+    const Raster: [8] u8 = [1, 2, 3, 0, 4, 5, 6, 0]
+    let expected = rasterFile(3, 2, 8, 1, Raster)
+    let image    = Image.create(3, 2, .Gray8, Stored)
+    Swag.require(Image.canSave("gray.sunras"))
+    let encoded = expect image.encodeToBytes("gray.sunras")
+    Swag.require(Slice.equals(encoded.toSlice(), expected.toSlice()))
+    let decoded = expect Image.decode("gray.sunras", encoded.toSlice())
+    Swag.require(decoded.pixelFormat == .Gray8 and decoded.width == 3 and decoded.height == 2)
+    Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
+}
+
+// The encoder rejects alpha/indexed-like input and explicitly refuses RLE.
+#test
+{
+    var error: Swag.Error
+    let rgba = Image.create(1, 1, .RGBA8, [1_u8, 2, 3, 255])
+    catch { discard try rgba.encodeToBytes("alpha.ras") } as error
+    Swag.require(error.value() is UnsupportedFormatError)
+
+    let wide = Image.create(1, 1, .RGB16)
+    catch { discard try wide.encodeToBytes("wide.ras") } as error
+    Swag.require(error.value() is UnsupportedFormatError)
+
+    let gray = Image.create(1, 1, .Gray8, [0_u8])
+    catch { discard try gray.encodeToBytes("rle.ras", Ras.EncodeOptions{rle: true}) } as error
+    Swag.require(error.value() is UnsupportedFormatError)
+}

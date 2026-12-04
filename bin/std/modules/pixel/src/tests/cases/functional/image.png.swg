@@ -319,6 +319,13 @@ func fillSolidPngImage(img: *Image, r, g, b, a: u8)
             }
 
             Swag.require(Png.filterSumPaeth(&source[1], &previous[2], count, bytesPerPixel) == expectedScore)
+
+            let adaptive = Png.filterAllScores(&source[1], &previous[2], count, bytesPerPixel)
+            Swag.require(adaptive[0] == Png.filterSumIndependent(&source[1], &previous[2], count, false))
+            Swag.require(adaptive[1] == Png.filterSumSub(&source[1], count, bytesPerPixel))
+            Swag.require(adaptive[2] == Png.filterSumIndependent(&source[1], &previous[2], count, true))
+            Swag.require(adaptive[3] == Png.filterSumAverage(&source[1], &previous[2], count, bytesPerPixel))
+            Swag.require(adaptive[4] == expectedScore)
         }
     }
 }

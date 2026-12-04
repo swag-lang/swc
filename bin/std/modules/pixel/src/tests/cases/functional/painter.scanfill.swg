@@ -531,3 +531,58 @@ using Core
         }
     }
 }
+
+// Delaying horizontal projection preserves clipped rows and edges incident to invalid vertices.
+#[Swag.Safety(.NaN, false)]
+#test
+{
+    const Contour: [10] Math.Vector2 = [{1, 1}, {2, 1.04}, {3, 1.08}, {Swag.F32.NaN, 1.11},
+                                        {5, 3.8}, {6, 3.85}, {6.5, 4}, {7, Swag.F32.Inf},
+                                        {2, 5.18}, {1, 5.22}]
+    const Density  = 1.75_f32
+    const FirstRow = 5
+    let transform = Math.Transform2{-1.25, 0, 0, 0.75, 12, 3}
+    let origin    = Math.Vector2{3, 1.25}
+    let identity  = Math.Transform2.Identity
+    var projected: [Contour.count] Math.Vector2
+    for point, i in Contour
+    {
+        let x = Math.mulAdd(point.x, transform.m11, transform.tx)
+        let y = Math.mulAdd(point.y, transform.m22, transform.ty)
+        projected[i] = {x * Density, y * Density}
+    }
+
+    var general, expected: ScanScratch
+    let actualRows   = general.startRows(16)
+    let expectedRows = expected.startRows(16)
+    addScanContour(actualRows, Contour, &transform, Density, origin, false, 16, 5, FirstRow)
+    addScanContour(expectedRows, projected, &identity, 1, origin, true, 16, 5, FirstRow)
+    var count: u64
+    for &line, index in actualRows
+    {
+        let other = &expectedRows[index]
+        Swag.require(line.crossings.count == other.crossings.count)
+        count += line.crossings.count
+        for crossing, i in line.crossings
+        {
+            Swag.require(crossing.x == other.crossings[i].x and crossing.winding == other.crossings[i].winding)
+        }
+    }
+
+    Swag.require(count > 0)
+}
+
+// Translation keeps the projected top on sample row 1 and both X crossings exact.
+#test
+{
+    const Contour: [4] Math.Vector2 = [{1.01, 1.01}, {2, 1.01}, {2, 3}, {1.01, 3}]
+    let transform = Math.Transform2{1.1, 0, 0, 1.2, -0.5, -0.837}
+    var scratch: ScanScratch
+    let rows = scratch.startRows(4)
+    addScanContour(rows, Contour, &transform, 1, Math.Vector2.Zero, false, 4)
+
+    Swag.require(rows[0].crossings.isEmpty())
+    Swag.require(rows[1].crossings.count == 2)
+    Swag.require(cast #bit(u32, rows[1].crossings[0].x) == 0x3F1C_6A80)
+    Swag.require(rows[1].crossings[0].winding == -1 and rows[1].crossings[1].winding == 1)
+}

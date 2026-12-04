@@ -220,8 +220,24 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   8 on CPU 1 and 9 on four cores. The corpus exposes
   the remaining channel-layout and single-core issues. libsndfile leads on
   FileSamples WAV decoding in the independent library comparison.
-- Next: reduce one-core Dolby and generated AAC decode time and the PCM WAV
-  materialization gap against libsndfile.
+  Follow-up CPU4 paired campaigns added a fused Dolby stride-five path: generated
+  E-AC-3 5.0 decode improves 8.86% in 11/11 blocks; AC-3 5.0 improves 6.14% in
+  7/11 blocks. Both candidates stay within 1 PCM16 LSB and now beat FFmpeg 9.1
+  on those fixtures. A seven-bit DTS Huffman prefix improves generated 5.1 by
+  6.04% in 10/11 blocks and 5.0 at 24 kHz by 6.76% in 9/11, with bit-identical
+  PCM; stereo is neutral. DTS 5.0 remains 28.4% slower than FFmpeg. The PCM
+  destination API now converts directly into the caller's buffer: 11x7 paired
+  decode time on generated sample3 WAVs falls 73.0% for PCM24 (612 to 165 us),
+  16.1% for PCM32 (256 to 214 us), and 5.0% for Float64 (1126 to 1070 us),
+  with exact Swag PCM and lower medians than FFmpeg and libsndfile on these
+  fixtures. A 2 MiB read window is used only for PCM24; other conversions keep
+  the 256 KiB window. The MP3 reader now applies Xing/LAME end padding: an
+  MPEG-2.5 11.025 kHz fixture presents exactly 3,307 PCM frames after 1,105
+  leading and 196 trailing frames of trim. Opus coverage now includes mono
+  CELT and checks explicit rejection of a valid 5.1 family-1 mapping.
+- Next: compare AAC decode and remaining WAV workloads on current FileSamples
+  inputs against FFmpeg/libsndfile; expand compressed-layout coverage where
+  Swag still trails FFmpeg.
 - Done when: Swag opens and materializes the same PCM16 windows faster than native
   FFmpeg on all eight compressed inputs on one core, with format validation and
   PCM tolerances intact. Repeat the four-core comparison to track scaling.

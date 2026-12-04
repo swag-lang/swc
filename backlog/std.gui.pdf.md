@@ -169,8 +169,24 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   path — the standard way to fill text with an image or a gradient. Modes 1, 2, 4, 5 and 6 are
   drawn as a plain fill; mode 7 paints nothing but also contributes no clip. Outlined display type
   therefore renders solid, and subsequent content ignores the missing text clip.
-- Next: retain text render modes in items and implement stroke, fill-and-stroke, and text-clipping
-  behavior.
+- The reader retains exact fill and stroke flags for all eight modes. The public Chromium
+  `pdfium-text-render-mode.pdf` fixture covers the nonvertical standard Helvetica fill and stroke
+  cases; glyph outlines use the PDF stroke color, width, cap, join and dash settings. A focused
+  native test verifies that stroke-only text produces CPU pixels, and checks all mode flags.
+  Other font programs and vertical runs keep the old filled fallback when their stroke cannot use
+  that outline path. Modes 4–6 retain the old filled fallback, and mode 7 stays invisible; all four
+  record that the text clip remains unapplied. Type3 clipping is not implemented. Authored text
+  defaults to fill.
+- At 1200 and 2400 px, the public fixture dimensions match PDFium. RGB MAE is 0.726 and 0.737
+  levels (maximum channel difference 255); Swag takes 1.049 and 5.953 ms, versus PDFium's 1.198
+  and 4.171 ms. The coarse 32 × 32 ink-presence check differs because the page contains only two
+  small text runs.
+- Saving and reloading preserves render modes 0–3, including stroke color, width, cap, join, and
+  dash settings. A native roundtrip test checks fill, stroke, fill-and-stroke, and invisible text.
+  Clipping modes still save using the reader's visible-fill or invisible fallback because text
+  clips are not represented by the writer.
+- Next: apply modes 4–7 glyph outlines to the clip, then support stroke painting for other font
+  programs and vertical runs and preserve text clipping when saving.
 - Done when: an item carries its render mode, stroke and fill-and-stroke modes paint with the
   stroke color and width, and the clipping modes contribute the run's outline to the clip.
 
@@ -311,20 +327,28 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   shading patterns fill paths, and an unsupported shading is reported per item.
 - Related: std.gui.pdf.006
 
-### std.gui.pdf.006 — Tiling patterns are not painted
+### std.gui.pdf.006 — Tiling pattern support is incomplete
 
 - Intent: a type 1 pattern is a content stream tiled over a region — hatching in engineering
-  drawings, texture fills in presentations. None of it is drawn.
+  drawings and texture fills in presentations. The reader paints only a bounded subset.
 - `colorkeymask.pdf` paints one visible image cell through a colored tiling pattern.
   Invoking the same RGB image stream and color key under the original rectangular clip
   restores all 70 sampled ink positions in Swag. In PDFium, the direct invocation
   matches the pattern pixel for pixel at 2400 px, with a one-column alignment difference
   at 400 and 1200 px. The cell uses the initial page or Form coordinate system.
-- Next: decode tiling-pattern cells once and tile them under the pattern matrix, preserving colored
-  and uncolored paint behavior.
-- Done when: a tiling pattern's cell is decoded once through the existing content parser,
-  tiled over the filled region under the pattern matrix, and both paint types are handled, with
-  the uncolored form taking its color from the `scn` operands.
+- `tiling_patterns_variations.pdf` exercises the supported colored subset: opaque single-rectangle
+  cells with solid Gray, RGB, or CMYK fills, non-overlapping tiles, and axis-aligned positive
+  transforms. Across five placements at 400, 800, 1200, and 2400 px, expansion matches the
+  same-engine direct-rectangle raster pixel for pixel. PDFium's pattern raster matches its own
+  expanded-rectangle reference at those sizes. Whole-page comparisons at 1200 and 2400 px agree
+  on dimensions and sampled ink presence; Swag takes 3.52 and 12.49 ms, PDFium 2.63 and 9.28 ms.
+  Painted cells are expanded under rectangular clips; unsupported cells remain on the existing
+  fallback path.
+- Next: support uncolored patterns and general cell content, then patterns with non-rectangular
+  clips, overlap, or transforms outside the current axis-aligned subset.
+- Done when: colored and uncolored tiling cells render through the shared content parser under
+  the pattern matrix, preserve clipping and paint semantics, and agree with PDFium across public
+  pattern fixtures.
 - Related: std.gui.pdf.005
 
 ### std.gui.pdf.008 — Optional content is always drawn
@@ -914,8 +938,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   including Adobe YCCK. The 11-by-13 subsampled CMYK fixture checks exact per-channel hits,
   one-channel misses and matching BGRA colors; YCCK checks full-range and impossible keys.
   The YCCK BGRA writer advances 32 bytes per eight-pixel group and matches the unkeyed colors.
-- Next: vectorize remaining decode arrays, packed and 16-bit samples, other color-key comparisons,
-  mask scaling, and remaining alpha composition.
+- Next: profile the remaining ICC/tint conversions and generic 16-bit CMYK color-key path before
+  vectorizing. Public indexed, RGB16, CMYK, and ICCBased fixtures are already faster than PDFium
+  end to end, though Swag eagerly materializes their decoded pixels.
 - Done when: PDF image fixtures preserve pixels across remaining bit depths, masks, decode
   arrays, and indexed spaces, with separate conversion benchmarks.
 - Related: std.core.042, std.core.044, std.core.047.

@@ -10,12 +10,14 @@ struct RasterCell
 
 struct Edge
 {
-    x0:   f64
-    y0:   f64
-    x1:   f64
-    y1:   f64
-    minY: f64
-    maxY: f64
+    x0:       f64
+    y0:       f64
+    x1:       f64
+    y1:       f64
+    minY:     f64
+    maxY:     f64
+    firstRow: s32
+    lastRow:  s32
 }
 
 func quadraticFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y: f64, tolerance: f64)->bool
@@ -33,12 +35,14 @@ func addEdge(edges: *Array!{Edge}, x0, y0, x1, y1: f64)
     }
 
     var edge: Edge
-    edge.x0   = x0
-    edge.y0   = y0
-    edge.x1   = x1
-    edge.y1   = y1
-    edge.minY = Math.min(y0, y1)
-    edge.maxY = Math.max(y0, y1)
+    edge.x0       = x0
+    edge.y0       = y0
+    edge.x1       = x1
+    edge.y1       = y1
+    edge.minY     = Math.min(y0, y1)
+    edge.maxY     = Math.max(y0, y1)
+    edge.firstRow = 0
+    edge.lastRow  = 0
     edges.add(edge)
 }
 
@@ -337,6 +341,8 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
         let firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
         let lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
+        faceData.rasterEdges[edgeIndex].firstRow = firstRow
+        faceData.rasterEdges[edgeIndex].lastRow  = lastRow
         for py in firstRow until lastRow
         {
             rowOffsets[py + 1] += 1
@@ -359,9 +365,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             continue
         }
 
-        let firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
-        let lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
-        for py in firstRow until lastRow
+        for py in edge.firstRow until edge.lastRow
         {
             rowEdgeIndices[rowCursors[py]] = edgeIndex
             rowCursors[py] += 1

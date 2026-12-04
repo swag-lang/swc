@@ -108,3 +108,70 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
 - Related: compiler.frontend.006, compiler.query.001, compiler.query.003.
+
+### compiler.frontend.008 — Read every node reference through the syntax tree that owns it
+
+- Evidence: a node reference is an offset local to one Ast, and `Ast::node` does not check
+  ownership, so a reference read through another file's tree silently names an unrelated node
+  (commit 99598d64 fixed one such read for explicit generic arguments).
+  Three paths remain, found by reading; none is observable with today's compilers (release
+  and DevMode pass every reproducer below):
+  - A generic type parameter deduced only from a float default (`func(T) f(x: T = 1.5)`,
+    called as `f()` from another file) records the default's clone as `diagRef`: the clone is
+    made in the declaration's tree (`deduceGenericFunctionArgs`,
+    [SemaGeneric.Deduce.cpp](../src/Compiler/Sema/Generic/SemaGeneric.Deduce.cpp), defaults
+    loop). Since 99598d64, `materializeGenericArgs` hands `finalizeResolvedGenericType` the
+    caller's Sema, which reads that `diagRef` in the caller's tree and may `setConstant` an
+    unrelated caller node. Before 99598d64 the default case was right and the deduced-argument
+    case was wrong: a `GenericResolvedArg` does not record which tree its `diagRef` belongs to.
+  - `Sema::tryCreateDeclSema` ([Sema.cpp](../src/Compiler/Sema/Core/Sema.cpp)) picks the tree
+    from the symbol's source view, which every generic, `where` and deduction path reaches
+    through `tryCreateSemaForGenericDecl`, `tryCreateSemaForSymbolDecl` and
+    `SemaDeclHelpers::tryCreateForSymbol`. `resolveFunctionDecl`
+    ([SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) documents why that is wrong
+    for a declaration cloned by an expansion: the clone keeps its source location but lives in
+    the tree it was expanded into. A generic declared inside a macro or mixin body would read
+    its declaration at a foreign offset; compiler.frontend.009 currently hides this path.
+  - `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
+    guesses the owner by bounds and prefers the clone source. In two large trees most
+    references are in bounds in both, so a caller-tree reference cloned with a foreign
+    `sourceAst` would clone a source node. Every caller in `SemaClone.cpp` and `SemaInline.cpp`
+    is safe only while it passes source-tree references; the one caller-tree reference
+    (`binding->exprRef` under `resolveBindingExprWithParentBindings`) is dead code today.
+    `cloneIdentifier` already finds its node by pointer (`tryFindNodeRef`), which is exact.
+- Next: store the owning `Ast*` beside `GenericResolvedArg::diagRef` and read it through that
+  tree, with a regression pair in `errors/sema` or `sema` like
+  `sema_err_generic_cross_file_args_*` (a float default deducing `T`). Then make
+  `tryCreateDeclSema` choose the tree that holds the declaration pointer, as
+  `resolveFunctionDecl` does, and have `resolveValidNodeAst` callers pass the owning tree
+  instead of guessing it from bounds.
+- Done when: generic instantiation, deduction and cloning read each reference through the
+  tree that owns it, no tree is chosen from a source view or from bounds, and the
+  cross-file default fixture passes.
+- Related: compiler.frontend.004, compiler.frontend.009.
+
+### compiler.frontend.009 — A generic function declared in a macro or mixin body hangs the compiler
+
+- Evidence: this file, compiled alone with `swc test -d`, prints nothing and never finishes
+  (release and DevMode, killed after 20-40 s, also with `-j 1`). The same body with
+  `#[Swag.Mixin]` hangs; a non-generic local function and an `#[Swag.Inline]` callee pass.
+
+  ```swag
+  #[Swag.Macro]
+  func macTwice(v: s32)->s32
+  {
+      func(T) twice(x: T)->T => x + x
+      return twice(v)
+  }
+
+  #test
+  {
+      Swag.require(macTwice(21) == 42)
+  }
+  ```
+
+- Next: run the DevMode compiler under a debugger on that file and read which wait the
+  instantiation of `twice` blocks on; the semantic wait checker reports nothing.
+- Done when: the case compiles or reports a diagnostic, with a `sema` fixture for both the
+  macro and the mixin form.
+- Related: compiler.frontend.008.

@@ -233,6 +233,15 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 14265801161445841991_u64)
 }
 
+// Encode sampling-thirds.jpg with ImageMagick at quality 86 using progressive scans
+// and sampling factors 1x1, 3x1, and 1x3. The odd dimensions leave padded MCU blocks.
+#test
+{
+    let image = expect Image.load(getTestDataPath("sampling-thirds-progressive.jpg"))
+    Swag.require(image.width == 43 and image.height == 35 and image.pixelFormat == .BGR8)
+    Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 16640517855835253306_u64)
+}
+
 // Pillow 12.3.0 baseline JPEG of one gray sample at 128, saved at quality 77.
 // The short scan reaches the end of the input window during marker lookahead.
 #test

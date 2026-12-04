@@ -1628,7 +1628,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     Swag.require(rgbaRaw[0] == 0x1234 and rgbaRaw[1] == 0x8080 and rgbaRaw[2] == 0xFFFF and rgbaRaw[3] == 0x0101)
 }
 
-// Gray transparency compares both bytes and writes exactly two words per sample.
+// Gray transparency compares both bytes with disjoint and overlapping storage.
 #test
 {
     const Capacity = 300
@@ -1661,6 +1661,54 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
 
         Png.convertGray16Transparency(&source[1], &actual[3], count, 0x1234)
         Swag.require(actual == expected)
+
+        for i in Capacity
+        {
+            actual[i] = 0xA5
+        }
+
+        let overlapping = &actual[3 + 2 * count]
+        Memory.copy(overlapping, &source[1], 2 * count)
+        Png.convertGray16Transparency(overlapping, &actual[3], count, 0x1234)
+        Swag.require(actual == expected)
+    }
+}
+
+// Gray16 reconstruction and expansion share the output across odd Adam7 passes.
+#test
+{
+    const Width  = 17_s32
+    const Height = 9_s32
+    const Key    = 0x1234_u16
+    var samples: [Width * Height] u16
+    for i in samples.count
+    {
+        samples[i] = cast(u16, (0x1200 | ((i * 13) & 255)))
+    }
+
+    samples[0] = Key
+    samples[samples.count - 1] = Key
+    let transparent: [1] u16 = [Key]
+    let source = Swag.makeSlice(&samples[0], samples.count)
+    let key    = Swag.makeSlice(&transparent[0], transparent.count)
+    for interlace in [false, true]
+    {
+        let png   = buildPng16(Width, Height, 0, interlace, source, key)
+        let image = expect Image.decode("gray16-alpha.png", nnBytes(png.toSlice()))
+        Swag.require(image.pixelFormat == .GrayAlpha16 and image.width == Width and image.height == Height)
+        let pixels = cast(const [*] u16, image.pixels.storage())
+        let width  = cast(u64, Width)
+        let height = cast(u64, Height)
+        for y in height
+        {
+            for x in width
+            {
+                let gray  = samples[y * width + x]
+                let index = 2 * ((height - y - 1) * width + x)
+                Swag.require(pixels[index] == gray)
+                Swag.require(pixels[index + 1] == (gray == Key ? 0_u16 : 0xFFFF_u16))
+            }
+        }
     }
 }
 

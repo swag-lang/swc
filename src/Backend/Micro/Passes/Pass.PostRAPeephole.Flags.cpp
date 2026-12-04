@@ -1015,18 +1015,27 @@ namespace PostRaPeephole
             }
         }
 
-        // After `cmp r, 0` the overflow flag is clear, so a signed order
-        // against zero reads the sign flag alone - which the instruction that
-        // produced `r` sets from its result too.
-        bool signConditionAgainstZero(MicroCond cond, MicroCond& out)
+        // After `cmp r, 0` the carry and overflow flags are clear, so an
+        // order against zero reads one flag the instruction that produced `r`
+        // also sets from its result: a signed order the sign flag, an unsigned
+        // one the zero flag (`r > 0` is `r != 0`, `r <= 0` is `r == 0`). A
+        // widened dword result shares the qword's ZF but not its SF.
+        bool orderConditionAgainstZero(MicroCond cond, bool widened, MicroCond& out)
         {
             switch (cond)
             {
                 case MicroCond::Less:
                     out = MicroCond::Sign;
-                    return true;
+                    return !widened;
                 case MicroCond::GreaterOrEqual:
                     out = MicroCond::NotSign;
+                    return !widened;
+                case MicroCond::Above:
+                    out = MicroCond::NotEqual;
+                    return true;
+                case MicroCond::BelowOrEqual:
+                case MicroCond::NotAbove:
+                    out = MicroCond::Equal;
                     return true;
                 default:
                     return false;
@@ -1124,7 +1133,7 @@ namespace PostRaPeephole
             // Validate every consumer that observes our flags before they are
             // overwritten. Anything that uses an unsafe condition, or any flags
             // user we don't recognize, aborts the rewrite.
-            SmallVector<MicroInstrRef, 4> signReaders;
+            SmallVector<MicroInstrRef, 4> orderReaders;
             auto                          scanIt = MicroStorage::Iterator{ctx.storage, cmpRef};
             ++scanIt;
             for (; scanIt.current.isValid(); ++scanIt)
@@ -1141,13 +1150,13 @@ namespace PostRaPeephole
                 if (MicroPassHelpers::instructionActuallyUsesCpuFlags(*scanInst, scanOps))
                 {
                     MicroCond cond;
-                    MicroCond signCond;
+                    MicroCond flagCond;
                     if (!flagConsumerCond(*scanInst, scanOps, cond))
                         return false;
-                    if (widened && (cond == MicroCond::Sign || cond == MicroCond::NotSign || signConditionAgainstZero(cond, signCond)))
+                    if (widened && (cond == MicroCond::Sign || cond == MicroCond::NotSign))
                         return false;
-                    if (signConditionAgainstZero(cond, signCond))
-                        signReaders.push_back(scanRef);
+                    if (orderConditionAgainstZero(cond, widened, flagCond))
+                        orderReaders.push_back(scanRef);
                     else if (!isFlagReuseSafeCond(cond))
                         return false;
                 }
@@ -1171,13 +1180,13 @@ namespace PostRaPeephole
             // leave the consumers reading nothing.
             if (!ctx.claimAll({cmpRef, prevRef}))
                 return false;
-            for (const MicroInstrRef readerRef : signReaders)
+            for (const MicroInstrRef readerRef : orderReaders)
             {
                 if (!ctx.claimAll({readerRef}))
                     return false;
             }
 
-            for (const MicroInstrRef readerRef : signReaders)
+            for (const MicroInstrRef readerRef : orderReaders)
             {
                 const MicroInstr*        reader    = ctx.instruction(readerRef);
                 const MicroInstrOperand* readerOps = reader->ops(*ctx.operands);
@@ -1185,7 +1194,7 @@ namespace PostRaPeephole
                 MicroInstrOperand        rewritten[Action::K_MAX_OPS];
                 MicroPassHelpers::conditionOperandIndex(reader->op, condIndex);
                 std::ranges::copy(std::span{readerOps, reader->numOperands}, rewritten);
-                signConditionAgainstZero(readerOps[condIndex].cpuCond, rewritten[condIndex].cpuCond);
+                orderConditionAgainstZero(readerOps[condIndex].cpuCond, widened, rewritten[condIndex].cpuCond);
                 ctx.emitRewrite(readerRef, reader->op, std::span{rewritten, reader->numOperands});
             }
             ctx.emitErase(cmpRef);
@@ -1202,9 +1211,10 @@ namespace PostRaPeephole
     //     je   .L              je   .L      ; tests ZF set by sub
     //
     // Only fires when every flag consumer uses a ZF/SF/PF-only condition, or
-    // a signed order against zero, which reads the sign flag once the
-    // compare's clear overflow flag is gone, as LLVM's optimizeCompareInstr
-    // turns `dec ; cmp 0 ; jge` into `dec ; jns`.
+    // an order against zero, which reads the sign or zero flag once the
+    // compare's clear carry and overflow flags are gone, as LLVM's
+    // optimizeCompareInstr turns `dec ; cmp 0 ; jge` into `dec ; jns` and
+    // `dec ; cmp 0 ; ja` into `dec ; jne`.
     bool tryReuseFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
         if (ctx.isClaimed(cmpRef))

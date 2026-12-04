@@ -1106,18 +1106,3 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
   linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
-
-### compiler.optimization.158 — Read an unsigned order against zero from the flags of `dec`
-
-- Evidence: the guarded shift loop of `Slice.insertionSort` (`while j > 0 and ...`, `j: u64`)
-  ends `[rax + r9 * 8] = r10; r9 -= 1; cmp r9, 0; ja head`. `tryReuseFlagsForCompare`
-  (`src/Backend/Micro/Passes/Pass.PostRAPeephole.Flags.cpp`) drops a `cmp reg, 0` after the
-  instruction that produced `reg` only when every reader uses ZF, SF or PF, or a signed order
-  that `signConditionAgainstZero` maps to the sign flag. An unsigned order is refused, although
-  against zero `a` is `ne` and `be` is `e` (`ae` always holds, `b` never), and `dec` leaves CF
-  unchanged, so the condition must be rewritten, not kept.
-- Next: map `a` to `ne` and `be` to `e` beside `signConditionAgainstZero` in
-  `eraseCompareReusingFlags`, valid for a widened dword result too (ZF is the same), with a C++
-  test in `src/Unittest/Micro/Test.Micro.PostRAPeephole.cpp`.
-- Done when: the guarded loop of `insertionSort` ends `r9 -= 1; jne head`, and the swag bench,
-  bench2 and bench3 keep their checksums.

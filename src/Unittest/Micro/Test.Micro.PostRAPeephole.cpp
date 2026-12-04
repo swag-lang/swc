@@ -6808,6 +6808,104 @@ SWC_TEST_BEGIN(PostRAPeephole_SignedOrderAgainstZeroReadsSign)
 }
 SWC_TEST_END()
 
+// `cmp r, 0` clears the carry and overflow flags, so after the arithmetic
+// that produced `r` an unsigned order against zero reads ZF (`ja` is `jne`,
+// `jbe` is `je`) and a signed one SF. Every condition after each producer, at
+// each width and on the boundary values, runs the same as the unoptimized code;
+// a widened dword result answers only the unsigned orders.
+SWC_TEST_BEGIN(PostRAPeephole_OrderAgainstZeroReadsProducerFlags)
+{
+    const MicroReg     base    = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg value   = MicroReg::intReg(8);
+    constexpr MicroReg other   = MicroReg::intReg(9);
+    const auto         execute = [&](MicroOpBits bits, bool widened, uint32_t producer, MicroCond condition, bool branch, uint64_t input) -> Result {
+        const MicroOpBits       cmpBits = widened ? MicroOpBits::B64 : bits;
+        std::array<uint64_t, 4> reference{};
+        for (const bool optimize : {false, true})
+        {
+            std::array<uint64_t, 4> values = {input, 0, 0, 0};
+            MicroBuilder            builder(ctx);
+            builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+            switch (producer)
+            {
+                case 0:
+                    builder.emitOpUnaryReg(value, MicroOp::Subtract, bits);
+                    break;
+                case 1:
+                    builder.emitOpUnaryReg(value, MicroOp::Add, bits);
+                    break;
+                case 2:
+                    builder.emitOpUnaryReg(value, MicroOp::Negate, bits);
+                    break;
+                case 3:
+                    builder.emitOpBinaryRegImm(value, ApInt(5, getNumBits(bits)), MicroOp::Subtract, bits);
+                    break;
+                default:
+                    builder.emitOpBinaryRegReg(value, value, MicroOp::Add, bits);
+                    break;
+            }
+            builder.emitCmpRegImm(value, ApInt(0, getNumBits(cmpBits)), cmpBits);
+            if (branch)
+            {
+                const auto taken = builder.createLabel();
+                const auto done  = builder.createLabel();
+                builder.emitJumpToLabel(condition, MicroOpBits::B32, taken);
+                builder.emitLoadMemImm(base, 16, ApInt(0, 64), MicroOpBits::B64);
+                builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+                builder.placeLabel(taken);
+                builder.emitLoadMemImm(base, 16, ApInt(1, 64), MicroOpBits::B64);
+                builder.placeLabel(done);
+            }
+            else
+            {
+                builder.emitSetCondReg(other, condition);
+                builder.emitLoadMemReg(base, 16, other, MicroOpBits::B8);
+            }
+            builder.emitLoadMemReg(base, 24, value, MicroOpBits::B64);
+            builder.emitRet();
+            if (optimize)
+            {
+                X64Encoder encoder(ctx);
+                SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+                const bool unsignedOrder = condition == MicroCond::Above || condition == MicroCond::BelowOrEqual || condition == MicroCond::NotAbove;
+                const bool signedOrder   = condition == MicroCond::Less || condition == MicroCond::GreaterOrEqual;
+                if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != (unsignedOrder || (signedOrder && !widened) ? 0u : 1u))
+                    return Result::Error;
+            }
+            SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values.data()));
+            if (!optimize)
+                reference = values;
+            else if (values != reference)
+                return Result::Error;
+        }
+        return Result::Continue;
+    };
+
+    for (const auto bits : {MicroOpBits::B8, MicroOpBits::B16, MicroOpBits::B32, MicroOpBits::B64})
+    {
+        const uint64_t sign = 1ull << (getNumBits(bits) - 1);
+        for (const bool widened : {false, true})
+        {
+            if (widened && bits != MicroOpBits::B32)
+                continue;
+            for (uint32_t producer = 0; producer < 5; ++producer)
+                for (const auto condition : {MicroCond::Above, MicroCond::BelowOrEqual, MicroCond::NotAbove, MicroCond::AboveOrEqual,
+                                             MicroCond::Below, MicroCond::Less, MicroCond::GreaterOrEqual})
+                    for (const bool branch : {false, true})
+                    {
+                        // The encoder spells that jump `jbe`, never `jna`.
+                        if (branch && condition == MicroCond::NotAbove)
+                            continue;
+                        for (const uint64_t input : {uint64_t{0}, uint64_t{1}, uint64_t{2}, uint64_t{5}, sign - 1, sign, sign + 1,
+                                                     getBitsMask(bits), uint64_t{0xFFFFFFFF00000001ull}, uint64_t{UINT64_MAX}})
+                            SWC_RESULT(execute(bits, widened, producer, condition, branch, input));
+                    }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A loop's unsigned high multiply needs rax, which holds nothing live: the
 // legalized multiply loads it without saving it around the loop.
 SWC_TEST_BEGIN(Legalize_LoopMultiplyHighDoesNotSaveDeadRax)

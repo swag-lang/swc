@@ -305,6 +305,7 @@ func fmtF(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
 
 // roundShortest rounds d (= mant * 2^exp) to the shortest number of digits
 // that will let the original floating point value be precisely reconstructed.
+// Formatting uses `ryuShortest`; this exact multiprecision path is its reference.
 func roundShortest(d: *Decimal, mant: u64, exp: s64)
 {
     // If mantissa is zero, the number is zero; stop now.
@@ -555,29 +556,23 @@ func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, for
             }
         }
 
-        // Try Grisu3 algorithm.
-        var f:    FloatExt
-        var {lower, upper} = f.assignComputeBounds(mant, exp, neg)
         var tmp:  [32] u8
         var digs: DecimalSlice
         digs.d   = tmp
         digs.nd  = 0
         digs.dp  = 0
         digs.neg = false
+        ryuShortest(&digs, mant, exp - cast(s64, Swag.F64.MantBits))
 
-        ok = f.shortestDecimal(&digs, &lower, &upper)
-        if ok
+        // Precision for shortest representation mode.
+        switch fmt
         {
-            // Precision for shortest representation mode.
-            switch fmt
-            {
-            case 'e'_u8, 'E'_u8: prec = Math.max(digs.nd - 1, 0)
-            case 'f'_u8:         prec = Math.max(digs.nd - digs.dp, 0)
-            case 'g'_u8, 'G'_u8: prec = digs.nd
-            }
-
-            return formatDigits(buf, shortest, neg, forceSign, digs, prec, fmt, numberFormat)
+        case 'e'_u8, 'E'_u8: prec = Math.max(digs.nd - 1, 0)
+        case 'f'_u8:         prec = Math.max(digs.nd - digs.dp, 0)
+        case 'g'_u8, 'G'_u8: prec = digs.nd
         }
+
+        return formatDigits(buf, shortest, neg, forceSign, digs, prec, fmt, numberFormat)
     }
     else if fmt != 'f'_u8
     {

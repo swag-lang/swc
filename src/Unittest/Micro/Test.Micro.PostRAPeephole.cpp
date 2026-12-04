@@ -4915,6 +4915,42 @@ SWC_TEST_BEGIN(PostRAPeephole_IndexedNonDestructiveFloatMemoryKeepsLanes)
 }
 SWC_TEST_END()
 
+// A broadcast rewrites every lane of its destination, so the upper lanes a
+// later full-width read observes do not keep the scalar copy in front of a
+// non-destructive product. Without the broadcast, that read sees the lanes
+// the copy preserved, and the copy stays.
+SWC_TEST_BEGIN(PostRAPeephole_BroadcastReleasesCopiedUpperLanes)
+{
+    const auto         base    = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg scalar  = MicroReg::floatReg(1);
+    constexpr MicroReg product = MicroReg::floatReg(2);
+    for (const MicroOpBits width : {MicroOpBits::Zero, MicroOpBits::B128, MicroOpBits::B256})
+    {
+        std::array<uint64_t, 8> reference{};
+        for (const bool optimize : {false, true})
+        {
+            std::array<uint64_t, 8> values = {0x4008000000000000, 0xC000000000000000, 0x0123456789ABCDEF, 0xFEDCBA9876543210, 0, 0, 0, 0};
+            MicroBuilder            builder(ctx);
+            builder.emitLoadRegMem(product, base, 16, MicroOpBits::B128);
+            builder.emitLoadRegMem(scalar, base, 0, MicroOpBits::B64);
+            builder.emitLoadRegReg(product, scalar, MicroOpBits::B64);
+            builder.emitOpBinaryRegMem(product, base, 8, MicroOp::FloatMultiply, MicroOpBits::B64);
+            builder.emitLoadMemReg(base, 16, product, MicroOpBits::B64);
+            if (width != MicroOpBits::Zero)
+                builder.emitVecUnaryRegReg(product, scalar, MicroOp::VecBroadcast64, width);
+            builder.emitStoreVecMemReg(base, 32, product, width == MicroOpBits::B256 ? MicroOpBits::B256 : MicroOpBits::B128);
+            builder.emitRet();
+            SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), optimize));
+            if (!optimize)
+                reference = values;
+            else if (values != reference || hasLoadRegReg(builder, product, scalar) != (width == MicroOpBits::Zero))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_IndexedScalarStoreReleasesCopiedUpperLanes)
 {
     // A scalar copy merges the destination's upper lanes. An indexed store of
@@ -8418,6 +8454,8 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedFusedMemoryPreservesEveryLane)
 }
 SWC_TEST_END()
 
+// Packed contraction in 128- and 256-bit registers rounds each lane like the
+// scalar fused operation.
 SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
 {
     const auto         base        = CallConv::get(CallConvKind::C).intArgRegs[0];
@@ -8425,15 +8463,17 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
     constexpr MicroReg left        = MicroReg::floatReg(1);
     constexpr MicroReg right       = MicroReg::floatReg(2);
     constexpr MicroReg temporary   = MicroReg::floatReg(3);
-    for (const auto bits : {MicroOpBits::B32, MicroOpBits::B64})
+    for (const auto [bits, vectorBits] : {std::pair{MicroOpBits::B32, MicroOpBits::B128}, std::pair{MicroOpBits::B64, MicroOpBits::B128},
+                                          std::pair{MicroOpBits::B32, MicroOpBits::B256}, std::pair{MicroOpBits::B64, MicroOpBits::B256}})
     {
         // The first lane keeps the residual that separate multiplication loses.
         // Other lanes exercise signed zero and different finite operand signs.
         const std::array<std::array<uint64_t, 3>, 4> samples = bits == MicroOpBits::B32
                                                                    ? std::array<std::array<uint64_t, 3>, 4>{{{0xBF800000, 0x3F800001, 0x3F7FFFFE}, {0x80000000, 0, 0x80000000}, {0x3FC00000, 0xC0000000, 0x40400000}, {0x00800000, 0x40000000, 0xBF000000}}}
                                                                    : std::array<std::array<uint64_t, 3>, 4>{{{0xBFF0000000000000, 0x3FF0000000000001, 0x3FEFFFFFFFFFFFFE}, {0x8000000000000000, 0, 0x8000000000000000}, {0x3FF8000000000000, 0xC000000000000000, 0x4008000000000000}, {0x0010000000000000, 0x4000000000000000, 0xBFE0000000000000}}};
-        const uint32_t                               lanes   = bits == MicroOpBits::B32 ? 4 : 2;
+        const uint32_t                               stride  = vectorBits == MicroOpBits::B256 ? 32 : 16;
         const uint32_t                               bytes   = getNumBytes(bits);
+        const uint32_t                               lanes   = stride / bytes;
         for (const bool subtract : {false, true})
         {
             for (const MicroReg destination : {accumulator, left, right})
@@ -8442,12 +8482,12 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
                 {
                     for (uint32_t rotation = 0; rotation < samples.size(); ++rotation)
                     {
-                        std::array<uint64_t, 8> input{};
+                        std::array<uint64_t, 16> input{};
                         for (uint32_t lane = 0; lane < lanes; ++lane)
                             for (uint32_t operand = 0; operand < 3; ++operand)
-                                std::memcpy(reinterpret_cast<uint8_t*>(input.data()) + operand * 16 + lane * bytes, &samples[(rotation + lane) % samples.size()][operand], bytes);
+                                std::memcpy(reinterpret_cast<uint8_t*>(input.data()) + operand * stride + lane * bytes, &samples[(rotation + lane) % samples.size()][operand], bytes);
 
-                        std::array<uint64_t, 8> reference{};
+                        std::array<uint64_t, 16> reference{};
                         for (const bool contract : {false, true})
                         {
                             auto         values = input;
@@ -8458,23 +8498,23 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
                             builder.setBackendBuildCfg(cfg);
                             if (contract)
                             {
-                                builder.emitLoadRegMem(left, base, 16, MicroOpBits::B128);
-                                builder.emitLoadRegMem(right, base, 32, MicroOpBits::B128);
-                                builder.emitOpBinaryRegRegReg(product, left, right, bits == MicroOpBits::B32 ? MicroOp::VecMulF32 : MicroOp::VecMulF64, MicroOpBits::B128);
-                                builder.emitLoadRegMem(accumulator, base, 0, MicroOpBits::B128);
+                                builder.emitLoadVecRegMem(left, base, stride, vectorBits);
+                                builder.emitLoadVecRegMem(right, base, 2 * stride, vectorBits);
+                                builder.emitOpBinaryRegRegReg(product, left, right, bits == MicroOpBits::B32 ? MicroOp::VecMulF32 : MicroOp::VecMulF64, vectorBits);
+                                builder.emitLoadVecRegMem(accumulator, base, 0, vectorBits);
                                 const auto op = subtract ? (bits == MicroOpBits::B32 ? MicroOp::VecSubF32 : MicroOp::VecSubF64) : (bits == MicroOpBits::B32 ? MicroOp::VecAddF32 : MicroOp::VecAddF64);
-                                builder.emitOpBinaryRegRegReg(destination, accumulator, product, op, MicroOpBits::B128);
-                                builder.emitLoadMemReg(base, 48, destination, MicroOpBits::B128);
+                                builder.emitOpBinaryRegRegReg(destination, accumulator, product, op, vectorBits);
+                                builder.emitStoreVecMemReg(base, 3 * stride, destination, vectorBits);
                             }
                             else
                             {
                                 for (uint32_t lane = 0; lane < lanes; ++lane)
                                 {
                                     builder.emitLoadRegMem(accumulator, base, lane * bytes, bits);
-                                    builder.emitLoadRegMem(left, base, 16 + lane * bytes, bits);
-                                    builder.emitLoadRegMem(right, base, 32 + lane * bytes, bits);
+                                    builder.emitLoadRegMem(left, base, stride + lane * bytes, bits);
+                                    builder.emitLoadRegMem(right, base, 2 * stride + lane * bytes, bits);
                                     builder.emitOpTernaryRegRegReg(accumulator, left, right, subtract ? MicroOp::FloatSubtractProduct : MicroOp::FloatAddProduct, bits);
-                                    builder.emitLoadMemReg(base, 48 + lane * bytes, accumulator, bits);
+                                    builder.emitLoadMemReg(base, 3 * stride + lane * bytes, accumulator, bits);
                                 }
                             }
                             for (const MicroReg reg : {accumulator, left, right, temporary})
@@ -8489,7 +8529,8 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
                                     return Result::Error;
                                 bool fused = false;
                                 for (const MicroInstr& inst : builder.instructions().view())
-                                    if ((inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem) && isFusedFloatMicroOp(inst.ops(builder.operands())[4].microOp))
+                                    if ((inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem) && isFusedFloatMicroOp(inst.ops(builder.operands())[4].microOp) &&
+                                        inst.ops(builder.operands())[3].opBits == vectorBits)
                                         fused = true;
                                 if (!fused)
                                     return Result::Error;

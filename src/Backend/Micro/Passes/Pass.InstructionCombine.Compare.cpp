@@ -1172,6 +1172,140 @@ namespace InstructionCombine
         ctx.emitErase(mask.instRef);
         return true;
     }
+
+    namespace
+    {
+        // The conditional moves reading a low-bit test, each with the carry condition that
+        // replaces its zero condition: the bit is clear exactly when the carry of a right
+        // shift by one is. Any other reader, or flags still live past the last one, refuses.
+        bool collectLowBitSelects(SmallVector<FlagConsumer, 4>& out, const Context& ctx, MicroInstrRef testRef)
+        {
+            MicroInstrRef ref = ctx.nextRef(testRef);
+            for (uint32_t step = 0; step < MicroOptimizationLimits::InstructionCombineCompare::K_MAX_CARRY_READER_SCAN && ref.isValid(); ++step)
+            {
+                const MicroInstr&        inst  = *ctx.instruction(ref);
+                const MicroInstrFlags    flags = MicroInstr::info(inst.op).flags;
+                const MicroInstrOperand* ops   = inst.ops(*ctx.operands);
+                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) && MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
+                {
+                    FlagConsumer consumer;
+                    consumer.ref = ref;
+                    if (inst.op != MicroInstrOpcode::LoadCondRegReg || !ops || ctx.isClaimed(ref) ||
+                        !MicroPassHelpers::conditionOperandIndex(inst.op, consumer.condIdx))
+                        return false;
+                    switch (ops[consumer.condIdx].cpuCond)
+                    {
+                        case MicroCond::Equal:
+                        case MicroCond::Zero:
+                            consumer.swappedCond = MicroCond::AboveOrEqual;
+                            break;
+                        case MicroCond::NotEqual:
+                        case MicroCond::NotZero:
+                            consumer.swappedCond = MicroCond::Below;
+                            break;
+                        default:
+                            return false;
+                    }
+                    out.push_back(consumer);
+                }
+                else if (isControlOrCall(inst) ||
+                         (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionOverwritesCpuFlags(inst, ops)))
+                {
+                    break;
+                }
+                ref = ctx.nextRef(ref);
+            }
+
+            return !out.empty() && ctx.areCpuFlagsDeadAfter(out.back().ref);
+        }
+
+        // The right shift by one, between the copy `shifted = tested` and the test, that
+        // can move down onto the test: nothing between them reads the flags it set or
+        // touches the shifted register, and no control flow separates them.
+        MicroInstrRef findCarryShift(const Context& ctx, MicroInstrRef testRef, MicroReg tested)
+        {
+            MicroInstrRef ref = ctx.previousRef(testRef);
+            for (uint32_t step = 0; step < MicroOptimizationLimits::InstructionCombineCompare::K_MAX_CARRY_SHIFT_SCAN && ref.isValid(); ++step, ref = ctx.previousRef(ref))
+            {
+                const MicroInstr&        inst = *ctx.instruction(ref);
+                const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
+                if (isControlOrCall(inst))
+                    return MicroInstrRef::invalid();
+                if (MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::UsesCpuFlags) && MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
+                    return MicroInstrRef::invalid();
+                if (inst.op != MicroInstrOpcode::OpBinaryRegImm || !ops || ctx.isClaimed(ref))
+                    continue;
+                const MicroReg shifted = ops[0].reg;
+                if (!shifted.isVirtualInt() || shifted == tested ||
+                    (ops[2].microOp != MicroOp::ShiftRight && ops[2].microOp != MicroOp::ShiftArithmeticRight) ||
+                    ops[3].hasWideImmediateValue() || ops[3].valueU64 != 1)
+                    continue;
+
+                const MicroSsaState::ReachingDef copy = ctx.ssa->reachingDef(shifted, ref);
+                if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
+                    continue;
+                const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
+                if (!copyOps || copyOps[0].reg != shifted || copyOps[1].reg != tested || !ctx.ssa->sameValueAt(tested, copy.instRef, testRef))
+                    continue;
+
+                MicroInstrUseDef useDef;
+                for (MicroInstrRef between = ctx.nextRef(ref); between != testRef; between = ctx.nextRef(between))
+                {
+                    ctx.instruction(between)->collectUseDef(useDef, *ctx.operands, nullptr);
+                    if (std::ranges::contains(useDef.uses, shifted) || std::ranges::contains(useDef.defs, shifted))
+                        return MicroInstrRef::invalid();
+                }
+                return ref;
+            }
+
+            return MicroInstrRef::invalid();
+        }
+    }
+
+    // A right shift by one moves the low bit into the carry, so when the code already
+    // halves a copy of the value, the shift answers the test of that bit:
+    //
+    //     t = x                        t = x
+    //     shr t, 1                     ...
+    //     ...                    ->    shr t, 1
+    //     test x, 1                    cmovae d, t     ; bit clear: carry clear
+    //     cmove d, t
+    //
+    // The shift moves down onto the test, which drops an instruction and ends the
+    // read of `x` at the copy, so the allocator can halve `x` in place. Only conditional
+    // moves read the result: a test feeding a jump fuses with it, and a shift does not.
+    bool tryReuseShiftCarryForLowBitTest(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst)
+    {
+        if (!ctx.ssa || ctx.isClaimed(testRef))
+            return false;
+        const MicroInstrOperand* test = testInst.ops(*ctx.operands);
+        if (!test || !test[0].reg.isVirtualInt() || test[2].hasWideImmediateValue() || test[2].valueU64 != 1)
+            return false;
+
+        SmallVector<FlagConsumer, 4> readers;
+        if (!collectLowBitSelects(readers, ctx, testRef))
+            return false;
+        const MicroInstrRef shiftRef = findCarryShift(ctx, testRef, test[0].reg);
+        if (shiftRef.isInvalid())
+            return false;
+
+        SmallVector<MicroInstrRef, 6> refs;
+        refs.push_back(testRef);
+        refs.push_back(shiftRef);
+        for (const FlagConsumer& reader : readers)
+            refs.push_back(reader.ref);
+        if (!ctx.claimAll(refs.span()))
+            return false;
+
+        const MicroInstrOperand* shiftOps = ctx.operandsFor(shiftRef);
+        MicroInstrOperand        moved[4];
+        for (size_t i = 0; i < 4; ++i)
+            moved[i] = shiftOps[i];
+        ctx.emitErase(shiftRef);
+        ctx.emitRewrite(testRef, MicroInstrOpcode::OpBinaryRegImm, moved);
+        emitSwappedFlagConsumers(ctx, readers.span());
+        return true;
+    }
 }
 
 SWC_END_NAMESPACE();

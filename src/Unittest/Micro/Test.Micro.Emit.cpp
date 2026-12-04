@@ -121,6 +121,80 @@ namespace
     {
         return loop.groupStart / 32 == (loop.groupEnd - 1) / 32 && loop.groupEnd % 32 != 0;
     }
+
+    struct EmittedNest
+    {
+        uint32_t codeAlignment = 0;
+        uint32_t outerStart    = 0;
+        uint32_t innerStart    = 0;
+        uint32_t innerEnd      = 0; // after the inner closing jb
+    };
+
+    // `leadNops` nops, an outer loop header, `gapNops` nops, then an inner loop of `bodyNops`
+    // nops closed by `cmp rax, rcx; jb inner`, then `cmp rax, rcx; jb outer` and ret. Without
+    // `nested` the outer loop and its gap are left out.
+    Result emitNest(TaskContext& ctx, const uint32_t leadNops, const uint32_t gapNops, const uint32_t bodyNops, const bool nested, EmittedNest& out)
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef outer = builder.createLabel();
+        const MicroLabelRef inner = builder.createLabel();
+        for (uint32_t i = 0; i < leadNops; ++i)
+            builder.emitNop();
+        if (nested)
+        {
+            builder.placeLabel(outer);
+            for (uint32_t i = 0; i < gapNops; ++i)
+                builder.emitNop();
+        }
+        builder.placeLabel(inner);
+        for (uint32_t i = 0; i < bodyNops; ++i)
+            builder.emitNop();
+        builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, inner);
+        if (nested)
+        {
+            builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, outer);
+        }
+        builder.emitRet();
+
+        MicroRegisterAllocationPass regAllocPass;
+        MicroLegalizePass           legalizePass;
+        MicroEmitPass               emitPass;
+        emitPass.setAlignLoopHeaders(true);
+        MicroPassManager passes;
+        passes.addStartPass(regAllocPass);
+        passes.addStartPass(legalizePass);
+        passes.addStartPass(regAllocPass);
+        passes.addStartPass(emitPass);
+
+        X64Encoder       encoder(ctx);
+        MicroPassContext passContext;
+        SWC_RESULT(builder.runPasses(passes, &encoder, passContext));
+
+        // Both closing jumps are short: [cmp(3) jb(2)] [cmp(3) jb(2)] ret.
+        const uint32_t size = encoder.size();
+        out.codeAlignment   = passContext.codeAlignment;
+        out.innerEnd        = nested ? size - 6 : size - 1;
+        if (size < 12 || encoder.byteAt(size - 1) != K_RET)
+            return Result::Error;
+        if (encoder.byteAt(out.innerEnd - 2) != K_JB_SHORT)
+            return nested ? Result::Error : Result::Continue; // a long loop: only the alignment is read
+        out.innerStart = out.innerEnd + static_cast<int8_t>(encoder.byteAt(out.innerEnd - 1));
+        out.outerStart = out.innerStart;
+        if (nested)
+        {
+            if (encoder.byteAt(size - 3) != K_JB_SHORT)
+                return Result::Error;
+            out.outerStart = size - 1 + static_cast<int8_t>(encoder.byteAt(size - 2));
+        }
+        return Result::Continue;
+    }
+
+    bool insideOneLine(const EmittedNest& loop)
+    {
+        return loop.innerStart / 64 == (loop.innerEnd - 1) / 64;
+    }
 }
 
 // The closing cmp/jb would straddle the 32-byte boundary in both loops.
@@ -129,11 +203,11 @@ SWC_TEST_BEGIN(MicroEmit_LoopBranchGroupAvoidsBoundary)
 {
     EmittedLoop loop;
     SWC_RESULT(emitLoop(ctx, 13, loop));
-    if (!groupClearOfBoundary(loop) || loop.codeAlignment != 32 || loop.groupStart != 1 + 13)
+    if (!groupClearOfBoundary(loop) || loop.codeAlignment != 64 || loop.groupStart != 1 + 13)
         return Result::Error;
     EmittedLoop longLoop;
     SWC_RESULT(emitLoop(ctx, 45, longLoop));
-    if (!groupClearOfBoundary(longLoop) || longLoop.codeAlignment != 32 || longLoop.groupStart != 32 + 45)
+    if (!groupClearOfBoundary(longLoop) || longLoop.codeAlignment != 64 || longLoop.groupStart != 64 + 45)
         return Result::Error;
     return Result::Continue;
 }
@@ -144,7 +218,7 @@ SWC_TEST_BEGIN(MicroEmit_LoopBranchGroupInsideWindowStays)
 {
     EmittedLoop loop;
     SWC_RESULT(emitLoop(ctx, 5, loop));
-    if (!groupClearOfBoundary(loop) || loop.codeAlignment != 16 || loop.groupStart != 16 + 5)
+    if (!groupClearOfBoundary(loop) || loop.codeAlignment != 64 || loop.groupStart != 16 + 5)
         return Result::Error;
     return Result::Continue;
 }
@@ -156,7 +230,7 @@ SWC_TEST_BEGIN(MicroEmit_LoopEntryBranchGroupAvoidsBoundary)
 {
     EmittedLoop loop;
     SWC_RESULT(emitLoop(ctx, 13, loop, EntryBranch::Interior));
-    if (!groupClearOfBoundary(loop) || loop.codeAlignment != 32 || !loop.entryGroupEnd ||
+    if (!groupClearOfBoundary(loop) || loop.codeAlignment != 64 || !loop.entryGroupEnd ||
         loop.entryGroupStart / 32 != (loop.entryGroupEnd - 1) / 32 || loop.entryGroupEnd % 32 == 0)
         return Result::Error;
     return Result::Continue;
@@ -172,7 +246,7 @@ SWC_TEST_BEGIN(MicroEmit_LoopEntryBranchNeedsReusablePadding)
     SWC_RESULT(emitLoop(ctx, 15, conflicting, EntryBranch::FlatInterior));
     EmittedLoop flat;
     SWC_RESULT(emitLoop(ctx, 13, flat, EntryBranch::FlatInterior));
-    if (exitLoop.codeAlignment != 16 || conflicting.codeAlignment != 16 || flat.codeAlignment != 16 ||
+    if (exitLoop.codeAlignment != 64 || conflicting.codeAlignment != 64 || flat.codeAlignment != 64 ||
         !groupClearOfBoundary(exitLoop) || !groupClearOfBoundary(conflicting))
         return Result::Error;
     return Result::Continue;
@@ -187,6 +261,54 @@ SWC_TEST_BEGIN(MicroEmit_LoopEntryShiftPreservesNestedFetchWindow)
     SWC_RESULT(emitLoop(ctx, 13, loop, EntryBranch::WideInterior));
     if (loop.codeAlignment != 64 || loop.nestedStart % 64 || loop.nestedEnd - loop.nestedStart != 48 ||
         !groupClearOfBoundary(loop) || loop.entryGroupStart / 32 != (loop.entryGroupEnd - 1) / 32)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A short loop that would straddle a 64-byte line moves into the next one.
+// The function starts on a line, so the line seen here is the real one.
+SWC_TEST_BEGIN(MicroEmit_ShortLoopFitsOneFetchLine)
+{
+    EmittedNest fits;
+    SWC_RESULT(emitNest(ctx, 1, 0, 40, false, fits));
+    if (fits.codeAlignment != 64 || fits.innerStart != 16 || !insideOneLine(fits))
+        return Result::Error;
+    EmittedNest straddles;
+    SWC_RESULT(emitNest(ctx, 1, 0, 52, false, straddles));
+    if (straddles.codeAlignment != 64 || straddles.innerStart != 64 || !insideOneLine(straddles))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The padding that moves a nested loop goes before the outer header, so neither
+// loop executes it on a repeated path: the outer body still starts with its own bytes.
+SWC_TEST_BEGIN(MicroEmit_ShortLoopShiftPadsOutsideOuterLoop)
+{
+    EmittedNest loop;
+    SWC_RESULT(emitNest(ctx, 1, 16, 40, true, loop));
+    if (loop.codeAlignment != 64 || !insideOneLine(loop) || loop.innerStart - loop.outerStart != 16 || loop.outerStart <= 16)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A loop already touching the fewest lines its size allows keeps its place, and a
+// loop larger than the fitted size leaves the function's alignment alone.
+SWC_TEST_BEGIN(MicroEmit_LoopFetchLineFitBounds)
+{
+    EmittedNest twoLines;
+    SWC_RESULT(emitNest(ctx, 1, 0, 100, false, twoLines));
+    if (twoLines.codeAlignment != 64 || twoLines.innerStart != 16 || (twoLines.innerEnd - 1) / 64 != 1)
+        return Result::Error;
+    EmittedNest moved;
+    SWC_RESULT(emitNest(ctx, 1, 0, 110, false, moved));
+    if (moved.codeAlignment != 64 || moved.innerStart % 64 != 0 || (moved.innerEnd - 1) / 64 - moved.innerStart / 64 != 1)
+        return Result::Error;
+    EmittedNest large;
+    SWC_RESULT(emitNest(ctx, 1, 0, 140, false, large));
+    if (large.codeAlignment >= 64)
         return Result::Error;
     return Result::Continue;
 }

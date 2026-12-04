@@ -515,6 +515,9 @@ namespace
     {
         ENCODE_CASE("op_ternary_vec_addproduct_f32", "C4 E2 71 B8 C2", b.emitOpTernaryRegRegReg(XMM0, XMM1, XMM2, MicroOp::VecAddProductF32, MicroOpBits::B128););
         ENCODE_CASE("op_ternary_vec_addproduct_f64", "C4 E2 F1 B8 C2", b.emitOpTernaryRegRegReg(XMM0, XMM1, XMM2, MicroOp::VecAddProductF64, MicroOpBits::B128););
+        ENCODE_CASE("op_ternary_vec_addproduct_f64_256", "C4 E2 F5 B8 C2", b.emitOpTernaryRegRegReg(XMM0, XMM1, XMM2, MicroOp::VecAddProductF64, MicroOpBits::B256););
+        ENCODE_CASE("op_ternary_vec_addproduct_f32_256_extended", "C4 42 2D B8 CB", b.emitOpTernaryRegRegReg(XMM9, XMM10, XMM11, MicroOp::VecAddProductF32, MicroOpBits::B256););
+        ENCODE_CASE("op_ternary_vec_productadd_f64_256_memory", "C4 E2 F5 A8 41 08", b.emitOpTernaryRegRegMem(XMM0, XMM1, RCX, 8, MicroOp::VecProductAddF64, MicroOpBits::B256););
         ENCODE_CASE("op_ternary_vec_subproduct_f32_extended", "C4 42 29 BC CB", b.emitOpTernaryRegRegReg(XMM9, XMM10, XMM11, MicroOp::VecSubtractProductF32, MicroOpBits::B128););
         ENCODE_CASE("op_ternary_vec_subproduct_f64_extended", "C4 42 A9 BC CB", b.emitOpTernaryRegRegReg(XMM9, XMM10, XMM11, MicroOp::VecSubtractProductF64, MicroOpBits::B128););
         ENCODE_CASE("op_ternary_vec_productadd_f32_memory", "C4 E2 71 A8 41 08", b.emitOpTernaryRegRegMem(XMM0, XMM1, RCX, 8, MicroOp::VecProductAddF32, MicroOpBits::B128););

@@ -155,6 +155,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);
+        r.add(MicroInstrOpcode::TestRegImm, tryReuseShiftCarryForLowBitTest);
         r.add(MicroInstrOpcode::CmpAmcReg, tryFoldConstAmcCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryBypassByteCopyInIndexedCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, trySelectComparedIndexedLoad);

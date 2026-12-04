@@ -271,6 +271,46 @@ private func imageDocument(dictionary: string, samples: const [..] u8)->Document
     Swag.require(image.pixelColor(4, 0) == Color.fromRgb(0, 0, 255))
 }
 
+// CMYK color keys compare all four inclusive raw sample ranges in four-pixel groups.
+#test
+{
+    const Samples: [40] u8 = [
+        0, 20, 30, 40,
+        15, 30, 40, 50,
+        16, 25, 35, 45,
+        10, 19, 35, 45,
+        10, 25, 41, 45,
+        10, 25, 35, 51,
+        255, 25, 35, 45,
+        10, 25, 35, 45,
+        11, 25, 35, 45,
+        12, 25, 35, 45]
+    const Expected: [10] u8 = [0, 0, 255, 255, 255, 255, 255, 0, 0, 0]
+    let dictionary = """
+        /Type /XObject /Subtype /Image /Width 5 /Height 2
+        /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Mask [-5 15 20 30 30 40 40 50]
+        """
+    let document   = imageDocument(dictionary, Samples)
+    let image      = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    for i in Expected.count
+    {
+        Swag.require(image.pixelColor(cast(s32, i % 5), cast(s32, i / 5)).a == Expected[i])
+    }
+
+    let impossible = imageDocument("""
+        /Type /XObject /Subtype /Image /Width 5 /Height 2
+        /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Mask [0 255 0 255 0 255 300 350]
+        """, Samples)
+    let opaque     = unwrap onlyItem(impossible.pages[0], .Image).imageValue()
+    for y in 2
+    {
+        for x in 5
+        {
+            Swag.require(opaque.pixelColor(cast(s32, x), cast(s32, y)).a == 255)
+        }
+    }
+}
+
 // A four-bit Indexed row expands high nibble first and discards odd-width padding.
 #test
 {

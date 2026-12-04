@@ -4742,7 +4742,9 @@ namespace
                         use.address   = true;
                         use.offsetIdx = info.memOffsetOperandIndex;
                     }
-                    else if (inst->op == MicroInstrOpcode::LoadRegReg && i == 1 && ops[2].opBits == MicroOpBits::B64)
+                    // A copy becomes the address computation itself, which only an
+                    // integer register can receive.
+                    else if (inst->op == MicroInstrOpcode::LoadRegReg && i == 1 && ops[2].opBits == MicroOpBits::B64 && ops[0].reg.isAnyInt())
                         use.copy = true;
                     else
                         return false;

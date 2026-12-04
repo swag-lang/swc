@@ -85,6 +85,63 @@ SWC_TEST_BEGIN(MemToReg_PlainSlot_Promotes)
 }
 SWC_TEST_END()
 
+// A float local zero-initialized by an immediate store still promotes: the store becomes a
+// register load of the same bits, and the float reads become copies.
+SWC_TEST_BEGIN(MemToReg_FloatSlotWithImmediateStore_Promotes)
+{
+    const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg vFb    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg vValue = MicroReg::virtualFloatReg(2);
+    constexpr MicroReg vSum   = MicroReg::virtualFloatReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadAddressRegMem(vFb, sp, 0, MicroOpBits::B64);
+    builder.emitLoadMemImm(vFb, 0x10, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitLoadRegMem(vValue, vFb, 0x10, MicroOpBits::B64);
+    builder.emitLoadRegReg(vSum, vValue, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(vSum, vValue, MicroOp::FloatAdd, MicroOpBits::B64);
+    builder.emitLoadMemReg(vFb, 0x10, vSum, MicroOpBits::B64);
+    builder.emitLoadRegMem(vValue, vFb, 0x10, MicroOpBits::B64);
+    builder.emitLoadRegReg(MicroReg::virtualFloatReg(4), vValue, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runMemToRegPass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemImm) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) != 0)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// An immediate compared against a float slot has no float register form, so the slot stays in
+// memory.
+SWC_TEST_BEGIN(MemToReg_FloatSlotWithImmediateCompare_Kept)
+{
+    const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg vFb    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg vValue = MicroReg::virtualFloatReg(2);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadAddressRegMem(vFb, sp, 0, MicroOpBits::B64);
+    builder.emitLoadMemImm(vFb, 0x10, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitLoadRegMem(vValue, vFb, 0x10, MicroOpBits::B64);
+    builder.emitLoadRegReg(MicroReg::virtualFloatReg(3), vValue, MicroOpBits::B64);
+    builder.emitCmpMemImm(vFb, 0x10, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runMemToRegPass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemImm) != 1 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpMemImm) != 1)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // Outgoing argument space moves SP around a call, but locals remain at stable
 // frame-base offsets. An escaped local stored in that outgoing area poisons
 // only its own object; an unrelated local still promotes.

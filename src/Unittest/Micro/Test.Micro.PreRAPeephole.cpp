@@ -785,6 +785,79 @@ SWC_TEST_BEGIN(PreRAPeephole_FoldsAmcAddressIntoMemoryUpdate)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PreRAPeephole_FoldsAmcAddressIntoImmediateUpdate)
+{
+    // Only an immediate the indexed update can encode moves into it: a wide
+    // mask stays in the plain form, which legalization knows how to split.
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg idx  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg addr = MicroReg::virtualIntReg(3);
+    struct Case
+    {
+        uint64_t    value;
+        MicroOp     op;
+        MicroOpBits bits;
+        bool        folds;
+    };
+    for (const Case& test : {Case{1, MicroOp::Add, MicroOpBits::B64, true},
+                             Case{0xFFFFFFFF, MicroOp::And, MicroOpBits::B32, true},
+                             Case{0xFFFFFFFF80000000, MicroOp::And, MicroOpBits::B64, true},
+                             Case{0xFFFFFFFF00000000, MicroOp::And, MicroOpBits::B64, false},
+                             Case{0x80000000, MicroOp::Or, MicroOpBits::B64, false},
+                             Case{3, MicroOp::ShiftLeft, MicroOpBits::B64, false}})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(base, MicroReg::intReg(1), MicroOpBits::B64);
+        builder.emitLoadRegMem(idx, base, 0, MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(addr, MicroOpBits::B64, base, idx, 8, 8, MicroOpBits::B64);
+        builder.emitOpBinaryMemImm(addr, 16, ApInt(test.value, 64), test.op, test.bits);
+        builder.emitRet();
+
+        SWC_RESULT(runPreRaPeepholePass(builder));
+
+        const MicroInstr* update = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpBinaryAmcMemImm);
+        if ((update != nullptr) != test.folds ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryMemImm) != (test.folds ? 0u : 1u))
+            return Result::Error;
+        if (!update)
+            continue;
+        const MicroInstrOperand* ops = update->ops(builder.operands());
+        if (!ops || ops[0].reg != base || ops[1].reg != idx || ops[2].opBits != test.bits || ops[3].opBits != MicroOpBits::B64 ||
+            ops[4].valueU64 != 8 || ops[5].valueU64 != 24 || ops[6].valueU64 != test.value || ops[7].microOp != test.op)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PreRAPeephole_FoldsAmcAddressIntoUnaryUpdate)
+{
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg idx  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg addr = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegReg(base, MicroReg::intReg(1), MicroOpBits::B64);
+    builder.emitLoadRegMem(idx, base, 0, MicroOpBits::B64);
+    builder.emitLoadAddressAmcRegMem(addr, MicroOpBits::B64, base, idx, 4, 8, MicroOpBits::B64);
+    builder.emitOpUnaryMem(addr, 4, MicroOp::BitwiseNot, MicroOpBits::B32);
+    builder.emitRet();
+
+    SWC_RESULT(runPreRaPeepholePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpUnaryMem) != 0)
+        return Result::Error;
+    const MicroInstr* update = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpUnaryAmcMem);
+    if (!update)
+        return Result::Error;
+    const MicroInstrOperand* ops = update->ops(builder.operands());
+    if (!ops || ops[0].reg != base || ops[1].reg != idx || ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B32 ||
+        ops[5].valueU64 != 4 || ops[6].valueU64 != 12 || ops[7].microOp != MicroOp::BitwiseNot)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PreRAPeephole_KeepsTruncatedAmcAddressBeforeMemoryUpdate)
 {
     constexpr MicroReg base = MicroReg::virtualIntReg(1);

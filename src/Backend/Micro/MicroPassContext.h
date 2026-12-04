@@ -47,6 +47,8 @@ struct MicroPassContext
     bool                  usesWideVectorValues    = false;
     // Additional physical result lanes, such as System V RDX and XMM1.
     uint64_t extraReturnRegsOnRet = 0;
+    // One bit per 32-bit lane of the float return register that the caller observes.
+    uint8_t floatReturnLaneMask = 15;
 
     // The function's effective runtime-safety mask (build-config default combined with
     // any `#[Swag.Safety(...)]` overrides). The static sanitizer runs the checks whose

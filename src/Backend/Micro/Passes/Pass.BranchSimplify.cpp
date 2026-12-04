@@ -5354,8 +5354,21 @@ namespace
 
     // A body instruction a conditional move can perform: a copy or an immediate
     // load into a 32/64-bit integer register, the widths cmov exists for.
+    // An address `D = &[B + disp]` touches neither memory nor the flags, so it
+    // can run above the branch into a scratch register that the conditional
+    // move then selects, as LLVM speculates a cheap arm (SimplifyCFG's
+    // SpeculativelyExecuteBB): `if c == '-' { i += 1 }` keeps the loop's index
+    // off the mispredicted branch.
+    bool isSpeculatedAddressBody(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        return ops && inst.op == MicroInstrOpcode::LoadAddrRegMem && ops[2].opBits == MicroOpBits::B64 &&
+               ops[0].reg.isVirtualInt() && ops[1].reg.isVirtualInt();
+    }
+
     bool isConditionalMoveBody(const MicroInstr& inst, const MicroInstrOperand* ops)
     {
+        if (isSpeculatedAddressBody(inst, ops))
+            return true;
         if (!ops || (inst.op != MicroInstrOpcode::LoadRegImm && inst.op != MicroInstrOpcode::LoadRegReg))
             return false;
         const bool fromImm = inst.op == MicroInstrOpcode::LoadRegImm;
@@ -5392,15 +5405,32 @@ namespace
 
             Conversion    conversion;
             MicroInstrRef nextRef = storage.findNextInstructionRef(it.current);
+            // A speculated address reads its base above the branch, before the
+            // moves of the arm: no earlier instruction of the arm may write it.
+            SmallVector<MicroReg, K_MAX_IF_CONVERT_ARM_INSTR> armDefs;
+            uint32_t                                          numAddresses = 0;
             while (nextRef.isValid() && conversion.bodyRefs.size() < K_MAX_IF_CONVERT_ARM_INSTR)
             {
-                const MicroInstr* bodyInst = storage.ptr(nextRef);
-                if (!bodyInst || !isConditionalMoveBody(*bodyInst, bodyInst->ops(operands)))
+                const MicroInstr*        bodyInst = storage.ptr(nextRef);
+                const MicroInstrOperand* bodyOps  = bodyInst ? bodyInst->ops(operands) : nullptr;
+                if (!bodyInst || !isConditionalMoveBody(*bodyInst, bodyOps))
                     break;
+                if (isSpeculatedAddressBody(*bodyInst, bodyOps))
+                {
+                    if (std::ranges::find(armDefs, bodyOps[1].reg) != armDefs.end())
+                        break;
+                    ++numAddresses;
+                }
+                armDefs.push_back(bodyOps[0].reg);
                 conversion.bodyRefs.push_back(nextRef);
                 nextRef = storage.findNextInstructionRef(nextRef);
             }
             if (conversion.bodyRefs.empty() || !nextRef.isValid())
+                continue;
+            // An arm with one result, address included, is the speculative
+            // conversion's below: it renames the address into the one move.
+            // Here an address only rides along with at least two other results.
+            if (numAddresses && conversion.bodyRefs.size() - numAddresses < 2)
                 continue;
 
             const MicroInstr* labelInst = storage.ptr(nextRef);
@@ -5436,11 +5466,23 @@ namespace
                 const MicroInstr*        bodyInst = storage.ptr(bodyRef);
                 const MicroInstrOperand* bodyOps  = bodyInst->ops(operands);
                 const bool               fromImm  = bodyInst->op == MicroInstrOpcode::LoadRegImm;
+                const bool               fromAddr = bodyInst->op == MicroInstrOpcode::LoadAddrRegMem;
                 const MicroReg           dstReg   = bodyOps[0].reg;
                 const MicroOpBits        bodyBits = fromImm ? bodyOps[1].opBits : bodyOps[2].opBits;
-                MicroReg                 srcReg   = fromImm ? MicroReg::invalid() : bodyOps[1].reg;
+                MicroReg                 srcReg   = fromImm || fromAddr ? MicroReg::invalid() : bodyOps[1].reg;
 
-                if (fromImm)
+                if (fromAddr)
+                {
+                    srcReg = nextVirtualIntRegs.take();
+
+                    MicroInstrOperand addrOps[4];
+                    addrOps[0].reg      = srcReg;
+                    addrOps[1].reg      = bodyOps[1].reg;
+                    addrOps[2].opBits   = bodyBits;
+                    addrOps[3].valueU64 = bodyOps[3].valueU64;
+                    storage.insertDerivedBefore(operands, conversion.jumpRef, MicroInstrOpcode::LoadAddrRegMem, addrOps);
+                }
+                else if (fromImm)
                 {
                     srcReg = nextVirtualIntRegs.take();
 
@@ -5605,8 +5647,11 @@ namespace
         DiamondArm    jumpArm;
         MicroCond     cond        = MicroCond::Unconditional;
         MicroReg      result      = MicroReg::invalid();
+        MicroReg      jumpResult  = MicroReg::invalid(); // the jump arm's own result, twoResults only
         MicroOpBits   moveBits    = MicroOpBits::B64;
         bool          sinkCompare = false;
+        bool          twoResults  = false;
+        bool          hoistArms   = false; // twoResults only: the arms move above flagsRef
     };
 
     struct DiamondScan
@@ -5665,7 +5710,7 @@ namespace
     // The two arms and the three control instructions, by position alone. The
     // SSA-backed checks come after, once a function is known to hold a diamond
     // at all, so the analysis is not rebuilt for the many that hold none.
-    bool tryMatchDiamondShape(Diamond& out, const DiamondScan& scan, MicroInstrRef jumpRef, const MicroInstr& jumpInst, const MicroInstrOperand* jumpOps, const uint32_t expectedArmReferences = 1)
+    bool tryMatchDiamondShape(Diamond& out, const DiamondScan& scan, MicroInstrRef jumpRef, const MicroInstr& jumpInst, const MicroInstrOperand* jumpOps, const uint32_t expectedArmReferences = 1, const bool allowForwardedJoin = false)
     {
         uint32_t armLabelId = 0;
         if (!tryGetJumpTargetLabelId(armLabelId, jumpInst, jumpOps))
@@ -5707,8 +5752,28 @@ namespace
         const MicroInstr* joinLabelInst = stopInst;
         if (!joinLabelInst || joinLabelInst->op != MicroInstrOpcode::Label)
             return false;
-        if (!tryGetLabelId(labelId, *joinLabelInst, joinLabelInst->ops(*scan.operands)) || labelId != joinLabelId)
+        if (!tryGetLabelId(labelId, *joinLabelInst, joinLabelInst->ops(*scan.operands)))
             return false;
+        if (labelId != joinLabelId)
+        {
+            // Jump threading may already have sent the fall-through arm past a
+            // join that only forwards: `.Lj: jmp .Lh` after the jump arm, the
+            // other arm's `jmp .Lj` now `jmp .Lh`. The jump arm still ends by
+            // falling into that forward, so the selects go right before it.
+            if (!allowForwardedJoin)
+                return false;
+            auto walker = MicroStorage::ConstIterator{scan.storage, stopRef};
+            ++walker;
+            while (walker.current.isValid() && walker->op == MicroInstrOpcode::Label)
+                ++walker;
+            if (!walker.current.isValid() || walker->op != MicroInstrOpcode::JumpCond)
+                return false;
+            const MicroInstrOperand* forwardOps = walker->ops(*scan.operands);
+            uint32_t                 forwardId  = 0;
+            if (!forwardOps || forwardOps[0].cpuCond != MicroCond::Unconditional ||
+                !tryGetJumpTargetLabelId(forwardId, *walker, forwardOps) || forwardId != joinLabelId)
+                return false;
+        }
         out.joinLabelRef = stopRef;
 
         out.jumpRef = jumpRef;
@@ -5847,7 +5912,94 @@ namespace
         return false;
     }
 
-    bool qualifyDiamond(Diamond& diamond, const DiamondScan& scan)
+    // Arms that each leave their own register, as a binary search's
+    // `if a[mid] < k do lo = mid + 1 else hi = mid` does: each arm runs into a
+    // copy of its result and its own conditional move keeps or takes it, the
+    // fall-through arm's on the inverted condition. The register the other arm
+    // leaves keeps its entry value on that path, so both must have one.
+    bool qualifyTwoResultDiamond(Diamond& diamond, const DiamondScan& scan, const MicroReg fallthroughResult, const MicroReg jumpResult)
+    {
+        MicroCond inverted = MicroCond::Unconditional;
+        if (!conditionSupportsConditionalMove(diamond.cond) || !MicroPassHelpers::invertCondition(inverted, diamond.cond) ||
+            !conditionSupportsConditionalMove(inverted))
+            return false;
+        if (scan.ssa->reachingValueId(fallthroughResult, diamond.jumpRef) == MicroSsaState::K_INVALID_VALUE ||
+            scan.ssa->reachingValueId(jumpResult, diamond.jumpRef) == MicroSsaState::K_INVALID_VALUE)
+            return false;
+
+        // Renaming covers each arm's own result only: neither arm may write the other's.
+        if (std::ranges::find(diamond.fallthroughArm.defs, jumpResult) != diamond.fallthroughArm.defs.end() ||
+            std::ranges::find(diamond.jumpArm.defs, fallthroughResult) != diamond.jumpArm.defs.end())
+            return false;
+
+        // The jump arm now runs after the fall-through arm and must not read a
+        // temporary that arm wrote. The fall-through result itself is renamed,
+        // so the jump arm still reads its entry value.
+        SmallVector<MicroReg, 8> liveInChecks;
+        for (const MicroReg def : diamond.fallthroughArm.defs)
+        {
+            if (def != fallthroughResult && std::ranges::find(liveInChecks, def) == liveInChecks.end())
+                liveInChecks.push_back(def);
+        }
+        if (!liveInChecks.empty() && armReadsAnyRegisterLiveIn(diamond.jumpArm, scan, liveInChecks))
+            return false;
+
+        diamond.result     = fallthroughResult;
+        diamond.jumpResult = jumpResult;
+        diamond.moveBits   = MicroOpBits::B64;
+        diamond.twoResults = true;
+        if (!diamond.fallthroughArm.definesFlags && !diamond.jumpArm.definesFlags)
+            return true;
+
+        // An arm that writes the flags moves, with the other, above the compare
+        // that feeds the branch, which then reaches both moves untouched. Only
+        // a flag reader such as the setcc the lowering leaves may sit between
+        // the compare and the branch. The arms may neither read what those
+        // instructions define nor write a temporary they read; each arm's
+        // result is renamed, so reading the result itself is fine.
+        if (diamond.fallthroughArm.readsEntryFlags || diamond.jumpArm.readsEntryFlags)
+            return false;
+        SmallVector<MicroInstrRef, 4> moved;
+        MicroInstrRef                 ref = scan.storage->findPreviousInstructionRef(diamond.jumpRef);
+        while (true)
+        {
+            if (!ref.isValid() || scan.relocated->contains(ref.get()) || moved.size() >= 4)
+                return false;
+            const MicroInstr* inst = scan.storage->ptr(ref);
+            if (!inst)
+                return false;
+            moved.push_back(ref);
+            if (MicroInstr::isCompareOrTest(inst->op))
+                break;
+            if (inst->op != MicroInstrOpcode::SetCondReg)
+                return false;
+            ref = scan.storage->findPreviousInstructionRef(ref);
+        }
+
+        for (const MicroInstrRef movedRef : moved)
+        {
+            const MicroInstrUseDef* useDef = scan.ssa->instrUseDef(movedRef);
+            if (!useDef)
+                return false;
+            SmallVector<MicroReg, 8> defs;
+            for (const MicroReg def : useDef->defs)
+                defs.push_back(def);
+            if (!defs.empty() && (armReadsAnyRegisterLiveIn(diamond.fallthroughArm, scan, defs) || armReadsAnyRegisterLiveIn(diamond.jumpArm, scan, defs)))
+                return false;
+            for (const MicroReg use : useDef->uses)
+            {
+                if ((use != fallthroughResult && std::ranges::find(diamond.fallthroughArm.defs, use) != diamond.fallthroughArm.defs.end()) ||
+                    (use != jumpResult && std::ranges::find(diamond.jumpArm.defs, use) != diamond.jumpArm.defs.end()))
+                    return false;
+            }
+        }
+
+        diamond.flagsRef  = moved.back();
+        diamond.hoistArms = true;
+        return true;
+    }
+
+    bool qualifyDiamond(Diamond& diamond, const DiamondScan& scan, const bool allowTwoResults = false)
     {
         MicroReg fallthroughResult;
         MicroReg jumpResult;
@@ -5855,9 +6007,6 @@ namespace
             return false;
         if (!analyzeDiamondArm(diamond.jumpArm, jumpResult, scan))
             return false;
-        if (fallthroughResult != jumpResult)
-            return false;
-        diamond.result = fallthroughResult;
 
         // cmov exists for 32/64-bit registers only. The move must carry every
         // bit either arm defined: a 32-bit write zero-extends, so the wider of
@@ -5866,12 +6015,23 @@ namespace
         const uint32_t jumpBits        = getNumBits(diamond.jumpArm.resultBits);
         if (fallthroughBits < 32 || jumpBits < 32)
             return false;
-        diamond.moveBits = fallthroughBits == 64 || jumpBits == 64 ? MicroOpBits::B64 : MicroOpBits::B32;
+
+        if (fallthroughResult != jumpResult)
+        {
+            if (!allowTwoResults || !qualifyTwoResultDiamond(diamond, scan, fallthroughResult, jumpResult))
+                return false;
+        }
+        else
+        {
+            diamond.result   = fallthroughResult;
+            diamond.moveBits = fallthroughBits == 64 || jumpBits == 64 ? MicroOpBits::B64 : MicroOpBits::B32;
+        }
 
         // The jump arm now runs after the fall-through arm. Its first touch of
         // the result must be a write (the rename to D' then covers every
-        // occurrence), and it must not read anything the other arm wrote.
-        if (diamond.fallthroughArm.defs.size() <= 7)
+        // occurrence), and it must not read anything the other arm wrote. Two
+        // results were already checked against each other.
+        if (!diamond.twoResults && diamond.fallthroughArm.defs.size() <= 7)
         {
             SmallVector<MicroReg, 8> liveInChecks;
             liveInChecks.push_back(diamond.result);
@@ -5888,7 +6048,7 @@ namespace
             else if (armReadsAnyRegisterLiveIn(diamond.jumpArm, scan, liveInChecks))
                 return false;
         }
-        else
+        else if (!diamond.twoResults)
         {
             if (armReadsRegisterLiveIn(diamond.jumpArm, scan, diamond.result))
                 return false;
@@ -5898,6 +6058,11 @@ namespace
                     return false;
             }
         }
+
+        // Hoisted arms leave the compare's flags at the join, where an arm's
+        // used to reach on its path: nothing after the join may read either.
+        if (diamond.hoistArms)
+            return MicroPassHelpers::areCpuFlagsDeadAfter(*scan.storage, *scan.operands, diamond.joinLabelRef, scan.builder);
 
         // When neither arm writes the flags, the conditional move at the join
         // still observes the compare that fed the branch, wherever it sits.
@@ -7433,7 +7598,7 @@ namespace
                 continue;
 
             Diamond diamond;
-            if (tryMatchDiamondShape(diamond, scan, it.current, jumpInst, jumpOps))
+            if (tryMatchDiamondShape(diamond, scan, it.current, jumpInst, jumpOps, 1, true))
                 diamonds.push_back(std::move(diamond));
         }
 
@@ -7444,7 +7609,7 @@ namespace
         if (!scan.ssa || !scan.ssa->isValid())
             return false;
 
-        std::erase_if(diamonds, [&scan](Diamond& diamond) { return !qualifyDiamond(diamond, scan); });
+        std::erase_if(diamonds, [&scan](Diamond& diamond) { return !qualifyDiamond(diamond, scan, true); });
         if (diamonds.empty())
             return false;
 
@@ -7452,8 +7617,49 @@ namespace
         for (const Diamond& diamond : diamonds)
         {
             const MicroReg renamedResult = nextVirtualIntRegs.take();
+            MicroReg       renamedJump   = MicroReg::invalid();
 
-            renameRegisterOperands(diamond.jumpArm.refs.span(), storage, operands, diamond.result, renamedResult);
+            if (diamond.twoResults)
+            {
+                // Each arm starts from its result's entry value and works on the copy.
+                renamedJump = nextVirtualIntRegs.take();
+                MicroInstrOperand copyOps[3];
+                copyOps[0].reg    = renamedResult;
+                copyOps[1].reg    = diamond.result;
+                copyOps[2].opBits = MicroOpBits::B64;
+                storage.insertDerivedBefore(operands, diamond.fallthroughArm.refs.front(), MicroInstrOpcode::LoadRegReg, copyOps);
+                renameRegisterOperands(diamond.fallthroughArm.refs.span(), storage, operands, diamond.result, renamedResult);
+                copyOps[0].reg = renamedJump;
+                copyOps[1].reg = diamond.jumpResult;
+                storage.insertDerivedBefore(operands, diamond.jumpArm.refs.front(), MicroInstrOpcode::LoadRegReg, copyOps);
+                renameRegisterOperands(diamond.jumpArm.refs.span(), storage, operands, diamond.jumpResult, renamedJump);
+
+                if (diamond.hoistArms)
+                {
+                    // Both copies and both arms, in order, above the compare.
+                    MicroInstrRef from = storage.findNextInstructionRef(diamond.jumpRef);
+                    while (from.isValid() && from != diamond.joinLabelRef)
+                    {
+                        const MicroInstrRef next = storage.findNextInstructionRef(from);
+                        const MicroInstr*   inst = storage.ptr(from);
+                        if (inst->op != MicroInstrOpcode::Label && from != diamond.joinJumpRef)
+                        {
+                            SmallVector<MicroInstrOperand, 8> movedOps;
+                            const MicroInstrOperand*          ops = inst->ops(operands);
+                            for (uint32_t i = 0; i < inst->numOperands; ++i)
+                                movedOps.push_back(ops[i]);
+                            const MicroInstrOpcode op = inst->op;
+                            storage.insertDerivedBefore(operands, diamond.flagsRef, op, movedOps.span());
+                            storage.erase(from);
+                        }
+                        from = next;
+                    }
+                }
+            }
+            else
+            {
+                renameRegisterOperands(diamond.jumpArm.refs.span(), storage, operands, diamond.result, renamedResult);
+            }
 
             if (diamond.sinkCompare)
             {
@@ -7472,6 +7678,16 @@ namespace
             movOps[1].reg     = renamedResult;
             movOps[2].cpuCond = diamond.cond;
             movOps[3].opBits  = diamond.moveBits;
+            if (diamond.twoResults)
+            {
+                // The fall-through arm's result is taken when the branch was not.
+                const bool inverted = MicroPassHelpers::invertCondition(movOps[2].cpuCond, diamond.cond);
+                SWC_ASSERT(inverted);
+                storage.insertDerivedBefore(operands, diamond.joinLabelRef, MicroInstrOpcode::LoadCondRegReg, movOps);
+                movOps[0].reg     = diamond.jumpResult;
+                movOps[1].reg     = renamedJump;
+                movOps[2].cpuCond = diamond.cond;
+            }
             storage.insertDerivedBefore(operands, diamond.joinLabelRef, MicroInstrOpcode::LoadCondRegReg, movOps);
 
             storage.erase(diamond.jumpRef);

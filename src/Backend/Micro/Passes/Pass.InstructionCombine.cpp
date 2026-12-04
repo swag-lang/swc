@@ -74,6 +74,7 @@ namespace
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryMemoryFoldAmcTriple);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryReuseAmcLoadForClearLowestBit);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoRegOp);
+        r.add(MicroInstrOpcode::LoadZeroExtAmcRegMem, tryFoldAmcLoadIntoRegOp);
         r.add(MicroInstrOpcode::LoadVecRegMem, tryFoldVecLoadIntoWiden);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldVecLoadIntoWiden);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldVecLoadIntoWiden);
@@ -96,6 +97,7 @@ namespace
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldMemoryAddressing);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldAmcAddressedLoadIntoRegOp);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldLoadIntoRegOp);
+        r.add(MicroInstrOpcode::LoadZeroExtRegMem, tryFoldLoadIntoRegOp);
         r.add(MicroInstrOpcode::LoadRegMem, tryFoldIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryFoldIndexedAddressIntoAccess);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryCommuteFloatConstantLhs);
@@ -106,7 +108,7 @@ namespace
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoSignExtend);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoZeroExtend);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoCompare);
-        r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldRightAmcLoadIntoEqualityCompare);
+        r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldRightAmcLoadIntoCompare);
         r.add(MicroInstrOpcode::LoadZeroExtAmcRegMem, tryFoldZeroExtAmcLoadIntoCompare);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldConstIndexAmc);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryUseOffsetRelatedIndex);
@@ -146,6 +148,9 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryDropDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldVectorEqualityMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldWordCompareMask);
+        r.add(MicroInstrOpcode::CmpRegImm, tryFoldMaskCompareIntoTest);
+        r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
+        r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryFoldConstAmcCompare);
         r.add(MicroInstrOpcode::CmpAmcReg, tryBypassByteCopyInIndexedCompare);
@@ -166,6 +171,7 @@ namespace
         r.add(MicroInstrOpcode::LoadCondRegReg, tryReuseCompareOperandForSelect);
         r.add(MicroInstrOpcode::LoadCondRegReg, tryFoldBooleanSelect);
         r.add(MicroInstrOpcode::LoadCondRegReg, tryFoldThreeWaySelects);
+        r.add(MicroInstrOpcode::LoadCondRegReg, tryFoldChainedSelect);
         r.add(MicroInstrOpcode::LoadCondRegReg, deferNarrowSelect);
         // Narrowing the masked operation keeps the extend's work in a 32-bit
         // operation; dropping the extend first would leave the operation wide.
@@ -349,6 +355,19 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
             const bool widenable = it->op == MicroInstrOpcode::LoadRegReg || it->op == MicroInstrOpcode::LoadRegImm;
             if (widenable && (ctx.relocated.empty() || !ctx.isRelocated(it.current)))
                 tryWidenCopyWithNarrowReaders(ctx, it.current, *it);
+        }
+    }
+
+    // A narrow load widens after the copies: a copy it feeds is one of its
+    // readers, and the copy's own widening would otherwise wait a sweep.
+    if (ctx.actions.empty())
+    {
+        const auto view  = ctx.storage->view();
+        const auto endIt = view.end();
+        for (auto it = view.begin(); it != endIt; ++it)
+        {
+            if (it->op == MicroInstrOpcode::LoadRegMem || it->op == MicroInstrOpcode::LoadAmcRegMem)
+                tryWidenLoadWithNarrowReaders(ctx, it.current, *it);
         }
     }
 

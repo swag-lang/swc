@@ -194,6 +194,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   across fetch boundaries changed their runtime. Blanket modulo-32 alignment enlarged text
   and gave mixed execution results, which favors investigating selective placement.
   CRC-64/ECMA-182 throughput differed by 15% with identical loop bytes across eight linked builds.
+  Encoding two byte register copies as `movzx` (bench3) shifted later code by 16 bytes: atoi went
+  from 117 to 136 ms with its own bytes unchanged, while Life gained 87 to 85 ms from the
+  broken partial-register merge. Codegen changes on this host need unchanged-function controls.
 - Next: investigate selective alignment and repeat independent quiet blocks across native
   execution, compiler time/memory, and binary size with unchanged-binary controls. Then retain
   layout metadata through object/cache boundaries and reorder functions by weighted
@@ -220,6 +223,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: ordinary inlining clones and re-analyzes syntax in `SemaInline.cpp`. Automatic selection
   excludes generic and fallible functions and most aggregate signatures; all ordinary inline modes
   reject bodies declaring static storage.
+  Leaf bodies now also take and return named structs of scalar fields once the struct is
+  complete (bench3 vec3 356 to 151 ms, gcc -O2 130); wider aggregates, bodies with calls and
+  structs with lifecycle operators keep the call boundary.
   [CodeGenCallHelpers.Call.cpp](../src/Compiler/CodeGen/Core/CodeGenCallHelpers.Call.cpp) assigns
   concrete argument registers/stack slots through `ABICall::prepareArgs` before Micro passes.
 - Next: prototype an immutable, typed, serializable scalar body with calls, parameters, returns,
@@ -346,6 +352,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: `SymbolFunction` already carries borrow/escape/release summaries; API publication exports
   `BorrowSummary` and `ReadOnly`; LICM and selected post-allocation passes consume direct readonly
   calls. Extend this foundation instead of introducing a separate incompatible effect system.
+  Missing noncapture costs a reload per inner iteration in `Array` loops: after `resize`
+  receives the array's address, a byte sieve and a Life step reload `Array.buffer` from the
+  frame on every iteration, since any pointer store may hit the escaped slot. The existing
+  stores summary covers only global destinations and cannot prove noncapture.
+  Hoisting `next.buffer` by hand out of the Life step measured no gain (87.4 vs 87.7 ms): the
+  reload hits L1 beside a store, so the case for noncapture rests on what it unlocks (LICM of
+  loads that feed addresses, vectorization), not on the reload itself.
 - Next: summarize reads/writes by parameter-derived/global region, capture, allocation/release,
   ambient-state access, callback effects, and return ranges/nullability/alignment/argument relations.
   Compute transitive facts over recursive components and serialize them with their body/configuration.
@@ -660,6 +673,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   tails. Byte sums can rebase a signed index after a wrap check and hoist pure invariant
   address calculations, as in WebP row prediction. More reduction forms need a general
   analysis. Loops that write memory also need alias proofs or runtime checks.
+  The unit-stride float row update `c[j] = c[j] op (s op b[j])` (f32/f64; add, subtract,
+  multiply) vectorizes in two-register groups behind a runtime overlap check, keeping the
+  original loop for short rows, close overlaps and remainders: the 256x256 matmul row update
+  runs at 14.6 ms against 38.8 ms scalar (gcc-14 -O2 38.0, clang -O2 15.2). Other shapes that
+  write memory still need the general alias proofs or checks.
 - Next: add loop vectorization that recognizes associative reductions, versions
   alias/alignment checks, and generates masked or peeled tails using the explicit SIMD
   operation set.
@@ -679,3 +697,22 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the minimal regression and `painter.scanfill` pass, followed by green full functional
   and unittest campaigns.
 - Related: compiler.codegen.003, compiler.optimization.111.
+
+### compiler.optimization.140 — Keep wide integer constants in a register across loops
+
+- Evidence: `imul reg, imm64` keeps its 64-bit immediate inline until legalization, which runs
+  after LICM and value numbering, so each reader gets its own ten-byte `movabs` inside the
+  loop. Core `Hash.murmur3` (MurmurHash64A) reloads `0xC6A4A7935BD1E995` three times per
+  eight-byte block with free registers; gcc and clang keep it in one register. Admitting
+  wide `LoadRegImm` values in LICM does nothing, because the loads do not exist yet there.
+- Measured: keeping a wide multiplier as a register load (no fold into `imul`, no copy or
+  constant forwarding back to an immediate, value numbering sharing the load) took murmur from
+  10.7 to 10.5 ms best of 15 and left the bulk hash case flat, inside noise. It needs the guard
+  in constant folding too, or that pass and value numbering re-enter the same state on core
+  `Crc64` (`--validate-micro` names the pair). The gap to gcc (9.5 ms) is mostly elsewhere.
+- Next: materialize a wide immediate operand into a virtual register before LICM, where a
+  loop reads it, and keep constant folding from re-inlining it; then let value numbering share
+  one register per value, with a cap on distinct values held across a loop.
+- Done when: the murmur3 block loop loads its multiplier once outside the loop, without extra
+  spills in SHA-512 or other loops with many constants.
+- Related: compiler.codegen.007.

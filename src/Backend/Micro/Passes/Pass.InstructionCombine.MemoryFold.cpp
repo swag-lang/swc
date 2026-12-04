@@ -272,6 +272,31 @@ namespace InstructionCombine
         return false;
     }
 
+    namespace
+    {
+        // Whether `reg`, where `atRef` reads it, was read from memory. Such an
+        // index never becomes a constant, so no slot promotion awaits the element
+        // it selects, as in the `counts[byte] += 1` of a histogram.
+        bool isLoadedValue(const Context& ctx, MicroReg reg, MicroInstrRef atRef)
+        {
+            const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
+            if (!def.valid() || def.isPhi || !def.inst)
+                return false;
+            switch (def.inst->op)
+            {
+                case MicroInstrOpcode::LoadRegMem:
+                case MicroInstrOpcode::LoadAmcRegMem:
+                case MicroInstrOpcode::LoadZeroExtRegMem:
+                case MicroInstrOpcode::LoadZeroExtAmcRegMem:
+                case MicroInstrOpcode::LoadSignedExtRegMem:
+                case MicroInstrOpcode::LoadSignedExtAmcRegMem:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+
     // The indexed form of the same load/modify/store fold. Its address is
     // already one atomic Micro operand, so matching the load and store exactly
     // proves that the single x64 read-modify-write touches the same bytes.
@@ -292,7 +317,7 @@ namespace InstructionCombine
         if (!value.isVirtualInt() || !base.isVirtualInt() || !index.isVirtualInt() ||
             value == base || value == index || !valueHasSingleUse(*ctx.ssa, value, loadRef))
             return false;
-        if (isFrameDerivedAddress(ctx, base, loadRef) && ctx.isInsideLoop(loadRef))
+        if (isFrameDerivedAddress(ctx, base, loadRef) && ctx.isInsideLoop(loadRef) && !isLoadedValue(ctx, index, loadRef))
             return false;
 
         MicroReg               opValue    = value;

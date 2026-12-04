@@ -285,3 +285,21 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   outgoing stack argument slots; cover calls that do pass stack arguments as the counterexample.
 - Done when: the call gap closes on independent source shapes without regressing the simple call,
   stack-passed arguments or ABI tests.
+
+### compiler.codegen.025 — A local relocated out after a method call is still dropped
+
+- Evidence: in `var value: String; value = #relocate buffer[1]; let n = value.count;
+  buffer[1] = #relocate value`, the scope end still calls `String.opDrop` on `value`. Without
+  the `value.count` call the drop is elided. `CodeGen.Assign.cpp` skips the drop of a relocated
+  local only when `CodeGenMoveElision::canElideMoveSource` holds, and passing `&value` as a
+  method receiver marks it escaped. The drop then runs on abandoned bits: a double drop in
+  Release, and a fault on the `0xDD` poison in DevMode. `swap` works only because its scratch
+  value never escapes; an insertion sort that holds the element aside crashes the core sort
+  test in DevMode with owning strings.
+- Next: decide what `#relocate` out of an escaped local means. If it ends the lifetime, give the
+  local a drop flag cleared by the relocation and set by a later reassignment; otherwise reject or
+  warn on the escaped case. A borrowed method receiver that is not captured should not count as
+  an escape.
+- Done when: the reproducer above drops nothing in Release and passes in DevMode, and a local
+  reassigned through a pointer after its relocation is still dropped once.
+- Related: compiler.optimization.110.

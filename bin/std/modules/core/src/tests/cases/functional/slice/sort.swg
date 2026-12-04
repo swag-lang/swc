@@ -114,3 +114,65 @@ func countedSortCompares(values: [..] s32)->u64
     Swag.require(countedSortCompares(reversed.toSlice()) < MaxCompares)
     Swag.require(countedSortCompares(equal.toSlice()) < MaxCompares)
 }
+
+// Random inputs with many equal keys, at lengths around the insertion-sort cut and across
+// several partition rounds, must come out ordered with every value kept. Owning strings check
+// that the values the sort moves are relocated, never copied or lost.
+#test
+{
+    const Lengths = [0_u64, 1, 2, 3, 10, 11, 12, 13, 17, 31, 64, 300]
+    const Words   = ["a", "bb", "ccc", "dddd", "eeeee"]
+
+    var seed = 0x2545F491_u32
+    for length in Lengths
+    {
+        for distinct in [1_u32, 3, 5, 1000]
+        {
+            var ascending:  Core.Array!{s32}
+            var descending: Core.Array!{s32}
+            var words:      Core.Array!{Core.String}
+            var counts:     [1000] u64
+            var wordCounts: [5] u64
+            for length
+            {
+                seed *= #wrap 1664525
+                seed += #wrap 1013904223
+                let value = cast(s32, (seed >> 8) % distinct)
+                ascending.add(value)
+                descending.add(value)
+                counts[value] += 1
+
+                let word = cast(u64, value) % Words.count
+                words.add(Core.String.from(Words[word]))
+                wordCounts[word] += 1
+            }
+
+            Slice.sort(ascending.toSlice())
+            Slice.sort(descending.toSlice(), descending: true)
+            Slice.sort(words.toSlice(), func(left, right: Core.String)->s32 => left.count <=> right.count)
+
+            Swag.require(Slice.isSorted(ascending.toSlice()))
+            Swag.require(Slice.isSorted(descending.toSlice(), func(lhs, rhs: s32)->s32 => rhs <=> lhs))
+            for i in length
+            {
+                Swag.require(ascending[i] == descending[length - 1 - i])
+                counts[ascending[i]] -= 1
+
+                let word = words[i].count - 1
+                Swag.require(words[i] == Words[word])
+                Swag.require(i == 0 or words[i - 1].count <= words[i].count)
+                wordCounts[word] -= 1
+            }
+
+            for count in counts
+            {
+                Swag.require(count == 0)
+            }
+
+            for count in wordCounts
+            {
+                Swag.require(count == 0)
+            }
+        }
+    }
+}

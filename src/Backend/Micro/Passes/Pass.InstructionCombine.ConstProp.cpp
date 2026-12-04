@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroCompare.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroReg.h"
@@ -297,15 +298,6 @@ namespace InstructionCombine
 
     namespace
     {
-        // Operand index of the MicroCond for each UsesCpuFlags opcode we
-        // handle. Anything else causes us to bail out of the swap.
-        struct FlagConsumer
-        {
-            MicroInstrRef ref;
-            MicroCond     swappedCond;
-            uint8_t       condIdx;
-        };
-
         bool collectFlagConsumersForSwap(SmallVector<FlagConsumer, 4>& out, const Context& ctx, MicroInstrRef cmpRef)
         {
             if (!ctx.storage->ptr(cmpRef))
@@ -368,6 +360,28 @@ namespace InstructionCombine
         }
     }
 
+    void emitSwappedFlagConsumers(Context& ctx, std::span<const FlagConsumer> consumers)
+    {
+        for (const FlagConsumer& consumer : consumers)
+        {
+            const MicroInstr* consumerInst = ctx.storage->ptr(consumer.ref);
+            if (!consumerInst)
+                continue;
+            const MicroInstrOperand* consumerOps = consumerInst->ops(*ctx.operands);
+            if (!consumerOps)
+                continue;
+
+            MicroInstrOperand rewritten[Action::K_MAX_OPS] = {};
+            const uint8_t     numOps                       = consumerInst->numOperands;
+            for (uint8_t i = 0; i < numOps; ++i)
+                rewritten[i] = consumerOps[i];
+            rewritten[consumer.condIdx].cpuCond = consumer.swappedCond;
+
+            const std::span rewrittenOps(rewritten, numOps);
+            ctx.emitRewrite(consumer.ref, consumerInst->op, rewrittenOps);
+        }
+    }
+
     bool tryFoldConstCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
         if (ctx.isClaimed(cmpRef) || !ctx.ssa)
@@ -420,25 +434,71 @@ namespace InstructionCombine
         newOps[2].setImmediateValue(ApInt(imm, getNumBits(opBits)));
         ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegImm, newOps);
 
-        for (const FlagConsumer& consumer : consumers)
+        emitSwappedFlagConsumers(ctx, consumers.span());
+
+        return true;
+    }
+
+    // A compare of a known constant against an immediate decides every
+    // condition, so the setcc bytes reading it are constants too:
+    //
+    //     v = 1 ; cmp v, 0 ; setne d        ->        v = 1 ; d = 1 (b8)
+    //
+    // The lowering of `b = true` in a branch arm leaves this shape, and the
+    // arm only becomes a candidate for if-conversion once the compare is gone.
+    // The bytes are written with the setcc width, so the upper bits of each
+    // destination are left as setcc leaves them. Only a run of setcc directly
+    // after the compare is folded, and only when the flags die behind it.
+    bool tryFoldKnownCompareIntoSetcc(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
+    {
+        if (!ctx.ssa || ctx.isClaimed(cmpRef) || ctx.isRelocated(cmpRef))
+            return false;
+        const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
+        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue())
+            return false;
+
+        const MicroOpBits opBits = cmp[1].opBits;
+        uint64_t          lhs    = 0;
+        if (!resolveIntConstant(lhs, ctx, cmp[0].reg, cmpRef, opBits))
+            return false;
+        const MicroCompare compare = MicroCompare::evaluate(lhs, cmp[2].valueU64, opBits);
+
+        SmallVector<MicroInstrRef, 4> setRefs;
+        SmallVector<uint8_t, 4>       setValues;
+        MicroStorage::Iterator        cursor{ctx.storage, cmpRef};
+        for (++cursor; cursor.current.isValid() && setRefs.size() < 4; ++cursor)
         {
-            const MicroInstr* consumerInst = ctx.storage->ptr(consumer.ref);
-            if (!consumerInst)
-                continue;
-            const MicroInstrOperand* consumerOps = consumerInst->ops(*ctx.operands);
-            if (!consumerOps)
-                continue;
-
-            MicroInstrOperand rewritten[Action::K_MAX_OPS] = {};
-            const uint8_t     numOps                       = consumerInst->numOperands;
-            for (uint8_t i = 0; i < numOps; ++i)
-                rewritten[i] = consumerOps[i];
-            rewritten[consumer.condIdx].cpuCond = consumer.swappedCond;
-
-            const std::span rewrittenOps(rewritten, numOps);
-            ctx.emitRewrite(consumer.ref, consumerInst->op, rewrittenOps);
+            const MicroInstr&        set    = *cursor;
+            const MicroInstrOperand* setOps = set.ops(*ctx.operands);
+            if (set.op != MicroInstrOpcode::SetCondReg || !setOps || !setOps[0].reg.isVirtualInt() ||
+                ctx.isClaimed(cursor.current) || ctx.isRelocated(cursor.current))
+                break;
+            bool taken = false;
+            if (!compare.tryCondition(taken, setOps[1].cpuCond))
+                return false;
+            setRefs.push_back(cursor.current);
+            setValues.push_back(taken ? 1 : 0);
         }
+        if (setRefs.empty() || !ctx.areCpuFlagsDeadAfter(setRefs.back()))
+            return false;
 
+        SmallVector<MicroInstrRef, 5> claimed;
+        claimed.push_back(cmpRef);
+        for (const MicroInstrRef setRef : setRefs)
+            claimed.push_back(setRef);
+        if (!ctx.claimAll(claimed.span()))
+            return false;
+
+        ctx.emitErase(cmpRef);
+        for (size_t i = 0; i < setRefs.size(); ++i)
+        {
+            const MicroInstrOperand* setOps = ctx.storage->ptr(setRefs[i])->ops(*ctx.operands);
+            MicroInstrOperand        immOps[3];
+            immOps[0].reg    = setOps[0].reg;
+            immOps[1].opBits = MicroOpBits::B8;
+            immOps[2].setImmediateValue(ApInt(setValues[i], 8));
+            ctx.emitRewrite(setRefs[i], MicroInstrOpcode::LoadRegImm, immOps);
+        }
         return true;
     }
 

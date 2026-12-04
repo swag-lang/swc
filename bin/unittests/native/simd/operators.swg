@@ -281,13 +281,13 @@ func lanesOf(v: #simd [4] s32)->[4] s32 => cast([4] s32, v)
     for i in 16
     {
         ubytes[i] = cast(u8, i * 17)
-        sbytes[i] = cast(s8, cast(u8, i * 17))
+        sbytes[i] = cast #wrap(s8, i * 17)
     }
 
     for i in 8
     {
-        uwords[i] = cast(u16, i * 0x2493)
-        swords[i] = cast(s16, cast(u16, i * 0x2493))
+        uwords[i] = cast #wrap(u16, i * 0x2493)
+        swords[i] = cast #wrap(s16, i * 0x2493)
     }
 
     let ubyteBound = Swag.vecSplat(0x88_u8)

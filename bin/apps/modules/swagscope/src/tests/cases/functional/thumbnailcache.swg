@@ -74,7 +74,7 @@ using Core, Pixel, Gui
     Swag.require(changed != (expect ThumbnailCache.key(source, executable: app)))
 }
 
-// Display cache PNGs use the fast encoder setting and both cache writers preserve their pixels.
+// The display cache uses fast compression without filtering. Both cache writers preserve their pixels.
 #test
 {
     let source = Testing.tempFilePath("scope-cache-png-level-", ".svg")
@@ -95,7 +95,7 @@ using Core, Pixel, Gui
     expect ThumbnailCache.write(thumbnail, &image, source)
     expect ViewerDisplayCache.write(display, &image, source)
     let defaultPng = expect image.encodeToBytes("cache.png")
-    let fastPng    = expect image.encodeToBytes("cache.png", Png.EncodeOptions{compressionLevel: .BestSpeed})
+    let fastPng    = expect image.encodeToBytes("cache.png", Png.EncodeOptions{compressionLevel: .BestSpeed, filtering: false})
     let ordinary   = expect File.readAllBytes(thumbnail)
     let displayPng = expect File.readAllBytes(display)
     Swag.require(Slice.equals(ordinary.toSlice(), defaultPng.toSlice()))

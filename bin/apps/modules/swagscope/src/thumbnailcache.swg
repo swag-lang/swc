@@ -40,7 +40,7 @@ impl ViewerDisplayCache
 
     func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}) fail
     {
-        let options = Png.EncodeOptions{compressionLevel: .BestSpeed}
+        let options = Png.EncodeOptions{compressionLevel: .BestSpeed, filtering: false}
         try ThumbnailCache.write(path, image, source, privacy, options)
     }
 }

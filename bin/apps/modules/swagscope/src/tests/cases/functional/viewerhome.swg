@@ -270,7 +270,7 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(window.recent.isEmpty() and window.recentOpened.isEmpty() and window.home.rows.isEmpty())
 }
 
-// Only a picture highlights; clicking an older file's caption still opens that file.
+// Pictures and Open actions activate history entries; their captions only identify them.
 #test
 {
     var host: Testing.HeadlessHost
@@ -280,6 +280,10 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 
     host.moveMouse(home.localToSurface(place.heroText.center()))
     Swag.require(home.hovered == Swag.U64.Max and not home.removeButton.isLocallyVisible())
+    let title = home.localToSurface(Math.Point{place.heroText.x + 8, place.heroText.y + 10})
+    host.click(title)
+    Swag.require(home.isLocallyVisible() and window.pendingFile.isEmpty())
+
     host.moveMouse(home.localToSurface(home.resumeButton.position.center()))
     Swag.require(home.hovered == Swag.U64.Max and not home.removeButton.isLocallyVisible())
 
@@ -295,8 +299,12 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
     Swag.require(home.rowRect(OldImage).contains(caption))
     Swag.require(host.mouseTargetAt(target) == home)
 
-    var file = String.from(home.rows[OldImage].file)
     host.click(target)
+    Swag.require(home.isLocallyVisible() and window.pendingFile.isEmpty())
+
+    var file = String.from(home.rows[OldImage].file)
+    let imagePoint = home.localToSurface(picture.center())
+    host.click(imagePoint)
     Swag.require(home.chosen == OldImage)
     Swag.require(window.pendingFile == file)
     completeViewerWindowClassification(&host, window)

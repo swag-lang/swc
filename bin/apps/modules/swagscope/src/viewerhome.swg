@@ -811,16 +811,6 @@ impl ViewerHome
         }
     }
 
-    private mtd rowAt(pos: Math.Point)->u64
-    {
-        for i in .rows.count where .rowRect(i).contains(pos)
-        {
-            return i
-        }
-
-        return Swag.U64.Max
-    }
-
     private mtd pictureAt(pos: Math.Point)->u64
     {
         for i in .rows.count where .pictureRect(i).contains(pos)
@@ -1124,7 +1114,7 @@ impl IWnd for ViewerHome
                 return
             }
 
-            let row = .rowAt(pos)
+            let row = .pictureAt(pos)
             if row >= .rows.count
             {
                 return

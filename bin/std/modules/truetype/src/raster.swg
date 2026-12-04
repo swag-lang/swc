@@ -181,13 +181,8 @@ func buildEdges(outline: const *Outline)->Array!{Edge}
 func accumulateSpan(cells: [*] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
 {
     let dyTotal = yb - ya
-    if dyTotal <= 0.0
-    {
-        return
 
-        // Vertical sub-segment: a single column.
-    }
-
+    // Vertical sub-segment: a single column.
     if Math.abs(xb - xa) < 1e-9
     {
         var cx = Math.floorS32(xa)
@@ -389,6 +384,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             let xAtLo  = edge.x0 + (edge.x1 - edge.x0) * (elo - edge.y0) * inv
             let xAtHi  = edge.x0 + (edge.x1 - edge.x0) * (ehi - edge.y0) * inv
             let s      = edge.inverseY > 0.0 ? 1.0 : -1.0
+            // The cached row interval guarantees ehi > elo.
             accumulateSpan(cellBuffer, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
         }
 

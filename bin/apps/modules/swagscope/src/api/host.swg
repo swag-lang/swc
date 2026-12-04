@@ -231,6 +231,16 @@ interface Host
     // Creates and registers the plugin's compact information-bar group.
     mtd createInfoGroup(width: f32)->*Wnd
 
+    // Creates a reading in the information group, before its controls, that gives way to the
+    // file details, and requires the group created first.
+    //
+    // The reading is set in the faint fixed-width face of the line. It keeps the room its
+    // `preferredSize.x` reserves whether it has words or not, so its words may come and go, as a
+    // reading of the point under the pointer does, without moving anything beside it. Where the
+    // line has no room for the details whole beside it, it is left out rather than cut. Reserve
+    // the room before the summary is reported, so the line is laid out with it.
+    mtd createYieldingReading(id: string)->*Label
+
     // Creates and registers the plugin's full-width lower command group.
     mtd createCommandGroup(width: f32)->*Wnd
 

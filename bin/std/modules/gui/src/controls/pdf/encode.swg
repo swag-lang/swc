@@ -1047,8 +1047,11 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
     var result:        #returntype
     var imageIndex = 0_u32
     var textOpen:      bool
-    var lastInvisible: bool
+    var lastRenderMode: u8
     var lastTextRgb:   u32
+    var lastStrokeRgb: u32
+    var lastStrokeWidth: f32
+    var lastStrokeStyle: const *Item?
     var lastFontSlot:  u64
     var lastFontSize:  f32
     var lastComposite: bool
@@ -1066,7 +1069,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
         {
             if textOpen
             {
-                result   += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                result   += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
                 textOpen = false
             }
 
@@ -1091,7 +1094,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
         let paint = item.invisibleText ? previousPaint : itemPaint(item)
         if textOpen and (item.kind != .Text or paint != previousPaint)
         {
-            result   += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+            result   += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
             textOpen = false
         }
 
@@ -1104,39 +1107,60 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
         switch item.kind
         {
         case .Text:
-            let rgb       = item.fillColor.argb & 0x00FF_FFFF_u32
+            // Text clipping is not represented by Items yet. Preserve the supported
+            // paint modes 0–3; lower the visible clipping modes to the reader's fill
+            // fallback and mode 7 to invisible text.
+            let renderMode = item.textRenderMode <= 3 ? item.textRenderMode : item.invisibleText ? 3_u8 : 0_u8
+            let fillRgb    = item.fillColor.argb & 0x00FF_FFFF_u32
+            let strokeRgb  = item.strokeColor.argb & 0x00FF_FFFF_u32
             let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
             let cidFont   = cidFontSlot(page, item, cidFonts)
             let composite = cidFont != InvalidCidFont
             let slot      = composite ? cidFont : fontSlot(fonts, item.standardFont)
             if not textOpen or
-               rgb != lastTextRgb or
-               item.invisibleText != lastInvisible or
+               renderMode != lastRenderMode or
+               fillRgb != lastTextRgb or
+               strokeRgb != lastStrokeRgb or
+               (renderMode == 1 or renderMode == 2) and
+                 (item.strokeWidth != lastStrokeWidth or
+                  not lastStrokeStyle or
+                  not sameStrokeStyle(&lastStrokeStyle.strokeStyle, &item.strokeStyle)) or
                slot != lastFontSlot or
                composite != lastComposite or
                item.fontSize != lastFontSize
             {
                 if textOpen
                 {
-                    result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+                    result += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
                 }
 
-                if not textOpen or rgb != lastTextRgb
+                if renderMode == 0 or renderMode == 2
                 {
                     appendColor(&result, item.fillColor, false)
+                }
+                if renderMode == 1 or renderMode == 2
+                {
+                    appendColor(&result, item.strokeColor, true)
+                    appendPdfNumber(&result, item.strokeWidth)
+                    result += " w\n"
+                    appendStrokeStyle(&result, item)
                 }
 
                 appendTextFontSelection(&result, slot, composite)
                 appendPdfNumber(&result, item.fontSize)
                 result += " Tf\n"
-                if item.invisibleText
+                if renderMode
                 {
-                    result += "3 Tr\n"
+                    appendPdfNumber(&result, cast(f32, renderMode))
+                    result += " Tr\n"
                 }
 
                 textOpen      = true
-                lastInvisible = item.invisibleText
-                lastTextRgb   = rgb
+                lastRenderMode = renderMode
+                lastTextRgb   = fillRgb
+                lastStrokeRgb = strokeRgb
+                lastStrokeWidth = item.strokeWidth
+                lastStrokeStyle = page.items.storage() + index
                 lastFontSlot  = slot
                 lastFontSize  = item.fontSize
                 lastComposite = composite
@@ -1198,7 +1222,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
 
     if textOpen
     {
-        result += lastInvisible ? "0 Tr\nET\n" : "ET\n"
+        result += lastRenderMode ? "0 Tr\nET\n" : "ET\n"
     }
 
     if activeClip

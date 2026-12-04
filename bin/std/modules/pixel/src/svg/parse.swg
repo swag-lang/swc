@@ -3641,66 +3641,97 @@ private impl Parser
         }
     }
 
-    mtd parseStyleSheet()
+    mtd parseStyleSheet() fail
     {
-        let contentStart = .pos
-        var contentEnd   = .pos
-        while contentEnd + 7 < (.text).count
+        func parseRules(styles: *StyleSheet, content: string)
         {
-            if .text[contentEnd] == '<' and
-               .text[contentEnd + 1] == '/' and
-               not Latin1.compare(.text[contentEnd + 2 until contentEnd + 7], "style", ignoreCase: true)
+            var pos = 0_u64
+            while pos < content.count
             {
-                break
-            }
+                while pos < content.count and content[pos] != '{'
+                {
+                    pos += 1
+                }
 
-            contentEnd += 1
-        }
+                if pos >= content.count
+                {
+                    break
+                }
 
-        let content = .text[contentStart until contentEnd]
-        var pos     = 0_u64
-        while pos < content.count
-        {
-            while pos < content.count and content[pos] != '{'
-            {
+                var selectorStart = pos
+                while selectorStart and content[selectorStart - 1] != '}'
+                {
+                    selectorStart -= 1
+                }
+
+                let selector = Latin1.trim(content[selectorStart until pos])
+                pos += 1
+                let declarationsStart = pos
+                while pos < content.count and content[pos] != '}'
+                {
+                    pos += 1
+                }
+
+                if pos >= content.count
+                {
+                    break
+                }
+
+                if selector.count and selector[0] != '@'
+                {
+                    styles.add(selector, Latin1.trim(content[declarationsStart until pos]))
+                }
+
                 pos += 1
             }
-
-            if pos >= content.count
-            {
-                break
-            }
-
-            var selectorStart = pos
-            while selectorStart and content[selectorStart - 1] != '}'
-            {
-                selectorStart -= 1
-            }
-
-            let selector = Latin1.trim(content[selectorStart until pos])
-            pos += 1
-            let declarationsStart = pos
-            while pos < content.count and content[pos] != '}'
-            {
-                pos += 1
-            }
-
-            if pos >= content.count
-            {
-                break
-            }
-
-            if selector.count and selector[0] != '@'
-            {
-                .styles.add(selector, Latin1.trim(content[declarationsStart until pos]))
-            }
-
-            pos += 1
         }
 
-        .pos = contentEnd
+        const CloseTag   = "</style"
+        const CDataStart = "<![CDATA["
+        const CDataEnd   = "]]>"
+        let len = (.text).count
+        var start = .pos
+        while .pos < len
+        {
+            .skipUntil('<')
+            let end    = .pos
+            let markup = .text[end to]
+            if end == len or
+               (markup.count > CloseTag.count and
+                Utf8.startsWith(markup, CloseTag, .Latin1NoCase) and
+                (markup[CloseTag.count] == '>' or Latin1.isSpace(markup[CloseTag.count])))
+            {
+                break
+            }
+
+            // The stylesheet's selectors and declarations borrow their bytes from .text.
+            if Utf8.startsWith(markup, CDataStart)
+            {
+                let bodyStart = end + CDataStart.count
+                let bodyEnd   = Utf8.indexOf(.text, CDataEnd, bodyStart)
+                if bodyEnd == Swag.U64.Max
+                {
+                    fail Errors.InvalidFormatError{}
+                }
+
+                parseRules(&.styles, .text[start until end])
+                parseRules(&.styles, .text[bodyStart until bodyEnd])
+                .pos  = bodyEnd + CDataEnd.count
+                start = .pos
+                continue
+            }
+
+            .pos += 1
+            if end + 1 < len and (.text[.pos] == '!' or .text[.pos] == '?') and .skipCommentOrInstruction()
+            {
+                parseRules(&.styles, .text[start until end])
+                start = .pos
+            }
+        }
+
+        parseRules(&.styles, .text[start until .pos])
         .skipUntil('>')
-        if .pos < (.text).count
+        if .pos < len
         {
             .pos += 1
         }
@@ -5102,7 +5133,7 @@ private impl Parser
                 consumedChildren = true
                 if not selfClosed
                 {
-                    .parseStyleSheet()
+                    try .parseStyleSheet()
                 }
 
             case "text":

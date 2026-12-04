@@ -49,8 +49,6 @@ private impl Crc64
 
     const EcmaPolynomial = 0x42F0_E1EB_A9EA_3693_u64
     const IsoPolynomial  = 0x1B_u64
-    const TileBytes      = 512 * 1024
-    const MaxTiles       = 32
 
     const Ecma182Table = #run buildTable(EcmaPolynomial, reflected: false)
     const IsoTable     = #run buildTable(Math.reverse(IsoPolynomial), reflected: true)
@@ -664,102 +662,43 @@ private impl Crc64
         return reduceFolded!{Polynomial, Reflected}(multiplyHalves(first, FinalPowers))
     }
 
-    func(Polynomial: u64, Reflected: bool) foldParallel(bytes: const [*] u8, length, initial: u64, table: const [..] ChecksumRow)->u64
-    {
-        // A tile checksum computed from zero is independent of every earlier tile.
-        // Concatenation advances the previous remainder by the tile's bits, then exclusive-ors
-        // the independent contribution. Use the ordinary, MSB-first polynomial for merging.
-        const Advance = cast(Simd.U64x2, [#run foldPower(TileBytes * 8, Polynomial, reflected: false), 0_u64])
-
-        #[Swag.Inline]
-        func canonical(raw: u64)->u64
-        {
-            #static if Reflected
-            {
-                return Math.reverse(raw)
-            }
-            else
-            {
-                return Swag.byteSwap(raw)
-            }
-        }
-
-        var checksum = canonical(initial)
-        var offset   = 0_u64
-        var results: [MaxTiles] u64
-        while length - offset >= TileBytes
-        {
-            let tiles  = Swag.min((length - offset) / TileBytes, MaxTiles)
-            let source = bytes + offset
-            parallel for |source, &results| tile in tiles
-            {
-                results[tile] = foldBlocks!{Polynomial, Reflected}(source + tile * TileBytes, TileBytes, 0)
-            }
-
-            for tile in tiles
-            {
-                let state    = cast(Simd.U64x2, [checksum, 0_u64])
-                let advanced = reduceMsb!{Polynomial}(Simd.clmulLowLow(state, Advance))
-                checksum = advanced ^ canonical(results[tile])
-            }
-
-            offset += tiles * TileBytes
-        }
-
-        let raw       = canonical(checksum)
-        let remaining = length - offset
-        if remaining >= 64
-        {
-            return foldBlocks!{Polynomial, Reflected}(bytes + offset, remaining, raw)
-        }
-
-        return updateTable(bytes + offset, remaining, raw, table)
-    }
-
     #[Swag.Inline]
-    func(Polynomial: u64, Reflected: bool, Parallel: bool) foldInput(bytes: const [*] u8, length, initial: u64, table: const [..] ChecksumRow)->u64
+    func(Polynomial: u64, Reflected: bool) foldInput(bytes: const [*] u8, length, initial: u64, table: const [..] ChecksumRow)->u64
     {
-        #static if Parallel
+        discard table
+        if length == 64
         {
-            return foldParallel!{Polynomial, Reflected}(bytes, length, initial, table)
+            return foldFourBlocks!{Polynomial, Reflected}(bytes, initial)
         }
-        else
+
+        if length < 64
         {
-            discard table
-            if length == 64
+            if length == 32
             {
-                return foldFourBlocks!{Polynomial, Reflected}(bytes, initial)
+                return foldSmallBlocks!{Polynomial, Reflected, 2}(bytes, initial)
             }
 
-            if length < 64
+            if length == 48
             {
-                if length == 32
-                {
-                    return foldSmallBlocks!{Polynomial, Reflected, 2}(bytes, initial)
-                }
-
-                if length == 48
-                {
-                    return foldSmallBlocks!{Polynomial, Reflected, 3}(bytes, initial)
-                }
-
-                return foldSmallTail!{Polynomial, Reflected}(bytes, length, initial)
+                return foldSmallBlocks!{Polynomial, Reflected, 3}(bytes, initial)
             }
 
-            return foldBlocks!{Polynomial, Reflected}(bytes, length, initial)
+            return foldSmallTail!{Polynomial, Reflected}(bytes, length, initial)
         }
+
+        return foldBlocks!{Polynomial, Reflected}(bytes, length, initial)
     }
 
     #[Swag.NoInline]
-    func(Parallel: bool) foldAligned(bytes: const [*] u8, length, previous: u64, kind: Crc64Kind)->u64
+    func foldAligned(bytes: const [*] u8, length, previous: u64, kind: Crc64Kind)->u64
     {
         switch #complete kind
         {
-        case .Ecma182: let crc = foldInput!{EcmaPolynomial, false, Parallel}(bytes, length, Swag.byteSwap(previous), Ecma182Table)
+        case .Ecma182: let crc = foldInput!{EcmaPolynomial, false}(bytes, length, Swag.byteSwap(previous), Ecma182Table)
             return Swag.byteSwap(crc)
 
-        case .Iso:   return ~foldInput!{IsoPolynomial, true, Parallel}(bytes, length, ~previous, IsoTable)
-        case .IsoXz: return ~foldInput!{EcmaPolynomial, true, Parallel}(bytes, length, ~previous, XzTable)
+        case .Iso:   return ~foldInput!{IsoPolynomial, true}(bytes, length, ~previous, IsoTable)
+        case .IsoXz: return ~foldInput!{EcmaPolynomial, true}(bytes, length, ~previous, XzTable)
         }
     }
 
@@ -841,14 +780,7 @@ private impl Crc64
                 if Swag.hasCpuFeature(.CarrylessMultiply)
                 {
                     let folded = length < 64 ? length : length & ~15_u64
-                    if folded >= 4 * TileBytes and not Swag.jit() and Swag.workerCount() > 1
-                    {
-                        crc = foldAligned!{true}(bytes, folded, crc, kind)
-                    }
-                    else
-                    {
-                        crc = foldAligned!{false}(bytes, folded, crc, kind)
-                    }
+                    crc = foldAligned(bytes, folded, crc, kind)
 
                     bytes  += folded
                     length -= folded

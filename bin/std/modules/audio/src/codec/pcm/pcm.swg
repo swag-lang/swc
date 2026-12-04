@@ -123,6 +123,33 @@ private func(SampleBytes: s32, SourceEncoding: SoundFileEncoding) convertSamples
             sourceBytes      += 32
             remainingSamples -= 8
         }
+
+    case .Float64:
+        const MagnitudeMask = 0x7FFF_FFFF_FFFF_FFFF_u64
+        const Unity         = 0x3FF0_0000_0000_0000_u64
+        let unityMagnitude  = Simd.splat(Unity)
+        let magnitudeMask   = Simd.splat(MagnitudeMask)
+        while remainingSamples >= 2
+        {
+            let sourceWords = cast(const [*] u64, sourceBytes)
+            let magnitudes  = Simd.load(sourceWords) & magnitudeMask
+            if Simd.countTrue(magnitudes < unityMagnitude) == 2
+            {
+                let scaled = Simd.load(cast(const [*] f64, sourceBytes)) * 32768.0_f64
+                let pair   = cast #bit([2] f64, scaled)
+                outputSamples[0] = cast(s16, cast #wrap(s32, pair[0]))
+                outputSamples[1] = cast(s16, cast #wrap(s32, pair[1]))
+            }
+            else
+            {
+                outputSamples[0] = float64ToPcm16(sourceWords[0])
+                outputSamples[1] = float64ToPcm16(sourceWords[1])
+            }
+
+            outputSamples    += 2
+            sourceBytes      += 16
+            remainingSamples -= 2
+        }
     }
 
     // Finish the samples that do not fit a complete SIMD load.

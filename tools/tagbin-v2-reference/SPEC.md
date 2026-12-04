@@ -185,11 +185,13 @@ They still require independent review before the format is declared stable.
   semantics. They require a registered extension with its own portable payload and lifecycle
   policy.
 
-Swag exposes two distinct typed paths. `Serialization.TagBin2.encodeTyped/decodeTyped` reflects
-through a temporary `Value` tree and currently supports scalar numbers, booleans, numeric enums,
-`Core.String`, static and dynamic arrays, byte arrays, tuples, and nested records. Its generic
-`Value` API also supports maps, extensions, and arbitrary nested values. Borrowed strings in typed
-structs require a `TagBinUnknownFields` ownership sidecar; borrowed-string arrays are rejected.
+Swag exposes two distinct typed paths. `Serialization.TagBin2.encodeTyped/decodeTyped` selects a
+direct reflected path for supported schema shapes and falls back to a temporary `Value` tree for
+tuples and other shapes outside that path. The typed API supports scalar numbers, booleans, numeric
+enums, `Core.String`, static and dynamic arrays, byte arrays, tuples, and nested records. Its
+generic `Value` API also supports maps, extensions, and arbitrary nested values. Borrowed strings
+in typed structs require a `TagBinUnknownFields` ownership sidecar; borrowed-string arrays are
+rejected.
 
 `Serialization.Encoder!{Write.TagBin2}` and `Serialization.Decoder!{Read.TagBin2}` stream directly
 between reflected structs and the wire buffer without constructing a `Value` tree. They support

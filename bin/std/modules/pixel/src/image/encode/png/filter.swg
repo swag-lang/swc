@@ -378,6 +378,70 @@ func filterSumPaeth(source, previous: const [*] u8, count, bytesPerPixel: u64)->
     return sum
 }
 
+// Adaptive scoring only needs the total for each predictor. Read the current,
+// left and previous samples once per vector and reuse them across predictors.
+func filterAllScores(source, previous: const [*] u8, count, bytesPerPixel: u64)->[5] s32
+{
+    const VectorBytes = #sizeof(Math.Simd.U8x16)
+    let prefix = Math.min(count, bytesPerPixel)
+    let zero   = Math.Simd.splat(0_u8)
+    var none, sub, up, average, paeth: s32
+    for i in prefix
+    {
+        let current   = source[i]
+        let above     = previous[i]
+        let predictor = cast(u8, (cast(u16, above) / 2))
+        none    += residualScore(current)
+        up      += residualScore(cast #bit(u8, (current - #wrap above)))
+        average += residualScore(cast #bit(u8, (current - #wrap predictor)))
+    }
+
+    sub   = none
+    paeth = up
+    var noneTotal    = Math.Simd.splat(0_u64)
+    var subTotal     = Math.Simd.splat(0_u64)
+    var upTotal      = Math.Simd.splat(0_u64)
+    var averageTotal = Math.Simd.splat(0_u64)
+    var paethTotal   = Math.Simd.splat(0_u64)
+    var offset = prefix
+    while count - offset >= VectorBytes
+    {
+        let current   = Math.Simd.load(source + offset)
+        let left      = Math.Simd.load(source + offset - bytesPerPixel)
+        let above     = Math.Simd.load(previous + offset)
+        let aboveLeft = Math.Simd.load(previous + offset - bytesPerPixel)
+        noneTotal    = accumulateResidual(noneTotal, current, zero)
+        subTotal     = accumulateResidual(subTotal, current - left, zero)
+        upTotal      = accumulateResidual(upTotal, current - above, zero)
+        averageTotal = accumulateResidual(averageTotal, current - averagePredictor(left, above), zero)
+        paethTotal   = accumulateResidual(paethTotal, current - paethPredictorBytes(left, above, aboveLeft), zero)
+        offset      += VectorBytes
+    }
+
+    none    += cast(s32, Math.Simd.sum(noneTotal))
+    sub     += cast(s32, Math.Simd.sum(subTotal))
+    up      += cast(s32, Math.Simd.sum(upTotal))
+    average += cast(s32, Math.Simd.sum(averageTotal))
+    paeth   += cast(s32, Math.Simd.sum(paethTotal))
+    while offset < count
+    {
+        let current   = source[offset]
+        let left      = source[offset - bytesPerPixel]
+        let above     = previous[offset]
+        let aboveLeft = previous[offset - bytesPerPixel]
+        let avg       = cast(u8, ((cast(u16, left) + above) / 2))
+        let paethByte = cast(u8, paethScalar(left, above, aboveLeft))
+        none    += residualScore(current)
+        sub     += residualScore(cast #bit(u8, (current - #wrap left)))
+        up      += residualScore(cast #bit(u8, (current - #wrap above)))
+        average += residualScore(cast #bit(u8, (current - #wrap avg)))
+        paeth   += residualScore(cast #bit(u8, (current - #wrap paethByte)))
+        offset  += 1
+    }
+
+    return [none, sub, up, average, paeth]
+}
+
 impl Encoder
 {
     mtd filterFromIndex(index: s32)->Filter
@@ -403,12 +467,24 @@ impl Encoder
         if .encodeFlags.filterChoice == .All and size <= Swag.S32.Max / 128
         {
             let scanline = unwrap .scanline
-            if Memory.compare(scanline, unwrap .prevScanline, size) == 0
+            let previous = unwrap .prevScanline
+            if Memory.compare(scanline, previous, size) == 0
             {
                 // All-zero rows tie at None. Other identical rows score zero
                 // with Up, while the first nonzero byte rules out None and Sub.
                 return isZeroScanline(scanline, size) ? .None : .Up
             }
+
+            let scores = filterAllScores(scanline, previous, size, .bytesPerPixel)
+            var best = 0
+            for i in 1 until scores.count
+            {
+                if scores[i] < scores[best]
+                {
+                    best = cast(s32, i)
+                }
+            }
+            return .filterFromIndex(best)
         }
 
         let chl = cast(s32, .encodeFlags.filterChoice)

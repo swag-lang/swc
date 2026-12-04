@@ -28,47 +28,59 @@ private func(T, Order: SortOrder) precedes(x, y: T, compare: func||(T, T)->s32)-
     }
 }
 
-// Sorts in place with an insertion sort: quadratic, but the cheapest choice for a short range.
-private func(T, Order: SortOrder) insertionSort(values: [..] T, compare: func||(T, T)->s32)
+// The length of a range the quick sort leaves for the final insertion pass.
+private const InsertionRun = 16_u64
+
+// Sorts in place with an insertion sort, assuming the values before `first` are already ordered:
+// quadratic, but the cheapest choice for a short range or a nearly sorted one. Without `Guarded`,
+// a value no greater than any after it lies before each value to insert, so the shift loop stops
+// on it without testing the index.
+private func(T, Order: SortOrder, Guarded: bool) insertionSort(values: [..] T, first: u64, compare: func||(T, T)->s32)
 {
     var buffer = values.buffer
     let count  = values.count
 
     // Each value is lifted out once and the larger ones shift up into its hole. Relocation moves
     // the bits of a value with a lifecycle without copying or dropping it.
-    for var i = 1_u64; i < count; i += 1
+    for var i = first; i < count; i += 1
     {
         var value = #relocate buffer[i]
         var j     = i
-        while j > 0 and precedes!{T, Order}(value, buffer[j - 1], compare)
+        #static if Guarded
         {
-            buffer[j] = #relocate buffer[j - 1]
-            j         -= 1
+            while j > 0 and precedes!{T, Order}(value, buffer[j - 1], compare)
+            {
+                buffer[j] = #relocate buffer[j - 1]
+                j         -= 1
+            }
+        }
+        else
+        {
+            while precedes!{T, Order}(value, buffer[j - 1], compare)
+            {
+                buffer[j] = #relocate buffer[j - 1]
+                j         -= 1
+            }
         }
 
         buffer[j] = #relocate value
     }
 }
 
-// Sorts in place with a median-of-three quick sort that recurses only into the smaller partition.
+// Partitions in place with a median-of-three quick sort that recurses only into the smaller
+// partition, and leaves every range of `InsertionRun` values or fewer unsorted. Every value of
+// such a range is no smaller than any value before the range, and no greater than any after it.
 private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T)->s32)
 {
-    let count = cast(s64, values.count)
-    if count == 0
-    {
-        return
-    }
-
     var begin  = 0_s64
-    var end    = count - 1
+    var end    = cast(s64, values.count) - 1
     var buffer = values.buffer
 
     for
     {
-        // A short range is cheaper to finish with an insertion sort.
-        if end - begin <= 10
+        // A short range is left to the final insertion pass.
+        if end - begin < cast(s64, InsertionRun)
         {
-            insertionSort!{T, Order}(Swag.makeSlice(buffer + begin, (end - begin) + 1), compare)
             return
         }
 
@@ -124,58 +136,39 @@ private func(T, Order: SortOrder) quickSort(values: [..] T, compare: func||(T, T
         swap(&buffer[pivot], &buffer[high])
 
         // Recursing only into the smaller partition bounds the recursion depth to a logarithm of the count.
-        let leftSpan  = (high - 1) - begin
-        let rightSpan = end - (high + 1)
-        if leftSpan > 0 and rightSpan > 0
+        if (high - begin) <= (end - high)
         {
-            var first, last: s64
-            if leftSpan <= rightSpan
-            {
-                first = begin
-                last  = high - 1
-                begin = high + 1
-            }
-            else
-            {
-                first = high + 1
-                last  = end
-                end   = high - 1
-            }
-
-            quickSort!{T, Order}(Swag.makeSlice(buffer + first, (last - first) + 1), compare)
-        }
-        else if leftSpan > 0
-        {
-            end = high - 1
-        }
-        else if rightSpan > 0
-        {
+            quickSort!{T, Order}(Swag.makeSlice(buffer + begin, cast(u64, high - begin)), compare)
             begin = high + 1
         }
         else
         {
-            break
+            quickSort!{T, Order}(Swag.makeSlice(buffer + high + 1, cast(u64, end - high)), compare)
+            end = high - 1
         }
     }
 }
 
-// Sorts in place in `Order`: an insertion sort for a short range, a quick sort otherwise.
+// Sorts in place in `Order`. A long slice is partitioned by a quick sort into short unsorted
+// ranges, then finished by one insertion pass: the first `InsertionRun` values with a bound,
+// since they hold the smallest one, and the rest without.
 private func(T, Order: SortOrder) sortIn(values: [..] T, compare: func||(T, T)->s32)
 {
-    if values.count <= 10
+    if values.count <= InsertionRun
     {
-        insertionSort!{T, Order}(values, compare)
+        insertionSort!{T, Order, true}(values, 1, compare)
+        return
     }
-    else
-    {
-        quickSort!{T, Order}(values, compare)
-    }
+
+    quickSort!{T, Order}(values, compare)
+    insertionSort!{T, Order, true}(Swag.makeSlice(values.buffer, InsertionRun), 1, compare)
+    insertionSort!{T, Order, false}(values, InsertionRun, compare)
 }
 
 // Sorts the slice in place, in ascending order or in descending order when `descending` is true.
 //
-// Short slices use an insertion sort and longer ones a quick sort. The sort is not stable: equal
-// elements can change their relative order.
+// Short slices use an insertion sort and longer ones a quick sort finished by an insertion
+// pass. The sort is not stable: equal elements can change their relative order.
 func(T) sort(values: [..] T, descending = false)
     where Reflection.canCompare(T)
 {

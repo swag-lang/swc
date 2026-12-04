@@ -115,12 +115,12 @@ func countedSortCompares(values: [..] s32)->u64
     Swag.require(countedSortCompares(equal.toSlice()) < MaxCompares)
 }
 
-// Random inputs with many equal keys, at lengths around the insertion-sort cut and across
+// Random inputs with many equal keys, at lengths around the insertion-run cut and across
 // several partition rounds, must come out ordered with every value kept. Owning strings check
 // that the values the sort moves are relocated, never copied or lost.
 #test
 {
-    const Lengths = [0_u64, 1, 2, 3, 10, 11, 12, 13, 17, 31, 64, 300]
+    const Lengths = [0_u64, 1, 2, 3, 10, 11, 12, 13, 15, 16, 17, 18, 31, 32, 33, 64, 300]
     const Words   = ["a", "bb", "ccc", "dddd", "eeeee"]
 
     var seed = 0x2545F491_u32
@@ -172,6 +172,64 @@ func countedSortCompares(values: [..] s32)->u64
             for count in wordCounts
             {
                 Swag.require(count == 0)
+            }
+        }
+    }
+}
+
+struct SortKeyed
+{
+    key:   s32
+    index: u64
+}
+
+// Every length on both sides of the 16-value insertion run, in each input shape that reaches a
+// different path: already ordered, reversed, all equal, and an organ pipe whose smallest values
+// sit at both ends. Natural orders and a caller's comparison on a field must agree, and the
+// final pass must never shift a value past the start of the slice.
+#test
+{
+    for length in 41
+    {
+        for shape in 4
+        {
+            var values: Core.Array!{s32}
+            var keyed:  Core.Array!{SortKeyed}
+            for i in length
+            {
+                var value: s32
+                switch shape
+                {
+                case 0:  value = cast(s32, i)
+                case 1:  value = cast(s32, length - i)
+                case 2:  value = 3
+                default: value = cast(s32, i < length / 2 ? i : length - i)
+                }
+
+                values.add(value)
+                keyed.add(SortKeyed{key: value, index: i})
+            }
+
+            var descending: Core.Array!{s32}
+            descending.add(values.toSlice())
+
+            Slice.sort(values.toSlice())
+            Slice.sort(descending.toSlice(), descending: true)
+            Slice.sort(keyed.toSlice(), func(left, right: SortKeyed)->s32 => right.key <=> left.key)
+
+            Swag.require(Slice.isSorted(values.toSlice()))
+            for i in length
+            {
+                Swag.require(descending[i] == values[length - 1 - i])
+                Swag.require(keyed[i].key == descending[i])
+            }
+
+            // Each original position survives once: the sort moves values, it never duplicates them.
+            var seen: [41] bool
+            for item in keyed
+            {
+                Swag.require(not seen[item.index])
+                seen[item.index] = true
             }
         }
     }

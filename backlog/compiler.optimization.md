@@ -1041,38 +1041,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the alignment (about `0x68`), with the C++ micro tests and the campaign unchanged.
 - Related: compiler.codegen.026.
 
-### compiler.optimization.154 — Drop the bound test and the index copy from the sort's insertion loop
+### compiler.optimization.154 — Keep one index register in the sort's insertion shift loop
 
-- Evidence: the `swag` bench `sort` (`Array.sort` of 1M `u64`, 3 reps) runs at gcc's speed within
-  the host noise: min of 15 under `chrt -f 50`, interleaved, Swag 183.1 and 184.6 ms, gcc -O2
-  178.5 and 184.5, clang -O2 182.7 and 185.7 (min of 7: Swag 184.7 to 190.6, gcc 178.7 to
-  181.7). The gap to gcc is 0 to 3%, under the 10% the shared host varies by. The partition
-  scans of `Slice.quickSort` already match `std::__introsort_loop`: one load, one compare and
-  one branch per step, the pivot in a register. The difference is the leaves. Swag ends each
-  range of 11 or fewer values with a call to `insertionSort`, whose shift loop is 8
-  instructions: `r10 = &[r9 - 1]`, the load, compare and branch, the store, `r9 = r10`, and
-  `cmp r10, 0; ja` for the `j > 0` bound. gcc leaves ranges of 16 unsorted, then makes one
-  `__final_insertion_sort` pass whose `__unguarded_linear_insert` shifts in 6 (store, copy,
-  load, pointer step, compare, branch) with no bound test, since a smaller value always lies
-  to the left once the first 16 are sorted.
-- Evidence (unguarded leaves, measured, not landed): `insertionSort` took a `Bounded: bool`
-  generic; without it the slice starts one value early, on the sentinel just before the range,
-  and the shift loop is `while precedes(value, buffer[j - 1])`. `quickSort` took a `leftmost`
-  argument, cleared once a range lies right of a pivot, and only the leftmost leaf keeps the
-  bound. The shift loop of an inner leaf drops to 6 instructions (store, `r9 = r10`, decrement,
-  load, compare, branch), gcc's count; the copy joining `j - 1` and `j` remains. Same checksum;
-  `slice/sort.swg` passes in release and devmode. Min of 15 under `chrt -f 50`, interleaved, 4
-  rounds: unguarded 182.3, 185.2, 182.2, 184.4 ms; current 188.6, 186.0, 186.3, 185.6; gcc -O2
-  182.5, 179.6, 179.7, 180.2. The unguarded leaves win every round by 1 to 6 ms (about 1.5%),
-  inside the host noise, and leave Swag 0 to 3% behind gcc as before.
-- Next: the unguarded leaves pay too little to justify a second generic argument and a
-  `leftmost` flag in `Slice.quickSort`; land them only together with a larger leaf change, such
-  as gcc's single final insertion pass over ranges left unsorted, which removes the per-leaf
-  call as well. The remaining lead is in the Micro backend: find why the `j - 1` address and
-  `j -= 1` stay two registers joined by a copy in the shift loop instead of one decrement
-  (`--print-micro "insertionSort"`).
-- Done when: the shift loop of an inner leaf has no bound test, `slice/sort.swg` passes in
-  release and devmode, and `sort` is no slower than gcc -O2 in an interleaved min of 15.
+- Evidence: `Slice.sort` now ends like gcc's `std::__final_insertion_sort`: `quickSort` leaves
+  ranges of 16 or fewer values unsorted, and one pass sorts the first 16 with the `j > 0` bound
+  and the rest without it. The `swag` bench `sort` (`Array.sort` of 1M `u64`, 3 reps) runs at
+  gcc's speed: min of 15 under `chrt -f 50`, interleaved, 7 rounds, 177.2 to 181.9 ms against
+  gcc -O2 179.6 to 182.7 and clang -O2 184.5 to 187.3. The unguarded shift loop of the `u64`
+  instance is 6 instructions, gcc's count, but one is still a copy:
+  `[rax + r9 * 8] = r11; r9 = r10; r10 -= 1; r11 = [rax + r9 * 8 - 8]; cmp; jb`. The address
+  `j - 1` and the decremented `j` stay two registers joined by `r9 = r10` instead of one
+  register decremented once, with the store and load addressed from it.
+- Next: find why the Micro backend keeps `j - 1` (`load_addr_reg_mem r10, [r9 - 1]`) as a
+  separate value instead of folding `j -= 1` into the following addressing
+  (`--print-micro "insertionSort"` on the `swag` bench).
+- Done when: the shift loop of `insertionSort` has no register copy.
 
 ### compiler.optimization.156 — Place the Life step's inner loop on the lines `Pass.Emit` planned
 

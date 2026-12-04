@@ -163,10 +163,46 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   boundary handling remains unmeasured. Only the fused zero-store and carry-less helpers
   end with `vzeroupper`; typed 256-bit values and the vectorized float row update
   (compiler.optimization.138) return to their callers with dirty upper halves.
-- Next: check compile time and memory for the boundary analysis on an existing consumer
-  with foreign calls. Inspect whether application callers reach those calls with dirty upper
-  lanes when executing their ordinary input.
-- Done when: the unmodified caller-state question is resolved and compiler cost is assessed.
+- Swag code itself pays nothing for a dirty upper state: the x64 encoder emits every scalar
+  and packed float operation in VEX form (two-operand Micro operations included, by design).
+  The Release `bench` image contains no legacy-SSE float instruction (0 `addsd`/`movaps`/
+  `pxor`-class forms against about 7,000 VEX ones). Its 46 `vzeroupper` all follow wide
+  zero stores. A linear scan finds three functions that reach `ret` after a YMM write with no
+  `vzeroupper`, and foreign calls such as the `powf` import are not preceded by one.
+- Measured cost on this machine (Granite Rapids, family 6 model 173, glibc 2.39, `chrt -f 50`,
+  min of 5 runs, three rounds; model in C with inline assembly): a function that writes a
+  YMM register and returns without `vzeroupper`, then one non-VEX SSE instruction, costs
+  108 to 135 ns per occurrence (about 300 to 400 cycles), against 0.8 to 1.6 ns with
+  `vzeroupper` before the return. 64 legacy instructions cost the same as one, and a 2M
+  iteration legacy-SSE loop entered once in the dirty state runs at clean speed (ratio 1.00
+  over the `movaps`+`mulps` and `addsd`-chain kernels). This core therefore behaves like the
+  pre-Skylake state-transition model with a very large transition, not like the Skylake/Ice
+  Lake per-instruction blend and false dependency. The `vzeroupper` itself is within noise
+  (under 0.5 ns). A dirty return followed by glibc `sin`, `log` or `fmod` costs +120 to
+  +150 ns per call (about 15 to 30 times the 4 to 9 ns clean call), `exp` and `powf`
+  +220 to +283 ns. glibc `memcpy` and `strlen` show no penalty: their selected AVX2/EVEX
+  variants are VEX-only and end with `vzeroupper`, which also cleans the state for later code.
+  Exposed paths are foreign imports compiled for baseline x86-64 (libm, most C libraries),
+  host or C code calling a Swag callback that returned dirty, and gcc-compiled code inlining
+  SSE copies. Skylake-client to Ice Lake cores instead pay a blend uop and a false dependency
+  on every legacy-SSE write while dirty; Haswell/Broadwell pay about 70 cycles per transition;
+  AMD Zen does not penalize mixing. The penalty does not apply to Swag-to-Swag calls.
+- Recommendation: do as gcc and clang do. Emit `vzeroupper` before `ret` and before every call
+  whose callee is not known to be VEX-only Swag code (foreign imports, function pointers,
+  lambdas or interfaces that may reach C), on any path where a 256-bit or 512-bit register
+  write may still be live in the upper state. A per-function flag set when lowering any B256
+  or B512 vector operation is enough for a first version: insert it in the epilogue and in
+  foreign-call lowering of those functions only, so 128-bit-only code is unchanged. A forward
+  "upper may be dirty" dataflow over the Micro CFG can later drop it where a previous
+  `vzeroupper` already cleaned the path. Exported functions and callbacks must always clean
+  before returning, since their callers are compiled by other toolchains.
+- Next: implement the function-level epilogue and foreign-call `vzeroupper` for functions using
+  256-bit or 512-bit operations. Verify the three dirty-return functions in `bench` and the
+  matmul row update, and time a loop that alternates a 256-bit Swag function and a libm call.
+  Check compile time and memory for the boundary analysis on an existing consumer
+  with foreign calls.
+- Done when: no Swag function reaches `ret` or a non-Swag call with a dirty upper state, the
+  alternating loop matches the clean-state time, and compiler cost is assessed.
 - Related: compiler.optimization.121, platform.portability.103.
 
 ### compiler.codegen.016 — Drop overwritten defaults in returned locals

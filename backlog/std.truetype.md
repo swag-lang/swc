@@ -190,9 +190,24 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   fingerprints stay identical and 20 of 21 cases improve. FreeType 2.14.3 without hinting is still
   faster in 16 of those 21 cases. Outline loading takes 0.5–2.1 µs per glyph, leaving rasterization
   as the measured runtime gap.
-- Next: split raster time between curve flattening, per-edge cell accumulation, and row coverage
-  conversion on the same corpus, then optimize the dominant step while keeping exact bitmap bytes.
-  Continue with multi-point MSDF distance evaluation as a separate benchmark.
+- Evidence: scanline rasterization now buckets edge indices by the exact row interval they touch,
+  preserving contour order while avoiding repeated scans of edges outside each row. A controlled
+  Release A/B on 53 public font fixtures (318 outline/bitmap cases at 20, 64, and 128 px) produced
+  identical Swag fingerprints in all cases. On the merged Release compiler, bitmap medians improved
+  7.1% at 64 px and 8.8% at 128 px; 122 of 159 bitmap cases improved. At 20 px the median regressed
+  1.4%, so small glyphs remain an optimization target. Outline-only timings were within measurement
+  noise.
+- Evidence: against FreeType 2.14.3 with hinting disabled, Swag was faster in 124 of 159 bitmap
+  cases in the first compiler build. Repeating with the merged Release compiler gave 119 of 159
+  wins (median time ratio 0.75). Outline point totals matched in all 159 cases; raw outline CRCs
+  matched in 111 cases and differed in 48 despite matching point totals, mostly at 64 px. The
+  differing outline coordinates need separate investigation before claiming byte parity with
+  FreeType. On the CJK common, extension, and kana/hangul groups, the candidate's median bitmap
+  time ratios were 0.57, 0.54, and 0.71 respectively. The comparisons use 7 timed samples per
+  process and are exploratory; the Swag A/B measurements are paired across 5 batches.
+- Next: profile curve flattening, per-edge cell accumulation, and row coverage conversion to
+  target the remaining small-glyph bitmap cost. Continue with multi-point MSDF distance evaluation
+  as a separate benchmark.
 - Done when: glyph goldens stay within a declared coverage/distance tolerance and raster and
   MSDF are benchmarked separately across small and large glyphs.
 - Related: std.core.044, std.core.047.

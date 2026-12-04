@@ -466,7 +466,7 @@ impl Encoder
 
 internal impl IImageEncoder for Encoder
 {
-    mtd impl format()->ImageFormat => {"JPEG - Joint Photographic Experts Group", ".jpg;.jpeg"}
+    mtd impl format()->ImageFormat => {"JPEG - Joint Photographic Experts Group", ".jpg;.jpeg;.jpe;.jfif;.pjp;.pjpeg"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: any?) fail
     {

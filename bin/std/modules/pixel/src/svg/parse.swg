@@ -4564,17 +4564,19 @@ private impl Parser
             return
         }
 
-        let len   = (.text).count
-        var first = true
-        var block:    SvgText
-        var childGeo: AttributeMap
+        let len = (.text).count
+        var block:           SvgText
+        var childGeo:        AttributeMap
+        var continuationGeo: AttributeMap
         while .pos < len
         {
             var content = try .readTextContent(&state)
             if content.hasContent
             {
-                try .addTextRun(#move content.text, &state, geo, &block, first)
-                first = false
+                // Later direct text continues from the preceding glyph.
+                let first  = block.runs.isEmpty()
+                let runGeo = first ? geo : &continuationGeo
+                try .addTextRun(#move content.text, &state, runGeo, &block, first)
             }
 
             if .pos >= len
@@ -4621,8 +4623,20 @@ private impl Parser
             }
 
             var childText = try .readTextContent(&childState)
+            let first     = block.runs.isEmpty()
+            if first and not childText.text.isEmpty()
+            {
+                // Initial coordinates on the text element also address its first descendant glyph.
+                for kind in [AttributeKind.X, .Y, .Dx, .Dy] where not childGeo.tryFind(kind)
+                {
+                    if let inherited = geo.tryFind(kind)
+                    {
+                        childGeo.add(kind, inherited.value)
+                    }
+                }
+            }
+
             try .addTextRun(#move childText.text, &childState, &childGeo, &block, first)
-            first = false
             .skipUntil('>')
             .pos += 1
         }
@@ -5318,7 +5332,24 @@ private impl Parser
             else
             {
                 var anglePos = 0_u64
-                result.angle = Math.toRadians(scanNumber(text, &anglePos))
+                let value    = scanNumber(text, &anglePos)
+                let unit     = text[anglePos to]
+                if not Latin1.compare(unit, "rad", ignoreCase: true)
+                {
+                    result.angle = value
+                }
+                else if not Latin1.compare(unit, "grad", ignoreCase: true)
+                {
+                    result.angle = Math.toRadians(value * 0.9)
+                }
+                else if not Latin1.compare(unit, "turn", ignoreCase: true)
+                {
+                    result.angle = value * (2 * Math.ConstF32.Pi)
+                }
+                else
+                {
+                    result.angle = Math.toRadians(value)
+                }
             }
         }
 

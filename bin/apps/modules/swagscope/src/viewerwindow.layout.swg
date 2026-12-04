@@ -149,26 +149,9 @@ impl ViewerWindow
         }
     }
 
-    // A single view names its file in the strip. A window on its own, outside any workspace, is
-    // always a single view.
-    mtd hasSoloCaption()->bool
-    {
-        if .fullScreen
-        {
-            return false
-        }
-
-        if not .workspace
-        {
-            return true
-        }
-
-        return .workspace.scenes.count == 1 and
-               .workspace.tabStripHeight() == 0 and
-               .workspace.documentCount() == 1 and
-               not .workspace.isTiled() and
-               .isWorkspaceActive()
-    }
+    // A window on its own, outside any workspace, names its file on a chip in the strip. In a
+    // workspace the tab does, one or many: a single file is a single tab.
+    mtd hasSoloCaption()->bool => not .fullScreen and not .workspace
 
     mtd hasViewCaption()->bool
     {

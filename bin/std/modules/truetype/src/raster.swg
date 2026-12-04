@@ -149,7 +149,6 @@ func buildEdgesInto(outline: const *Outline, commands: *Array!{OutlineCommand}, 
             }
         }
     }
-
 }
 
 func buildEdges(outline: const *Outline)->Array!{Edge}
@@ -316,82 +315,89 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     let leftF = cast(f64, left)
     let topF  = cast(f64, top)
 
-    // Retain contour order while discarding edges outside a group of rows.
-    const BandRows = 8
-    let rowsPerBand = rows > 2 * BandRows ? BandRows : rows
-    var bandStart   = 0_s32
-    while bandStart < rows
-    {
-        let bandEnd   = Math.min(rows, bandStart + rowsPerBand)
-        let bandLo    = topF - bandEnd
-        let bandHi    = topF - bandStart
-        var bandEdges = edges
-        if rowsPerBand < rows
-        {
-            faceData.rasterActive.clear()
-            for edge in edges where edge.maxY > bandLo and edge.minY < bandHi and edge.y0 != edge.y1
-            {
-                faceData.rasterActive.add(edge)
-            }
+    // Bucket edge indices by scanline in contour order. This avoids rescanning
+    // every edge for every row while retaining the original accumulation order.
+    faceData.rasterRowOffsets.resize(cast(u64, rows) + 1)
+    faceData.rasterRowCursors.resize(cast(u64, rows))
+    let rowOffsets = faceData.rasterRowOffsets.storage()
+    let rowCursors = faceData.rasterRowCursors.storage()
+    Memory.clear(rowOffsets, faceData.rasterRowOffsets.count * #sizeof(u64))
 
-            bandEdges = faceData.rasterActive.toSlice()
+    for edgeIndex in edges.count
+    {
+        let edge = edges[edgeIndex]
+        if edge.y0 == edge.y1
+        {
+            continue
         }
 
-        for py in bandStart until bandEnd
+        let firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
+        let lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
+        for py in firstRow until lastRow
         {
-            Memory.clear(areaBuffer, faceData.rasterArea.count * #sizeof(f64))
-            Memory.clear(coverBuffer, faceData.rasterCover.count * #sizeof(f64))
+            rowOffsets[py + 1] += 1
+        }
+    }
 
-            // Glyph-space y band for this row (y points up; row 0 is the top).
+    for py in rows
+    {
+        rowOffsets[py + 1] += rowOffsets[py]
+        rowCursors[py]     = rowOffsets[py]
+    }
+
+    faceData.rasterRowEdgeIndices.resize(rowOffsets[rows])
+    let rowEdgeIndices = faceData.rasterRowEdgeIndices.storage()
+    for edgeIndex in edges.count
+    {
+        let edge = edges[edgeIndex]
+        if edge.y0 == edge.y1
+        {
+            continue
+        }
+
+        let firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
+        let lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
+        for py in firstRow until lastRow
+        {
+            rowEdgeIndices[rowCursors[py]] = edgeIndex
+            rowCursors[py] += 1
+        }
+    }
+
+    for py in rows
+    {
+        Memory.clear(areaBuffer, faceData.rasterArea.count * #sizeof(f64))
+        Memory.clear(coverBuffer, faceData.rasterCover.count * #sizeof(f64))
+
+        for spanIndex in rowOffsets[py] until rowOffsets[py + 1]
+        {
+            let edge   = edges[rowEdgeIndices[spanIndex]]
             let bandHi = topF - cast(f64, py)
             let bandLo = bandHi - 1.0
-
-            for edge in bandEdges
-            {
-                // Horizontal edges carry no winding; skip non-overlapping ones.
-                if edge.y0 == edge.y1
-                {
-                    continue
-                }
-
-                if edge.maxY <= bandLo or edge.minY >= bandHi
-                {
-                    continue
-                }
-
-                let s   = edge.y1 > edge.y0 ? 1.0 : -1.0
-                let elo = Math.max(edge.minY, bandLo)
-                let ehi = Math.min(edge.maxY, bandHi)
-                if ehi <= elo
-                {
-                    continue
-                }
-
-                let inv   = 1.0 / (edge.y1 - edge.y0)
-                let xAtLo = edge.x0 + (edge.x1 - edge.x0) * (elo - edge.y0) * inv
-                let xAtHi = edge.x0 + (edge.x1 - edge.x0) * (ehi - edge.y0) * inv
-
-                accumulateSpan(areaBuffer, coverBuffer, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
-            }
-
-            var running: f64 = 0.0
-            for px in width
-            {
-                let val = running + coverBuffer[px] - areaBuffer[px]
-                running += coverBuffer[px]
-
-                var c = Math.abs(val)
-                if c > 1.0
-                {
-                    c = 1.0
-                }
-
-                dst[] = cast(u8, (c * 255.0 + 0.5))
-                dst   += 1
-            }
+            let elo    = Math.max(edge.minY, bandLo)
+            let ehi    = Math.min(edge.maxY, bandHi)
+            let inv    = 1.0 / (edge.y1 - edge.y0)
+            let xAtLo  = edge.x0 + (edge.x1 - edge.x0) * (elo - edge.y0) * inv
+            let xAtHi  = edge.x0 + (edge.x1 - edge.x0) * (ehi - edge.y0) * inv
+            let s      = edge.y1 > edge.y0 ? 1.0 : -1.0
+            accumulateSpan(areaBuffer, coverBuffer, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
         }
 
-        bandStart = bandEnd
+        var running: f64 = 0.0
+        for px in width
+        {
+            let val = running + coverBuffer[px] - areaBuffer[px]
+            running += coverBuffer[px]
+
+            var c = Math.abs(val)
+            if c > 1.0
+            {
+                c = 1.0
+            }
+
+            dst[] = cast(u8, (c * 255.0 + 0.5))
+            dst   += 1
+        }
     }
 
     safeSlot.setBitmap(rows, width, cast(s32, width), bitmapBuffer, .Gray, left, top)

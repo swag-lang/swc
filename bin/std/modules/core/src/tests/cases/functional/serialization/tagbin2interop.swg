@@ -61,6 +61,23 @@ struct TagBin2BulkScores
     scores: Array!{s32}
 }
 
+#[Serialization.TagBinTypeId("31010203-0405-0607-0809-0a0b0c0d0e0f")]
+#[Serialization.Version(1)]
+struct TagBin2CustomSerialize
+{
+    #[Serialization.TagBinFieldId(1)]
+    value: s32
+}
+
+impl Serialization.ISerialize for TagBin2CustomSerialize
+{
+    mtd impl read(_: Serialization.IDecoder)->bool fail => false
+    mtd impl write(_: Serialization.IEncoder)->bool fail => false
+    mtd impl readElement(_: TypeValue, _: *void?, _: Serialization.IDecoder)->bool fail => false
+    mtd impl writeElement(_: TypeValue, _: const *void?, _: Serialization.IEncoder)->bool fail => false
+    mtd impl postRead(_: *void?, _: Serialization.IDecoder) fail {}
+}
+
 #[Serialization.TagBinTypeId("42010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
 struct TagBin2NestedInner
@@ -412,4 +429,22 @@ struct TagBin2ManyFieldsRoot
     var error: Swag.Error
     discard catch decoder.readAll!{TagBin2PackedEnumOnly}(malformed.toSlice()) as error
     Swag.require(error.value() is Errors.SerializationError)
+}
+
+#test
+{
+    // The typed Value fallback must not silently bypass custom serializer behavior.
+    let source = TagBin2CustomSerialize{value: 42}
+    var error: Swag.Error
+    discard catch Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2CustomSerialize)) as error
+    Swag.require(error.value() is Errors.UnsupportedFormatError)
+
+    let typeId = expect Guid128.parse("31010203-0405-0607-0809-0a0b0c0d0e0f")
+    var wire = expect Serialization.Value.record(typeId, 1)
+    expect wire.addField(1, Serialization.Value.fromS64(42))
+    let bytes = expect Serialization.TagBin2.encode(&wire)
+    var destination = TagBin2CustomSerialize{value: 0}
+    discard catch Serialization.TagBin2.decodeTyped(bytes.toSlice(), &destination,
+                                                      #typeof(TagBin2CustomSerialize)) as error
+    Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

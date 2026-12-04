@@ -225,6 +225,12 @@ private func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u6
         }
     }
 
+    if Reflection.isStruct(type) and not Reflection.isTuple(type) and
+       Swag.makeInterface(null, type, Serialization.ISerialize) != null
+    {
+        fail UnsupportedFormatError{"TagBin v2 typed Value fallback does not support custom ISerialize implementations"}
+    }
+
     if Reflection.isStaticArray(type)
     {
         let arrayType = assume cast(const *Swag.TypeInfoArray, type)
@@ -406,6 +412,12 @@ private func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: c
         }
         try tagBin2CheckEnum(resolved, destination)
         return
+    }
+
+    if Reflection.isStruct(type) and not Reflection.isTuple(type) and
+       Swag.makeInterface(null, type, Serialization.ISerialize) != null
+    {
+        fail UnsupportedFormatError{"TagBin v2 typed Value fallback does not support custom ISerialize implementations"}
     }
 
     if Reflection.isStaticArray(type)

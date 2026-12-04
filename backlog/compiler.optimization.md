@@ -896,19 +896,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops,
   without a slowdown on the bench loops that alignment helps.
 
-### compiler.optimization.148 — Copy a short runtime-sized block without a byte loop
-
-- Evidence: `Swag.memcpy` with a runtime size (`Memory.copy`) lowers to a call to a helper that
-  walks 64-, 16- and 8-byte loops and then copies the remainder one byte per iteration. An
-  18-byte copy costs about 55 instructions, 30 of them in the byte loop. Formatting 1M doubles
-  with `Dtoa.appendInvariant(..., 'g', -1)`, the one `ConcatBuffer.addBytes` copy per value
-  still costs 60 M instructions out of 950 M; glibc copies 16 to 32 bytes with two overlapping
-  16-byte moves and 8 to 16 with two overlapping 8-byte moves.
-- Next: finish the tail with overlapping moves from the end (a last 8-, 4-, 2-byte move ending at
-  `size`) instead of the byte loop, and dispatch sizes below 32 straight to two overlapping moves.
-- Done when: an 18-byte `Memory.copy` executes under 15 instructions, with the copy tests
-  unchanged and bench, bench2 and bench3 flat.
-
 ### compiler.optimization.149 — Keep float values out of integer registers in the vec3 loop
 
 - Evidence: the bench3 `vec3` inner loop (`benchVec3`, 3 cross products, scale, add and dot on
@@ -1081,3 +1068,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
   linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
+
+### compiler.optimization.159 — Fill a short runtime-sized block without a byte loop
+
+- Evidence: `Swag.memset` with a runtime size (`Memory.set`, `Memory.clear`) still finishes with
+  a one-byte-per-iteration loop after its 64-, 16- and 8-byte loops in `bin/runtime/memory.swg`,
+  while `memcpy` now ends with overlapping moves and copies below 32 bytes with two moves.
+- Next: finish `memset` with a last overlapping word or vector store ending at `size`, and fill
+  sizes below 32 with two overlapping stores of the widest size that fits, as `__memoryCopySmall`
+  does.
+- Done when: an 18-byte runtime-sized `Memory.set` executes no loop iteration, with the memory
+  tests unchanged.

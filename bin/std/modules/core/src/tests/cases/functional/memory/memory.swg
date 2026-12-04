@@ -163,6 +163,65 @@ impl MemoryArrayDropProbe
     Swag.require(bytes == [2, 3, 4, 5, 6, 6])
 }
 
+// Runtime-sized copies of every length up to 80, at unaligned source and target offsets, write
+// exactly the bytes a byte-by-byte copy writes and nothing around them.
+#test
+{
+    var source: [96] u8
+    for i in source.count
+    {
+        source[i] = cast(u8, (i * 7 + 1) % 251)
+    }
+
+    for size in 81
+    {
+        for sourceOffset in 8
+        {
+            for targetOffset in 8
+            {
+                var target:   [96] u8
+                var expected: [96] u8
+                Memory.set(target, 0xEE, #sizeof(target))
+                Memory.set(expected, 0xEE, #sizeof(expected))
+                for i in size
+                {
+                    expected[targetOffset + i] = source[sourceOffset + i]
+                }
+
+                Memory.copy(&target[targetOffset], &source[sourceOffset], cast(u64, size))
+                Swag.require(target == expected)
+            }
+        }
+    }
+}
+
+// Runtime-sized overlapping copies of every length up to 80, shifted either way by up to 40
+// bytes, match a copy staged through a separate buffer.
+#test
+{
+    const SourceStart = 40
+    for size in 81
+    {
+        for targetStart in 2 * SourceStart + 1
+        {
+            var bytes: [176] u8
+            for i in bytes.count
+            {
+                bytes[i] = cast(u8, (i * 5 + 3) % 251)
+            }
+
+            var expected = bytes
+            for i in size
+            {
+                expected[targetStart + i] = bytes[SourceStart + i]
+            }
+
+            Memory.copyOverlapping(&bytes[targetStart], &bytes[SourceStart], cast(u64, size))
+            Swag.require(bytes == expected)
+        }
+    }
+}
+
 #test
 {
     let left:  [3] u8 = [0x7F, 0xFF, 0x00]

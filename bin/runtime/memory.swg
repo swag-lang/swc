@@ -6,8 +6,51 @@ alias MemoryVector     = #simd [16] u8
 alias MemoryFillVector = #simd [2] u64
 const MemoryVectorSize = #sizeof(MemoryVector)
 
+// Copies up to 31 bytes with two moves of the widest size that fits, the second one ending at
+// `size`. Both loads precede both stores, so the copy is also correct for overlapping blocks.
+#[Swag.Inline]
+func __memoryCopySmall(target: [*] u8, source: const [*] u8, size: u64)
+{
+    if size >= MemoryVectorSize
+    {
+        let head = cast(const *MemoryVector, source)[]
+        let tail = cast(const *MemoryVector, (source + size - MemoryVectorSize))[]
+        cast(*MemoryVector, target)[] = head
+        cast(*MemoryVector, (target + size - MemoryVectorSize))[] = tail
+    }
+    else if size >= MemoryWordSize
+    {
+        let head = cast(const *u64, source)[]
+        let tail = cast(const *u64, (source + size - MemoryWordSize))[]
+        cast(*u64, target)[] = head
+        cast(*u64, (target + size - MemoryWordSize))[] = tail
+    }
+    else if size >= 4
+    {
+        let head = cast(const *u32, source)[]
+        let tail = cast(const *u32, (source + size - 4))[]
+        cast(*u32, target)[] = head
+        cast(*u32, (target + size - 4))[] = tail
+    }
+    else if size >= 2
+    {
+        let head = cast(const *u16, source)[]
+        let tail = cast(const *u16, (source + size - 2))[]
+        cast(*u16, target)[] = head
+        cast(*u16, (target + size - 2))[] = tail
+    }
+    else if size
+    {
+        target[0] = source[0]
+    }
+}
+
+// Copies at least `MemoryVectorSize` bytes from the start. The last vector is loaded before any
+// store and written last, ending at `size`, so a target below an overlapping source stays correct.
+#[Swag.Inline]
 func __memoryCopyForward(target: [*] u8, source: const [*] u8, size: u64)
 {
+    let tail   = cast(const *MemoryVector, (source + size - MemoryVectorSize))[]
     var offset = 0_u64
     while size - offset >= 4 * MemoryVectorSize
     {
@@ -24,28 +67,21 @@ func __memoryCopyForward(target: [*] u8, source: const [*] u8, size: u64)
         offset += 4 * MemoryVectorSize
     }
 
-    while size - offset >= MemoryVectorSize
+    while size - offset > MemoryVectorSize
     {
         let sourceVector = cast(const *MemoryVector, (source + offset))[]
         cast(*MemoryVector, (target + offset))[] = sourceVector
         offset += MemoryVectorSize
     }
 
-    while size - offset >= MemoryWordSize
-    {
-        cast(*u64, (target + offset))[] = cast(const *u64, (source + offset))[]
-        offset += MemoryWordSize
-    }
-
-    while offset < size
-    {
-        target[offset] = source[offset]
-        offset         += 1
-    }
+    cast(*MemoryVector, (target + size - MemoryVectorSize))[] = tail
 }
 
+// Copies at least `MemoryVectorSize` bytes from the end. The first vector is loaded before any
+// store and written last, so a target above an overlapping source stays correct.
 func __memoryCopyBackward(target: [*] u8, source: const [*] u8, size: u64)
 {
+    let head   = cast(const *MemoryVector, source)[]
     var offset = size
     while offset >= 4 * MemoryVectorSize
     {
@@ -62,24 +98,14 @@ func __memoryCopyBackward(target: [*] u8, source: const [*] u8, size: u64)
         targetVectors[0] = source0
     }
 
-    while offset >= MemoryVectorSize
+    while offset > MemoryVectorSize
     {
         offset -= MemoryVectorSize
         let sourceVector = cast(const *MemoryVector, (source + offset))[]
         cast(*MemoryVector, (target + offset))[] = sourceVector
     }
 
-    while offset >= MemoryWordSize
-    {
-        offset -= MemoryWordSize
-        cast(*u64, (target + offset))[] = cast(const *u64, (source + offset))[]
-    }
-
-    while offset
-    {
-        offset         -= 1
-        target[offset] = source[offset]
-    }
+    cast(*MemoryVector, target)[] = head
 }
 
 func memset(dst: [*] void, value: u8, size: u64)
@@ -125,23 +151,35 @@ func memset(dst: [*] void, value: u8, size: u64)
 
 func memcpy(dst: [*] void, src: const [*] void, size: u64)
 {
-    if size
+    let target = cast([*] u8, dst)
+    let source = cast(const [*] u8, src)
+    if size >= 2 * MemoryVectorSize
     {
-        __memoryCopyForward(cast([*] u8, dst), cast(const [*] u8, src), size)
+        __memoryCopyForward(target, source, size)
+    }
+    else
+    {
+        __memoryCopySmall(target, source, size)
     }
 }
 
 func memmove(dst: [*] void, src: const [*] void, size: u64)
 {
-    if not size or dst == src
+    let target = cast([*] u8, dst)
+    let source = cast(const [*] u8, src)
+    if size < 2 * MemoryVectorSize
+    {
+        __memoryCopySmall(target, source, size)
+        return
+    }
+
+    let targetAddress = cast(u64, target)
+    let sourceAddress = cast(u64, source)
+    if targetAddress == sourceAddress
     {
         return
     }
 
-    let target        = cast([*] u8, dst)
-    let source        = cast(const [*] u8, src)
-    let targetAddress = cast(u64, target)
-    let sourceAddress = cast(u64, source)
     if targetAddress < sourceAddress or targetAddress - sourceAddress >= size
     {
         __memoryCopyForward(target, source, size)

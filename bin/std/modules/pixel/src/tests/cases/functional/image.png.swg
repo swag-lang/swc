@@ -1819,31 +1819,108 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: con
     Swag.require(raw[7] == 0xFFFF_u16)
 }
 
-// The RGB16 transparency path carries complete colors through vector and tail pixels.
+// Gray8 expansion uses the same keyed sample for both its vector and scalar output.
 #test
 {
+    const Width = 17_u32
+    const Key: [2] u8 = [0, 0x37]
+    var row: ConcatBuffer
+    row.addNative(0_u8)
+    for i in Width
+    {
+        row.addNative((i & 1) != 0 ? 0x38_u8 : 0x37_u8)
+    }
+
+    var encoded: ConcatBuffer
+    addPngSignature(&encoded)
+    addPngHeader(&encoded, Width, 1, 8, 0)
+    addPngChunk(&encoded, "tRNS", Key)
+    addPngImageData(&encoded, nnBytes(row.toSlice()))
+    addPngChunk(&encoded, "IEND", "")
+
+    let image = expect Image.decode("gray8-key.png", nnBytes(encoded.toSlice()))
+    Swag.require(image.pixelFormat == .GrayAlpha8)
+    for i in Width
+    {
+        Swag.require(image.pixels[2 * i] == ((i & 1) != 0 ? 0x38_u8 : 0x37_u8))
+        Swag.require(image.pixels[2 * i + 1] == ((i & 1) != 0 ? 255_u8 : 0_u8))
+    }
+}
+
+// RGB8 uses a scalar path on small images and a scalar tail after vectors. At the end
+// of an overlapping conversion, all three bytes must still be read before writing.
+#test
+{
+    const Key: [6] u8 = [0, 0x12, 0, 0x56, 0, 0x9A]
+    for width in [5_u32, 4101]
+    {
+        var row: ConcatBuffer
+        row.addNative(0_u8)
+        for i in width
+        {
+            row.addNative(0x12_u8)
+            row.addNative(0x56_u8)
+            row.addNative((i & 1) != 0 ? 0x9B_u8 : 0x9A_u8)
+        }
+
+        var encoded: ConcatBuffer
+        addPngSignature(&encoded)
+        addPngHeader(&encoded, width, 1, 8, 2)
+        addPngChunk(&encoded, "tRNS", Key)
+        let bytes = row.toArray()
+        addPngImageData(&encoded, bytes.toSlice())
+        addPngChunk(&encoded, "IEND", "")
+
+        let image = expect Image.decode("rgb8-key.png", nnBytes(encoded.toSlice()))
+        Swag.require(image.pixelFormat == .RGBA8)
+        for i in width
+        {
+            Swag.require(image.pixels[4 * i] == 0x12 and image.pixels[4 * i + 1] == 0x56)
+            Swag.require(image.pixels[4 * i + 2] == ((i & 1) != 0 ? 0x9B_u8 : 0x9A_u8))
+            Swag.require(image.pixels[4 * i + 3] == ((i & 1) != 0 ? 255_u8 : 0_u8))
+        }
+    }
+}
+
+// RGB16 transparency compares complete colors across vectors, tails, and Adam7 passes.
+#test
+{
+    const Width  = 17_s32
+    const Height = 9_s32
+    let width    = cast(u64, Width)
+    let height   = cast(u64, Height)
+
     var samples: Array!{u16}
-    for i in 7
+    for i in width * height
     {
         samples.add(0x1234)
         samples.add(0x8001)
-        samples.add(i % 2 == 0 ? 0xFFFF_u16 : 0xFFFE_u16)
+        samples.add((i & 1) != 0 ? 0xFFFE_u16 : 0xFFFF_u16)
     }
 
     var key: Array!{u16}
     key.add(0x1234)
     key.add(0x8001)
     key.add(0xFFFF)
-    let png = buildPng16(7, 1, 2, false, samples.toSlice(), key.toSlice())
-    let img = expect Image.decode("rgb16-trns-vector.png", nnBytes(png.toSlice()), {})
-    Swag.require(img.pixelFormat == .RGBA16)
-    let raw = cast(const [*] u16, img.pixels.storage())
-    for i in 7
+    for interlace in [false, true]
     {
-        Swag.require(raw[4 * i] == samples[3 * i])
-        Swag.require(raw[4 * i + 1] == samples[3 * i + 1])
-        Swag.require(raw[4 * i + 2] == samples[3 * i + 2])
-        Swag.require(raw[4 * i + 3] == (i % 2 == 0 ? 0_u16 : 0xFFFF_u16))
+        let png   = buildPng16(Width, Height, 2, interlace, samples.toSlice(), key.toSlice())
+        let image = expect Image.decode("rgb16-trns-vector.png", nnBytes(png.toSlice()))
+        Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .RGBA16)
+        let raw = cast(const [*] u16, image.pixels.storage())
+        for y in height
+        {
+            for x in width
+            {
+                let source = y * width + x
+                let target = (height - y - 1) * width + x
+                for channel in 3_u64
+                {
+                    Swag.require(raw[4 * target + channel] == samples[3 * source + channel])
+                }
+                Swag.require(raw[4 * target + 3] == ((source & 1) != 0 ? 0xFFFF_u16 : 0_u16))
+            }
+        }
     }
 }
 

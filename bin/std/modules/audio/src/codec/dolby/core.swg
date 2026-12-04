@@ -859,14 +859,7 @@ impl SurroundImdct
             let pairState     = &.pairs[pair]
             if not leftShort and not rightShort
             {
-                #static if Stride == 5
-                {
-                    pairState.processPair!{Stride}(&states[][left], &states[][right], leftSpectrum, rightSpectrum, destination + output)
-                }
-                else
-                {
-                    pairState.processPairFused!{Stride}(&states[][left], &states[][right], leftSpectrum, rightSpectrum, destination + output)
-                }
+                pairState.processPairFused!{Stride}(&states[][left], &states[][right], leftSpectrum, rightSpectrum, destination + output)
             }
             else
             {

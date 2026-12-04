@@ -261,6 +261,41 @@ impl ImageReader
                (normalizedLaneBytes(alpha, nearTie) << 24)
     }
 
+    #[Swag.Inline]
+    func(Shift: u32) blendRgba8Channel(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
+    {
+        let sourceByte = (source >> Shift) & 255
+        let behindByte = (behind >> Shift) & 255
+        let numerator  = sourceByte * sourceWeight + behindByte * behindWeight
+        return ((numerator + alpha / 2) / alpha) << Shift
+    }
+
+    #[Swag.Inline]
+    func blendRgba8Pixel(source, behind: u32)->u32
+    {
+        let sourceAlpha = source >> 24
+        let behindAlpha = behind >> 24
+        if not sourceAlpha
+        {
+            return behindAlpha ? behind : 0
+        }
+
+        if sourceAlpha == 255 or not behindAlpha
+        {
+            return source
+        }
+
+        // The weights share a denominator of 255 squared. Cancel it for each color so
+        // exact half-byte values round up regardless of floating-point contraction.
+        let sourceWeight = sourceAlpha * 255
+        let behindWeight = behindAlpha * (255 - sourceAlpha)
+        let alpha        = sourceWeight + behindWeight
+        return blendRgba8Channel!{0}(source, behind, sourceWeight, behindWeight, alpha) |
+               blendRgba8Channel!{8}(source, behind, sourceWeight, behindWeight, alpha) |
+               blendRgba8Channel!{16}(source, behind, sourceWeight, behindWeight, alpha) |
+               (((alpha + 127) / 255) << 24)
+    }
+
     func blendRgba8Row(source: const [*] u8, target: [*] u8, width: s32)
     {
         let input   = cast(const [*] u32, source)
@@ -285,16 +320,12 @@ impl ImageReader
                 var nearTie = zero
                 Math.Simd.store(output + x, blendRgba8Lanes(colors, behind, &nearTie))
 
-                // Preserve scalar rounding near halfway points between output bytes.
+                // Floating-point contraction can change which side of a half-byte a lane lands on.
                 var pending = Math.Simd.bitmask(nearTie)
                 while pending
                 {
-                    let lane   = Math.trailingZeros(pending)
-                    let offset = cast(u64, x + lane) * 4
-                    var prior  = behind[lane]
-                    let value  = readPixelValue(source + offset, .RGBA8)
-                    let old    = readPixelValue(cast(const [*] u8, &prior), .RGBA8)
-                    writePixelValue(target + offset, .RGBA8, blendOver(value, old))
+                    let lane = Math.trailingZeros(pending)
+                    output[x + lane] = blendRgba8Pixel(colors[lane], behind[lane])
                     pending &= pending - 1
                 }
             }
@@ -304,23 +335,7 @@ impl ImageReader
 
         for pixel in x until width
         {
-            let color = input[pixel]
-            let alpha = color >> 24
-            if alpha == 255
-            {
-                output[pixel] = color
-            }
-            else if alpha
-            {
-                let offset = cast(u64, pixel) * 4
-                let value  = readPixelValue(source + offset, .RGBA8)
-                let behind = readPixelValue(target + offset, .RGBA8)
-                writePixelValue(target + offset, .RGBA8, blendOver(value, behind))
-            }
-            else if output[pixel] >> 24 == 0
-            {
-                output[pixel] = 0
-            }
+            output[pixel] = blendRgba8Pixel(input[pixel], output[pixel])
         }
     }
 

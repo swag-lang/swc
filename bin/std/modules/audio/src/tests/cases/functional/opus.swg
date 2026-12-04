@@ -19,7 +19,7 @@ private func opusDecodeAll(sound: const *SoundFile)->Array!{s16} fail
 // is integer arithmetic and matches it exactly; the CELT layer is floating point, where two correct
 // decoders differ in the last bits, so the measure is the root mean square of the difference across
 // the whole stream, against the full scale.
-private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64)
+private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maximumDifference: s32 = -1)
 {
     var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.opus", name).toString()).toString())
     Swag.require(sound.sampleEncoding() == .Opus)
@@ -50,6 +50,11 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64)
     if name == "opus-mono-silk-plus6db"
     {
         Swag.require(worst <= 1.0_f64)
+    }
+
+    if maximumDifference >= 0
+    {
+        Swag.require(worst <= cast(f64, maximumDifference))
     }
 
     if rms > tolerance
@@ -130,6 +135,16 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64)
 #test
 {
     opusAssertCloseTo("opus-mono-silk", 1, 0.0_f64)
+}
+
+// Mono CELT uses the single-channel spectral path and has its own comparison with libopus.
+#test
+{
+    const Name = "opus-mono-celt-48000"
+    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.opus", Name).toString()).toString())
+    Swag.require(sound.numChannels() == 1 and sound.sampleRateHz() == 48_000)
+    Swag.require(sound.sampleFrameCount() == 480_000)
+    opusAssertCloseTo(Name, 1, 0.00001_f64, 1)
 }
 
 // OpusHead's Q8 output gain is applied to the decoded SILK samples.
@@ -346,4 +361,29 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64)
     discard catch SoundFile.load(path.toString()) as errOutcome
     let err = errOutcome.value()
     Swag.require((err is Errors.UnsupportedFormatError))
+}
+
+// A valid six-channel OpusHead family 1 mapping is recognized as unsupported multistream audio.
+#test
+{
+    let path  = audioGetTestDataPath("opus-5.1-mapping-family1.opus")
+    let bytes = expect File.readAllBytes(path.toString())
+
+    // The first page carries OpusHead at byte 28: six channels, family 1, four streams,
+    // two coupled streams, and the standard 5.1 mapping table.
+    const HeadOffset = 28_u64
+    Swag.require(bytes[HeadOffset + 9] == 6)
+    Swag.require(bytes[HeadOffset + 18] == 1)
+    Swag.require(bytes[HeadOffset + 19] == 4 and bytes[HeadOffset + 20] == 2)
+    const Mapping: [6] u8 = [0, 4, 1, 2, 3, 5]
+    for channel, index in Mapping
+    {
+        Swag.require(bytes[HeadOffset + 21 + index] == channel)
+    }
+
+    var errOutcome: Swag.Error
+    discard catch SoundFile.load(path.toString()) as errOutcome
+    let err = errOutcome.value()
+    Swag.require(err is Errors.UnsupportedFormatError)
+    Swag.require(Errors.message(err) == "Opus stream uses a multistream channel mapping")
 }

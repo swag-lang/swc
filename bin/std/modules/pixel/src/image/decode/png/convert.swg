@@ -108,6 +108,8 @@ func convertGray16Transparency(source: const [*] u8, destination: [*] u8, sample
 }
 
 // Expand two RGB16 pixels and compare each complete 48-bit color to the key.
+// A source at the end of the destination is safe because each step reads the
+// complete input colors before it stores their expanded values.
 func convertRgb16Transparency(source: const [*] u8, destination: [*] u8, pixelCount: u64, red, green, blue: u16)
 {
     var src       = source
@@ -400,11 +402,11 @@ impl Decoder
         Memory.copy(result.pixels.storage(), src, pixelCount)
     }
 
-    mtd convertGrayscaleTransparencyRgba(result: *Image, key: u8)
+    func convertGrayscaleTransparencyRgba(result: *Image, pixels: const [*] u8, key: u8)
     {
         using Math.Simd
 
-        var source    = .safeDstPixels()
+        var source    = pixels
         var target    = result.pixels.storage()
         var remaining = cast(u64, result.width) * cast(u64, result.height)
         let keys      = splat(key)
@@ -452,12 +454,12 @@ impl Decoder
         Memory.copy(result.pixels.storage(), src, pixelCount * 2)
     }
 
-    mtd convertRgbTransparencyRgba(result: *Image, key0, key1, key2: u8)
+    func convertRgbTransparencyRgba(result: *Image, source: const [*] u8, key0, key1, key2: u8)
     {
         let key       = Math.Simd.splat(cast(u32, key0) | (cast(u32, key1) << 8) | (cast(u32, key2) << 16))
         let colorMask = Math.Simd.splat(0x00FFFFFF_u32)
         let alphaMask = Math.Simd.splat(0xFF000000_u32)
-        var src       = .safeDstPixels()
+        var src       = source
         var dst       = cast([*] u8, result.pixels.storage())
         var remaining = cast(u64, result.width) * cast(u64, result.height)
         if remaining >= SimdRgbTransparencyThreshold
@@ -475,10 +477,14 @@ impl Decoder
 
         while remaining
         {
-            dst[0]    = src[0]
-            dst[1]    = src[1]
-            dst[2]    = src[2]
-            dst[3]    = src[0] == key0 and src[1] == key1 and src[2] == key2 ? 0 : 255
+            // Read the complete color before writing to a possibly overlapping buffer.
+            let red   = src[0]
+            let green = src[1]
+            let blue  = src[2]
+            dst[0]    = red
+            dst[1]    = green
+            dst[2]    = blue
+            dst[3]    = red == key0 and green == key1 and blue == key2 ? 0 : 255
             src       += 3
             dst       += 4
             remaining -= 1
@@ -505,7 +511,7 @@ impl Decoder
         }
     }
 
-    mtd convert8(result: *Image)
+    mtd convert8(result: *Image, source: const [*] u8)
     {
         // Paletted, no transparency
         if .inChannels == 1 and .seenPLTE and not .seenTRSN
@@ -536,7 +542,7 @@ impl Decoder
             }
 
             key *= scale
-            .convertGrayscaleTransparencyRgba(result, key)
+            convertGrayscaleTransparencyRgba(result, source, key)
         }
         // Grayscale with alpha channel
         else if .inChannels == 2
@@ -550,7 +556,7 @@ impl Decoder
             let key0 = key[1]
             let key1 = key[3]
             let key2 = key[5]
-            .convertRgbTransparencyRgba(result, key0, key1, key2)
+            convertRgbTransparencyRgba(result, source, key0, key1, key2)
         }
     }
 }

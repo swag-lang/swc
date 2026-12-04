@@ -119,3 +119,63 @@ func rsaTestPrivateExponent()->Array!{u8} => rsaTestHexBytes("4c6a3f341bae7b9922
     let length          = expect Crypto.rsaOaepSha256Decrypt(modulus.toSlice(), privateExponent.toSlice(), ciphertext.toSlice(), "montgomery-repack", plaintext)
     Swag.require(Crypto.constantTimeEqual(plaintext[until length], "Radix-52 padded intermediate"))
 }
+
+#test
+{
+    const ModulusError  = "RSA modulus must be an odd, full-width value between 2048 and 4096 bits"
+    const ExponentError = "RSA public exponent must be an odd integer greater than one and smaller than the modulus"
+    let modulus = rsaTestModulus()
+    let exponent: [3] u8 = [1, 0, 1]
+    var signature: [64] u8
+    var ciphertext: [256] u8
+
+    var shortModulus: [252] u8
+    var shortModulusError: Swag.Error
+    discard catch Crypto.rsaPssSha256Verify(shortModulus, exponent, "message", signature) as shortModulusError
+    Swag.require(shortModulusError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(shortModulusError.value()) == ModulusError)
+
+    var oversizedModulus: [516] u8
+    var oversizedModulusError: Swag.Error
+    discard catch Crypto.rsaPssSha256Verify(oversizedModulus, exponent, "message", signature) as oversizedModulusError
+    Swag.require(oversizedModulusError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(oversizedModulusError.value()) == ModulusError)
+
+    var misalignedModulus: [257] u8
+    var misalignedModulusError: Swag.Error
+    discard catch Crypto.rsaPssSha256Verify(misalignedModulus, exponent, "message", signature) as misalignedModulusError
+    Swag.require(misalignedModulusError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(misalignedModulusError.value()) == ModulusError)
+
+    var lowTopBitModulus = rsaTestModulus()
+    lowTopBitModulus[0] &= 0x7F
+    var lowTopBitModulusError: Swag.Error
+    discard catch Crypto.rsaOaepSha256Encrypt(lowTopBitModulus.toSlice(), exponent, "", "", ciphertext) as lowTopBitModulusError
+    Swag.require(lowTopBitModulusError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(lowTopBitModulusError.value()) == ModulusError)
+
+    var evenModulus = rsaTestModulus()
+    evenModulus[255] &= 0xFE
+    var evenModulusError: Swag.Error
+    discard catch Crypto.rsaOaepSha256Encrypt(evenModulus.toSlice(), exponent, "", "", ciphertext) as evenModulusError
+    Swag.require(evenModulusError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(evenModulusError.value()) == ModulusError)
+
+    let evenExponent: [3] u8 = [0, 0, 2]
+    var evenExponentError: Swag.Error
+    discard catch Crypto.rsaOaepSha256Encrypt(modulus.toSlice(), evenExponent, "", "", ciphertext) as evenExponentError
+    Swag.require(evenExponentError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(evenExponentError.value()) == ExponentError)
+
+    let oneExponent: [1] u8 = [1]
+    var oneExponentError: Swag.Error
+    discard catch Crypto.rsaPssSha256Verify(modulus.toSlice(), oneExponent, "message", signature) as oneExponentError
+    Swag.require(oneExponentError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(oneExponentError.value()) == ExponentError)
+
+    let exponentEqualToModulus = rsaTestModulus()
+    var largeExponentError: Swag.Error
+    discard catch Crypto.rsaPssSha256Verify(modulus.toSlice(), exponentEqualToModulus.toSlice(), "message", signature) as largeExponentError
+    Swag.require(largeExponentError.value() is Errors.BadParameterError)
+    Swag.require(Errors.message(largeExponentError.value()) == ExponentError)
+}

@@ -28,11 +28,12 @@ Preserve uncommitted changes when switching branches. Do not stash, rebase, rese
 branches to force synchronization. If local changes block a requested push, save the task diff
 outside the checkout, restore only its changed paths to the current `HEAD`, fast-forward `master`,
 and reapply the diff with conflict detection. Resolve conflicts by preserving upstream behavior and
-the user's task changes. An explicit user request to push authorizes this synchronization and
-conflict resolution; do not ask separately whether to merge or sync. Ask only if a conflict cannot
-be resolved safely. If no push or publish was requested, preserve all changes and ask the user
-before taking this path. Do not delete a noncanonical branch such as `work`; it may contain work
-that must be preserved.
+the user's task changes. If the remote advances after a local task commit, merge fetched
+`origin/master` into local `master` and keep both histories. An explicit user request to push
+authorizes this synchronization and conflict resolution; do not ask separately whether to merge or
+sync. Ask only if a conflict cannot be resolved safely. If no push or publish was requested,
+preserve all changes and ask the user before taking this path. Do not delete a noncanonical branch
+such as `work`; it may contain work that must be preserved.
 
 The repository root `AGENTS.md` requires this check for every repository session. This skill gives
 the exact safe procedure whenever it is loaded for a code, review, or validation task.

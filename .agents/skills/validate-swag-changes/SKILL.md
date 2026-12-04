@@ -16,8 +16,10 @@ Never validate a task from an environment-provided `work` branch or stale checko
 changes block fast-forwarding for a task the user explicitly asked to push, preserve their diff
 outside the checkout, fast-forward `master`, reapply and resolve it as described in
 [modify-swag-codebase](../modify-swag-codebase/SKILL.md), then validate the resulting current
-checkout. Do not ask separately whether to sync or merge. For other tasks, stop validation and
-preserve local changes if synchronization cannot be done safely.
+checkout. If the remote advances after a local task commit, merge `origin/master` into local
+`master`, preserving both histories, then validate. Do not ask separately whether to sync or merge.
+For other tasks, stop validation and preserve local changes if synchronization cannot be done
+safely.
 
 Follow the external scratch-directory rule in
 [modify-swag-codebase](../modify-swag-codebase/SKILL.md) for every campaign: logs, temporary

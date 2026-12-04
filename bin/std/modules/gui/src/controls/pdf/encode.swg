@@ -1110,7 +1110,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
             // Text clipping is not represented by Items yet. Preserve the supported
             // paint modes 0–3; lower the visible clipping modes to the reader's fill
             // fallback and mode 7 to invisible text.
-            let renderMode = item.textRenderMode <= 3 ? item.textRenderMode : item.invisibleText ? 3_u8 : 0_u8
+            let renderMode = item.invisibleText ? 3_u8 : item.textRenderMode <= 3 ? item.textRenderMode : 0_u8
             let fillRgb    = item.fillColor.argb & 0x00FF_FFFF_u32
             let strokeRgb  = item.strokeColor.argb & 0x00FF_FFFF_u32
             let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})

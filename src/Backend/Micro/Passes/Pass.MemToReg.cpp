@@ -1281,6 +1281,375 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             slot.stackPointerAccess = false;
     }
 
+    // ---- Store a record copied whole where the copy goes. ----
+    //
+    // A record returned by value is assembled in a frame temporary - a clear,
+    // then one store per field - and then copied to the caller's memory in
+    // 16-byte chunks. Each chunk load reads narrower stores it cannot be
+    // forwarded from, and waits for them to retire. When the copy is the only
+    // read of those bytes and the stores that wrote them precede it on the
+    // same straight line, the stores can write the destination instead: each
+    // one moves to the copy with its offset rebased, and the copy disappears.
+    // Their values are registers nothing redefines up to the copy, and no
+    // other instruction can write an object whose address never escapes, so
+    // the destination receives the same bytes in the same order. Bytes of a
+    // local variable that nothing writes are padding: the destination keeps
+    // its own instead of receiving the frame's.
+    {
+        struct RecordCopy
+        {
+            MicroInstrRef              load  = MicroInstrRef::invalid();
+            MicroInstrRef              store = MicroInstrRef::invalid();
+            SmallVector<MicroInstrRef> fieldStores;
+            SmallVector<uint64_t>      fieldOffsets;
+        };
+        SmallVector<RecordCopy>    copies;
+        SmallVector<MicroInstrRef> claimed;
+
+        FlatKeyMap<const SlotAccess*> accessOf;
+        for (const auto& [offset, slot] : slots)
+        {
+            for (const SlotAccess& acc : slot.accesses)
+                accessOf.getOrInsert(acc.ref.get()) = &acc;
+        }
+
+        for (const auto& [offset, slot] : slots)
+        {
+            for (const SlotAccess& acc : slot.accesses)
+            {
+                if (acc.isWrite || acc.bits != MicroOpBits::B128 || slot.stackPointerAccess)
+                    continue;
+                const MicroInstr* load = storage.ptr(acc.ref);
+                if (!load || load->op != MicroInstrOpcode::LoadRegMem || !load->ops(operands)[0].reg.isVirtualFloat() ||
+                    load->ops(operands)[2].opBits != MicroOpBits::B128)
+                    continue;
+                const MicroReg      vector   = load->ops(operands)[0].reg;
+                const MicroInstrRef storeRef = storage.findNextInstructionRef(acc.ref);
+                const MicroInstr*   store    = storeRef.isValid() ? storage.ptr(storeRef) : nullptr;
+                if (!store || store->op != MicroInstrOpcode::LoadMemReg || store->ops(operands)[1].reg != vector ||
+                    store->ops(operands)[2].opBits != MicroOpBits::B128 || store->ops(operands)[1].reg == store->ops(operands)[0].reg)
+                    continue;
+
+                const uint64_t lo = offset;
+                const uint64_t hi = offset + 16;
+                if (overlapsPoisonedVariable(lo, hi) || (unknownSpaceEscaped && !insideKnownVariable(lo, hi)))
+                    continue;
+
+                // A destination in the frame must be a resolved slot clear of the source.
+                const MicroReg storeBase = store->ops(operands)[0].reg;
+                if (const SlotAccess* const* destination = accessOf.find(storeRef.get()))
+                {
+                    if ((*destination)->offset < hi && lo < (*destination)->offset + 16)
+                        continue;
+                }
+                else if (isFrameRegister(storeBase) || addrRegOffset.find(storeBase.packed))
+                {
+                    continue;
+                }
+                if (MicroPassHelpers::isRegisterLiveAfterInstruction(context, storeRef, vector))
+                    continue;
+
+                // Walk back over the straight line to the stores that define the 16 bytes.
+                RecordCopy            copy;
+                SmallVector<MicroReg> redefined;
+                redefined.push_back(vector);
+                uint32_t      covered = 0;
+                bool          usable  = true;
+                MicroInstrRef ref     = storage.findPreviousInstructionRef(acc.ref);
+                for (uint32_t steps = 0; usable && covered != 0xFFFF; ++steps)
+                {
+                    const MicroInstr* inst = ref.isValid() ? storage.ptr(ref) : nullptr;
+                    if (!inst || steps >= MicroOptimizationLimits::MemToReg::K_MAX_PENDING)
+                        break;
+                    const MicroInstrDef&     info = MicroInstr::info(inst->op);
+                    const MicroInstrOperand* ops  = inst->ops(operands);
+                    if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                        info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                        break;
+
+                    if (const SlotAccess* const* found = accessOf.find(ref.get()))
+                    {
+                        const SlotAccess& field   = **found;
+                        const uint64_t    fieldHi = field.offset + getNumBytes(field.bits);
+                        if (field.isWrite && fieldHi > lo && field.offset < hi)
+                        {
+                            const bool storesReg = inst->op == MicroInstrOpcode::LoadMemReg && ops[1].reg.isVirtual() &&
+                                                   std::ranges::find(redefined, ops[1].reg) == redefined.end();
+                            const bool storesImm = inst->op == MicroInstrOpcode::LoadMemImm;
+                            if ((!storesReg && !storesImm) || field.offset < lo || fieldHi > hi)
+                            {
+                                usable = false;
+                                break;
+                            }
+                            const uint32_t width = static_cast<uint32_t>(fieldHi - field.offset);
+                            covered |= (width >= 16 ? 0xFFFFu : ((1u << width) - 1)) << (field.offset - lo);
+                            copy.fieldStores.push_back(ref);
+                            copy.fieldOffsets.push_back(field.offset - lo);
+                        }
+                    }
+
+                    if (ops)
+                    {
+                        const auto modes = info.resolvedRegModes(ops);
+                        for (size_t i = 0; i < modes.size(); ++i)
+                        {
+                            if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
+                                redefined.push_back(ops[i].reg);
+                        }
+                    }
+                    if (covered != 0xFFFF)
+                        ref = storage.findPreviousInstructionRef(ref);
+                }
+                // Bytes no store wrote are padding the copy carries from the
+                // frame: a local variable nothing else writes holds no value there.
+                if (!usable || copy.fieldStores.empty() || (covered != 0xFFFF && !insideKnownVariable(lo, hi)))
+                    continue;
+
+                // The copy must be the only read of these bytes, and the stores their only writers.
+                for (const auto& [other, otherSlot] : slots)
+                {
+                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
+                        continue;
+                    for (const SlotAccess& inner : otherSlot.accesses)
+                    {
+                        if (other + getNumBytes(inner.bits) <= lo || other >= hi || inner.ref == acc.ref)
+                            continue;
+                        if (otherSlot.stackPointerAccess || std::ranges::find(copy.fieldStores, inner.ref) == copy.fieldStores.end())
+                        {
+                            usable = false;
+                            break;
+                        }
+                    }
+                    if (!usable)
+                        break;
+                }
+                if (!usable)
+                    continue;
+
+                // A chain of copies moves one link per round.
+                const auto isClaimed = [&](const MicroInstrRef r) {
+                    return std::ranges::find(claimed, r) != claimed.end();
+                };
+                if (isClaimed(acc.ref) || isClaimed(storeRef) || std::ranges::any_of(copy.fieldStores, isClaimed))
+                    continue;
+                claimed.push_back(acc.ref);
+                claimed.push_back(storeRef);
+                for (const MicroInstrRef fieldStore : copy.fieldStores)
+                    claimed.push_back(fieldStore);
+
+                copy.load  = acc.ref;
+                copy.store = storeRef;
+                copies.push_back(std::move(copy));
+            }
+        }
+
+        if (!copies.empty())
+        {
+            for (const RecordCopy& copy : copies)
+            {
+                const MicroInstr*        store      = storage.ptr(copy.store);
+                const MicroInstrOperand* storeOps   = store->ops(operands);
+                const MicroReg           base       = storeOps[0].reg;
+                const uint64_t           baseOffset = storeOps[3].valueU64;
+
+                // The walk found the stores last first; they keep their order.
+                for (size_t i = copy.fieldStores.size(); i-- > 0;)
+                {
+                    MicroInstr*          field               = storage.ptr(copy.fieldStores[i]);
+                    const MicroInstrDef& info                = MicroInstr::info(field->op);
+                    MicroInstrOperand*   ops                 = field->ops(operands);
+                    ops[info.memBaseOperandIndex].reg        = base;
+                    ops[info.memOffsetOperandIndex].valueU64 = baseOffset + copy.fieldOffsets[i];
+                    storage.moveBefore(copy.fieldStores[i], copy.store);
+                }
+
+                storage.erase(copy.load);
+                storage.erase(copy.store);
+            }
+
+            return finish();
+        }
+    }
+
+    // ---- Narrow a vector write to the bytes something reads. ----
+    //
+    // A struct is cleared and copied in 16-byte chunks whatever its fields, so
+    // the chunk that holds a trailing `bool` beside fifteen bytes of padding is
+    // written by a vector store and read back by a byte load. That width
+    // disagreement keeps the slot in memory, and the byte stored into a cleared
+    // chunk that is then copied as a whole is a 16-byte load over a narrower
+    // store: the load waits for the store to retire instead of being forwarded.
+    // An inlined callee returning `{value, valid}` pays that on every call.
+    //
+    // Bytes no access reads are dead: the frame is private to the function, and
+    // an escape poisons the object it exposes. So a 16-byte write whose bytes
+    // are read only within a leading 1, 2, 4 or 8 bytes becomes a write of that
+    // width: an immediate zero for a clear, the low part of the vector register
+    // otherwise, or a narrow load of the source when the vector is a copy loaded
+    // just before and dead after. The slot then has one width, and the next
+    // sweep promotes it.
+    if (hasVectorWrite)
+    {
+        struct VectorNarrowing
+        {
+            MicroInstrRef ref   = MicroInstrRef::invalid();
+            uint64_t      bytes = 0;
+            // The load that fills the stored vector just before the store,
+            // when nothing reads the vector after it.
+            MicroInstrRef copyLoad = MicroInstrRef::invalid();
+        };
+        SmallVector<VectorNarrowing> narrowings;
+        for (const auto& [offset, slot] : slots)
+        {
+            for (const SlotAccess& acc : slot.accesses)
+            {
+                if (!acc.isWrite || acc.bits != MicroOpBits::B128)
+                    continue;
+                const MicroInstr* write = storage.ptr(acc.ref);
+                if (!write || (write->op != MicroInstrOpcode::LoadMemReg && write->op != MicroInstrOpcode::StoreVecMemReg) ||
+                    !write->ops(operands)[1].reg.isVirtualFloat())
+                    continue;
+
+                const uint64_t lo     = offset;
+                const uint64_t hi     = offset + getNumBytes(MicroOpBits::B128);
+                uint64_t       usedHi = lo;
+                bool           usable = true;
+                for (const auto& [other, otherSlot] : slots)
+                {
+                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
+                        continue;
+                    if (otherSlot.stackPointerAccess)
+                    {
+                        usable = false;
+                        break;
+                    }
+                    for (const SlotAccess& inner : otherSlot.accesses)
+                    {
+                        const uint64_t innerHi = other + getNumBytes(inner.bits);
+                        if (innerHi <= lo || other >= hi)
+                            continue;
+                        // A read-modify-write reads the bytes it writes.
+                        const MicroInstr* innerInst = storage.ptr(inner.ref);
+                        const bool        reads     = !inner.isWrite ||
+                                           (innerInst && (innerInst->op == MicroInstrOpcode::OpBinaryMemReg ||
+                                                          innerInst->op == MicroInstrOpcode::OpBinaryMemImm ||
+                                                          innerInst->op == MicroInstrOpcode::OpUnaryMem));
+                        if (!reads)
+                            continue;
+                        if (other < lo)
+                        {
+                            usable = false;
+                            break;
+                        }
+                        usedHi = std::max(usedHi, innerHi);
+                    }
+                    if (!usable)
+                        break;
+                }
+
+                const uint64_t used = usedHi - lo;
+                if (!usable || used > 8 || overlapsPoisonedVariable(lo, hi) || (unknownSpaceEscaped && !insideKnownVariable(lo, hi)))
+                    continue;
+                VectorNarrowing narrowing;
+                narrowing.ref   = acc.ref;
+                narrowing.bytes = used ? std::bit_ceil(used) : 0;
+
+                const MicroReg      vector  = write->ops(operands)[1].reg;
+                const MicroInstrRef loadRef = storage.findPreviousInstructionRef(acc.ref);
+                const MicroInstr*   load    = loadRef.isValid() ? storage.ptr(loadRef) : nullptr;
+                if (narrowing.bytes && load && load->op == MicroInstrOpcode::LoadRegMem && load->ops(operands)[0].reg == vector &&
+                    load->ops(operands)[2].opBits == MicroOpBits::B128 && !load->ops(operands)[1].reg.isInstructionPointer() &&
+                    !MicroPassHelpers::isRegisterLiveAfterInstruction(context, acc.ref, vector))
+                    narrowing.copyLoad = loadRef;
+                narrowings.push_back(narrowing);
+            }
+        }
+
+        if (!narrowings.empty())
+        {
+            uint32_t nextIntReg = std::max<uint32_t>(1, context.builder->nextVirtualIntRegIndexHint());
+            for (const MicroInstr& inst : storage.view())
+            {
+                const MicroInstrOperand* ops = inst.ops(operands);
+                if (!ops)
+                    continue;
+                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
+                for (size_t i = 0; i < modes.size(); ++i)
+                {
+                    if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualInt() && ops[i].reg.index() < MicroReg::K_MAX_INDEX)
+                        nextIntReg = std::max(nextIntReg, ops[i].reg.index() + 1);
+                }
+            }
+
+            for (const VectorNarrowing& narrowing : narrowings)
+            {
+                if (!narrowing.bytes)
+                {
+                    storage.erase(narrowing.ref);
+                    continue;
+                }
+
+                MicroInstr*        write    = storage.ptr(narrowing.ref);
+                MicroInstrOperand* writeOps = write->ops(operands);
+                const MicroReg     vector   = writeOps[1].reg;
+                const MicroOpBits  bits     = microOpBitsFromChunkSize(static_cast<uint32_t>(narrowing.bytes));
+                if (isZeroedVectorRegister(storage, operands, narrowing.ref, vector))
+                {
+                    MicroInstrOperand storeOps[4] = {};
+                    storeOps[0].reg               = writeOps[0].reg;
+                    storeOps[1].opBits            = bits;
+                    storeOps[2].valueU64          = writeOps[3].valueU64;
+                    storeOps[3].setImmediateValue(ApInt(uint64_t{0}, getNumBits(bits)));
+                    storage.insertSyntheticBefore(operands, narrowing.ref, MicroInstrOpcode::LoadMemImm, storeOps);
+                    storage.erase(narrowing.ref);
+                    continue;
+                }
+
+                const MicroReg scalar = MicroReg::virtualIntReg(nextIntReg++);
+
+                // A copy loads the vector right before storing it: load only the bytes kept.
+                if (narrowing.copyLoad.isValid())
+                {
+                    MicroInstr*        load    = storage.ptr(narrowing.copyLoad);
+                    MicroInstrOperand* loadOps = load->ops(operands);
+                    if (narrowing.bytes >= 4)
+                    {
+                        loadOps[0].reg    = scalar;
+                        loadOps[2].opBits = bits;
+                    }
+                    else
+                    {
+                        MicroInstrOperand extendOps[5];
+                        extendOps[0].reg      = scalar;
+                        extendOps[1].reg      = loadOps[1].reg;
+                        extendOps[2].opBits   = MicroOpBits::B32;
+                        extendOps[3].opBits   = bits;
+                        extendOps[4].valueU64 = loadOps[3].valueU64;
+                        load->opsRef          = operands.append(extendOps);
+                        load->op              = MicroInstrOpcode::LoadZeroExtRegMem;
+                        load->numOperands     = 5;
+                    }
+                }
+                else
+                {
+                    MicroInstrOperand moveOps[3];
+                    moveOps[0].reg    = scalar;
+                    moveOps[1].reg    = vector;
+                    moveOps[2].opBits = narrowing.bytes == 8 ? MicroOpBits::B64 : MicroOpBits::B32;
+                    storage.insertDerivedBefore(operands, narrowing.ref, MicroInstrOpcode::LoadRegReg, moveOps);
+                }
+
+                write              = storage.ptr(narrowing.ref);
+                writeOps           = write->ops(operands);
+                writeOps[1].reg    = scalar;
+                writeOps[2].opBits = bits;
+                write->op          = MicroInstrOpcode::LoadMemReg;
+            }
+
+            return finish();
+        }
+    }
+
     // ---- Scalarize a vector zero-fill over narrowly-used slots. ----
     //
     // A local array is zero-initialized with 16-byte stores of a cleared vector

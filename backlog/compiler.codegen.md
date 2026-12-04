@@ -285,3 +285,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   outgoing stack argument slots; cover calls that do pass stack arguments as the counterexample.
 - Done when: the call gap closes on independent source shapes without regressing the simple call,
   stack-passed arguments or ABI tests.
+
+### compiler.codegen.025 — Isolate DNG forward-matrix corruption under caller pressure
+
+- Evidence: `pixel`'s `image.raw.dng.linear.swg` Release test fails in the forward-matrix
+  scaling path when nested dynamic indices update `Matrix3x3` fields; one or more coefficients
+  can differ from their input by exactly 1.0, with the affected cells varying between runs.
+  Logging around the loop makes the result stable, and explicit coefficient construction passes
+  the focused and full `pixel` functional tests. The same loop in a standalone helper test passes,
+  so a compiler defect is not yet confirmed; caller state or source-level lifetime may be involved.
+- Next: reduce the DNG call context to a native compiler regression test, inspect its Micro and
+  emitted code, and distinguish a backend miscompile from caller-state or lifetime corruption.
+- Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
+  disproves the compiler bug and this entry is removed.

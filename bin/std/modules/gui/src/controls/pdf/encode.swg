@@ -2954,9 +2954,17 @@ private impl Writer
         .append(" >>\n")
         .endObject()
 
-        // A shorter lazy search reduces save time for long operator streams.
-        const ContentCompressionLevel = cast(Compress.Deflate.CompressionLevel, 5)
-        let level      = content.count >= 16 * 1024 ? ContentCompressionLevel : Compress.Deflate.CompressionLevel.Default
+        // A smaller lazy match search reduces the cost of very large operator streams.
+        var level = Compress.Deflate.CompressionLevel.Default
+        if content.count >= 512 * 1024
+        {
+            level = cast(Compress.Deflate.CompressionLevel, 4)
+        }
+        else if content.count >= 16 * 1024
+        {
+            level = cast(Compress.Deflate.CompressionLevel, 5)
+        }
+
         let compressed = #move try .zlib.compress(cast(const [..] u8, content), level)
         .streamObject(objects.content, compressed.toSlice(), "/Filter /FlateDecode")
 

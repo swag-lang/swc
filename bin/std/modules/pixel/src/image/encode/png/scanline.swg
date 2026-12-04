@@ -12,6 +12,41 @@
 
 using Core, Core.Errors
 
+private func(PixelBytes: u64, Swap16: bool = false, SwapRedBlue: bool = false) gatherAdam7Row(source: const [*] u8, target: [*] u8, width: u32, inputStep: u64)
+{
+    var src = source
+    var dst = target
+    for width
+    {
+        #static if Swap16
+        {
+            let input  = cast(const [*] u16, src)
+            let output = cast([*] u16, dst)
+            for sample in PixelBytes / 2
+            {
+                output[sample] = Swag.byteSwap(input[sample])
+            }
+        }
+        else if SwapRedBlue
+        {
+            dst[0] = src[2]
+            dst[1] = src[1]
+            dst[2] = src[0]
+            #static if PixelBytes == 4
+            {
+                dst[3] = src[3]
+            }
+        }
+        else
+        {
+            Memory.copy(dst, src, PixelBytes)
+        }
+
+        src += inputStep
+        dst += PixelBytes
+    }
+}
+
 impl Encoder
 {
     mtd calculateScanlineWidth(width: u32)->u32 fail
@@ -175,36 +210,39 @@ impl Encoder
         }
 
         let inputStep = Adam7DeltaX[pass] * .pixelSize
-        var src       = row + Adam7StartX[pass] * .pixelSize
-        var dst       = unwrap .scanline
-        for .subimage[pass].width
+        let source    = row + Adam7StartX[pass] * .pixelSize
+        let target    = unwrap .scanline
+        let width     = .subimage[pass].width
+        if .encodeFlags.toBigEndian
         {
-            if .encodeFlags.toBigEndian
+            switch .pixelSize
             {
-                let input  = cast(const [*] u16, src)
-                let output = cast([*] u16, dst)
-                for sample in .pixelSize / 2
-                {
-                    output[sample] = Swag.byteSwap(input[sample])
-                }
+            case 2: gatherAdam7Row!{2, true}(source, target, width, inputStep)
+            case 4: gatherAdam7Row!{4, true}(source, target, width, inputStep)
+            case 6: gatherAdam7Row!{6, true}(source, target, width, inputStep)
+            case 8: gatherAdam7Row!{8, true}(source, target, width, inputStep)
             }
-            else if .swapRB
+        }
+        else if .swapRB
+        {
+            if .pixelSize == 3
             {
-                dst[0] = src[2]
-                dst[1] = src[1]
-                dst[2] = src[0]
-                if .pixelSize == 4
-                {
-                    dst[3] = src[3]
-                }
+                gatherAdam7Row!{3, false, true}(source, target, width, inputStep)
             }
             else
             {
-                Memory.copy(dst, src, .pixelSize)
+                gatherAdam7Row!{4, false, true}(source, target, width, inputStep)
             }
-
-            src += inputStep
-            dst += .pixelSize
+        }
+        else
+        {
+            switch .pixelSize
+            {
+            case 1: gatherAdam7Row!{1}(source, target, width, inputStep)
+            case 2: gatherAdam7Row!{2}(source, target, width, inputStep)
+            case 3: gatherAdam7Row!{3}(source, target, width, inputStep)
+            case 4: gatherAdam7Row!{4}(source, target, width, inputStep)
+            }
         }
 
         return try .encodeScanLine(.scanline)

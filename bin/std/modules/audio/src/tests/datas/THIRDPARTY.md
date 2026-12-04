@@ -67,6 +67,18 @@ by at most one LSB.
 - `dts-stereo-44100.pcm` SHA-256: `0df83d1cfbce6b38fcd483265a226470cfccf10f846b2adf7ef4726bdd1e8965`
 - License: same as this repository.
 
+`dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
+repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its synthetic PCM16 inputs use 311,
+421, 523, 647, and 809 Hz sine waves at amplitudes 9,000, 9,000, 8,500, 8,000, and 7,500, in
+FFmpeg's `5.0(side)` input order. The DTS Core header maps the decoded WAVE channels to FL, FR,
+FC, BL, and BR. The stream contains 24 Core packets (12,288 decoded frames), no third-party
+recording. Its `.pcm` reference is the full interleaved PCM16 decode from FFmpeg 9.1; Swag's
+decode differs by at most one LSB.
+
+- `dts-5.0-24000.dts` SHA-256: `6d77f45cc52d8224de2d179e9ec69c4185ee4e665d43cb7bbe90c78d09ee204d`
+- `dts-5.0-24000.pcm` SHA-256: `c8871b628592f2786ad4ee42d521b8daae801b903306c95d99796b7c87197911`
+- License: same as this repository.
+
 `aac-lc-5.1-48000.aac`, `ac3-5.1-48000.ac3`, and `eac3-5.1-48000.eac3` are half-second 48 kHz
 5.1 streams generated for this repository with FFmpeg
 `N-126262-g1019f8f036-20260824`. Their six synthetic inputs are 300, 400, 500, 600, 700, and
@@ -92,6 +104,31 @@ the complete streams by FFmpeg 9.1. They contain no third-party recording.
 - `ac3-5.0-48000.pcm` SHA-256: `42319d5ca4b7a148fa61f39971c0249613661320b177a5a7b1ed26cfd6aaa3d7`
 - `eac3-5.0-48000.eac3` SHA-256: `c866e875206a3e9e925c1d345cc31dd86c95ca34fdd1cf5b96596aa3bebd92e0`
 - `eac3-5.0-48000.pcm` SHA-256: `d5a3c5afdc00f115eb1ad01d1dd22f3bb634ddc60012e32ddd7ec2716046a6b6`
+- License: same as this repository.
+
+`ac3-3.0-48000.ac3` and `ac3-quad-48000.ac3` are the first three frames from synthetic 48 kHz
+multichannel benchmark streams generated with FFmpeg 7.1.5. The 3.0 source channels are
+FL/FR/FC; quad channels are FL/FR/SL/SR. Their distinct fundamentals are 167, 199, 241, and
+51 Hz respectively, with a harmonic and deterministic transient/noise envelope. FFmpeg's AC-3
+encoder used 256 kbit/s for 3.0 and 320 kbit/s for quad. The corresponding 4,608-frame PCM16
+references are the first frames of continuous FFmpeg 9.1 decodes. They contain no third-party
+recording.
+
+- `ac3-3.0-48000.ac3` SHA-256: `c102c9154276f737980977365757f5b5869de5a6ca2e97c6a7ea94b030789ad7`
+- `ac3-3.0-48000.pcm` SHA-256: `ae38dd12dedf9206409377c7018c4fac5b4c4b267fb746b28f95eeabfdcbb207`
+- `ac3-quad-48000.ac3` SHA-256: `3533321ed5ae684b434837be13be2cafadb9f06b35cd2f78cf0259e82e225434`
+- `ac3-quad-48000.pcm` SHA-256: `546eabf311387e1d9696b10825156362df505fd2cb13e9f8b0e6860889f00779`
+- License: same as this repository.
+
+`ac3-3.1-48000.ac3` contains the first three frames of a synthetic 48 kHz 3/1 source with
+WAVE order FL, FR, FC, BC (speaker mask `0x0107`). Its four PCM channels are 167, 199, 241, and
+337 Hz sine waves at amplitudes 11,000, 9,500, 9,000, and 8,000, with phase offset `0.23*c`
+for channel `c`. FFmpeg 7.1.5 encoded the source as AC-3 at 448 kbit/s. The accompanying 4,608
+frame PCM16 reference is the corresponding prefix of the full stream decoded by FFmpeg 9.1.
+It contains no third-party recording.
+
+- `ac3-3.1-48000.ac3` SHA-256: `d458e5cfe0b7843806a34c308b5150125ec3edec234e02b449835abb76c620c3`
+- `ac3-3.1-48000.pcm` SHA-256: `f4a6b3c34097fe1607767e7426cfb6bd3382ad4f9b675a6aad2f2e0330fc7a62`
 - License: same as this repository.
 
 The reduced-rate `ac3-mono-12000`, `ac3-mono-24000`, and `ac3-stereo-22050` fixtures

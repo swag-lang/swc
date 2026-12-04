@@ -40,7 +40,8 @@ impl ViewerDisplayCache
 
     func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}) fail
     {
-        try ThumbnailCache.write(path, image, source, privacy)
+        let options = Png.EncodeOptions{compressionLevel: .BestSpeed}
+        try ThumbnailCache.write(path, image, source, privacy, options)
     }
 }
 
@@ -287,7 +288,7 @@ impl ThumbnailCache
     }
 
     // Publish only complete PNGs. A competing process may already have published the same key.
-    func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}) fail
+    func write(path: string, image: const *Image, source: string = "", privacy: File.MountPrivacy = {}, pngOptions: any? = null) fail
     {
         if not path.count
         {
@@ -309,7 +310,7 @@ impl ThumbnailCache
         let activation = policy.activation
         try Directory.create(unwrap Path.directoryName(path), recurse: true)
         let temporary     = Path.combine(unwrap Path.directoryName(path), Format.toString("%.png", Guid64.random()))
-        let encoded       = try image.encodeToBytes(temporary)
+        let encoded       = try image.encodeToBytes(temporary, pngOptions)
         var ownsTemporary = false
         defer
         {

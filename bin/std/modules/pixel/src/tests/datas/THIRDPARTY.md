@@ -107,3 +107,10 @@ disabled. Both fixtures are synthetic and use this repository's license.
 | --- | --- | ---: | --- |
 | `jpeg-440-odd.jpg` | RGB, Y 1×2 / CbCr 1×1, 37×29 | 1608 | `3cc568755f32c2b6675f9a6763252ba16555b053190514ab7acfaab8c97121c0` |
 | `jpeg-440-odd.ppm` | RGB reference, 37×29 | 3232 | `811f4983516f3b3e69f8d81f25623f0bbf4f75a4458fe49c2c14ee63254c9544` |
+
+### JPEG progressive refinement restart
+
+`progressive-refinement-restart-run.jpg` is a synthetic 129×49 RGB8 image encoded with Pillow
+12.3.0 at quality 86. Textured columns 4, 11, and 16 use `(47*x + 23*y + x*y) % 256`; every
+other source sample is 96. A restart marker follows every seven MCUs, crossing the 17-MCU rows.
+The fixture uses this repository's license. SHA-256 `55de23636fa6b725e6ffe667c051d27682e19d51b6962a3ffeecf3a32c8b4f14`.

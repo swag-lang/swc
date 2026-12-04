@@ -629,6 +629,58 @@ private func requireDolbyPcmRms(samples: const [..] s16, fixture: string, tolera
     }
 }
 
+// AC-3 3.0 and quad cover the remaining center/surround channel-mode routes with
+// independent tones in each WAVE channel, checked against FFmpeg's PCM reference.
+#test
+{
+    let threeSound = expect SoundFile.load(audioGetTestDataPath("ac3-3.0-48000.ac3").toString(), preloadData: false)
+    let quadSound = expect SoundFile.load(audioGetTestDataPath("ac3-quad-48000.ac3").toString(), preloadData: false)
+    let threeOneSound = expect SoundFile.load(audioGetTestDataPath("ac3-3.1-48000.ac3").toString(), preloadData: false)
+    Swag.require(threeSound.sampleEncoding() == .Ac3 and threeSound.numChannels() == 3 and threeSound.speakerChannelMask() == 0x7)
+    Swag.require(quadSound.sampleEncoding() == .Ac3 and quadSound.numChannels() == 4 and quadSound.speakerChannelMask() == 0x0603)
+    Swag.require(threeOneSound.sampleEncoding() == .Ac3 and threeOneSound.numChannels() == 4 and threeOneSound.speakerChannelMask() == 0x0107)
+
+    let three = decodeDolbyFixture("ac3-3.0-48000.ac3", .Ac3, 48_000, 3)
+    let quad = decodeDolbyFixture("ac3-quad-48000.ac3", .Ac3, 48_000, 4)
+    let threeOne = decodeDolbyFixture("ac3-3.1-48000.ac3", .Ac3, 48_000, 4)
+    requireDolbyPcmRms(three.toSlice(), "ac3-3.0-48000.pcm", 0.03)
+    requireDolbyPcmRms(quad.toSlice(), "ac3-quad-48000.pcm", 0.03)
+    requireDolbyPcmRms(threeOne.toSlice(), "ac3-3.1-48000.pcm", 0.03)
+
+    const ThreeFrequencies: [3] f64 = [167, 199, 241]     // FL, FR, FC.
+    for channel in ThreeFrequencies.count
+    {
+        let wanted = dolbyTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[channel])
+        for other in ThreeFrequencies.count where other != channel
+        {
+            let unrelated = dolbyTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[other])
+            Swag.require(wanted > 8.0 * unrelated)
+        }
+    }
+
+    const QuadFrequencies: [4] f64 = [167, 199, 241, 51]     // FL, FR, SL, SR.
+    for channel in QuadFrequencies.count
+    {
+        let wanted = dolbyTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[channel])
+        for other in QuadFrequencies.count where other != channel
+        {
+            let unrelated = dolbyTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[other])
+            Swag.require(wanted > 8.0 * unrelated)
+        }
+    }
+
+    const ThreeOneFrequencies: [4] f64 = [167, 199, 241, 337]     // FL, FR, FC, BC.
+    for channel in ThreeOneFrequencies.count
+    {
+        let wanted = dolbyTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[channel])
+        for other in ThreeOneFrequencies.count where other != channel
+        {
+            let unrelated = dolbyTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[other])
+            Swag.require(wanted > 8.0 * unrelated)
+        }
+    }
+}
+
 // AC-3 bitstream identifiers 9 and 10 use half and quarter rates. Both the
 // packet duration and bit allocation have to follow the declared rate.
 #test

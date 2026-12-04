@@ -229,33 +229,37 @@ impl Decoder
                 }
 
                 var count = 1
-                #static if REFINE
+                if .eobRun and (not REFINE or not (presence[0] & band))
                 {
-                    if not .decodeBlockAcRefine(block, &presence[0], table, band, bit)
+                    // A first-pass run touches no coefficients. In refinement, only blocks
+                    // with coefficients in this band consume bits. Stop at such a block,
+                    // the end of the row, or the next restart marker.
+                    var limit = Math.min(.eobRun, columns)
+                    if .restartInterval
                     {
-                        fail InvalidFormatError{"decode error"}
+                        limit = Math.min(limit, .restartsLeft)
                     }
-                }
-                else
-                {
-                    if .eobRun
-                    {
-                        // A run in the first pass touches no coefficients. Consume it up to
-                        // the next row or restart marker, whichever comes first.
-                        count = Math.min(.eobRun, columns)
-                        if .restartInterval
-                        {
-                            count = Math.min(count, .restartsLeft)
-                        }
 
-                        .eobRun -= count
+                    #static if REFINE
+                    {
+                        while count < limit and not (presence[count] & band)
+                        {
+                            count += 1
+                        }
                     }
                     else
                     {
-                        if not .decodeBlockAcFirst(block, &presence[0], table)
-                        {
-                            fail InvalidFormatError{"decode error"}
-                        }
+                        count = limit
+                    }
+
+                    .eobRun -= count
+                }
+                else
+                {
+                    let decoded = REFINE ? .decodeBlockAcRefine(block, &presence[0], table, band, bit) : .decodeBlockAcFirst(block, &presence[0], table)
+                    if not decoded
+                    {
+                        fail InvalidFormatError{"decode error"}
                     }
                 }
 

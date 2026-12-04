@@ -624,6 +624,17 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     }
 }
 
+// Flat blocks in these refinement scans alternate with textured blocks. The seven-MCU
+// restart interval also cuts across the seventeen-MCU rows.
+// Generated with Pillow 12.3.0 at quality 86. Textured columns 4, 11, and 16 use
+// (47*x + 23*y + x*y) % 256. All other samples are 96.
+#test
+{
+    let image = expect Image.load(getTestDataPath("progressive-refinement-restart-run.jpg"))
+    Swag.require(image.width == 129 and image.height == 49 and image.pixelFormat == .BGR8)
+    Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 1293689605102947012_u64)
+}
+
 // A DC Huffman symbol can request at most fifteen amplitude bits.
 #test
 {

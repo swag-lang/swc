@@ -82,7 +82,8 @@ using Core, Core.Math, Pdf
     Swag.require(redPixels > 50)
 }
 
-// Stroke-only text keeps its dash pattern on small and large substitute glyphs.
+// Stroke-only text keeps PDF dash phase in page space when glyphs use font outlines.
+#[Swag.TestTag("pdf.text.dash-phase")]
 #test
 {
     const FontBytes = #include("../../../theme/inter-regular.ttf")
@@ -92,15 +93,21 @@ using Core, Core.Math, Pdf
 
     var objects: Array!{u8}
     addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 72 /LastChar 72 /Widths [743.1640625] >>")
-    let content = "BT /F0 24 Tf 1 0 0 RG 1 w [4 4] 2 d 1 Tr 10 15 Td (H) Tj ET BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 2 d 1 Tr 70 15 Td (H) Tj ET"
-    let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice(), "[0 0 350 350]").toSlice())
+    let content = "BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 0 d 1 Tr 20 100 Td (H) Tj ET BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 1 d 1 Tr 370 100 Td (H) Tj ET"
+    let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice(), "[0 0 720 700]").toSlice())
     Swag.require(document.pages[0].items.count == 2)
     Swag.require(document.pages[0].items[0].hasStroke and not document.pages[0].items[0].textStrokeFallback)
     Swag.require(document.pages[0].items[1].hasStroke and not document.pages[0].items[1].textStrokeFallback)
     let image    = expect document.editPage(0).render({fallbackFontFile: fontPath.toString()})
-    var shortRuns, tallRuns: u64
+    var stemX: u64
+    var mostRuns: u64
     for x in image.width
     {
+        if x < 20 or x >= 270
+        {
+            continue
+        }
+
         var runs: u64
         var inRun: bool
         for y in image.height
@@ -115,18 +122,52 @@ using Core, Core.Math, Pdf
             inRun = red
         }
 
-        if x >= 5 and x < 45
+        if runs > mostRuns
         {
-            shortRuns = Math.max(shortRuns, runs)
-        }
-        else if x >= 65 and x < 320
-        {
-            tallRuns = Math.max(tallRuns, runs)
+            mostRuns = runs
+            stemX    = x
         }
     }
 
-    Swag.require(shortRuns >= 2 and tallRuns >= 2,
-                 Format.toString("Text dash pattern disappeared: % vs %", shortRuns, tallRuns).toString())
+    Swag.require(mostRuns >= 5, "Could not find a dashed vertical glyph stem")
+    var bestOffset: s32
+    var bestMismatch = Swag.U64.Max
+    var zeroMismatch = Swag.U64.Max
+    for candidate in 17
+    {
+        let offset = cast(s32, candidate) - 8
+        var mismatch: u64
+        for y in image.height
+        {
+            let otherY = cast(s32, y) + offset
+            if otherY < 0 or otherY >= cast(s32, image.height)
+            {
+                continue
+            }
+
+            let first  = image.pixelColor(cast(s32, stemX), cast(s32, y))
+            let second = image.pixelColor(cast(s32, stemX + 350), otherY)
+            let firstRed  = first.r > first.g and first.r > first.b
+            let secondRed = second.r > second.g and second.r > second.b
+            if firstRed != secondRed
+            {
+                mismatch += 1
+            }
+        }
+
+        if mismatch < bestMismatch
+        {
+            bestMismatch = mismatch
+            bestOffset   = offset
+        }
+        if offset == 0
+        {
+            zeroMismatch = mismatch
+        }
+    }
+
+    Swag.require(bestOffset >= -2 and bestOffset <= 2 and bestOffset != 0 and bestMismatch + 8 < zeroMismatch,
+                 Format.toString("PDF dash phase shifted the 300 pt glyph by % px (% vs % mismatches)", bestOffset, bestMismatch, zeroMismatch).toString())
 }
 
 #test

@@ -131,27 +131,15 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
     ([SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) documents why that is wrong
     for a declaration cloned by an expansion: the clone keeps its source location but lives in
     the tree it was expanded into. A generic declared inside a macro or mixin body would read
-    its declaration at a foreign offset. This path is now observable: a generic local
-    function in a macro declared in one file and expanded from another stops both compilers
-    with `pageIndex < pages->size()` (PagedStore.h) under `Match::resolveFunctionCandidates`.
-    Reproducer, `a.swg` and `b.swg` compiled together with `swc test -d`:
-
-    ```swag
-    // a.swg
-    #[Swag.Macro]
-    func macTwice(v: s32)->s32
-    {
-        func(T) twice(x: T)->T => x + x
-        return twice(v)
-    }
-
-    // b.swg
-    #test
-    {
-        Swag.require(macTwice(21) == 42)
-    }
-    ```
-
+    its declaration at a foreign offset. A generic local function in a macro declared in one
+    file and expanded from another did exactly that (`pageIndex < pages->size()` in DevMode,
+    `std::system_error` in release, or a wrong-arity `sema_err_too_many_arguments`): the
+    expansion clones `twice` into the caller's tree, its symbol keeps the macro file's source
+    view, and `tryCreateDeclSema` created a Sema over the macro file's tree for it. Now
+    `tryCreateDeclSema` and `ownerDeclNodeRef` keep the current tree when it holds the
+    declaration pointer (`jit/compiler/macro_generic_local_cross_file_*.swg`). A clone read
+    from a third file, whose tree neither holds the node nor is named by the source view, still
+    takes the source view's tree.
   - `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
     guesses the owner by bounds and prefers the clone source. In two large trees most
     references are in bounds in both, so a caller-tree reference cloned with a foreign
@@ -162,13 +150,12 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: store the owning `Ast*` beside `GenericResolvedArg::diagRef` and read it through that
   tree, with a regression pair in `errors/sema` or `sema` like
   `sema_err_generic_cross_file_args_*` (a float default deducing `T`). Then make
-  `tryCreateDeclSema` choose the tree that holds the declaration pointer, as
-  `resolveFunctionDecl` does, and have `resolveValidNodeAst` callers pass the owning tree
-  instead of guessing it from bounds.
+  `tryCreateDeclSema` find the tree that holds the declaration pointer from any file (the
+  symbol's `declNodePayloadContext`, as `resolveFunctionDecl` does), and have
+  `resolveValidNodeAst` callers pass the owning tree instead of guessing it from bounds.
 - Done when: generic instantiation, deduction and cloning read each reference through the
   tree that owns it, no tree is chosen from a source view or from bounds, and the
-  cross-file default fixture and the cross-file macro reproducer above pass, the latter
-  added beside `jit/compiler/macro_generic_local_function.swg`.
+  cross-file default fixture passes.
 - Related: compiler.frontend.004, compiler.frontend.010.
 
 ### compiler.frontend.010 — A paused macro local function restarts its whole expansion forever

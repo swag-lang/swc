@@ -7,8 +7,8 @@ private func iccImageDocument(samples: const [..] u8, iccBased: bool)->Document
     var objects: Array!{u8}
     if iccBased
     {
-        // The decoder currently uses N to select the supported component family.
-        addStreamObject(&objects, 6, "/N 4 /Alternate /DeviceRGB", cast(const [..] u8, "profile payload"))
+        // The decoder selects CMYK conversion from N; the profile payload is opaque here.
+        addStreamObject(&objects, 6, "/N 4 /Alternate /DeviceCMYK", cast(const [..] u8, "profile payload"))
         addStreamObject(&objects, 5, "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace [/ICCBased 6 0 R] /BitsPerComponent 8", samples)
     }
     else

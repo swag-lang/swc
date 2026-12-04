@@ -175,7 +175,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   native test verifies that stroke-only text produces CPU pixels, and checks all mode flags.
   For substitute glyph outlines, the dash phase is converted from PDF text space to the
   1000-unit contour space; dash pattern entries remain ratios of the stroke width. A focused
-  test checks visible, dashed contours at small and large font sizes with a nonzero phase.
+  test compares identical 300 pt glyphs at phase 0 and 1 and requires a nonzero raster shift
+  no larger than two pixels. The unscaled phase produces a five-pixel shift and fails.
   Other font programs and vertical runs keep the old filled fallback when their stroke cannot use
   that outline path. Modes 4–6 retain the old filled fallback, and mode 7 stays invisible; all four
   record that the text clip remains unapplied. Type3 clipping is not implemented. Authored text
@@ -487,8 +488,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   On the PDFBox reference, 369 of 2,440,044 source components differ from OpenJPEG
   by one level and the alpha array is identical. The DeviceCMYK to RGB conversion
   uses the same mapping as other Swag PDF ink planes and differs from PDFium.
-- ICCBased `/N 4` images use the CMYK alternate mapping and preserve their decoded
-  RGB pixels through save and reopen; the synthetic comparison covers all six pixels.
+- A synthetic ICCBased `/N 4` image follows the DeviceCMYK conversion path and preserves
+  its decoded RGB pixels through save and reopen; the comparison covers all six pixels.
 - SIMD inverse color transforms reduce the CMYK witness from 22.45 to 10.67 ms
   of CPU time against PDFium at 29.58 ms, with identical Swag pixels at 1200 px.
   Packed gray output lowers the public grayscale witness from 4.37 to 3.13 ms,

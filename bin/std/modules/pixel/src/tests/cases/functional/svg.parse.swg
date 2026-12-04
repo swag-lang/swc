@@ -166,12 +166,17 @@ using Swag, Core
                  size.y == 1e30)
     Swag.require((expect Svg.parseImageSize(source)) == size)
 
-    var error: Swag.Error
-    let tooLarge = "<svg width='1e30' viewBox='0 0 1 1e30'/>"
-    discard catch Svg.parseImageSize(tooLarge) as error
-    Swag.require(error.value() is Swag.SystemError)
-    discard catch Svg.Drawing.parse(tooLarge) as error
-    Swag.require(error.value() is Swag.SystemError)
+    // The inferred size and literal dimensions both have to fit in f32.
+    for invalid in ["<svg width='1e30' viewBox='0 0 1 1e30'/>",
+                    "<svg width='1e39' height='10'/>",
+                    "<svg width='16' height='10' viewBox='0 0 16 1e400'/>"]
+    {
+        var sizeError, drawingError: Swag.Error
+        discard catch Svg.parseImageSize(invalid) as sizeError
+        discard catch Svg.Drawing.parse(invalid) as drawingError
+        Swag.require(sizeError.value() is Swag.SystemError)
+        Swag.require(drawingError.value() is Swag.SystemError)
+    }
 }
 
 private const ManyStopSvg = """\

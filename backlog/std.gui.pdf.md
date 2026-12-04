@@ -287,12 +287,21 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.003 — Annotation appearance streams are never drawn
 
-- Intent: `/Annots` is not read. Links, form widgets, stamps, highlights, sticky notes, redaction
-  marks and signature appearances all live in annotation appearance streams, and none of them
-  reach the page. A commented or filled document renders as the blank form underneath it, with no
-  indication that anything is missing.
-- Next: decode and paint normal annotation appearance streams in order with their mapping and
-  visibility flags, without executing actions.
+- The reader paints direct `/AP/N` Form streams after page content and selects a state stream by
+  `/AS` when `/N` is a state dictionary. The transformed appearance `/BBox` is fitted to `/Rect`,
+  then page crop and rotation are applied. Invisible, hidden, and no-view annotations are skipped;
+  invalid or absent appearances are not synthesized. Work is bounded to the first 128 page
+  annotations.
+- A native fixture checks a nonzero BBox origin, nonidentity Matrix, a state dictionary, and a
+  hidden annotation. FileSamples `sample2.pdf` provides a public check: its pinned page has 17
+  normal appearances, including direct streams and `/AS` state dictionaries. The first-page
+  benchmark at 1200 px adds three path items and one text item; Swag takes 6.71 ms after the
+  appearance pass versus 6.02 ms before, and PDFium takes 6.13 ms. Sampled ink counts are 154 for
+  Swag and 165 for PDFium; the benchmark does not initialize PDFium's interactive form renderer.
+- Saving flattens the decoded appearance items into page content; it does not preserve the
+  annotation objects or their state.
+- Next: cover `/NoRotate` and `/NoZoom`, appearance clips and optional-content groups, then retain
+  annotation objects and appearance states when saving.
 - Done when: the normal appearance stream of each annotation is drawn in annotation order
   after the page content, with its `/Rect` to `/BBox` mapping and `/Matrix` applied, hidden and
   no-view flags honoured, and annotations without an appearance stream skipped rather than

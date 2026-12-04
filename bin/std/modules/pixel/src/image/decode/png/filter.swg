@@ -487,9 +487,25 @@ func defilterPaethFourRows(input, previous: const [*] u8, output: [*] u8, count:
 
 func(PIXEL_BYTES: u64) scatterAdam7Row(source: const [*] u8, target: [*] u8, width: u32, targetStep: u64)
 {
-    var src = source
-    var dst = target
-    for width
+    var src       = source
+    var dst       = target
+    var remaining = width
+    #static if PIXEL_BYTES == 1
+    {
+        const BatchPixels = 4_u32
+        while remaining >= BatchPixels
+        {
+            dst[0]              = src[0]
+            dst[targetStep]     = src[1]
+            dst[2 * targetStep] = src[2]
+            dst[3 * targetStep] = src[3]
+            src       += BatchPixels
+            dst       += BatchPixels * targetStep
+            remaining -= BatchPixels
+        }
+    }
+
+    for remaining
     {
         Memory.copy(dst, src, PIXEL_BYTES)
         src += PIXEL_BYTES

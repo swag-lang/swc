@@ -112,3 +112,54 @@ func aesSivHexBytes(text: string)->Array!{u8}
         Swag.require(byte == 0xA5)
     }
 }
+
+#test
+{
+    let key = aesSivHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+    let plaintextSizes: [8] u64 = [0, 1, 15, 16, 17, 31, 32, 33]
+    let associatedSizes: [3] u64 = [0, 7, 17]
+    var plaintextStorage: [33] u8
+    var associatedStorage: [17] u8
+    for index in plaintextStorage.count
+    {
+        plaintextStorage[index] = cast(u8, (index * 13 + 7) % 256)
+    }
+
+    for index in associatedStorage.count
+    {
+        associatedStorage[index] = cast(u8, (index * 29 + 3) % 256)
+    }
+
+    for plaintextSize in plaintextSizes
+    {
+        let plaintext = plaintextStorage[until plaintextSize]
+        for associatedSize in associatedSizes
+        {
+            let associatedData = associatedStorage[until associatedSize]
+            var ciphertext: [33] u8
+            var tag: [Crypto.AesSivTagSize] u8
+            expect Crypto.aesSivEncryptWithAssociatedData(key.toSlice(), associatedData, plaintext,
+                                                          ciphertext[until plaintextSize], tag)
+
+            var decrypted: [33] u8
+            expect Crypto.aesSivDecryptWithAssociatedData(key.toSlice(), associatedData,
+                                                          ciphertext[until plaintextSize], tag,
+                                                          decrypted[until plaintextSize])
+            Swag.require(Crypto.constantTimeEqual(decrypted[until plaintextSize], plaintext))
+
+            var alteredTag = tag
+            alteredTag[0] ^= 1
+            var untouched: [33] u8
+            Memory.set(&untouched[0], 0xA5_u8, untouched.count)
+            var error: Swag.Error
+            discard catch Crypto.aesSivDecryptWithAssociatedData(key.toSlice(), associatedData,
+                                                                 ciphertext[until plaintextSize], alteredTag,
+                                                                 untouched[until plaintextSize]) as error
+            Swag.require(error.value() is Errors.BadParameterError)
+            for index in plaintextSize
+            {
+                Swag.require(untouched[index] == 0xA5)
+            }
+        }
+    }
+}

@@ -435,3 +435,39 @@ in the Float64 conversion test.
 - `wav-float64-extensible.wav` SHA-256: `084ef6a006b6ce561239e0052eabbe70f9826b487a709bda8c2a5794cb0c75bc`
 - `wav-float64.pcm` SHA-256: `793427fdcc86fb43aa4f6caa6864828cac2f93726f2f3c48c357747d153d1756`
 - `wav-float64.wav` SHA-256: `42c62c2e82642e26fdc5d573ae3d2a67504cf5bddde65a961b2d9b9eb718c0fd`
+
+## Vorbis three-channel order mapping
+
+`vorbis-3ch-remap-48000.ogg` contains 16,003 synthetic 48 kHz 3.0 frames with distinct FL, FR,
+and FC tones plus two seeded-noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it at
+quality 6. The interleaved S16 reference was decoded by FFmpeg 7.1.5's native Vorbis decoder
+with the 3.0 channel layout preserved. The test verifies the `0x0007` WAVE speaker mask and
+that Vorbis FL, FC, FR channel order is exposed as FL, FR, FC. No third-party recordings are used.
+
+- `vorbis-3ch-remap-48000.ogg` SHA-256: `eb9d44f662e1b5c968310ec193c5a2064aa34aad38334f87227c03b3a20a8db4`
+- `vorbis-3ch-remap-48000.pcm` SHA-256: `03974486fdfe575796b58b6e5f8d2d9ea0a418102ef3f6328cf7319e6d3d747a`
+- License: same as this repository; synthetic source, no third-party recording.
+
+## Vorbis quad channel order
+
+`vorbis-quad-48000.ogg` contains 16,003 synthetic 48 kHz quad frames with distinct FL, FR, BL,
+and BR signals and seeded noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it at quality
+6; the S16 reference was decoded by FFmpeg's native Vorbis decoder while preserving the quad layout.
+The test verifies the `0x0033` WAVE speaker mask, channel order, and all samples. No third-party
+recordings are used.
+
+- `vorbis-quad-48000.ogg` SHA-256: `6b26d5fe4dd5a6267cace5f0052c372a64e1e05a90ec52e7a8e8584d1a5d773e`
+- `vorbis-quad-48000.pcm` SHA-256: `2dfa36b99b6dc1262245266f04dcac157fe4a6bc49212e8f261052f2364d0bed`
+- License: same as this repository; synthetic source, no third-party recording.
+
+## Vorbis five-channel order mapping
+
+`vorbis-5ch-remap-48000.ogg` contains 16,003 synthetic 48 kHz 5.0 frames with distinct FL, FR,
+FC, BL, and BR tones plus seeded noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it
+at quality 6; FFmpeg's native Vorbis decoder created the S16 reference with the 5.0 layout intact.
+The test verifies the `0x0037` WAVE speaker mask, channel order, and all samples. No third-party
+recordings are used.
+
+- `vorbis-5ch-remap-48000.ogg` SHA-256: `50838e6541c1c084b81afb5675ff33447ff60e50c82b0b11bf90c7b3fa92a628`
+- `vorbis-5ch-remap-48000.pcm` SHA-256: `83ab2b38299e473a7afb4fc6a7cddce782b51982917b38082ac98919e8c709f1`
+- License: same as this repository; synthetic source, no third-party recording.

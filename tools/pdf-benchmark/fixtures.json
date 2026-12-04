@@ -11,7 +11,7 @@
   {
     "file": "sample2.pdf",
     "source": "FileSamples",
-    "workload": "progressive JPEG and text",
+    "workload": "progressive JPEG, text and widget appearance streams",
     "pages": [
       1
     ],

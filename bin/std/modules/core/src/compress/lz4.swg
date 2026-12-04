@@ -29,7 +29,16 @@ func compressCompact(buffer: const [..] u8)->Array!{u8} fail
     return try encode!{ChainMatchFinder}(buffer)
 }
 
-internal func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
+// Compresses `buffer` into an owned LZ4 block with a faster, less exhaustive match search.
+//
+// The block format, size limit, failure behavior, and decoder match
+// [[Core.Compress.Lz4.compress]]. It favors encoding speed over compressed size.
+public func compressFast(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try encode!{ChainMatchFinder!{true}, true}(buffer)
+}
+
+internal func(Finder, FastSearch: bool = false) encode(buffer: const [..] u8)->Array!{u8} fail
 {
     if buffer.count > 0x7E000000
     {

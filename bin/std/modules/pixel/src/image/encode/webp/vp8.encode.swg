@@ -9,12 +9,17 @@
 using Core, Core.Errors
 
 // Accumulates the lower endpoint of the interval defined by RFC 6386 section 7.2.
-private struct Vp8BoolWriter
+private struct(TrackShortcuts: bool) Vp8BoolWriter
 {
     bytes: Array!{u8}
     width      = 255_u32
     lower: u32
     outputBits = -8_s32
+
+    #static if TrackShortcuts
+    {
+        zeroShortcutBlocks: u64
+    }
 }
 
 impl Vp8BoolWriter
@@ -179,6 +184,12 @@ impl Vp8BoolWriter
         }
 
         return cast(u8, end)
+    }
+
+    mtd putZeroBlock(plane: s32, initialContext: u8)
+    {
+        let band = cast(const [*] u8, &VP8_DEFAULT_TOKEN_PROB[plane * VP8_TOKEN_BANDS * VP8_BAND_STRIDE])
+        .put(false, band[initialContext * VP8_TOKEN_PROBS])
     }
 }
 
@@ -451,7 +462,13 @@ private func vp8EncodeQuantizer(step: s32)->Vp8EncodeQuantizer
     return {step, reciprocal: ((1 << 22) + step - 1) / step}
 }
 
-private func encodeVp8Plane(writer: *Vp8BoolWriter, decoder: *Vp8Decoder, source: const [*] u8, dc, ac: Vp8EncodeQuantizer, mbX, startY, startX, blocks, maskOffset: s32, luma: bool)
+private func(FastPath: bool, TrackShortcuts: bool) encodeVp8Plane(
+    writer: *Vp8BoolWriter!{TrackShortcuts},
+    decoder: *Vp8Decoder,
+    source: const [*] u8,
+    dc, ac: Vp8EncodeQuantizer,
+    mbX, startY, startX, blocks, maskOffset: s32,
+    luma: bool)
 {
     using Math.Simd
 
@@ -486,6 +503,29 @@ private func encodeVp8Plane(writer: *Vp8BoolWriter, decoder: *Vp8Decoder, source
 
             let original    = source + row * 4 * stride + column * 4
             let predictor   = cast(const [*] u8, &decoder.ybr[y][x])
+
+            #static if FastPath
+            {
+                let sourceRows    = cast(const [*] u32, original)
+                let predictorRows = cast(const [*] u32, predictor)
+                if sourceRows[0] == predictorRows[0] and
+                   cast(const [*] u32, original + stride)[0] == predictorRows[8] and
+                   cast(const [*] u32, original + 2 * stride)[0] == predictorRows[16] and
+                   cast(const [*] u32, original + 3 * stride)[0] == predictorRows[24]
+                {
+                    let zeroContext = fromLeft + cast(u8, (upper & upperBit) != 0)
+                    writer.putZeroBlock(luma ? VP8_PLANE_Y1 : VP8_PLANE_UV, zeroContext)
+                    #static if TrackShortcuts
+                    {
+                        writer.zeroShortcutBlocks += 1
+                    }
+
+                    fromLeft = 0
+                    upper    = upper & ~upperBit
+                    continue
+                }
+            }
+
             let frequency   = forwardVp8Dct(original, predictor, stride)
             var levels: [16] s16
             let frequencies = cast(const [*] s32, &frequency[0])
@@ -636,7 +676,10 @@ private func reserveVp8WithAlpha(result: *ConcatBuffer, image: const *Image, vp8
     return Encoder.writeRiffChunkHeader(alphaChunk + Encoder.riffChunkSize(alphaBytes), WEBP_FOURCC_VP8, vp8Bytes)
 }
 
-func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fail
+func(FastPath: bool, TrackShortcuts: bool) encodeLossyVp8Core(
+    result: *ConcatBuffer,
+    image: const *Image,
+    quality: u8)->u64 fail
 {
     if image.pixelFormat != .RGB8 and
        image.pixelFormat != .BGR8 and
@@ -664,7 +707,7 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
     let yDc  = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[q]))
     let uvDc = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_DC[Math.min(q, 117_u32)]))
     let ac   = vp8EncodeQuantizer(cast(s32, VP8_DEQUANT_AC[q]))
-    var control, tokens: Vp8BoolWriter
+    var control, tokens: Vp8BoolWriter!{TrackShortcuts}
     control.putUint(0, 16)     // Color, clamp, segmentation, filter, and token partition count.
     control.putUint(q, 7)
     control.putUint(0, 6)     // Five unchanged quantizer deltas and unrefreshed probabilities.
@@ -711,7 +754,7 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
             let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)
             vp8PredictLarge(&decoder, 18, 8, 8, chroma)
             vp8PredictLarge(&decoder, 18, 24, 8, chroma)
-            encodeVp8Plane(&tokens, &decoder, &tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
+            encodeVp8Plane!{FastPath, TrackShortcuts}(&tokens, &decoder, &tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
             if gray
             {
                 // DC prediction reproduces the constant chroma value 128.
@@ -725,8 +768,8 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
             }
             else
             {
-                encodeVp8Plane(&tokens, &decoder, &tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
-                encodeVp8Plane(&tokens, &decoder, &tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
+                encodeVp8Plane!{FastPath, TrackShortcuts}(&tokens, &decoder, &tile.cb[0][0], uvDc, ac, mbX, 18, 8, 2, 4, false)
+                encodeVp8Plane!{FastPath, TrackShortcuts}(&tokens, &decoder, &tile.cr[0][0], uvDc, ac, mbX, 18, 24, 2, 6, false)
             }
 
             vp8StoreMacroblock(&decoder, mbX, storageRow)
@@ -755,4 +798,16 @@ func encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fai
     start[9] = cast(u8, (height >> 8))
     Memory.copy(start + 10, control.bytes.storage(), control.bytes.count)
     Memory.copy(start + 10 + control.bytes.count, tokens.bytes.storage(), tokens.bytes.count)
+
+    #static if TrackShortcuts
+    {
+        return tokens.zeroShortcutBlocks
+    }
+
+    return 0
+}
+
+func(FastPath: bool) encodeLossyVp8(result: *ConcatBuffer, image: const *Image, quality: u8) fail
+{
+    discard try encodeLossyVp8Core!{FastPath, false}(result, image, quality)
 }

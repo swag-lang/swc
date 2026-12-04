@@ -3001,6 +3001,167 @@ internal func pageBoxSize(parser: *PdfParser, pageId, inheritedMediaBox, inherit
     return Math.Point{resolved.box.width, resolved.box.height}
 }
 
+// Appends a bounded subset of normal annotation appearances after the page content.
+// The appearance Form's transformed BBox is fitted to the annotation's Rect before the
+// page crop and rotation are applied.
+private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId, resourcesId: u32,
+                                         pageCtm: Transform2, decode: PageDecode) fail
+{
+    if decode != .Complete
+    {
+        return
+    }
+
+    let annotations = parser.dict(pageId, "Annots")
+    if annotations == InvalidNode or parser.nodes[annotations].kind != .Array
+    {
+        return
+    }
+
+    const MaxAppearanceAnnotations = 128_u64
+    var count: u64
+    for annotation in parser.nodes[annotations].values
+    {
+        if count == MaxAppearanceAnnotations
+        {
+            break
+        }
+        count += 1
+
+        let flags = parser.integer(parser.dict(annotation, "F"))
+        if flags >= 0 and (cast(u64, flags) & 35) != 0
+        {
+            continue
+        }
+
+        let rectId = parser.dict(annotation, "Rect")
+        if rectId == InvalidNode or parser.nodes[rectId].kind != .Array or parser.nodes[rectId].values.count != 4
+        {
+            continue
+        }
+        let rectValues = parser.nodes[rectId].values
+
+        var rectEdges: [4] f32
+        var validRect = true
+        for value, index in rectValues where index < rectEdges.count
+        {
+            rectEdges[index] = cast(f32, parser.number(value, Swag.F64.NaN))
+            if not Math.isFinite(rectEdges[index])
+            {
+                validRect = false
+                break
+            }
+        }
+        if not validRect
+        {
+            continue
+        }
+        let rect = Math.Rectangle{Math.min(rectEdges[0], rectEdges[2]), Math.min(rectEdges[1], rectEdges[3]),
+                                  Math.abs(rectEdges[2] - rectEdges[0]), Math.abs(rectEdges[3] - rectEdges[1])}
+        if rect.width <= 0 or rect.height <= 0 or not Math.isFinite(rect.right()) or not Math.isFinite(rect.bottom())
+        {
+            continue
+        }
+
+        let appearanceNormal = parser.dict(parser.dict(annotation, "AP"), "N")
+        var appearance = appearanceNormal
+        if appearanceNormal != InvalidNode and parser.name(parser.dict(appearanceNormal, "Subtype")) != "Form"
+        {
+            let appearanceState = parser.name(parser.dict(annotation, "AS"))
+            if appearanceState.count
+            {
+                appearance = parser.dict(appearanceNormal, appearanceState)
+            }
+        }
+        if appearance == InvalidNode or parser.nodes[appearance].kind != .Dictionary or
+           parser.name(parser.dict(appearance, "Subtype")) != "Form" or
+           parser.dict(appearance, "Length") == InvalidNode
+        {
+            // Other appearance types are not handled here.
+            continue
+        }
+
+        let boxId = parser.dict(appearance, "BBox")
+        if boxId == InvalidNode or parser.nodes[boxId].kind != .Array or parser.nodes[boxId].values.count != 4
+        {
+            continue
+        }
+        var boxEdges: [4] f32
+        var validBox = true
+        for value, index in parser.nodes[boxId].values where index < boxEdges.count
+        {
+            boxEdges[index] = cast(f32, parser.number(value, Swag.F64.NaN))
+            if not Math.isFinite(boxEdges[index])
+            {
+                validBox = false
+                break
+            }
+        }
+        if not validBox or boxEdges[2] <= boxEdges[0] or boxEdges[3] <= boxEdges[1]
+        {
+            continue
+        }
+
+        var matrix = Transform2.Identity
+        let matrixId = parser.dict(appearance, "Matrix")
+        if matrixId != InvalidNode
+        {
+            if parser.nodes[matrixId].kind != .Array or parser.nodes[matrixId].values.count != 6
+            {
+                continue
+            }
+            var m: [6] f32
+            var validMatrix = true
+            for value, index in parser.nodes[matrixId].values where index < m.count
+            {
+                m[index] = cast(f32, parser.number(value, Swag.F64.NaN))
+                if not Math.isFinite(m[index])
+                {
+                    validMatrix = false
+                    break
+                }
+            }
+            if not validMatrix
+            {
+                continue
+            }
+            matrix = {m[0], m[1], m[2], m[3], m[4], m[5]}
+        }
+
+        let p0 = matrix.transformPoint({boxEdges[0], boxEdges[1]})
+        let p1 = matrix.transformPoint({boxEdges[0], boxEdges[3]})
+        let p2 = matrix.transformPoint({boxEdges[2], boxEdges[1]})
+        let p3 = matrix.transformPoint({boxEdges[2], boxEdges[3]})
+        let minX = Math.min(Math.min(p0.x, p1.x), Math.min(p2.x, p3.x))
+        let maxX = Math.max(Math.max(p0.x, p1.x), Math.max(p2.x, p3.x))
+        let minY = Math.min(Math.min(p0.y, p1.y), Math.min(p2.y, p3.y))
+        let maxY = Math.max(Math.max(p0.y, p1.y), Math.max(p2.y, p3.y))
+        if not Math.isFinite(minX) or not Math.isFinite(maxX) or not Math.isFinite(minY) or not Math.isFinite(maxY) or
+           maxX <= minX or maxY <= minY
+        {
+            continue
+        }
+
+        let scaleX = rect.width / (maxX - minX)
+        let scaleY = rect.height / (maxY - minY)
+        if not Math.isFinite(scaleX) or not Math.isFinite(scaleY) or scaleX <= 0 or scaleY <= 0
+        {
+            continue
+        }
+        var fit = Transform2{scaleX, 0, 0, scaleY, rect.x - minX * scaleX, rect.y - minY * scaleY}
+        fit.multiply(pageCtm)
+        if not Math.isFinite(fit.m11) or not Math.isFinite(fit.m12) or
+           not Math.isFinite(fit.m21) or not Math.isFinite(fit.m22) or
+           not Math.isFinite(fit.tx) or not Math.isFinite(fit.ty)
+        {
+            continue
+        }
+        var appearanceState: GraphicsState
+        appearanceState.ctm = fit
+        try appendForm(parser, page, resourcesId, &appearanceState, appearance, 0, decode)
+    }
+}
+
 internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDecode, sources: const [..] PageSource = [], destinations: *DestinationResolver? = null)->Page fail
 {
     let pageId           = source.objectId
@@ -3025,6 +3186,17 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     parser.type3StencilBytes = 0
     parser.type3PlacedBytes  = 0
     parser.type3Bytes        = 0
+    var pageState: GraphicsState
+    pageState.ctm = Transform2.createTranslation(-x0, -y0)
+    switch normalizedRotate
+    {
+    case 90:  pageState.ctm.multiply(Transform2{0, -1, 1, 0, 0, mediaWidth})
+    case 180: pageState.ctm.multiply(Transform2{-1, 0, 0, -1, mediaWidth, mediaHeight})
+    case 270: pageState.ctm.multiply(Transform2{0, 1, -1, 0, mediaHeight, 0})
+    default:  break
+    }
+    let pageCtm = pageState.ctm
+
     let contents = parser.dict(pageId, "Contents")
     if contents != InvalidNode
     {
@@ -3047,18 +3219,10 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
             contentBytes = try parser.decodeStreamView(contents, &owned)
         }
 
-        var pageState: GraphicsState
-        pageState.ctm = Transform2.createTranslation(-x0, -y0)
-        switch normalizedRotate
-        {
-        case 90:  pageState.ctm.multiply(Transform2{0, -1, 1, 0, 0, mediaWidth})
-        case 180: pageState.ctm.multiply(Transform2{-1, 0, 0, -1, mediaWidth, mediaHeight})
-        case 270: pageState.ctm.multiply(Transform2{0, 1, -1, 0, mediaHeight, 0})
-        default:  break
-        }
-
         try parseContent(parser, &result, resources, contentBytes, decode, &pageState)
     }
+
+    try appendAnnotationAppearances(parser, &result, pageId, resources, pageCtm, decode)
 
     if destinations
     {

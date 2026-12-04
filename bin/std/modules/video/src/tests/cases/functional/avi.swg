@@ -241,6 +241,42 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     videoAssertFixtureFrame(expect reader.decodeFrame(9), 9, tolerance: 4)
 }
 
+// FFprobe reports AVI frame PTS from strh.dwStart: (2 + rank) / 25 for this six-frame stream.
+#test
+{
+    var bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-rawvideo-bgr24.avi"))
+    let raw   = bytes.toSlice()
+    let streamHeader = Slice.findSubslice(raw, "strh")
+    Swag.require(streamHeader < raw.count and streamHeader + 8 + 56 <= raw.count)
+    Swag.require(aviHasId(raw, streamHeader + 8, "vids"))
+    Swag.require(aviReadU32(raw, streamHeader + 8 + 28) == 0)
+
+    var zeroStart = expect Reader.openMemory("zero-start.avi", raw)
+    Swag.require(zeroStart.frameTimestamp(0) == 0 and zeroStart.frameAtTime(0) == 0)
+    zeroStart.close()
+
+    aviWriteU32(raw, streamHeader + 8 + 28, 2)
+
+    var reader = expect Reader.openMemory("dwstart-offset.avi", raw)
+    Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
+    Swag.require(reader.frameCount() == 6)
+    for rank in reader.frameCount()
+    {
+        let expectedPts = cast(f64, rank + 2) / 25
+        Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(rank), expectedPts, 0.000001))
+    }
+
+    Swag.require(reader.frameTimestamp(6) == 0.32)
+    Swag.require(reader.frameAtTime(-1) == 0)
+    Swag.require(reader.frameAtTime(Swag.F64.NaN) == 0)
+    Swag.require(reader.frameAtTime(0.079) == 0)
+    Swag.require(reader.frameAtTime(0.12) == 1)
+    Swag.require(reader.frameAtTime(0.319) == 5)
+    Swag.require(reader.frameAtTime(0.32) == 6)
+    Swag.require(reader.frameAtTime(0.321) == 6)
+    videoAssertFixtureFrame(expect reader.decodeFrame(5), 5, tolerance: 0)
+}
+
 // Uncompressed frames, in the two depths the format carries and at a width whose rows need
 // padding. ffmpeg stores them top-down, with a negative bitmap height and no codec name at all.
 #test

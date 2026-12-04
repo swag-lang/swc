@@ -595,6 +595,7 @@ struct Decoder
         soundTracks:   Array!{SoundFile}      // Tracks streamed from the AVI file.
         bytesPerPixel: u64                    // Source bytes of one pixel of an uncompressed frame.
         rowBytes:      u64                    // Padded length of one row of an uncompressed frame.
+        streamStartTime: f64                  // The video stream's initial time, in seconds.
         nextIndex:     u64                    // Index of the frame the decoder is positioned on.
         pictures:      Mpeg4.Mpeg4Stream      // Coded pictures, when frames are a coded stream.
         isTopDown:     bool                   // Whether uncompressed rows start with the top one.
@@ -728,6 +729,66 @@ impl IDecoder for Decoder
         }
 
         .nextIndex = current + 1
+    }
+}
+
+impl ITimedDecoder for Decoder
+{
+    mtd impl frameTimestamp(index: u64)->f64
+    {
+        let rate = .info.frameRate
+        if not rate.isValid()
+        {
+            return 0
+        }
+
+        let frameTime = cast(f64, index) * cast(f64, rate.denominator()) /
+                        cast(f64, rate.numerator())
+        return .streamStartTime + frameTime
+    }
+
+    mtd impl frameAtTime(seconds: f64)->u64
+    {
+        let count = .info.frameCount
+        let rate  = .info.frameRate
+        if seconds != seconds or seconds < .streamStartTime
+        {
+            return 0
+        }
+
+        if not rate.isValid()
+        {
+            return count ? count : Swag.U64.Max
+        }
+
+        if count and seconds >= .frameTimestamp(count)
+        {
+            return count
+        }
+
+        if not Math.isFinite(seconds)
+        {
+            return count ? count : Swag.U64.Max
+        }
+
+        let elapsed = seconds - .streamStartTime
+        let frame   = elapsed * cast(f64, rate.numerator()) / cast(f64, rate.denominator())
+        if not Math.isFinite(frame) or frame >= cast(f64, Swag.U64.Max)
+        {
+            return count ? count : Swag.U64.Max
+        }
+
+        var index = cast(u64, frame)
+        if index and seconds < .frameTimestamp(index)
+        {
+            index -= 1
+        }
+        else if index < Swag.U64.Max and seconds >= .frameTimestamp(index + 1)
+        {
+            index += 1
+        }
+
+        return count ? Math.min(index, count) : index
     }
 }
 
@@ -970,6 +1031,11 @@ private impl Decoder
         .info.height    = height
         .info.frameRate = try layout.frameRate()
         .isRgb565       = layout.isRgb565
+        if layout.stream.rate and layout.stream.scale
+        {
+            .streamStartTime = cast(f64, layout.stream.start) *
+                               cast(f64, layout.stream.scale) / cast(f64, layout.stream.rate)
+        }
 
         let compression = layout.format.biCompression
         if Slice.contains(MotionJpegIds, compression)

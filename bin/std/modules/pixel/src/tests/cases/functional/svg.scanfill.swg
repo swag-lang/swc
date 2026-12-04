@@ -418,3 +418,36 @@ using Core
     Swag.require(packed.pixelColor(30, 7).argb == 0x00FF_FFFF)
     Swag.require(Memory.compare(packed.pixels.storage(), scalar.pixels.storage(), packed.pixels.count) == 0)
 }
+
+// A translated, nonuniform view box keeps winding and tangent coverage across tiles.
+#test
+{
+    const Preprojected = """
+        <svg width="32" height="24">
+          <path fill-rule="nonzero" d="M-4 -2H32V14H-4Z M16 7.875L10 12H22Z"/>
+          <path fill-rule="evenodd" d="M-4 15H32V26H-4Z M16 15.875L22 21H10Z"/>
+        </svg>
+        """
+    let source    = expect File.readAllText(getTestDataPath("svg.scanfill.axis-aligned.svg"))
+    let options   = Svg.ParseOptions{preferScanFills: true}
+    let drawing   = expect Svg.Drawing.parse(source.toString(), options)
+    let reference = expect Svg.Drawing.parse(Preprojected, options)
+    var cpu:      RenderCpu
+    let renderer: IRenderer = &cpu
+    renderer.init()
+    defer renderer.end()
+
+    let tiled    = drawing.rasterizeWithSampleTileSide(renderer, 32, 24, 1, 8, &cpu)
+    let expected = reference.rasterize(32, 24, 1)
+    Swag.require(tiled.isValid() and expected.isValid())
+    Swag.require(tiled.pixelColor(31, 0).a == 255)
+    Swag.require(tiled.pixelColor(16, 7).a == 255)
+    Swag.require(tiled.pixelColor(16, 8).a == 58)
+    Swag.require(tiled.pixelColor(16, 10).a == 0)
+    Swag.require(tiled.pixelColor(16, 14).a == 0)
+    Swag.require(tiled.pixelColor(16, 15).a == 255)
+    Swag.require(tiled.pixelColor(16, 16).a == 79)
+    Swag.require(tiled.pixelColor(16, 18).a == 0)
+    Swag.require(tiled.pixelColor(0, 23).a == 255)
+    Swag.require(Memory.compare(tiled.pixels.storage(), expected.pixels.storage(), tiled.byteCount) == 0)
+}

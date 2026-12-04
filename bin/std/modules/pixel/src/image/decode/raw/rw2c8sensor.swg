@@ -100,7 +100,7 @@ private func readPanasonicC8Tiles(fields: const *DngSensorIfd, tiles: [..] Panas
     return count
 }
 
-internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSensorIfd, orientation: u32, options: DecodeOptions, encodedBytes: *u64? = null)->PanasonicSensor fail
+internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSensorIfd, orientation: u32, options: DecodeOptions, encodedBytes: *u64? = null, grid: const *PanasonicC8SampleGrid? = null)->PanasonicSensor fail
 {
     let width  = try fields.integer(0x0002)
     let height = try fields.integer(0x0003)
@@ -185,14 +185,25 @@ internal func loadPanasonicC8Sensor(bytes: const [..] u8, fields: const *DngSens
 
     let w = cast(s32, width)
     let h = cast(s32, height)
-    try options.checkImage(w, h, .Gray16)
+    if not grid
+    {
+        try options.checkImage(w, h, .Gray16)
+    }
     var result = PanasonicSensor{width: w, height: h, bits, orientation: orientation ? orientation : 1, cfa: [0, 1, 1, 2]}
     if options.decodePixels
     {
-        let count = cast(u64, width) * height
+        var count = cast(u64, width) * height
+        if let reduced = grid
+        {
+            count = cast(u64, reduced.widthOut()) * reduced.heightOut() * 4
+            if options.maxDecodedBytes and count > options.maxDecodedBytes / 2
+            {
+                fail UnsupportedFormatError{"Panasonic reduced mosaic exceeds the decoded byte limit"}
+            }
+        }
         result.samples.reserve(count)
         result.samples.count = count
-        try decodePanasonicC8Tiles(result.samples.toSlice(), bytes, width, height, tiles[until tileCount], &lookup, &seeds, cast(u16, maximum))
+        try decodePanasonicC8Tiles(result.samples.toSlice(), bytes, width, height, tiles[until tileCount], &lookup, &seeds, cast(u16, maximum), grid)
     }
 
     return #move result

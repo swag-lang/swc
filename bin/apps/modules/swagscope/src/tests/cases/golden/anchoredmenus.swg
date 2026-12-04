@@ -161,7 +161,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = Testing.tempFilePath("scope-appearance-", ".html")
+    let fileName = goldenTempFile("scope-appearance.html")
     expect File.writeAllText(fileName, "<html><body style='background:#fff;color:#262626'><h1>Reading a web page</h1><p>This document defines its own paper and ink.</p></body></html>")
     defer discard catch File.delete(fileName)
 
@@ -260,7 +260,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
 #[Swag.TestTag("golden")]
 #test
 {
-    let file = createPdfFixture()
+    let file = createPdfFixture("scope-pdf.pdf")
     defer discard catch File.delete(file)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(&host, file, false)

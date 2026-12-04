@@ -541,6 +541,7 @@ struct Panel
     thumbnail:         bool
     playing:           bool
     compactTransport:  bool
+    transportInset:    f32     // Foot of the page the host's held transport covers.
     sceneSilent:       bool
     sceneManaged:      bool
     sceneToggle:       (func||()->bool)?
@@ -723,7 +724,8 @@ impl Panel
     // gives up the air above the cover first.
     mtd pageLayout()->{cover: Math.Rectangle, titleTop: f32, titleSize: u32, showCredits: bool, wave: Math.Rectangle}
     {
-        let room  = .clientRect()
+        var room = .clientRect()
+        room.height = Math.max(0, room.height - .transportInset)
         let theme = .theme()
         var result: #returntype
         if .compactTransport
@@ -790,6 +792,23 @@ impl Panel
     mtd arrangeWave()
     {
         .waveform.setPosition(.pageLayout().wave)
+    }
+
+    // Keeps the page above the `height` of transport the host holds over its foot.
+    mtd layoutAroundTransport(height: f32)
+    {
+        let inset = height > 0 ? height + .themeMetrics().miniBar_Distance : 0
+        if .transportInset == inset
+        {
+            return
+        }
+
+        .transportInset = inset
+        .invalidate()
+        if .waveform != null
+        {
+            .arrangeWave()
+        }
     }
 
     mtd retranslate()

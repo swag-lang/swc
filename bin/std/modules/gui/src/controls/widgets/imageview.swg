@@ -118,25 +118,6 @@ private impl ImageView
         return source
     }
 
-    mtd const contentRect()->Math.Rectangle
-    {
-        if not .hasContent()
-        {
-            return {}
-        }
-
-        let size   = .contentSize()
-        let client = .paddedClientRect()
-        let scale  = .effectiveZoom()
-
-        var result: #returntype
-        result.width  = size.width * scale
-        result.height = size.height * scale
-        result.x      = client.horzCenter() - result.width * 0.5 + .panOffset.x
-        result.y      = client.vertCenter() - result.height * 0.5 + .panOffset.y
-        return result
-    }
-
     // Reports whether the content extends beyond the padded viewport and can be panned.
     mtd const canPan()->bool
     {
@@ -444,6 +425,29 @@ impl ImageView
         Swag.assert(parent != null)
         let result = Wnd.create!{ImageView}(parent, null, position, id)
         result.focusPolicy = .Click
+        return result
+    }
+
+    // Returns where the picture is shown, in local coordinates, zoom and pan included.
+    //
+    // A host can tell the picture from the margin around it. Returns an empty rectangle while
+    // nothing is shown.
+    mtd const contentRect()->Math.Rectangle
+    {
+        if not .hasContent()
+        {
+            return {}
+        }
+
+        let size   = .contentSize()
+        let client = .paddedClientRect()
+        let scale  = .effectiveZoom()
+
+        var result: #returntype
+        result.width  = size.width * scale
+        result.height = size.height * scale
+        result.x      = client.horzCenter() - result.width * 0.5 + .panOffset.x
+        result.y      = client.vertCenter() - result.height * 0.5 + .panOffset.y
         return result
     }
 

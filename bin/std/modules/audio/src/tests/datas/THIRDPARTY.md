@@ -64,6 +64,8 @@ third-party recording. AAC uses 192 kbit/s; AC-3 and E-AC-3 use 384 kbit/s. FFmp
 the fixtures and is not a build or runtime dependency.
 
 - `aac-lc-5.1-48000.aac` SHA-256: `3bc938af79954ea01409ea092325bdb48abdf945fb8e987818dc03f1360d7b16`
+- `aac-lc-5.1-48000.pcm` is the 25,600-frame interleaved PCM16 reference decoded from this AAC stream with FFmpeg 9.1. Swag's decoded output measures 1.02 LSB RMS error and 37 LSB peak error.
+- `aac-lc-5.1-48000.pcm` SHA-256: `d8419351632e51092d2c9045ac189375c44e94a14be6ac699800811bc0300190`
 - `ac3-5.1-48000.ac3` SHA-256: `62398152fe980bbcb9dc149e4ad31aaceb13dd7bc0462c1ce3eeb48a8d54b685`
 - `eac3-5.1-48000.eac3` SHA-256: `828691e88bdacef3ce7ea18147463a7dfb4b5b6f52b6a7234d4ca5aa6e7fe21d`
 - License: same as this repository.

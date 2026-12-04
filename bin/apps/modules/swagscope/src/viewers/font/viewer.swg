@@ -576,8 +576,8 @@ private impl Panel
         .nextButton.enable(.document.hasNext)
         if .steps.showSteps(.document.pageStarts.count > 1)
         {
-            .commands.preferredSize.x = CommandWidth - (.counter.isLocallyVisible() ? 0 : Viewer.pageControlWidth(.themeMetrics()))
-            .sampleEdit.margin.x      = .counter.isLocallyVisible() or .faceButton.isLocallyVisible() ? 16 : 0
+            .commands.preferredSize.x = CommandWidth - (.pageLabel.isLocallyVisible() ? 0 : Viewer.pageControlWidth(.themeMetrics()))
+            .sampleEdit.margin.x      = .pageLabel.isLocallyVisible() or .faceButton.isLocallyVisible() ? 16 : 0
             .services.chromeChanged(me)
         }
 

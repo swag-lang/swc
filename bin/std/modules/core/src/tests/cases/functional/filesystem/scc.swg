@@ -749,3 +749,58 @@ namespace Scc
     let secondBytes = expect reader.readChunk(secondChunk)
     Swag.require(Slice.equals(secondBytes.toSlice(), SecondPayload))
 }
+
+// Truncated prefixes/headers and a damaged header checksum fail without discarding the
+// metadata and file handle from the reader's previous successful initialization.
+#test
+{
+    let validPath = CoreTests.makeFilesystemTestPath("core_scc_failed_reopen_valid.tmp")
+    let badPath   = CoreTests.makeFilesystemTestPath("core_scc_failed_reopen_bad.tmp")
+    defer
+    {
+        discard catch File.delete(validPath)
+        discard catch File.delete(badPath)
+    }
+
+    let identity = sccTestId("62c0d037-94bc-4f20-a953-6724385768ed")
+    let chunkId  = sccTestId("c6a9dc2e-6cc3-4818-b817-901d9c6e8ac8")
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("dcaaef11-612c-4537-8172-56d1fd96c772"))
+    writer.setIdentity(identity, 7)
+    writer.manifest().name = "Still available"
+    discard expect writer.addChunk("reader remains usable", {id: chunkId})
+    expect writer.saveAtomic(validPath)
+
+    let original = expect File.readAllBytes(validPath)
+    let wire     = original.toSlice()
+    Swag.require(wire.count > Scc.PrefixSize)
+
+    var prefix = ByteSource.openMemory(wire)
+    expect prefix.seek(16)
+    let headerSize = expect prefix.readLittleEndian!{u64}()
+    Swag.require(headerSize > 0 and Scc.PrefixSize + headerSize <= wire.count)
+
+    var reader: Scc.Reader
+    expect reader.initialize(validPath)
+    for damagedLength in [0_u64, Scc.PrefixSize - 1, Scc.PrefixSize + headerSize - 1]
+    {
+        expect File.writeAllBytes(badPath, wire[until damagedLength])
+        var outcome: Swag.Error
+        discard catch reader.initialize(badPath) as outcome
+        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        Swag.require(reader.id() == identity and reader.generation() == 7)
+        Swag.require(reader.manifest().name == "Still available")
+        let payload = expect reader.readChunk(chunkId)
+        Swag.require(Slice.equals(payload.toSlice(), "reader remains usable"))
+    }
+
+    var corrupt = original
+    corrupt[24] = corrupt[24] ^ 1
+    expect File.writeAllBytes(badPath, corrupt.toSlice())
+    var checksumOutcome: Swag.Error
+    discard catch reader.initialize(badPath) as checksumOutcome
+    Swag.require(checksumOutcome.value() is Errors.InvalidFormatError)
+    Swag.require(reader.id() == identity and reader.generation() == 7)
+    let payload = expect reader.readChunk(chunkId)
+    Swag.require(Slice.equals(payload.toSlice(), "reader remains usable"))
+}

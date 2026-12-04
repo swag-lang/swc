@@ -343,11 +343,6 @@ private impl Decoder
         }
 
         let pcm = .pcm.storage()
-        if mode == ModeSilk
-        {
-            Memory.clear(pcm, cast(u64, frameSize) * CC * #sizeof(f32))
-        }
-
         var dec = RangeDecoder.create(data)
         var len = cast(s32, data.count)
 
@@ -411,6 +406,23 @@ private impl Decoder
 
         if mode != ModeCelt
         {
+            if mode == ModeSilk
+            {
+                // SILK has already produced PCM16. Skip the float round-trip when
+                // the packet needs neither a CELT fade nor output gain.
+                if not redundancy and not .gainQ8 and .prevMode != ModeHybrid
+                {
+                    Memory.copy(.output.storage() + base,
+                                .silkPcm.storage(),
+                                cast(u64, frameSize) * CC * #sizeof(s16))
+                    .prevMode       = mode
+                    .prevRedundancy = false
+                    return
+                }
+
+                Memory.clear(pcm, cast(u64, frameSize) * CC * #sizeof(f32))
+            }
+
             startBand = 17
         }
 

@@ -11,19 +11,21 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(&host, fileName, false)
     let pdf    = assume cast(*PdfDocument.Panel, window.currentView)
-    Swag.require(pdf.pageLabel.text() == "1 / 2")
+    Swag.require(pdf.pageLabel.text() == Viewer.pageReading(.Page, 0, 2))
     Swag.require(not pdf.previousButton.isEnabled() and pdf.nextButton.isEnabled())
     Swag.require(window.viewerBar.isLocallyVisible())
-    Swag.require(window.documentArea().bottom() <= window.viewerBar.position.y)
+
+    // The page controls float over the foot of the document rather than under it.
+    Swag.require(window.documentPanel.margin.w == 0 and window.documentArea().contains(window.viewerBar.position))
     Swag.require(pdf.zoomLabel.surfaceRect().y >= window.readingLine.surfaceRect().y)
     window.showSearch()
     host.keyPress(.PageDown, .Control)
-    Swag.require(pdf.pdfView.pageIndex == 1 and pdf.pageLabel.text() == "2 / 2")
+    Swag.require(pdf.pdfView.pageIndex == 1 and pdf.pageLabel.text() == Viewer.pageReading(.Page, 1, 2))
     Swag.require(not pdf.nextButton.isEnabled() and window.searchBox.hasFocus())
     host.keyPress(.PageDown, .Control)
     Swag.require(pdf.pdfView.pageIndex == 1 and window.currentFile == fileName)
     host.keyPress(.PageUp, .Control)
-    Swag.require(pdf.pdfView.pageIndex == 0 and pdf.pageLabel.text() == "1 / 2")
+    Swag.require(pdf.pdfView.pageIndex == 0 and pdf.pageLabel.text() == Viewer.pageReading(.Page, 0, 2))
     window.searchNext.setFocus()
     host.keyPress(.Escape)
     Swag.require(not window.searchBar.isLocallyVisible())
@@ -121,12 +123,12 @@ using Core, Gui, Viewers
         completeQueuedViewerFile(&host, window)
         if view is Comic.Panel as comic
         {
-            Swag.require(comic.activePage == 1 and comic.pageLabel.text() == "2 / 2", Format.toString("active % · pending % · readout %", comic.activePage, comic.pendingPage, comic.pageLabel.text()))
+            Swag.require(comic.activePage == 1 and comic.pageLabel.text() == Viewer.pageReading(.Page, 1, 2), Format.toString("active % · pending % · readout %", comic.activePage, comic.pendingPage, comic.pageLabel.text()))
         }
         else
         {
             let epub = assume cast(*Epub.Panel, view)
-            Swag.require(epub.chapter == 1 and epub.chapterLabel.text() == "2 / 2")
+            Swag.require(epub.chapter == 1 and epub.chapterLabel.text() == Viewer.pageReading(.Chapter, 1, 2))
         }
     }
 }
@@ -149,12 +151,21 @@ using Core, Gui, Viewers
         case Picture.Panel as picture: steps = &picture.frameSteps
         }
 
+        // A paged document reads its position on the reading line, fitted to its words; a workbook
+        // names its sheets there instead, and an image set keeps its counter between the arrows.
         Swag.require(steps != null and steps.totalSteps > 1, file)
-        let control = steps.counter
-        Swag.require(control.arrowPosition == .None and
-                     control.focusPolicy == .Tab and
-                     control.wndFlags.has(.ActivatesOnKey))
-        Swag.require(control.position.width == Viewer.PageReadoutWidth and control.toolTip.count)
+        if let control = steps.counter
+        {
+            Swag.require(control.arrowPosition == .None and
+                         control.focusPolicy == .Tab and
+                         control.wndFlags.has(.ActivatesOnKey))
+            Swag.require((steps.reading or control.position.width == Viewer.PageReadoutWidth) and control.toolTip.count)
+        }
+        else
+        {
+            Swag.require(window.currentView is Xlsx.Panel, file)
+        }
+
         let dialog   = steps.createPageDialog()
         let validate = unwrap dialog.validateResult
         let next     = steps.ordinal == 0 ? 1_u64 : 0_u64
@@ -164,6 +175,7 @@ using Core, Gui, Viewers
         Swag.require(dialog.edit.revalidate() == .Valid and validate(dialog, Dialog.BtnOk))
         dialog.surface!.destroy()
         completeQueuedViewerFile(&host, window)
-        Swag.require(steps.ordinal == next and control.text() == Viewer.pageText(next, steps.totalSteps), file)
+        let expected = steps.reading ? Viewer.pageReading(steps.unit, next, steps.totalSteps) : Viewer.pageText(next, steps.totalSteps)
+        Swag.require(steps.ordinal == next and (steps.counter == null or steps.counter.text() == expected), file)
     }
 }

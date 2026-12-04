@@ -47,7 +47,7 @@ struct Panel
     late
     {
         status:     *Label
-        sheetLabel: *IconButton
+        sheetStrip: *SheetStrip
         outline:    *DocumentOutline
     }
 }
@@ -129,12 +129,18 @@ private impl Panel
 
         .previousButton.toolTip = texts().ui_Previous
         .nextButton.toolTip     = texts().ui_Next
+        .sheetStrip.setActive(.sheet)
         if .sheet < .workbook.sheets.count
         {
+            // The sheet strip names the sheet in view once there are several to choose from.
             var details = .workbook.sheets[.sheet].details()
             if .grid
             {
-                details = Format.toString("% · %", .workbook.sheets[.sheet].name, details)
+                if not .sheetStrip.isLocallyVisible()
+                {
+                    details = Format.toString("% · %", .workbook.sheets[.sheet].name, details)
+                }
+
                 if .grid.hasSelection
                 {
                     details += Format.toString(" · %", .grid.selected.label())
@@ -162,6 +168,9 @@ private impl Panel
 
         // Publishing can reset the list selection. Choose the sheet after the rows exist.
         .outline.publish(headings.toSlice())
+        .sheetStrip.setSheets(&.workbook, .visible.toSlice())
+        .sheetStrip.show(.visible.count > 1)
+        .services.chromeChanged(me)
         var target = Swag.U64.Max
         for index in .visible where index == .sheet
         {
@@ -407,8 +416,10 @@ private impl Panel
             .services        = host.services()
         }
 
-        let controls = host.createCommandGroup(Viewer.pageControlWidth(result.themeMetrics()))
-        result.sheetLabel = result.steps.create(controls, "scope.xlsx.page", .Sheet, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSheet(view.visible[index]) })
+        let controls = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
+        result.steps.createArrows(controls, .Sheet, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSheet(view.visible[index]) })
+        result.sheetStrip = SheetStrip.create(host.createInfoGroup(SheetStrip.MaxWidth), func|view = result|(index) { view.showSheet(index) })
+        result.sheetStrip.hide()
 
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
 

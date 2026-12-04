@@ -135,6 +135,57 @@ func iconButtonHeadlessReset()
                  Format.toString("IconButton width after flag: measured %, committed %", layoutWidth, btn.position.width).toString())
 }
 
+// A value that opens a menu, as a zoom reading "18 %" with its chevron, is one control: the
+// chevron follows the words as their mark rather than standing apart like a second, tiny button,
+// a press on the words opens the menu as surely as one on the chevron, and the hover ground spans
+// both. A glyph with a menu keeps its own air before the chevron, which keeps the menu visible.
+#test
+{
+    iconButtonHeadlessReset()
+    defer iconButtonHeadlessReset()
+
+    var host: Testing.HeadlessHost
+    host.setup(240, 80)
+    defer host.shutdown()
+    host.theme.setDark()
+
+    let metrics = host.root.themeMetrics()
+    let reading = IconButton.create(&host.root, {}, {20, 20, 120, 32}, flags: .CenterContent)
+    reading.setText("18 %")
+    let words = reading.itf.measureContent({}).x
+    reading.setArrowPosition(.RightUpward)
+    let whole = reading.itf.measureContent({}).x
+    Swag.require(whole == words + metrics.btnIcon_ArrowSize + metrics.quiet_ChevronGap,
+                 "the chevron of a value follows its words closely")
+    reading.resize(Math.ceil(whole), 32)
+    reading.sigPressed += &iconButtonHeadlessPressed
+    host.pump()
+
+    // The words stand left of the chevron, and the chevron on the right edge, inside the padding.
+    let rect    = reading.surfaceRect()
+    let onWords = Math.Point{rect.x + reading.padding.x + 2, rect.vertCenter()}
+    let onArrow = Math.Point{rect.right() - reading.padding.z - 2, rect.vertCenter()}
+    Swag.require(host.wndAt(onWords) == reading and host.wndAt(onArrow) == reading)
+
+    let rest = host.renderSettled().pixelColor(cast(s32, rect.x + 2), cast(s32, rect.vertCenter()))
+    host.moveMouse(onWords)
+    let hovered = host.renderSettled()
+    let left    = hovered.pixelColor(cast(s32, rect.x + 2), cast(s32, rect.vertCenter()))
+    let right   = hovered.pixelColor(cast(s32, rect.right() - 3), cast(s32, rect.vertCenter()))
+    Swag.require(left != rest and left == right, "one hover ground spans the value and its chevron")
+
+    host.click(onWords)
+    Swag.require(IconButtonHeadlessPressedCount == 1, "a press on the words opens the menu")
+    host.click(onArrow)
+    Swag.require(IconButtonHeadlessPressedCount == 2, "a press on the chevron opens the same menu")
+
+    let action = IconButton.create(&host.root, host.root.theme().icon(ThemeIcons.Settings, 16), {20, 20, 120, 32}, flags: .CenterContent)
+    let glyph  = action.itf.measureContent({}).x
+    action.setArrowPosition(.RightUpward)
+    Swag.require(action.itf.measureContent({}).x == glyph + metrics.btnIcon_ArrowSize + metrics.btnIcon_SpacingArrowH,
+                 "a glyph keeps its own air before the chevron")
+}
+
 // A plain icon button posts a command and fires sigPressed on click.
 #test
 {

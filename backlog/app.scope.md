@@ -39,6 +39,32 @@ owned by a viewer lives in the corresponding domain:
 
 Reusable engine work remains in the backlog of the standard module that owns it.
 
+### app.scope.013 — Each view needs one chrome: strip, stage and reading line
+
+- Evidence: the goldens show three models for the foot of a view. Image, PDF, EPUB, XLSX and
+  sound put a bordered box under the document in a band `Viewer.Host.createCommandGroup`
+  reserves (`viewers/image/viewer.swg` builds its transport there). Video floats its controls
+  over the picture on hover. Every viewer then adds the reading line. A single view closes its
+  file from a lone cross at the bottom right, far from the centred name; a grid cell closes it at
+  the far right of its foot; a tab closes it beside its name. Per-menu chevrons (zoom, options,
+  rotate, slideshow) are separate 7 px targets. A grid cell's active mark sits under the strip,
+  where it reads as a tab underline, and its facts are cut before less useful parts.
+- Next: replace the reserved command band with a stage transport the host draws over the
+  document, in the lens material, shown on pointer movement and kept while a menu is open, focus
+  is inside, playback is paused or nothing stands behind it (sound). Migrate image, sound, PDF,
+  EPUB and XLSX to it, then align video. Turn paged documents with edge zones and a
+  `p. 3 / 12` reading that opens Go to Page; give XLSX its sheet names on the reading line. Put
+  the close cross after the name it closes: beside the centred title in a single view, after the
+  cell name in a grid; remove the bottom-right cross. Make each value and its chevron one target.
+  Mark the active cell with an Arc rule along its own top edge and its name in Arc. Give the
+  strip the shared Commands launcher after the mark, as the charter asks of a menu application.
+- Outcome so far: the strip sets the window buttons apart from the application actions; a
+  single image now floats its transport over the picture like video, with no reserved band, and
+  the picture takes the whole stage. Sound, PDF, EPUB and XLSX still reserve the band.
+- Done when: every viewer and grid cell shows the same three layers, no viewer reserves a band
+  under its document, the close cross always follows its name, and the Scope goldens show it.
+- Related: app.scope.003
+
 ### app.scope.012 — Explorer fixture-folder tests can stop without completing
 
 - Evidence: a native Linux GPU/X11 functional campaign passes 25 tests, starts

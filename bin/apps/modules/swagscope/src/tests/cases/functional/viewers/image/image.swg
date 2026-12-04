@@ -408,21 +408,25 @@ func orientedExifFixture(orientation: u32)->Image
     Swag.require(Math.abs(window.currentInfo.position.right() - window.readingLine.clientRect().right()) < 0.01)
     Swag.require(window.currentCommands != null and window.currentCommands.parent == window.viewerBar)
 
-    // Windowed controls stay visible in every playback mode, like the other viewers.
-    Swag.require(window.playMode == .Once and window.viewerBar.isLocallyVisible())
-    window.concealViewerBar()
-    Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
-    window.setPlayMode(.Folder)
-    Swag.require(window.viewerBar.isLocallyVisible())
-    window.revealViewerBar()
+    // The transport floats over the picture: the document keeps its whole area, the pointer
+    // brings the controls back, and they leave once it rests, in every playback mode.
+    Swag.require(window.playMode == .Once and window.overlaysViewerBar())
+    Swag.require(window.documentPanel.margin.w == 0)
+    window.notePointer(window.pointerPosition + Math.Point{1, 0})
     Swag.require(window.viewerBar.isLocallyVisible() and window.viewerBar.position.height == ViewerWindow.BarHeight)
+    Swag.require(window.documentArea().contains(window.viewerBar.position))
+    window.concealViewerBar()
+    Swag.require(not window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
+    window.setPlayMode(.Folder)
+    window.revealViewerBar()
+    Swag.require(window.viewerBar.isLocallyVisible())
     Swag.require(not window.searchBar.isLocallyVisible())
     Swag.require(Math.abs(window.currentCommands.position.horzCenter() - window.viewerBar.paddedClientRect().horzCenter()) < 0.01)
     Swag.require(Math.abs(window.viewerBar.position.horzCenter() - window.documentArea().horzCenter()) <= 1)
     window.concealViewerBar()
-    Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
+    Swag.require(not window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
     window.notePointer(window.pointerPosition + Math.Point{1, 0})
-    Swag.require(not window.app().isCursorHidden())
+    Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
 }
 
 // A still picture reports that it is on screen, once, so the host can time a slideshow on it;

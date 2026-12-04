@@ -16,13 +16,13 @@ using Swag, Core, Pixel
     host.surfaceWnd.sendResizeEvent()
 
     let systemGap      = host.theme.metrics.wnd_CaptionButtonGap
-    let actionGap      = host.theme.metrics.wnd_CaptionActionGap
+    let controlsGap    = host.theme.metrics.wnd_CaptionControlsGap
     let closeButton    = unwrap host.surfaceWnd.closeBtn
     let maximizeButton = unwrap host.surfaceWnd.maximizeBtn
     let minimizeButton = unwrap host.surfaceWnd.minimizeBtn
     Swag.require(Math.abs(maximizeButton.position.right() + systemGap - closeButton.position.x) < 0.5)
     Swag.require(Math.abs(minimizeButton.position.right() + systemGap - maximizeButton.position.x) < 0.5)
-    Swag.require(Math.abs(button.position.right() + actionGap - minimizeButton.position.x) < 0.5)
+    Swag.require(Math.abs(button.position.right() + controlsGap - minimizeButton.position.x) < 0.5)
 
     host.openPopupSubMenuWhenShown(strings().appearance_Language, maxFrames: 2)
     host.clickWnd(button)

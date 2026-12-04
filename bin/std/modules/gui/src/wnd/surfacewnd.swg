@@ -50,6 +50,7 @@ public struct SurfaceWnd
     stripLeadingRoom:           f32                     // Room the view's own strip controls take after the leading actions.
     captionConcealed:           bool
     stripTrailingRoom:          f32              // Room the view's own strip controls take before the trailing actions.
+    controlsRuleX:              f32              // Position of the rule before the window buttons, or 0 without one.
     chromePalette:              ThemePalette     // Document palette copied by setChromePalette.
     hasChromePalette:           bool             // Whether chrome follows the document rather than the application.
 }
@@ -244,29 +245,6 @@ impl IWnd for SurfaceWnd
         let metrics    = .themeMetrics()
         let surface    = unwrap .surface
 
-        var buttonCount = 0_u32
-        if .closeBtn
-        {
-            buttonCount += 1
-        }
-
-        if .maximizeBtn
-        {
-            buttonCount += 1
-        }
-
-        if .minimizeBtn
-        {
-            buttonCount += 1
-        }
-
-        for button in .captionButtons where isShownCaptionButton(button)
-        {
-            buttonCount += 1
-        }
-
-        var gapCount = buttonCount > 0 ? buttonCount - 1 : 0
-
         // The buttons keep one size whatever the height of the strip, and sit on its middle line
         // with the glyph and the title.
         let strip = .stripHeight()
@@ -302,57 +280,32 @@ impl IWnd for SurfaceWnd
             leadingButtonX = leadingPos.right() + metrics.wnd_CaptionActionGap
         }
 
-        if .closeBtn
+        // The window's own buttons, from the trailing edge.
+        let trailingEdge = clientRect.right() - metrics.wnd_CaptionButtonMargin
+        var right        = trailingEdge
+        for button in [.closeBtn, .maximizeBtn, .minimizeBtn] where button
         {
-            .closeBtn.setPosition(pos)
-            pos.x -= pos.width
-            if gapCount > 0
-            {
-                pos.x    -= metrics.wnd_CaptionButtonGap
-                gapCount -= 1
-            }
+            pos.x = right - pos.width
+            button.setPosition(pos)
+            right = pos.x - metrics.wnd_CaptionButtonGap
         }
 
-        if .maximizeBtn
+        // The application actions stand apart from them, across a rule centred in the gap.
+        .controlsRuleX = 0
+        if right < trailingEdge and .hasShownCaptionButton()
         {
-            .maximizeBtn.setPosition(pos)
-            pos.x -= pos.width
-            if gapCount > 0
-            {
-                pos.x    -= metrics.wnd_CaptionButtonGap
-                gapCount -= 1
-            }
+            let nativeLeft = right + metrics.wnd_CaptionButtonGap
+            .controlsRuleX = Math.round(nativeLeft - metrics.wnd_CaptionControlsGap * 0.5)
+            right = nativeLeft - metrics.wnd_CaptionControlsGap
         }
 
-        if .minimizeBtn
+        for button in .captionButtons where isShownCaptionButton(button)
         {
-            .minimizeBtn.setPosition(pos)
-            pos.x -= pos.width
-            if gapCount > 0
-            {
-                pos.x    -= .hasShownCaptionButton() ? metrics.wnd_CaptionActionGap : metrics.wnd_CaptionButtonGap
-                gapCount -= 1
-            }
-        }
-
-        var buttonRight = pos.x + pos.width
-        for button in .captionButtons
-        {
-            if not isShownCaptionButton(button)
-            {
-                continue
-            }
-
             var appButtonPos = pos
             appButtonPos.width = Math.max(button.preferredSize.x, Math.max(metrics.wnd_CaptionButtonGlyph + 2 * metrics.wnd_CaptionButtonMargin, pos.height * 0.75))
-            appButtonPos.x     = buttonRight - appButtonPos.width
+            appButtonPos.x     = right - appButtonPos.width
             button.setPosition(appButtonPos)
-            buttonRight = appButtonPos.x
-            if gapCount > 0
-            {
-                buttonRight -= metrics.wnd_CaptionActionGap
-                gapCount    -= 1
-            }
+            right = appButtonPos.x - metrics.wnd_CaptionActionGap
         }
 
         .base.IWnd.onResizeEvent(evt)
@@ -425,6 +378,12 @@ impl SurfaceWnd
         {
             icon.paint(painter, leading, strip.vertCenter() - icon.sizeY * 0.5, colors.wnd_CaptionMark)
             leading += icon.sizeX + metrics.wnd_CaptionMarginTitle
+        }
+
+        if .controlsRuleX > 0
+        {
+            let ruleHeight = metrics.wnd_CaptionRuleHeight
+            painter.fillRect(Math.Rectangle{.controlsRuleX, Math.round(strip.vertCenter() - ruleHeight * 0.5), metrics.wnd_BorderSize, ruleHeight}, colors.wnd_ControlsRule)
         }
 
         let content  = .captionContentRect()
@@ -634,11 +593,11 @@ impl SurfaceWnd
         return result
     }
 
-    // The voice of every button in the top strip: a faint glyph that reaches full contrast under
-    // the pointer, with no ground until it is pressed.
+    // The voice of the window's own buttons: a faint, light glyph that reaches full contrast on a
+    // raised ground under the pointer. The application actions keep the voice of any icon button.
     private const ChromeButtonColors = """btnIcon_Icon         $wnd_BtnIcon
                                           btnIcon_HotIcon      $wnd_BtnHotIcon
-                                          btnIcon_HotBk        $transparent
+                                          btnIcon_HotBk        $wnd_BtnHotBk
                                           btnIcon_PressedIcon  $wnd_BtnHotIcon
                                           btnIcon_PressedBk    $wnd_BtnPressedBk"""
 
@@ -646,7 +605,7 @@ impl SurfaceWnd
     // destroys.
     private const CloseButtonColors = """btnIcon_Icon         $wnd_BtnIcon
                                          btnIcon_HotIcon      $wnd_BtnCloseHotIcon
-                                         btnIcon_HotBk        $transparent
+                                         btnIcon_HotBk        $wnd_BtnCloseHotBk
                                          btnIcon_PressedIcon  $wnd_BtnCloseHotIcon
                                          btnIcon_PressedBk    $wnd_BtnClosePressedBk"""
 
@@ -702,7 +661,6 @@ impl SurfaceWnd
     internal mtd registerCaptionButton(button: *IconButton)
     {
         Swag.assert(button.parent == me)
-        button.style.addStyleSheetColors(ChromeButtonColors)
         .captionButtons.add(button)
         .styleChromeButton(button)
         .sendResizeEvent()
@@ -713,7 +671,6 @@ impl SurfaceWnd
     internal mtd registerLeadingCaptionButton(button: *IconButton)
     {
         Swag.assert(button.parent == me)
-        button.style.addStyleSheetColors(ChromeButtonColors)
         .leadingCaptionButtons.add(button)
         .styleChromeButton(button)
         .sendResizeEvent()
@@ -1005,7 +962,7 @@ impl SurfaceWnd
         {
             if not .minimizeBtn
             {
-                with me.minimizeBtn = IconButton.create(me, theme.icon(ThemeIcons.WndMinimize, theme.metrics.wnd_CaptionButtonGlyph), {0, 0, 0, 0})
+                with me.minimizeBtn = IconButton.create(me, theme.icon(ThemeIcons.WndMinimize, theme.metrics.wnd_WindowButtonGlyph), {0, 0, 0, 0})
                 {
                     .setForm(.RoundedRectangle)
                     .focusPolicy = .None
@@ -1024,7 +981,7 @@ impl SurfaceWnd
         {
             if not .maximizeBtn
             {
-                with me.maximizeBtn = IconButton.create(me, theme.icon(ThemeIcons.WndMaximize, theme.metrics.wnd_CaptionButtonGlyph), {0, 0, 0, 0})
+                with me.maximizeBtn = IconButton.create(me, theme.icon(ThemeIcons.WndMaximize, theme.metrics.wnd_WindowButtonGlyph), {0, 0, 0, 0})
                 {
                     .setForm(.RoundedRectangle)
                     .focusPolicy = .None
@@ -1043,7 +1000,7 @@ impl SurfaceWnd
         {
             if not .closeBtn
             {
-                with me.closeBtn = IconButton.create(me, theme.icon(ThemeIcons.WndClose, theme.metrics.wnd_CaptionButtonGlyph), {0, 0, 0, 0})
+                with me.closeBtn = IconButton.create(me, theme.icon(ThemeIcons.WndClose, theme.metrics.wnd_WindowButtonGlyph), {0, 0, 0, 0})
                 {
                     .setForm(.RoundedRectangle)
                     .focusPolicy = .None

@@ -3,6 +3,41 @@
 
 using Core, Core.Errors
 
+func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
+{
+    var offset = 32_u64
+    for packetIndex
+    {
+        if offset + 12 > bytes.count
+        {
+            fail InvalidFormatError{"truncated IVF packet header"}
+        }
+        let length = cast(u64, bytes[offset]) |
+                      (cast(u64, bytes[offset + 1]) << 8) |
+                      (cast(u64, bytes[offset + 2]) << 16) |
+                      (cast(u64, bytes[offset + 3]) << 24)
+        if length > bytes.count - offset - 12
+        {
+            fail InvalidFormatError{"truncated IVF packet"}
+        }
+        offset += 12 + length
+    }
+
+    if offset + 12 > bytes.count
+    {
+        fail InvalidFormatError{"truncated IVF packet header"}
+    }
+    let length = cast(u64, bytes[offset]) |
+                  (cast(u64, bytes[offset + 1]) << 8) |
+                  (cast(u64, bytes[offset + 2]) << 16) |
+                  (cast(u64, bytes[offset + 3]) << 24)
+    if length > bytes.count - offset - 12
+    {
+        fail InvalidFormatError{"truncated IVF packet"}
+    }
+    return bytes[offset + 12 until offset + 12 + length]
+}
+
 // FFmpeg/libvpx produced this 96x64, profile-zero key picture as one IVF packet.
 #test
 {
@@ -64,6 +99,46 @@ using Core, Core.Errors
         checkFixture(fixture.name, fixture.profile, fixture.depth,
                      fixture.x, fixture.y, fixture.rgb)
     }
+}
+
+// Libvpx emits hidden alt-reference pictures inside IVF superframes; the frame header retains
+// reference slots and display metadata without resolving or reconstructing those references.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("vp9-profile0-altref.ivf"))
+    let hiddenPacket = expect ivfPacket(bytes.toSlice(), 1)
+    let hidden = expect Vp9.parseFrameHeader(hiddenPacket)
+    Swag.require(hidden.kind == .Inter and not hidden.showFrame)
+    Swag.require(not hidden.errorResilient and hidden.refreshFrameFlags == 4)
+    Swag.require(hidden.lastReference == 0 and hidden.goldenReference == 1 and hidden.altReference == 2)
+    Swag.require(not hidden.lastSignBias and not hidden.goldenSignBias and not hidden.altSignBias)
+    Swag.require(hidden.sizeFromReference and hidden.sizeReferenceIndex == 0)
+    Swag.require(not hidden.renderSizeExplicit and hidden.width == 0 and hidden.height == 0)
+
+    let shownPacket = expect ivfPacket(bytes.toSlice(), 2)
+    let shown = expect Vp9.parseFrameHeader(shownPacket)
+    Swag.require(shown.kind == .Inter and shown.showFrame)
+    Swag.require(shown.refreshFrameFlags == 1 and shown.sizeFromReference)
+    Swag.require(shown.sizeReferenceIndex == 0 and not shown.renderSizeExplicit)
+
+    var outcome: Swag.Error
+    discard catch Vp9.parseKeyFrameHeader(hiddenPacket) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
+}
+
+// FFmpeg decodes the synthesized show-existing packet as a second presentation of reference slot 0.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("vp9-show-existing-synthetic.ivf"))
+    let packet = expect ivfPacket(bytes.toSlice(), 1)
+    let header = expect Vp9.parseFrameHeader(packet)
+    Swag.require(header.kind == .ShowExisting and header.showFrame)
+    Swag.require(header.showExistingIndex == 0 and header.refreshFrameFlags == 0)
+    Swag.require(header.width == 0 and header.height == 0)
+
+    var outcome: Swag.Error
+    discard catch Vp9.parseKeyFrameHeader(packet) as outcome
+    Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
 // A keyframe parser rejects truncated syntax, bad markers, and valid interframe headers distinctly.

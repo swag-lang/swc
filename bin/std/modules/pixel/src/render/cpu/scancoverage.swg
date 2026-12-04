@@ -419,21 +419,20 @@ internal func roundScanAlpha4(scaled: Math.Simd.F32x4)->Math.Simd.U32x4
 internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool, width: f32, minimumX = 0.0_f32, firstRow = 0_s32)
 {
     #[Swag.Inline]
-    func project(point: Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform, axisAligned: bool)->Vector2
+    func project(point: Vector2, transform: const *Transform2, density: f32, origin: Vector2, uniform: bool)->Vector2
     {
         if uniform
         {
             return point * transform.m11 - origin
         }
 
-        if axisAligned
-        {
-            let x = point.x * transform.m11 + transform.tx
-            let y = point.y * transform.m22 + transform.ty
-            return Vector2{x, y} * density - origin
-        }
-
         return transform.transformPoint(point) * density - origin
+    }
+
+    #[Swag.Inline]
+    func rowIndex(y, first, limit: f32)->s64
+    {
+        return cast(s64, Math.clamp(Math.ceil(y * VerticalSamples - 0.5), first, limit))
     }
 
     #[Swag.Inline]
@@ -444,7 +443,7 @@ internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vect
             return -1
         }
 
-        return cast(s64, Math.clamp(Math.ceil(point.y * VerticalSamples - 0.5), first, limit))
+        return rowIndex(point.y, first, limit)
     }
 
     func addEdge(rows: [..] ScanSample, a, b: Vector2, aRow, bRow: s64, minimumX, width: f32)
@@ -504,13 +503,54 @@ internal func addScanContour(crossings: [..] ScanSample, points: const [..] Vect
         return
     }
 
+    if not uniform and transform.m12 == 0 and transform.m21 == 0
+    {
+        let scaleX        = transform.m11
+        let scaleY        = transform.m22
+        let translationX  = transform.tx
+        let translationY  = transform.ty
+        let last          = points[points.count - 1]
+        var previousX     = last.x
+        // Keep the product rounding used by full point projection before adding the translation.
+        var previousY     = Math.mulAdd(last.y, scaleY, translationY) * density - origin.y
+        var previousRow   = Math.isFinite(previousY) ? rowIndex(previousY, first, limit) : -1_s64
+        var hasProjectedX = false
+        for point in points
+        {
+            var x       = point.x
+            let y       = Math.mulAdd(point.y, scaleY, translationY) * density - origin.y
+            let row     = Math.isFinite(y) ? rowIndex(y, first, limit) : -1_s64
+            let crosses = previousRow >= 0 and row >= 0 and previousRow != row
+            if crosses
+            {
+                // The horizontal coordinate only matters when this edge crosses a sample row.
+                if not hasProjectedX
+                {
+                    previousX = Math.mulAdd(previousX, scaleX, translationX) * density - origin.x
+                }
+
+                x = Math.mulAdd(x, scaleX, translationX) * density - origin.x
+                if Math.isFinite(previousX) and Math.isFinite(x)
+                {
+                    addEdge(crossings, {previousX, previousY}, {x, y}, previousRow, row, minimumX, width)
+                }
+            }
+
+            previousX    = x
+            previousY    = y
+            previousRow  = row
+            hasProjectedX = crosses
+        }
+
+        return
+    }
+
     // Adjacent edges share the projected vertex and its sample row.
-    let axisAligned = transform.m12 == 0 and transform.m21 == 0
-    var previous    = project(points[points.count - 1], transform, density, origin, uniform, axisAligned)
+    var previous    = project(points[points.count - 1], transform, density, origin, uniform)
     var previousRow = sampleRow(previous, first, limit)
     for point in points
     {
-        let next = project(point, transform, density, origin, uniform, axisAligned)
+        let next = project(point, transform, density, origin, uniform)
         let row  = sampleRow(next, first, limit)
         if previousRow >= 0 and row >= 0 and previousRow != row
         {

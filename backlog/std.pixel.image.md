@@ -193,6 +193,13 @@ ships; history lives in Git, not here.
   The four-window captures are pixel-identical. Warm-cache results are mixed:
   essentially flat at one worker and noisier/slower at four. The matched resvg
   ratios are 1.50× and 1.22× for the candidate, including Scope's extra UI work.
+- Evidence: deferred X projection for axis-aligned nonuniform contours cuts the 5184×3456 SVG's
+  1280×853 cache raster by 14.23% at one worker (177.439 to 150.315 ms) and 25.87% at
+  four workers (98.438 to 74.342 ms), across 22 paired measurements; all 132 raster CRCs
+  match. The first implementation differed by one alpha level after FMA contraction; the
+  retained version preserves the projection rounding and adds regression cases for sample-row
+  boundaries, clipped rows, nonfinite vertices and exact projected crossings. Pixel scan/SVG
+  tests pass 25/25 in Release and DevMode.
 - Evidence: on the current CPU path, Scope opens the same SVG in 405.8 ms cold
   at one worker and 302.7 ms at four, against 273.3 and 279.8 ms for resvg 0.50.0
   on the same viewport and CPU affinity. Seven paired runs give cold ratios of

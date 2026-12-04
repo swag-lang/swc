@@ -32,7 +32,7 @@ func swagSampleSource()->String
 #test
 {
     let source   = swagSampleSource()
-    let fileName = Gui.Testing.tempFilePath("scope-code-", ".swg")
+    let fileName = goldenTempFile("scope-code.swg")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, source)
 
@@ -68,7 +68,7 @@ func swagSampleSource()->String
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = Gui.Testing.tempFilePath("scope-lens-", ".swg")
+    let fileName = goldenTempFile("scope-lens.swg")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, swagSampleSource())
 

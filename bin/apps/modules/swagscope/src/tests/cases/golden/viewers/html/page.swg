@@ -7,7 +7,7 @@ using Core, Pixel, Gui, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    let file = Testing.tempFilePath("scope-html-centered-", ".html")
+    let file = goldenTempFile("scope-html-centered.html")
     defer discard catch File.delete(file)
     const Source = """<!doctype html><html><meta charset='utf-8'><title>Reading</title>
                    <style>

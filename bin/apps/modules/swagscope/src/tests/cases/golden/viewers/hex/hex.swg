@@ -7,7 +7,7 @@ using Core, Pixel, Gui, Viewers
 // text. Each of those is drawn differently, and the golden is what says they still are.
 func writePreviewFile()->String
 {
-    let fileName = Gui.Testing.tempFilePath("viewer-hex-preview-", ".bin")
+    let fileName = goldenTempFile("viewer-hex-preview.bin")
 
     var payload: Array!{u8}
     let header = "Swag Scope hex preview"
@@ -88,7 +88,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = Gui.Testing.tempFilePath("viewer-hex-inspector-", ".bin")
+    let fileName = goldenTempFile("viewer-hex-inspector.bin")
     defer discard catch File.delete(fileName)
     var payload: Array!{u8}
     payload.resize(512)
@@ -123,7 +123,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = Gui.Testing.tempFilePath("scope-hex-search-", ".bin")
+    let fileName = goldenTempFile("scope-hex-search.bin")
     defer discard catch File.delete(fileName)
 
     var payload: Array!{u8}
@@ -282,7 +282,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
 #test
 {
     const BlockSize = 64 * 1024_u64
-    let fileName = Gui.Testing.tempFilePath("viewer-hex-repeated-blocks-", ".bin")
+    let fileName = goldenTempFile("viewer-hex-repeated-blocks.bin")
     defer discard catch File.delete(fileName)
 
     var payload: Array!{u8}

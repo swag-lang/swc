@@ -173,3 +173,47 @@ func base64Reference(bytes: const [..] u8)->String
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
 }
+
+// Both alphabets may occur in vector blocks and around whitespace and optional padding.
+#test
+{
+    const Padded   = "-___-___-___-___+///+///+///+///-w=="
+    const Folded   = " \t-___-___-___-___\r\n+///+///+///+///\v\f-w==\t"
+    const Unpadded = "-___-___-___-___+///+///+///+///-w"
+    var expected: [25] u8
+    for index in expected.count
+    {
+        expected[index] = index % 3 == 0 ? 0xFB : 0xFF
+    }
+
+    for text in [Padded, Folded, Unpadded]
+    {
+        let decoded = expect Base64.decode(text, expected.count)
+        Swag.require(Slice.equals(decoded.toSlice(), expected))
+
+        var outcome: Swag.Error
+        discard catch Base64.decode(text, expected.count - 1) as outcome
+        Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    }
+}
+
+// Invalid bytes still fail when they appear after a valid vector block.
+#test
+{
+    const Encoded  = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY"
+    const Accepted = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_= \t\n\v\f\r"
+    for code in 256
+    {
+        let value = cast(u8, code)
+        if Utf8.indexOf(Accepted, cast(rune, value)) != Swag.U64.Max
+        {
+            continue
+        }
+
+        var corrupted = String.from(Encoded)
+        corrupted[16 + (code & 15)] = value
+        var error: Swag.Error
+        discard catch Base64.decode(corrupted.toString()) as error
+        Swag.require(error.value() is Errors.InvalidFormatError)
+    }
+}

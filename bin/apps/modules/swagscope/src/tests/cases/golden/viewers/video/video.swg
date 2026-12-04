@@ -88,8 +88,11 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     let window = framedViewerWindow(&host, videoMatroskaFixturePath(), false)
     let view   = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
 
-    // The film uses the shared title and statistics, and the transport can clear the picture.
-    Swag.require(not host.surfaceWnd.titleHidden)
+    // The film names itself on the strip's chip with its cross, shares the statistics, and the
+    // transport can clear the picture.
+    Swag.require(host.surfaceWnd.titleHidden and
+                 window.cellCaption.isVisible() and
+                 window.cellCaption.close.isVisible())
     waitForVideoFrame(view)
     waitForVideoAudio(view, 2)
     pinVideoFrame(view, 5)
@@ -121,9 +124,9 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     Pixel.Testing.assertImageGolden(&muted, "viewer.video.muted.ink")
     view.setMuted(false)
 
-    // Returning to Explorer adds a leading action; the film's own title uses its new inset.
+    // Returning to Explorer adds a leading action; the film's chip stays centred in the strip.
     window.returnExplorerCaptionButton.show()
-    Swag.require(not host.surfaceWnd.titleHidden)
+    Swag.require(host.surfaceWnd.titleHidden and window.cellCaption.isVisible())
     var returning = host.renderSettled(&host.surfaceWnd)
     Pixel.Testing.assertImageGolden(&returning, "viewer.video.return.ink")
 }

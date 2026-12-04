@@ -46,7 +46,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 #[Swag.TestTag("golden")]
 #test
 {
-    let fileName = Gui.Testing.tempFilePath("scope-pdf-page-", ".pdf")
+    let fileName = goldenTempFile("scope-pdf-page.pdf")
     defer discard catch File.delete(fileName)
     var document = Pdf.Document.create()
     for title in ["Introduction", "Results"]

@@ -484,6 +484,14 @@ func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light
 }
 
 // Also paints the initial frame for tests that inspect rendered content or its caches.
+// A temporary file with a fixed name, for a golden whose window shows the name it opened: the
+// picture must not change with a random suffix. Each test deletes the file it wrote.
+func goldenTempFile(name: string)->String
+{
+    let random = Testing.tempFilePath("", "")
+    return Path.combine(Path.directoryName(random) orelse "", name)
+}
+
 func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: const [..] (*TypeFace) = [])->*ViewerWindow
 {
     let window = openFramedViewerWindow(host, fileName, light, width, height, fallbackFaces)

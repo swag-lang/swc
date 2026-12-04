@@ -897,7 +897,7 @@ impl ViewerWindow
     // that appears and leaves within one frame is a flicker over the document, so once shown it
     // lingers past the end of the wait. Both thresholds are what keep a fast file change reading as
     // instantaneous.
-    const LoadingShowDelayMicroseconds       = 400_000_u64
+    const LoadingShowDelayMicroseconds       = 200_000_u64
     const LoadingMinVisibleMicroseconds      = 500_000_u64
     const LoadingPollInterval: Time.Duration = 50_ms
 

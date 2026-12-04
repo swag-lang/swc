@@ -120,6 +120,17 @@ recording.
 - `ac3-quad-48000.pcm` SHA-256: `546eabf311387e1d9696b10825156362df505fd2cb13e9f8b0e6860889f00779`
 - License: same as this repository.
 
+`ac3-3.1-48000.ac3` contains the first three frames of a synthetic 48 kHz 3/1 source with
+WAVE order FL, FR, FC, BC (speaker mask `0x0107`). Its four PCM channels are 167, 199, 241, and
+337 Hz sine waves at amplitudes 11,000, 9,500, 9,000, and 8,000, with phase offset `0.23*c`
+for channel `c`. FFmpeg 7.1.5 encoded the source as AC-3 at 448 kbit/s. The accompanying 4,608
+frame PCM16 reference is the corresponding prefix of the full stream decoded by FFmpeg 9.1.
+It contains no third-party recording.
+
+- `ac3-3.1-48000.ac3` SHA-256: `d458e5cfe0b7843806a34c308b5150125ec3edec234e02b449835abb76c620c3`
+- `ac3-3.1-48000.pcm` SHA-256: `f4a6b3c34097fe1607767e7426cfb6bd3382ad4f9b675a6aad2f2e0330fc7a62`
+- License: same as this repository.
+
 The reduced-rate `ac3-mono-12000`, `ac3-mono-24000`, and `ac3-stereo-22050` fixtures
 hold four synthetic sinusoidal frames each. FFmpeg 9.1's AC-3 encoder was adapted
 for fixture generation to write legacy bitstream IDs 9 and 10 and use their

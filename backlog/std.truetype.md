@@ -236,13 +236,20 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   and 1.92% (126/159 cases faster in both runs). At 20, 64, and 128 px the median gains were
   0.92%, 1.84%, and 3.51% in the first run, and 0.15%, 2.30%, and 3.07% in the repeat. CJK common,
   extension, and kana/hangul bitmap medians improved 2.09%, 2.39%, and 2.07% in the first run and
-  2.24%, 1.82%, and 2.48% in the repeat.
+  2.24%, 1.82%, and 2.48% in the repeat. Repeating against the previous rasterizer with compiler
+  `3dcab10a3a` kept all 318 fingerprints identical and improved the bitmap median by 2.43% (118/159
+  cases faster), including 2.74% at 64 px and 2.92% at 128 px.
 - Evidence: the resulting Release build was compared with FreeType 2.14.3 without hinting over the
   same 53 public font fixtures and 318 outline/bitmap cases. Swag was faster in 129/159 bitmap cases
   (median time ratio 0.65) and 157/159 outline cases; outline point counts matched in all 159.
   Bitmap wins were 44/53 at 20 px (median ratio 0.47), 45/53 at 64 px (0.64), and 40/53 at 128 px
   (0.83). Swag led in all 18 CJK common cases and all 18 CJK extension cases, with median ratios
   0.49 and 0.52; it led in 15/18 kana/hangul cases (median ratio 0.67).
+- Evidence: rebuilding the current rasterizer with compiler `3dcab10a3a` and repeating the FreeType
+  matrix produced 133/159 bitmap wins (median ratio 0.70) and 158/159 outline wins. Swag won 46/53,
+  46/53, and 41/53 bitmap cases at 20, 64, and 128 px, with median ratios 0.50, 0.67, and 0.84.
+  It remained faster in all CJK common and extension cases (median ratios 0.55 and 0.51) and in
+  15/18 kana/hangul cases (median ratio 0.62).
 - Evidence: a paired 256/512 px comparison of 32-glyph subsets from eight font families found the
   coverage-clamp change faster in 6/8 families at both sizes, with median gains of 5.2% and 5.9%
   against the preceding rasterizer. Swag remains slower than FreeType in five of the eight 256 px

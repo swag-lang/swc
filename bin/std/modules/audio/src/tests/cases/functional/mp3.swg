@@ -35,6 +35,24 @@ private func mp3DecodeAll(sound: const *SoundFile)->Array!{s16} fail
     return result
 }
 
+private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
+{
+    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.mp3", name).toString()))
+    let bytes = expect File.readAllBytes(sound.sourcePath())
+    var found = false
+    for index in sound.packetCount()
+    {
+        let packet = expect sound.packet(index)
+        let frame = bytes.toSlice()[packet.sourceOffset until packet.sourceOffset + packet.byteSize]
+        let prepared = expect Mp3.prepareFrame(frame,
+                                               cast(u64, packet.sampleFrameCount) * sound.numChannels() * #sizeof(s16),
+                                               sampleRate,
+                                               sound.numChannels())
+        found = found or prepared.mainDataBegin > 0
+    }
+    Swag.require(found)
+}
+
 // A frame header needs all four bytes before the reader can classify it.
 #test
 {
@@ -163,9 +181,13 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     // The reader states the priming the encoder added; what a player hears starts after it.
     let skip     = sound.leadingTrim * cast(u64, channels)
     let wantedAt = cast(const [*] s16, wanted.storage())
+    let tail     = sound.trailingTrim * cast(u64, channels)
+    Swag.require(decoded.count == (sound.sampleFrameCount() + sound.leadingTrim + sound.trailingTrim) * channels)
     Swag.require(decoded.count > skip)
     let count = wanted.count / #sizeof(s16)
-    Swag.require(decoded.count - skip >= count)
+    Swag.require(decoded.count - skip >= tail)
+    Swag.require(decoded.count - skip - tail == count)
+    Swag.require(sound.sampleFrameCount() * channels == count)
     Swag.require(count > cast(u64, sampleRate) / 8)
 
     var energy = 0.0_f64
@@ -248,6 +270,24 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     var bare = expect SoundFile.load(audioGetTestDataPath("mp3-mono-22050.mp3").toString())
     Swag.require((expect bare.packet(0)).sampleFrameCount == 576)
     Swag.require(bare.leadingTrim == 0)
+}
+
+// MPEG-2.5 Info/LAME metadata carries priming and end padding; both trims leave the exact
+// 3,307-frame source presented by FFmpeg. The short stream also uses the bit reservoir.
+#test
+{
+    const Name = "mp3-mpeg25-gapless-11025"
+    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.mp3", Name).toString()))
+    Swag.require(sound.sampleRateHz() == 11_025 and sound.numChannels() == 1)
+    Swag.require(sound.sampleFrameCount() == 3_307)
+    Swag.require(sound.leadingTrim == 1_105 and sound.trailingTrim == 196)
+    let decoded = expect mp3DecodeAll(&sound)
+    Swag.require(decoded.count == 4_608)
+    mp3AssertCloseTo(Name, 11_025, 1)
+
+    mp3AssertUsesReservoir("mp3-mono-22050", 22_050)
+    mp3AssertUsesReservoir("mp3-mono-11025", 11_025)
+    mp3AssertUsesReservoir(Name, 11_025)
 }
 
 // Resynchronization crosses a read window and reuses the prior shape with a changed padding bit.

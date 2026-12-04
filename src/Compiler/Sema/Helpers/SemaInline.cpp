@@ -3303,6 +3303,7 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
 
         const auto callerSafetyDisables = frame.currentAttributes().runtimeSafetyDisables();
         frame.currentAttributes()       = fn.attributes();
+        SemaHelpers::keepFunctionAttributesOutOfBody(frame.currentAttributes());
         // Inlining is transparent to the call site's disabled safety guards: a guard turned OFF at
         // the call site (e.g. an `#[Swag.Safety(.Overflow, false)]` caller) must stay off in the
         // materialized body, otherwise an inlined helper re-introduces overflow/bound checks the

@@ -24,6 +24,31 @@ bool SemaHelpers::isByValueAggregateType(const TypeInfo& typeInfo)
     return typeInfo.isStructOrArray() || typeInfo.isAggregate();
 }
 
+// Swag.Propagate belongs to calls in this body, and the inline, macro, mixin, return and
+// discard attributes describe how the function itself is called. Scoped attributes (safety,
+// sanity, optimization, call convention, warnings) keep flowing into nested declarations.
+void SemaHelpers::keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes)
+{
+    constexpr RtAttributeFlags functionOnly = RtAttributeFlagsE::Propagate |
+                                              RtAttributeFlagsE::Inline |
+                                              RtAttributeFlagsE::NoInline |
+                                              RtAttributeFlagsE::Macro |
+                                              RtAttributeFlagsE::Mixin |
+                                              RtAttributeFlagsE::CalleeReturn |
+                                              RtAttributeFlagsE::NoReturn |
+                                              RtAttributeFlagsE::Discardable;
+    if (!bodyAttributes.rtFlags.hasAny(functionOnly))
+        return;
+
+    bodyAttributes.rtFlags.remove(functionOnly);
+    for (size_t i = bodyAttributes.attributes.size(); i != 0; --i)
+    {
+        const AttributeInstance& inst = bodyAttributes.attributes[i - 1];
+        if (inst.symbol && inst.symbol->rtAttributeFlags().hasAny(functionOnly))
+            bodyAttributes.attributes.erase(bodyAttributes.attributes.begin() + (i - 1));
+    }
+}
+
 bool SemaHelpers::isVariadicTypeRefOrAlias(Sema& sema, TypeRef typeRef)
 {
     if (typeRef.isInvalid())

@@ -31,6 +31,10 @@ namespace SemaHelpers
     bool   isAssumedCast(Sema& sema);
 
     bool isVariadicTypeRefOrAlias(Sema& sema, TypeRef typeRef);
+
+    // Remove from a body frame the attributes that belong to the function itself, so that
+    // declarations nested in its body choose their own.
+    void keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes);
     bool isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef);
 
     Result materializeMovedValue(Sema& sema, SemaNodeView& view);

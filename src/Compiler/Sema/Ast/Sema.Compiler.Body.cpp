@@ -463,6 +463,7 @@ namespace
 
         auto frame                = sema.frame();
         frame.currentAttributes() = symFn.attributes();
+        SemaHelpers::keepFunctionAttributesOutOfBody(frame.currentAttributes());
         frame.setEnclosingFunction(sema.currentFunction());
         frame.setCurrentFunction(&symFn);
 
@@ -514,6 +515,7 @@ namespace
         auto&     symFn = storedSym->cast<SymbolFunction>();
 
         frame.currentAttributes() = symFn.attributes();
+        SemaHelpers::keepFunctionAttributesOutOfBody(frame.currentAttributes());
         frame.setEnclosingFunction(sema.currentFunction());
         frame.setCurrentFunction(&symFn);
         frame.addContextFlag(SemaFrameContextFlagsE::RunExpr);

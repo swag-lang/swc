@@ -470,22 +470,6 @@ namespace
         return Result::Error;
     }
 
-    // Swag.Propagate belongs to calls in this body. Remove it from inherited
-    // attributes so nested functions choose their own error handling.
-    void keepPropagateOutOfNestedDeclarations(AttributeList& bodyAttributes)
-    {
-        if (!bodyAttributes.hasRtFlag(RtAttributeFlagsE::Propagate))
-            return;
-
-        bodyAttributes.rtFlags.remove(RtAttributeFlagsE::Propagate);
-        for (size_t i = bodyAttributes.attributes.size(); i != 0; --i)
-        {
-            const AttributeInstance& inst = bodyAttributes.attributes[i - 1];
-            if (inst.symbol && inst.symbol->rtAttributeFlags().has(RtAttributeFlagsE::Propagate))
-                bodyAttributes.attributes.erase(bodyAttributes.attributes.begin() + (i - 1));
-        }
-    }
-
     // A new function body starts outside its parent's inline and error contexts.
     void pushFunctionBodyFrame(Sema& sema, SemaFrame frame, SymbolFunction& sym)
     {
@@ -702,7 +686,7 @@ Result AstFunctionDecl::semaPreNode(Sema& sema) const
 
     SemaFrame frame           = sema.frame();
     frame.currentAttributes() = sym.attributes();
-    keepPropagateOutOfNestedDeclarations(frame.currentAttributes());
+    SemaHelpers::keepFunctionAttributesOutOfBody(frame.currentAttributes());
     frame.setCurrentImpl(declImpl);
     frame.setCurrentInterface(declItf);
     pushFunctionBodyFrame(sema, std::move(frame), sym);

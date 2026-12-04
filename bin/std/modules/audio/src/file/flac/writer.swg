@@ -55,6 +55,7 @@ struct Writer
     {
         sink:          ByteSink
         pending:       Array!{s16}
+        planeScratch:  Array!{s16}
         frame:         Array!{u8}
         residuals:     Array!{u32}
         checksum:      Hash.Md5
@@ -525,7 +526,7 @@ private impl Writer
         case .Duplicated:
 
             // Equal channels have the original signal as their mid channel and a zero side.
-            .writeChannel(0, count)
+            .writeChannel(cast(const [*] s16, .pending.storage()), 0, cast(u64, .channels), count)
             .writeBits(0, 8)
             .writeBits(0, 17)
 
@@ -538,9 +539,23 @@ private impl Writer
             }
 
         default:
-            for channel in .channels
+            let samples = cast(const [*] s16, .pending.storage())
+            if .channels == 6 and not Core.BIG_ENDIAN
             {
-                .writeChannel(cast(u64, channel), count)
+                .planeScratch.resize(cast(u64, count) * 6)
+                let planes = .planeScratch.storage()
+                deinterleaveSix(samples, planes, count)
+                for channel in 6
+                {
+                    .writeChannel(planes + channel * count, 0, 1, count)
+                }
+            }
+            else
+            {
+                for channel in .channels
+                {
+                    .writeChannel(samples, cast(u64, channel), cast(u64, .channels), count)
+                }
             }
         }
 
@@ -601,6 +616,52 @@ private impl Writer
         return varied ? .Duplicated : .Constant
     }
 
+    // Deinterleave four 5.1 frames at a time into six contiguous channel planes.
+    func deinterleaveSix(source: const [*] s16, planes: [*] s16, count: u32)
+    {
+        const FirstLeft = cast(Math.Simd.U32x4, [0_u32, 3, 6, 1])
+        const FirstNext = cast(Math.Simd.U32x4, [0_u32, 1, 2, 5])
+        const MidLeft = cast(Math.Simd.U32x4, [1_u32, 4, 7, 0])
+        const MidNext = cast(Math.Simd.U32x4, [0_u32, 1, 2, 6])
+        const LastLeft = cast(Math.Simd.U32x4, [2_u32, 5, 0, 0])
+        const LastNext = cast(Math.Simd.U32x4, [0_u32, 1, 4, 7])
+        var index = 0_u32
+        while count - index >= 4
+        {
+            let input = cast(const [*] u32, source + index * 6)
+            let first = Math.Simd.load(input)
+            let second = Math.Simd.load(input + 4)
+            let third = Math.Simd.load(input + 8)
+            let row01 = Math.Simd.permute2(Math.Simd.permute2(first, second, FirstLeft), third, FirstNext)
+            let row23 = Math.Simd.permute2(Math.Simd.permute2(first, second, MidLeft), third, MidNext)
+            let row45 = Math.Simd.permute2(Math.Simd.permute2(first, second, LastLeft), third, LastNext)
+            fillPackedPlanes(planes + index, count, row01)
+            fillPackedPlanes(planes + 2 * count + index, count, row23)
+            fillPackedPlanes(planes + 4 * count + index, count, row45)
+            index += 4
+        }
+
+        for tail in index until count
+        {
+            for channel in 6
+            {
+                planes[channel * count + tail] = source[tail * 6 + channel]
+            }
+        }
+    }
+
+    #[Swag.Inline]
+    func fillPackedPlanes(output: [*] s16, stride: u32, pairs: Math.Simd.U32x4)
+    {
+        const Even = cast(Math.Simd.U8x16, [0_u8, 1, 4, 5, 8, 9, 12, 13, 0, 0, 0, 0, 0, 0, 0, 0])
+        const Odd = cast(Math.Simd.U8x16, [2_u8, 3, 6, 7, 10, 11, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0])
+        let bytes = cast #bit(Math.Simd.U8x16, pairs)
+        let even = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Even))
+        let odd = cast #bit(Math.Simd.U64x2, Math.Simd.permute(bytes, Odd))
+        cast([*] u64, output)[0] = even[0]
+        cast([*] u64, output + stride)[0] = odd[0]
+    }
+
     mtd writeSampleNumber(number: u64)
     {
         var width = 1_u32
@@ -648,10 +709,9 @@ private impl Writer
         }
     }
 
-    mtd writeChannel(channel: u64, count: u32)
+    mtd writeChannel(input: const [*] s16, channel, stride: u64, count: u32)
     {
-        let samples = .pending.storage() + channel
-        let stride  = cast(u64, .channels)
+        let samples = input + channel
         let first   = cast(s32, samples[0])
         var changed = 1_u32
         while changed < count and samples[cast(u64, changed) * stride] == first
@@ -692,7 +752,7 @@ private impl Writer
             }
         }
 
-        .writePredictedChannel!{false}(.pending.storage(), channel, stride, count, 0)
+        .writePredictedChannel!{false}(input, channel, stride, count, 0)
     }
 
     #[Swag.NoInline]

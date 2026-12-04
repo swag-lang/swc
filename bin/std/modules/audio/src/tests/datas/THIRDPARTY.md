@@ -249,7 +249,7 @@ page. Both files decode to the same PCM16 as the native fixtures in FFmpeg 9.1.
 - `flac-quad-20bit-250000.oga` SHA-256 `21937830c7845730fbbb262051666c0eb681d1ca50ee03478e42e70639ad4335`
 - License is the same as this repository.
 
-The ten `mp3-*.mp3` files are MPEG Layer III streams generated for this repository with
+The eleven `mp3-*.mp3` files are MPEG Layer III streams generated for this repository with
 libmp3lame through PyAV 17.1, from mathematically generated inputs, so they contain no third-party
 recording. There is one per sampling frequency of the three MPEG versions, because each frequency
 selects a different scalefactor band table and a wrong one is silent about itself:
@@ -261,6 +261,9 @@ frame, and a stated encoder delay) and `mp3-mono-48000`, `mp3-mono-32000` for MP
 `mp3-transient-44100.mp3` is half a second of clicks over a noise floor with two sweeping tones,
 encoded at 320 kbit/s. Its content is what makes an encoder switch to short and mixed blocks and
 fill the escape-coded Huffman tables with values above fifteen; a steady tone reaches neither.
+`mp3-transient-22050.mp3` uses synthetic attacks at MPEG-2's 22.05 kHz mono rate, encoded at
+160 kbit/s, to exercise short blocks with the lower-rate granule and scalefactor layout. It was
+generated with FFmpeg's libmp3lame encoder; its PCM16 reference is an FFmpeg decode.
 
 The matching `.pcm` files are those streams decoded by FFmpeg to interleaved 16-bit samples, which
 is what the tests compare against. Layer III is lossy, so the comparison is a bounded root mean
@@ -276,6 +279,8 @@ square difference rather than an equality.
 - `mp3-mono-11025.mp3` SHA-256: `ba3e6ba30c1315fe022108a74902e409d2da9a285a85912328a13bd538c2999a`
 - `mp3-mono-8000.mp3` SHA-256: `54793986597864888120dfa127f9c7251052a754b75fae7d0405a8e8b076c145`
 - `mp3-transient-44100.mp3` SHA-256: `3346c3b37db162740577ecec40b350e4df34c351789e79fb407b7cd3d8571e12`
+- `mp3-transient-22050.mp3` SHA-256: `ee760b1026dfc2763589fb062b6bf5d38ed2d7bb99b49f9c1553143595ad79ec`
+- `mp3-transient-22050.pcm` SHA-256: `837e4a6d968103474f494486162d9a2916ea9dfd4eb4f49feb4620b5f58f9db8`
 - License: same as this repository.
 
 `adpcm-ms-stereo-22050.wav`, `adpcm-ms-mono-8000.wav`, `adpcm-ima-stereo-44100.wav`, and

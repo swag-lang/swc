@@ -229,6 +229,13 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     mp3AssertCloseTo("mp3-transient-44100", 44_100, 2)
 }
 
+// MPEG-2 short blocks use one granule and different scalefactor bands from MPEG-1. Keep a
+// transient fixture here so that the mixed/short window path is checked at 22.05 kHz too.
+#test
+{
+    mp3AssertCloseTo("mp3-transient-22050", 22_050, 1)
+}
+
 // The reader states what the file says about itself rather than decoding to find out.
 #test
 {

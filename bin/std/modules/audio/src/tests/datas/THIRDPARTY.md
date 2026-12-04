@@ -382,6 +382,14 @@ It contains no third-party recording; both tools are used only to make the fixtu
 - `opus-mono-celt-48000.pcm` SHA-256: `e691d0a60c6e52e2ff1ee73f8e52dba4f9610752d4062e4b333415dca730e315` (960,000 bytes)
 - License: same as this repository; synthetic source, no third-party recording.
 
+`opus-5.1-mapping-family1.opus` is a one-second synthetic six-channel stream at 48 kHz. Each
+channel carries a distinct tone; FFmpeg 7.1.5 with libopus encodes it at 256 kb/s using the
+standard Opus mapping family 1 header (four streams, two coupled streams, mapping `[0, 4, 1, 2,
+3, 5]`). It is included to verify that this decoder reports its current multistream limitation
+as `UnsupportedFormatError`; no decoded PCM reference is provided.
+- `opus-5.1-mapping-family1.opus` SHA-256: `468d6385cf6dcdc6281ffb4a3eb1a40c87cc969f6d9e73447e63ba7c3014b724` (44,549 bytes)
+- License: same as this repository; synthetic source, no third-party recording.
+
 `opus-mono-silk-plus6db.opus` is the synthetic mono SILK fixture `opus-mono-silk.opus` with its
 OpusHead output gain changed to +6 dB (Q8 value 1536); the Ogg page checksum was recomputed and
 all audio packets are unchanged. The accompanying interleaved PCM16 reference was decoded by

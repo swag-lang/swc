@@ -362,3 +362,28 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     let err = errOutcome.value()
     Swag.require((err is Errors.UnsupportedFormatError))
 }
+
+// A valid six-channel OpusHead family 1 mapping is recognized as unsupported multistream audio.
+#test
+{
+    let path  = audioGetTestDataPath("opus-5.1-mapping-family1.opus")
+    let bytes = expect File.readAllBytes(path.toString())
+
+    // The first page carries OpusHead at byte 28: six channels, family 1, four streams,
+    // two coupled streams, and the standard 5.1 mapping table.
+    const HeadOffset = 28_u64
+    Swag.require(bytes[HeadOffset + 9] == 6)
+    Swag.require(bytes[HeadOffset + 18] == 1)
+    Swag.require(bytes[HeadOffset + 19] == 4 and bytes[HeadOffset + 20] == 2)
+    const Mapping: [6] u8 = [0, 4, 1, 2, 3, 5]
+    for channel, index in Mapping
+    {
+        Swag.require(bytes[HeadOffset + 21 + index] == channel)
+    }
+
+    var errOutcome: Swag.Error
+    discard catch SoundFile.load(path.toString()) as errOutcome
+    let err = errOutcome.value()
+    Swag.require(err is Errors.UnsupportedFormatError)
+    Swag.require(Errors.message(err) == "Opus stream uses a multistream channel mapping")
+}

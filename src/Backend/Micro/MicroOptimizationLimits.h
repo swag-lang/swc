@@ -193,6 +193,14 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound the distance over which a subtraction can replace a later comparison.
         inline constexpr uint32_t K_MAX_WINDOW = 6;
+
+        // [analysis-budget] Bound the backward search from a low-bit test for the right shift
+        // by one whose carry answers it; a shift farther away keeps the test.
+        inline constexpr uint32_t K_MAX_CARRY_SHIFT_SCAN = 8;
+
+        // [analysis-budget] Bound the conditional moves read from a low-bit test before its
+        // flags are overwritten; more readers keep the test.
+        inline constexpr uint32_t K_MAX_CARRY_READER_SCAN = 8;
     }
 
     namespace InstructionCombineConstProp

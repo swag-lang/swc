@@ -3538,6 +3538,71 @@ SWC_TEST_BEGIN(InstCombine_MaskCompareZero_BecomesTest)
 }
 SWC_TEST_END()
 
+// The Collatz step `x = (x & 1) ? 3 * x + 1 : x >> 1` halves a copy of x and tests its low
+// bit for the select. The halving moves onto the test and its carry answers it. The halved
+// copy read before the test, or a reader that is not a select, keeps the test.
+SWC_TEST_BEGIN(InstCombine_LowBitTestReusesShiftCarry)
+{
+    enum class Case : uint8_t
+    {
+        SelectEqual,
+        SelectNotEqual,
+        HalfReadBeforeTest,
+        SetccReader,
+    };
+
+    for (const Case variant : {Case::SelectEqual, Case::SelectNotEqual, Case::HalfReadBeforeTest, Case::SetccReader})
+    {
+        constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+        constexpr MicroReg value = MicroReg::virtualIntReg(2);
+        constexpr MicroReg half  = MicroReg::virtualIntReg(3);
+        constexpr MicroReg odd   = MicroReg::virtualIntReg(4);
+        constexpr MicroReg flag  = MicroReg::virtualIntReg(5);
+        MicroBuilder       builder(ctx);
+
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(odd, MicroOpBits::B64, value, value, 2, 1, MicroOpBits::B64);
+        builder.emitLoadRegReg(half, value, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(half, ApInt(1, 64), MicroOp::ShiftRight, MicroOpBits::B64);
+        if (variant == Case::HalfReadBeforeTest)
+            builder.emitLoadMemReg(base, 16, half, MicroOpBits::B64);
+        const MicroCond selectCond = variant == Case::SelectNotEqual ? MicroCond::NotEqual : MicroCond::Equal;
+        if (variant == Case::SetccReader)
+            builder.emitSetCondReg(flag, MicroCond::Equal);
+        else
+            builder.emitLoadCondRegReg(odd, half, selectCond, MicroOpBits::B64);
+        const MicroInstrRef readerRef  = builder.instructions().lastInstructionRef();
+        MicroInstrOperand   testOps[3] = {};
+        testOps[0].reg                 = value;
+        testOps[1].opBits              = MicroOpBits::B32;
+        testOps[2].setImmediateValue(ApInt(1, 64));
+        builder.instructions().insertDerivedBefore(builder.operands(), readerRef, MicroInstrOpcode::TestRegImm, std::span(testOps, 3));
+        builder.emitLoadMemReg(base, 8, variant == Case::SetccReader ? flag : odd, variant == Case::SetccReader ? MicroOpBits::B8 : MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const bool folded = variant == Case::SelectEqual || variant == Case::SelectNotEqual;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::TestRegImm) != (folded ? 0u : 1u) ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 1)
+            return Result::Error;
+        if (!folded)
+            continue;
+
+        // The shift now sits right before the select, which reads the carry.
+        const MicroInstrRef      shiftRef = builder.instructions().findPreviousInstructionRef(readerRef);
+        const MicroInstr*        shift    = builder.instructions().ptr(shiftRef);
+        const MicroInstrOperand* shiftOps = shift->ops(builder.operands());
+        if (shift->op != MicroInstrOpcode::OpBinaryRegImm || shiftOps[0].reg != half || shiftOps[2].microOp != MicroOp::ShiftRight)
+            return Result::Error;
+        const MicroInstrOperand* selectOps = builder.instructions().ptr(readerRef)->ops(builder.operands());
+        if (selectOps[2].cpuCond != (variant == Case::SelectEqual ? MicroCond::AboveOrEqual : MicroCond::Below))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The masked value is also stored, so the and stays and so does its compare.
 SWC_TEST_BEGIN(InstCombine_MaskCompareZeroWithReadMask_Kept)
 {

@@ -129,16 +129,13 @@ private func forwardDngToXyz(forward: Math.Matrix3x3, neutral: Math.Vector3)->Ma
 
     let scale   = [D50.x / white.x, D50.y / white.y, D50.z / white.z]
     let balance = [1.0_f32 / neutral.x, 1.0_f32 / neutral.y, 1.0_f32 / neutral.z]
-    var result  = forward
-    for row in 3
-    {
-        for col in 3
-        {
-            result.m[row, col] *= balance[row] * scale[col]
-        }
-    }
-
-    return result
+    return Math.Matrix3x3{m: [
+        [forward.m[0, 0] * balance[0] * scale[0], forward.m[0, 1] * balance[0] * scale[1],
+         forward.m[0, 2] * balance[0] * scale[2]],
+        [forward.m[1, 0] * balance[1] * scale[0], forward.m[1, 1] * balance[1] * scale[1],
+         forward.m[1, 2] * balance[1] * scale[2]],
+        [forward.m[2, 0] * balance[2] * scale[0], forward.m[2, 1] * balance[2] * scale[1],
+         forward.m[2, 2] * balance[2] * scale[2]]]}
 }
 
 internal func adaptDngColorMatrixToD50(xyzToCamera: Math.Matrix3x3, neutral: Math.Vector3)->Math.Matrix3x3 fail

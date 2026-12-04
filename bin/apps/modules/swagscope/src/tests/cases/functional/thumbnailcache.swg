@@ -49,6 +49,12 @@ using Core, Pixel, Gui
     Swag.require(key == (expect ThumbnailCache.key(source, executable: app)))
     Swag.require(key != (expect ThumbnailCache.key(source, "member", app)))
 
+    let display = expect ViewerDisplayCache.key(source, "image", ".svg", "display-2048", "scanfill-v2")
+    Swag.require(display == (expect ViewerDisplayCache.key(source, "image", ".svg", "display-2048", "scanfill-v2")))
+    Swag.require(display != (expect ViewerDisplayCache.key(source, "pdf", ".svg", "display-2048", "scanfill-v2")))
+    Swag.require(display != (expect ViewerDisplayCache.key(source, "image", ".pdf", "display-2048", "scanfill-v2")))
+    Swag.require(display != (expect ViewerDisplayCache.key(source, "image", ".svg", "display-4096", "scanfill-v2")))
+
     var image = Image.create(32, 24, .RGB8)
     image.fill(Color.fromRgb(255, 0, 0))
     expect ThumbnailCache.write(key, &image)

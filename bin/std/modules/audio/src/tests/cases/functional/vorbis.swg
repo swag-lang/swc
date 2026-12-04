@@ -64,6 +64,16 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     vorbisAssertCloseTo("vorbis-5.1-48000", 48_000, 6)
 }
 
+// Four distinct tones validate the dedicated Vorbis quad interleave and WAVE speaker order.
+#test
+{
+    const Name = "vorbis-quad-48000"
+    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.ogg", Name).toString()))
+    Swag.require(sound.numChannels() == 4 and sound.speakerChannelMask() == 0x0033)
+    Swag.require(sound.sampleFrameCount() == 16_003)
+    vorbisAssertCloseTo(Name, 48_000, 4)
+}
+
 // Three-channel Vorbis stores FL, FC, FR; the sound API exposes WAVE order FL, FR, FC.
 // Independent tones plus short noise bursts make a channel swap visible in the FFmpeg reference.
 #test

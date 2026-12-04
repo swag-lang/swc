@@ -1041,22 +1041,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the alignment (about `0x68`), with the C++ micro tests and the campaign unchanged.
 - Related: compiler.codegen.026.
 
-### compiler.optimization.154 — Keep one index register in the sort's insertion shift loop
-
-- Evidence: `Slice.sort` now ends like gcc's `std::__final_insertion_sort`: `quickSort` leaves
-  ranges of 16 or fewer values unsorted, and one pass sorts the first 16 with the `j > 0` bound
-  and the rest without it. The `swag` bench `sort` (`Array.sort` of 1M `u64`, 3 reps) runs at
-  gcc's speed: min of 15 under `chrt -f 50`, interleaved, 7 rounds, 177.2 to 181.9 ms against
-  gcc -O2 179.6 to 182.7 and clang -O2 184.5 to 187.3. The unguarded shift loop of the `u64`
-  instance is 6 instructions, gcc's count, but one is still a copy:
-  `[rax + r9 * 8] = r11; r9 = r10; r10 -= 1; r11 = [rax + r9 * 8 - 8]; cmp; jb`. The address
-  `j - 1` and the decremented `j` stay two registers joined by `r9 = r10` instead of one
-  register decremented once, with the store and load addressed from it.
-- Next: find why the Micro backend keeps `j - 1` (`load_addr_reg_mem r10, [r9 - 1]`) as a
-  separate value instead of folding `j -= 1` into the following addressing
-  (`--print-micro "insertionSort"` on the `swag` bench).
-- Done when: the shift loop of `insertionSort` has no register copy.
-
 ### compiler.optimization.156 — Place the Life step's inner loop on the lines `Pass.Emit` planned
 
 - Evidence: with the join-register fix (0f02f7a329), bench3 `life` runs 79.1-79.8 ms against
@@ -1104,3 +1088,18 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: functions whose inner loop was line-fitted start on a 64-byte boundary in the
   linked Linux image, with a test on the text offset, and `life` is within noise of gcc -O2.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
+
+### compiler.optimization.158 — Read an unsigned order against zero from the flags of `dec`
+
+- Evidence: the guarded shift loop of `Slice.insertionSort` (`while j > 0 and ...`, `j: u64`)
+  ends `[rax + r9 * 8] = r10; r9 -= 1; cmp r9, 0; ja head`. `tryReuseFlagsForCompare`
+  (`src/Backend/Micro/Passes/Pass.PostRAPeephole.Flags.cpp`) drops a `cmp reg, 0` after the
+  instruction that produced `reg` only when every reader uses ZF, SF or PF, or a signed order
+  that `signConditionAgainstZero` maps to the sign flag. An unsigned order is refused, although
+  against zero `a` is `ne` and `be` is `e` (`ae` always holds, `b` never), and `dec` leaves CF
+  unchanged, so the condition must be rewritten, not kept.
+- Next: map `a` to `ne` and `be` to `e` beside `signConditionAgainstZero` in
+  `eraseCompareReusingFlags`, valid for a widened dword result too (ZF is the same), with a C++
+  test in `src/Unittest/Micro/Test.Micro.PostRAPeephole.cpp`.
+- Done when: the guarded loop of `insertionSort` ends `r9 -= 1; jne head`, and the swag bench,
+  bench2 and bench3 keep their checksums.

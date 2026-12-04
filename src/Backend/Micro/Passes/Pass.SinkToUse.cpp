@@ -295,11 +295,16 @@ namespace
                 // This replaces the copy at its original point; it does not
                 // coalesce its protected argument lane with an older source.
                 retargetAddress = copied[0].reg.isAnyInt() && copied[1].reg == value && copied[2].opBits == MicroOpBits::B64;
+                // A copy of `x + c` back into `x` becomes `x += c` in place, as
+                // value numbering leaves `j -= 1` once `j - 1` has folded into its
+                // addressing: the sum stops living beside `x`, which already
+                // lives up to the copy, and one register carries `x` around a loop.
+                const bool inPlace = retargetAddress && copied[0].reg == ops[1].reg;
                 // Moving a frame address into a loop can reshuffle its carried
                 // values into spills. Keep that extension for a loop cost model.
-                if (retargetAddress && context.builder->controlFlowGraph().hasLoop())
+                if (retargetAddress && !inPlace && context.builder->controlFlowGraph().hasLoop())
                     retargetAddress = false;
-                if (retargetAddress && ops[1].reg != stackPointer && ops[1].reg != context.debugStackBaseVirtualReg)
+                if (retargetAddress && !inPlace && ops[1].reg != stackPointer && ops[1].reg != context.debugStackBaseVirtualReg)
                 {
                     // The frame base already lives wherever locals are addressed.
                     // Extending a heap base can instead displace another hot value.

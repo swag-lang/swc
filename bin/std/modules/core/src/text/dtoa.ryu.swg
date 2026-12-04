@@ -84,6 +84,7 @@ func ryuShortest(d: *DecimalSlice, mant: u64, exp: s64)
 
         e2 += ((q * 108853) >> 15) - 127 + 119
 
+        #[Swag.Inline]
         func mul128(m, lo, hi: u64)->{ value: u64, exact: bool }
         {
             let {hi: l1, lo: l0} = Math.mulU64(m, lo)
@@ -173,6 +174,8 @@ func ryuShortest(d: *DecimalSlice, mant: u64, exp: s64)
     d.dp -= q
 }
 
+private const DigitPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+
 // Writes the shortest digits of `central` between `lower` and `upper`, nine at a time.
 private func ryuDigits(d: *DecimalSlice, lower, central, upper: u64, c0, cup: bool)
 {
@@ -198,14 +201,29 @@ private func ryuDigits(d: *DecimalSlice, lower, central, upper: u64, c0, cup: bo
     else
     {
         // Emit the high part, then the low part after it.
-        var n = 9_u64
-        var v = cast(u32, chi)
-        while v > 0
+        let digits = d.d.buffer
+        var n      = 9_u64
+        var v      = cast(u32, chi)
+        while v >= 100
         {
-            let v1 = v / 10
-            n      -= 1
-            d.d[n] = cast(u8, v - v1 * 10) + '0'
-            v      = v1
+            let v1   = v / 100
+            let pair = (v - v1 * 100) * 2
+            n             -= 2
+            digits[n]     = DigitPairs[pair]
+            digits[n + 1] = DigitPairs[pair + 1]
+            v             = v1
+        }
+
+        if v >= 10
+        {
+            n             -= 2
+            digits[n]     = DigitPairs[v * 2]
+            digits[n + 1] = DigitPairs[v * 2 + 1]
+        }
+        else if v
+        {
+            n         -= 1
+            digits[n] = cast(u8, v) + '0'
         }
 
         d.d  = Swag.makeSlice(d.d.buffer + n, d.d.count - n)
@@ -292,23 +310,24 @@ private func ryuDigits32(d: *DecimalSlice, lowerp, centralp, upperp: u32, c0p, c
     }
 
     // The number ends at a known index: fill the digits backwards.
-    const DigitPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
-    let end = endIndex - trimmed
-    var v   = central
-    var n   = end
-    while n > d.nd
+    let digits = d.d.buffer
+    let start  = d.nd
+    let end    = endIndex - trimmed
+    var v      = central
+    var n      = end
+    while n > start
     {
         let v1   = v / 100
         let pair = (v - v1 * 100) * 2
-        d.d[n]     = DigitPairs[pair + 1]
-        d.d[n - 1] = DigitPairs[pair]
-        n          -= 2
-        v          = v1
+        digits[n]     = DigitPairs[pair + 1]
+        digits[n - 1] = DigitPairs[pair]
+        n             -= 2
+        v             = v1
     }
 
-    if n == d.nd
+    if n == start
     {
-        d.d[n] = cast(u8, v) + '0'
+        digits[n] = cast(u8, v) + '0'
     }
 
     d.nd = end + 1

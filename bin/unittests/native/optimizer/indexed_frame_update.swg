@@ -19,7 +19,7 @@ func histogram(data: const [..] u8)->u64
     var acc = 0_u64
     for i in 256
     {
-        acc = acc * 31 + counts[i]
+        acc = acc * #wrap 31 + #wrap counts[i]
     }
     return acc
 }
@@ -30,7 +30,7 @@ func mixedUpdates(keys: const [..] u16, signedKeys: const [..] s8)->u32
     var slots: [16] u32
     for i in 16
     {
-        slots[i] = cast(u32, i) * 0x0101
+        slots[i] = cast(u32, i) * 0x0101 + 0x40
     }
 
     for i in keys.count
@@ -50,7 +50,7 @@ func mixedUpdates(keys: const [..] u16, signedKeys: const [..] s8)->u32
     var acc = 0_u32
     for i in 16
     {
-        acc = acc * 7 + slots[i]
+        acc = acc * #wrap 7 + #wrap slots[i]
     }
     return acc
 }
@@ -60,7 +60,7 @@ func referenceMixed(keys: const [..] u16, signedKeys: const [..] s8)->u32
     var slots: [16] u32
     for i in 16
     {
-        slots[i] = cast(u32, i) * 0x0101
+        slots[i] = cast(u32, i) * 0x0101 + 0x40
     }
 
     for i in keys.count
@@ -82,7 +82,7 @@ func referenceMixed(keys: const [..] u16, signedKeys: const [..] s8)->u32
     var acc = 0_u32
     for i in 16
     {
-        acc = acc * 7 + slots[i]
+        acc = acc * #wrap 7 + #wrap slots[i]
     }
     return acc
 }
@@ -98,7 +98,7 @@ func referenceMixed(keys: const [..] u16, signedKeys: const [..] s8)->u32
     var reference = 0_u64
     for i in 256
     {
-        reference = reference * 31 + expected[i]
+        reference = reference * #wrap 31 + #wrap expected[i]
     }
     Swag.require(histogram(bytes) == reference)
     Swag.require(histogram(bytes[0 until 0]) == 0)

@@ -80,8 +80,13 @@ using Core, Gui, Pixel, Audio
     Swag.require(Math.abs(right.imageView.zoom / right.imageView.fittedZoom() - 2) < 0.001)
     let leftArea  = left.imageView.clientRect()
     let rightArea = right.imageView.clientRect()
-    Swag.require(Math.abs(right.imageView.panOffset.x / rightArea.width - 40 / leftArea.width) < 0.001)
-    Swag.require(Math.abs(right.imageView.panOffset.y / rightArea.height + 30 / leftArea.height) < 0.001)
+
+    // The wide picture has almost no room up and down, so its offset holds there and the
+    // linked view follows the offset it holds, not the one asked for.
+    let held = left.imageView.panOffset
+    Swag.require(held.x == 40 and held.y > -30)
+    Swag.require(Math.abs(right.imageView.panOffset.x / rightArea.width - held.x / leftArea.width) < 0.001)
+    Swag.require(Math.abs(right.imageView.panOffset.y / rightArea.height - held.y / leftArea.height) < 0.001)
 
     host.keyPress(.D, .Control)
     let comparison = unwrap workspace.comparison

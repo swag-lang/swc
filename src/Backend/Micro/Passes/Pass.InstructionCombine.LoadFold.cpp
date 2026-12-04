@@ -349,6 +349,84 @@ namespace InstructionCombine
         return true;
     }
 
+    // A comparison whose address is a single-use indexed `lea` compares the
+    // indexed cell directly, at any width: `if flags[i]` over a byte array
+    // reads `cmp [B + I], 0` rather than forming the address first.
+    //
+    //     lea A, [B + I*S + d] ; cmp [A + o], X    ->    cmp [B + I*S + d + o], X
+    //
+    // Only the scales a memory operand encodes fold; a wider element keeps
+    // its address computation.
+    bool tryFoldIndexedAddressIntoCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.ssa)
+            return false;
+        const bool               isImm = inst.op == MicroInstrOpcode::CmpMemImm;
+        const MicroInstrOperand* ops   = inst.ops(*ctx.operands);
+        if (!ops)
+            return false;
+
+        // CmpMemImm: [base, opBits, offset, imm]. CmpMemReg: [base, reg, opBits, offset].
+        const MicroReg    address  = ops[0].reg;
+        const MicroReg    rhs      = isImm ? MicroReg::invalid() : ops[1].reg;
+        const MicroOpBits bits     = isImm ? ops[1].opBits : ops[2].opBits;
+        const uint64_t    accessAt = isImm ? ops[2].valueU64 : ops[3].valueU64;
+        if (!address.isVirtualInt() || (!isImm && (!rhs.isAnyInt() || rhs == address)))
+            return false;
+
+        const auto lea = ctx.ssa->reachingDef(address, ref);
+        if (!lea.valid() || lea.isPhi || !lea.inst || lea.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem || ctx.isClaimed(lea.instRef))
+            return false;
+        const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
+        if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64 ||
+            !leaOps[1].reg.isVirtualInt() || !leaOps[2].reg.isVirtualInt())
+            return false;
+
+        const MicroReg base  = leaOps[1].reg;
+        const MicroReg index = leaOps[2].reg;
+        const uint64_t scale = leaOps[5].valueU64;
+        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+            return false;
+        if (ctx.ssa->transitiveInstructionUseCount(lea.valueId, 2) != 1)
+            return false;
+        if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
+            return false;
+        if (keepAccessScalar(ctx, ref, base))
+            return false;
+
+        const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);
+        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
+            return false;
+        if (!ctx.claimAll({ref, lea.instRef}))
+            return false;
+
+        MicroInstrOperand compare[7] = {};
+        compare[0].reg               = base;
+        compare[1].reg               = index;
+        if (isImm)
+        {
+            // CmpAmcImm: [base, index, cmpBits, addrBits, mul, add, imm].
+            compare[2].opBits   = bits;
+            compare[3].opBits   = MicroOpBits::B64;
+            compare[4].valueU64 = scale;
+            compare[5].valueU64 = static_cast<uint64_t>(offset);
+            compare[6]          = ops[3];
+            ctx.emitRewrite(ref, MicroInstrOpcode::CmpAmcImm, std::span{compare, 7}, true);
+        }
+        else
+        {
+            // CmpAmcReg: [base, index, src, addrBits, cmpBits, mul, add].
+            compare[2].reg      = rhs;
+            compare[3].opBits   = MicroOpBits::B64;
+            compare[4].opBits   = bits;
+            compare[5].valueU64 = scale;
+            compare[6].valueU64 = static_cast<uint64_t>(offset);
+            ctx.emitRewrite(ref, MicroInstrOpcode::CmpAmcReg, std::span{compare, 7}, true);
+        }
+        ctx.emitErase(lea.instRef);
+        return true;
+    }
+
     // Fold a load through its indexed address directly into an integer ALU
     // consumer. Keeping this atomic avoids changing standalone indexed loads.
     bool tryFoldAmcAddressedLoadIntoRegOp(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)

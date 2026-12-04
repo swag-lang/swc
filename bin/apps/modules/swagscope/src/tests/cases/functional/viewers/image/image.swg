@@ -705,3 +705,23 @@ var g_ImageDescriptions: u32
     host.app.sigFrame.clear()
     Swag.require(opened, "a press on the zoom value opens the zoom menu")
 }
+
+// A viewer shortcut works while the keyboard is still on the document: `F` fits a picture the
+// wheel zoomed without the picture having been clicked first.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    workspace.openDocument(scopeTestDataPath("viewer.png"))
+    openViews(&host, workspace)
+    let document = workspace.activeDocument()
+    host.finishAnimations()
+    let panel  = assume cast(*Picture.Panel, document.currentView)
+    let center = panel.imageView.surfaceRect().center()
+    host.moveMouse(center)
+    host.mouseWheel(center, 1)
+    Swag.require(not panel.imageView.isFitted and not panel.imageView.hasFocus())
+    host.keyPress(.F)
+    Swag.require(panel.imageView.isFitted)
+}

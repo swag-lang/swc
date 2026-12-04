@@ -118,18 +118,47 @@ private impl ImageView
         return source
     }
 
-    // Reports whether the content extends beyond the padded viewport and can be panned.
+    // Reports whether the content can move at all: on an axis where it is smaller than the
+    // padded viewport it moves inside it, on one where it is larger it moves under it.
     mtd const canPan()->bool
+    {
+        let range = .panRange()
+        return range.x >= 0.5 or range.y >= 0.5
+    }
+
+    // Returns how far the content centre may stand from the viewport centre on each axis.
+    //
+    // The picture never leaves the view: smaller than the viewport, it stays wholly inside it;
+    // larger, it keeps covering it. Either way the margin is the difference of the two extents.
+    internal mtd const panRange()->Math.Point
     {
         if not .hasContent()
         {
-            return false
+            return {}
         }
 
         let size   = .contentSize()
         let client = .paddedClientRect()
         let scale  = .effectiveZoom()
-        return size.width * scale > client.width or size.height * scale > client.height
+        return {Math.abs(client.width - size.width * scale) * 0.5, Math.abs(client.height - size.height * scale) * 0.5}
+    }
+
+    // Returns `offset` held inside [[Gui.ImageView.panRange]].
+    mtd const clampPan(offset: Math.Point)->Math.Point
+    {
+        let range = .panRange()
+        return {Math.clamp(offset.x, -range.x, range.x), Math.clamp(offset.y, -range.y, range.y)}
+    }
+
+    // Brings the stored offset back inside the range after the zoom or the viewport changed.
+    mtd keepPanInRange()
+    {
+        let offset = .clampPan(.panOffset)
+        if offset != .panOffset
+        {
+            .panOffset = offset
+            .sigPanChanged.call(me)
+        }
     }
 
     // Returns the untransformed draw rectangle centred inside the transformed content bounds.
@@ -209,6 +238,9 @@ private impl ImageView
             .panOffset.y += point.y - (next.y + next.height * ratioY)
         }
 
+        // The pixel under the pointer stays put only as far as the picture can stay in view.
+        .keepPanInRange()
+
         if oldZoom != .effectiveZoom()
         {
             .sigZoomChanged.call(me)
@@ -254,6 +286,7 @@ private impl ImageView
         // zoom a texture transform instead of replaying every SVG element. Above its native
         // sample scale, keep the vector path so the picture remains sharp when inspected closely.
         let cacheScale = .drawingCacheScale()
+
         // A modest upsample keeps wheel zoom on the fast texture path while the view moves
         // between cache levels; beyond that, switch to the authored contours for sharp detail.
         if .uploadedTexture.isValid() and scale <= cacheScale * 1.5
@@ -270,6 +303,7 @@ private impl ImageView
             {
                 painter.drawTexture(source, .uploadedTexture, .themeColors().imageRect_Fg)
             }
+
             return
         }
 
@@ -314,6 +348,7 @@ impl IWnd for ImageView
 
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
+        .keepPanInRange()
         if .isFitted
         {
             .sigZoomChanged.call(me)
@@ -523,8 +558,8 @@ impl ImageView
     {
         let uploaded = displayCache.isValid() ? .app().renderer.addImage(displayCache) : Texture{}
         .clear()
-        .drawing = drawing
-        .image = displayCache
+        .drawing         = drawing
+        .image           = displayCache
         .uploadedTexture = uploaded
         .zoomToFit()
     }
@@ -1033,15 +1068,17 @@ impl ImageView
 
     // Sets the image-centre offset from the viewport centre in logical units, without changing zoom.
     //
-    // Like pointer panning, the offset is not clamped to the image bounds.
+    // Like pointer panning, the offset is held so the picture never leaves the view: inside it
+    // while smaller, covering it while larger.
     mtd setPanOffset(offset: Math.Point)
     {
-        if .panOffset == offset
+        let clamped = .clampPan(offset)
+        if .panOffset == clamped
         {
             return
         }
 
-        .panOffset = offset
+        .panOffset = clamped
         .sigPanChanged.call(me)
         .invalidate()
     }

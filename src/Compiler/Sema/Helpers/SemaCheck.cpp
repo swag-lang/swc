@@ -566,6 +566,36 @@ Result SemaCheck::noMoveRefType(Sema& sema, TypeRef typeRef, const SourceCodeRef
     return SemaError::raiseTypeArgumentError(sema, DiagnosticId::sema_err_move_ref_type_context, errorRef, typeRef);
 }
 
+// A generic struct is a family of types: a value, or the element of an array of values, needs
+// one of its specializations. The type is rejected where it is written, before an initializer
+// or a returned value is converted to a family that has no fields of its own.
+Result SemaCheck::noGenericStructFamily(Sema& sema, TypeRef typeRef, const SourceCodeRef& errorRef)
+{
+    while (typeRef.isValid())
+    {
+        const TypeInfo& type = sema.typeMgr().get(typeRef).unwrapAliasEnumTypeOrSelf(sema.ctx());
+        if (type.isArray())
+        {
+            typeRef = type.payloadArrayElemTypeRef();
+            continue;
+        }
+
+        if (!type.isStruct())
+            return Result::Continue;
+
+        const SymbolStruct& symStruct = type.payloadSymStruct();
+        if (!symStruct.isGenericRoot() || symStruct.isGenericInstance())
+            return Result::Continue;
+
+        auto diag = SemaError::report(sema, DiagnosticId::sema_err_generic_struct_needs_args, errorRef);
+        diag.addArgument(Diagnostic::ARG_SYM, symStruct.name(sema.ctx()));
+        diag.report(sema.ctx());
+        return Result::Error;
+    }
+
+    return Result::Continue;
+}
+
 Result SemaCheck::noCopyOfNonCopyable(Sema& sema, AstNodeRef srcRef, TypeRef srcTypeRef, TypeRef destTypeRef, AstModifierFlags modifierFlags, bool destReferenceBinds, bool forceCopy)
 {
     SWC_RESULT(SemaSpecOp::addValueTransferCallDependencies(sema, srcRef, destTypeRef, modifierFlags, destReferenceBinds));

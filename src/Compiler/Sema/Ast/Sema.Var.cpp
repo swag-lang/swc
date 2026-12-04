@@ -789,6 +789,17 @@ namespace
         return fallbackTypeRef;
     }
 
+    // A parameter of a declaration that is still generic, such as a method of a generic struct,
+    // can name the struct's family: each specialization binds it to itself.
+    bool acceptsGenericStructFamily(const Sema& sema, bool isParameter)
+    {
+        if (!isParameter)
+            return false;
+
+        const SymbolFunction* currentFn = sema.currentFunction();
+        return currentFn && currentFn->hasUnmaterializedGenericBody();
+    }
+
     Result validateFinalType(Sema& sema, const SemaPostVarDeclArgs& context, TypeRef finalTypeRef, bool, bool isParameter, bool isUsing)
     {
         if (finalTypeRef.isInvalid())
@@ -801,19 +812,8 @@ namespace
         if (storageTypeRef == sema.typeMgr().typeVoid())
             return reportBadStorageType(sema, context, finalTypeRef);
 
-        // A generic struct is a family of types: a value needs one of its specializations. A
-        // parameter typed with the family makes its function generic instead.
-        if (!isParameter && storageType.isStruct())
-        {
-            const SymbolStruct& symStruct = storageType.payloadSymStruct();
-            if (symStruct.isGenericRoot() && !symStruct.isGenericInstance())
-            {
-                auto diag = SemaError::report(sema, DiagnosticId::sema_err_generic_struct_needs_args, finalTypeErrorRef(sema, context));
-                diag.addArgument(Diagnostic::ARG_SYM, symStruct.name(sema.ctx()));
-                diag.report(sema.ctx());
-                return Result::Error;
-            }
-        }
+        if (!acceptsGenericStructFamily(sema, isParameter))
+            SWC_RESULT(SemaCheck::noGenericStructFamily(sema, finalTypeRef, finalTypeErrorRef(sema, context)));
 
         if (!isParameter)
             SWC_RESULT(SemaCheck::noMoveRefType(sema, storageTypeRef, finalTypeErrorRef(sema, context)));
@@ -880,6 +880,11 @@ namespace
         // converted to it: only a parameter can have that type.
         if (!context.flags.has(AstVarDeclFlagsE::Parameter))
             SWC_RESULT(SemaCheck::noMoveRefType(sema, explicitTypeRef, finalTypeErrorRef(sema, context)));
+
+        // A declared generic struct family is rejected for what it is, before the initializer is
+        // converted to a type that has no fields of its own.
+        if (!acceptsGenericStructFamily(sema, context.flags.has(AstVarDeclFlagsE::Parameter)))
+            SWC_RESULT(SemaCheck::noGenericStructFamily(sema, explicitTypeRef, finalTypeErrorRef(sema, context)));
 
         // Parentheses leave '#move' as an expression instead of an initializer modifier.
         // Materialize that transfer before applying the ordinary initialization conversion.

@@ -305,9 +305,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   raised in another. Skipping the test after a `try` whose call is the returned value
   (`return try g()`, both edges are the same return) is sound for lifecycle-free results with no
   cleanup, but it does not reach `Atod.parse`: its two anonymous result structs are distinct
-  types and are copied field by field. A Release wrapper with no `defer` and no drop also has
-  `hasDeferredStatements` set, so its failure edge emits an empty `__pushErr`/`__popErr` pair
-  and a gate on that flag refuses it.
+  types and are copied field by field.
 - Next: give Linux an inline context read with no C call, an initial-exec ELF TLS slot holding
   the context pointer (needs PT_TLS and TPOFF relocations, see platform.portability.095), or make
   the Linux Swag convention treat xmm6 to xmm15 as volatile and measure the new spills across
@@ -316,35 +314,23 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
 
-### compiler.codegen.027 — Forwarding `try` parks an error around no cleanup
+### compiler.codegen.027 — A forwarding `try` beside an unrelated handler still parks its error
 
-- Evidence: in Release, `func fwdParse(x: u64)->Parsed fail => try innerParse(x)` (a micro
-  benchmark with a plain-data `Parsed` result; std `Atod.parse(s, numberFormat)` ends the same way) has no `defer`, no
-  droppable local and no handler, yet `--print-micro "fwdParse"` shows the failure edge of its
-  `try` as `call __pushErr; call __popErr; jump` with nothing between the two calls. The pair
-  costs two runtime calls on every failure, and because the failure edge no longer matches the
-  success return it also stops the forwarded error test from being dropped.
-- Cause: `CodeGen::exec` (`src/Compiler/CodeGen/Core/CodeGen.cpp:639`) sets
-  `hasDeferredStatements_` through `containsDeferredActions`, which returns true for every
-  `ErrorManagementExpr` and `ErrorManagementStmt` (`CodeGen.cpp:2170`), whatever its keyword.
-  Only `catch`, `expect` and `assume` (`fallibleHandlerKind`,
-  `src/Compiler/CodeGen/Ast/CodeGen.Function.Post.cpp:207`) push a defer scope and register a
-  `PopErrorScope` action (`emitFallibleWrapperPreNode`, `CodeGen.Function.Post.cpp:1499` and
-  `:1512`); a propagating `try` registers nothing. `emitFallibleJump`
-  (`CodeGen.Function.Post.cpp:1318`) then keys the `__pushErr`/`__popErr` pair on the flag alone,
-  not on whether any cleanup is emitted between them. Neither the result type nor a return
-  temporary is involved: the parameter and local scans in `functionHasImplicitDrops` stay false, and
-  Release disables the value-borrow guard that also sets the flag.
-- Next: in `containsDeferredActions`, count an error-management node only when its lowering
-  payload's `fallibleWrapperTokenId` is a handled kind (`catch`, `expect`, `assume`), so a bare
-  `try` no longer sets the flag. Independently, in `emitFallibleJump`, skip the pair when
-  `emitFallibleDeferredActions` would emit nothing: no temporary drop for the target and no
-  action that emits code between the innermost scope and the target (a function with an
-  unrelated `catch` elsewhere keeps the flag). Both are sound because the pair only parks the
-  error while cleanup runs, and with no cleanup nothing can clear the flag between them. Then
-  revisit dropping the error test of a `try` call that is the returned value, which needs both
-  edges to be the same plain return.
-- Done when: `--print-micro "fwdParse"` and `Atod.parse` show no `__pushErr`/`__popErr` on the
-  `try` failure edge, while `defer`, `catch`, `expect`, droppable-local and value-borrow failure
-  tests in the compiler and `std` suites still pass on Linux and Windows.
+- Evidence: `containsDeferredActions` (`src/Compiler/CodeGen/Core/CodeGen.cpp`) now counts an
+  error-management node only for `catch`, `expect` and `assume`, so a bare forwarding `try`
+  (`func fwdParse(x: u64)->Parsed fail => try innerParse(x)`) no longer sets
+  `hasDeferredStatements_` and its failure edge is a plain return. A function that also holds an
+  unrelated `catch`, `expect` or `assume` elsewhere keeps the flag, and every `try` failure edge
+  in it still emits `call __pushErr; call __popErr` with nothing between them whenever no defer,
+  drop or handler scope lies between that `try` and the function exit. `emitFallibleJump`
+  (`src/Compiler/CodeGen/Ast/CodeGen.Function.Post.cpp`) keys the pair on the flag alone.
+  The success and failure edges of `fwdParse` are now both `pop rsi; ret`, differing only in the
+  `rax` copy, so the error test after the call is still emitted.
+- Next: in `emitFallibleJump`, skip the pair when `emitFallibleDeferredActions` would emit nothing:
+  no temporary drop for the target and no deferred action between the innermost scope and the
+  target. Then revisit dropping the error test of a `try` call that is the returned value, which
+  needs both edges to be the same plain return.
+- Done when: a `try` failure edge with no cleanup emits no `__pushErr`/`__popErr` pair even in a
+  function that holds a handler elsewhere, while `defer`, `catch`, `expect`, droppable-local and
+  value-borrow failure tests in the compiler and `std` suites still pass on Linux and Windows.
 - Related: compiler.codegen.026.

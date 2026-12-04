@@ -2167,8 +2167,18 @@ bool CodeGen::containsDeferredActions(AstNodeRef nodeRef)
             return true;
         if (const auto* expansion = sema().inlinePayload(currentRef); expansion && ((expansion->runtimeSafetyMask | expansion->callerRuntimeSafetyMask) & static_cast<uint16_t>(Runtime::SafetyWhat::ValueBorrow)))
             return true;
-        if (currentNode.id() == AstNodeId::DeferStmt || currentNode.id() == AstNodeId::ErrorManagementExpr || currentNode.id() == AstNodeId::ErrorManagementStmt)
+        if (currentNode.id() == AstNodeId::DeferStmt)
             return true;
+
+        // Only a handler ('catch', 'expect', 'assume') opens a defer scope and an error frame.
+        // A propagating 'try' registers no cleanup, so it does not need the failure edge to
+        // park the error around deferred actions that do not exist.
+        if (currentNode.id() == AstNodeId::ErrorManagementExpr || currentNode.id() == AstNodeId::ErrorManagementStmt)
+        {
+            const TokenId tokenId = token(currentNode.codeRef()).id;
+            if (tokenId == TokenId::KwdCatch || tokenId == TokenId::KwdExpect || tokenId == TokenId::KwdAssume)
+                return true;
+        }
 
         currentNode.collectChildrenFromAst(stack, ast());
     }

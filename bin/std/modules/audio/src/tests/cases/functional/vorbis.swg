@@ -64,6 +64,17 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     vorbisAssertCloseTo("vorbis-5.1-48000", 48_000, 6)
 }
 
+// Three-channel Vorbis stores FL, FC, FR; the sound API exposes WAVE order FL, FR, FC.
+// Independent tones plus short noise bursts make a channel swap visible in the FFmpeg reference.
+#test
+{
+    const Name = "vorbis-3ch-remap-48000"
+    var sound = expect SoundFile.load(audioGetTestDataPath(Format.toString("%.ogg", Name).toString()))
+    Swag.require(sound.numChannels() == 3 and sound.speakerChannelMask() == 0x0007)
+    Swag.require(sound.sampleFrameCount() == 16_003)
+    vorbisAssertCloseTo(Name, 48_000, 3)
+}
+
 // Seven distinct speaker tones cross a continued Ogg packet, short/long windows and an EOS cut.
 #test
 {

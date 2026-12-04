@@ -435,3 +435,15 @@ in the Float64 conversion test.
 - `wav-float64-extensible.wav` SHA-256: `084ef6a006b6ce561239e0052eabbe70f9826b487a709bda8c2a5794cb0c75bc`
 - `wav-float64.pcm` SHA-256: `793427fdcc86fb43aa4f6caa6864828cac2f93726f2f3c48c357747d153d1756`
 - `wav-float64.wav` SHA-256: `42c62c2e82642e26fdc5d573ae3d2a67504cf5bddde65a961b2d9b9eb718c0fd`
+
+## Vorbis three-channel order mapping
+
+`vorbis-3ch-remap-48000.ogg` contains 16,003 synthetic 48 kHz 3.0 frames with distinct FL, FR,
+and FC tones plus two seeded-noise bursts. FFmpeg 7.1.5 with libvorbis 1.3.7 generated it at
+quality 6. The interleaved S16 reference was decoded by FFmpeg 7.1.5's native Vorbis decoder
+with the 3.0 channel layout preserved. The test verifies the `0x0007` WAVE speaker mask and
+that Vorbis FL, FC, FR channel order is exposed as FL, FR, FC. No third-party recordings are used.
+
+- `vorbis-3ch-remap-48000.ogg` SHA-256: `eb9d44f662e1b5c968310ec193c5a2064aa34aad38334f87227c03b3a20a8db4`
+- `vorbis-3ch-remap-48000.pcm` SHA-256: `03974486fdfe575796b58b6e5f8d2d9ea0a418102ef3f6328cf7319e6d3d747a`
+- License: same as this repository; synthetic source, no third-party recording.

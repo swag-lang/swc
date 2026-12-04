@@ -2457,6 +2457,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
         std::vector<MicroInstrRef>                 order;
         LabelTable                                 labels;
         std::vector<std::pair<uint32_t, uint64_t>> jumps;
+        std::vector<uint32_t>                      tableOrdinals;
+        SmallVector<uint64_t, 8>                   tableLabels;
         order.reserve(storage.count());
 
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
@@ -2465,12 +2467,26 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             const uint32_t    ord  = static_cast<uint32_t>(order.size());
             order.push_back(it.current);
 
-            // Computed control flow hides edges from the layout scan; sit the
-            // whole function out.
-            if (inst.op == MicroInstrOpcode::JumpReg)
-                return Result::Continue;
-
             const MicroInstrOperand* ops = inst.ops(operands);
+
+            // A table dispatch reaches every label it names, and its table's label is read for its
+            // address: each is recorded as a way in from anywhere. A jump through a register that
+            // names no table hides its edges, so the whole function sits out.
+            if (inst.op == MicroInstrOpcode::JumpReg || inst.op == MicroInstrOpcode::LoadLabelAddress || inst.op == MicroInstrOpcode::JumpTableData)
+            {
+                if (!ops || (inst.op == MicroInstrOpcode::JumpReg && inst.numOperands < 2))
+                    return Result::Continue;
+                tableOrdinals.push_back(ord);
+                const uint8_t firstLabel = inst.op == MicroInstrOpcode::JumpTableData ? 0 : 1;
+                for (uint8_t operandIndex = firstLabel; operandIndex < inst.numOperands; ++operandIndex)
+                {
+                    if (ops[operandIndex].valueU64 > K_MAX_LABEL_ID)
+                        return Result::Continue;
+                    tableLabels.push_back(ops[operandIndex].valueU64);
+                }
+                continue;
+            }
+
             if (!ops)
                 continue;
             if (inst.op == MicroInstrOpcode::Label)
@@ -2492,12 +2508,31 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             }
         }
 
+        // A label a table names is entered from outside every region: incoming jumps at the first
+        // and the last ordinals refuse it as a loop header, as an internal label of a cloned body
+        // and as a rotated loop's exit, while the function's other loops stay candidates.
+        for (const uint64_t id : tableLabels)
+        {
+            LabelInfo& target = labels.getOrInsert(static_cast<uint32_t>(id));
+            target.firstJump  = 0;
+            target.lastJump   = std::numeric_limits<uint32_t>::max() - 1;
+        }
+
+        // A loop whose span holds the dispatch, its table or the table's address would clone or
+        // move them: only loops clear of all three are rewritten.
+        const auto holdsTable = [&](const uint32_t begin, const uint32_t end) {
+            const auto first = std::ranges::lower_bound(tableOrdinals, begin);
+            return first != tableOrdinals.end() && *first <= end;
+        };
+
         bool rotated = false;
         for (const auto& [jumpOrdinal, headerId] : jumps)
         {
             const LabelInfo&  label = *findLabel(labels, headerId);
             const MicroInstr* jump  = storage.ptr(order[jumpOrdinal]);
             if (label.firstJump != jumpOrdinal || label.lastJump != jumpOrdinal || jump->ops(operands)[0].cpuCond != MicroCond::Unconditional)
+                continue;
+            if (holdsTable(label.ordinal, jumpOrdinal))
                 continue;
             if (rotateConstantCountdown(context, order, labels, label.ordinal, jumpOrdinal) ||
                 rotateConstantCountUp(context, order, labels, label.ordinal, jumpOrdinal))
@@ -2537,6 +2572,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
 
             // The back-edge must be the header's only way in besides fall-through.
             if (label.firstJump != label.lastJump)
+                continue;
+            if (holdsTable(h, jccOrdinal))
                 continue;
 
             // The layout and relocations stay unchanged until one candidate is rewritten.

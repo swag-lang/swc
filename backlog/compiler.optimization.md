@@ -777,14 +777,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.143 — Optimize the rest of a function that dispatches through a table
 
-- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table. Loop
-  unrolling, if-conversion (`prepareDiamondScan`) and the short-circuit boolean rewrite in
+- Evidence: a switch of 32 or more dense cases lowers to `jump_reg` and a jump table.
+  If-conversion (`prepareDiamondScan`) and the short-circuit boolean rewrite in
   `BranchSimplify` return as soon as they meet a `jump_reg` or a label address, so every other
-  loop and branch of such a function, a lexer or a decoder, keeps its unoptimized form. The
-  control-flow graph and loop load forwarding already treat the table as data behind its jump.
-- Next: count the jump's target labels (and the table label) as label references in those
-  scans instead of giving up, and refuse only the transforms whose region contains the jump or
-  the table; cloning a body that holds a table needs fresh table labels.
+  branch of such a function, a lexer or a decoder, keeps its unoptimized form. The
+  control-flow graph, loop load forwarding and loop unrolling already treat the table as data
+  behind its jump: unrolling counts every label the table names as entered from anywhere and
+  refuses only the loops whose span holds the dispatch, its table or the table's address.
+- Next: count the jump's target labels (and the table label) as label references in the
+  remaining scans instead of giving up; cloning a body that holds a table needs fresh table
+  labels.
 - Smaller tables do not pay yet: lowering the table threshold to five cases turned bench2
   `interp` (random opcodes 0 to 8) from 2.51 into 2.80 s, as slow as gcc's and clang's tables,
   and left murmur flat (7.4 to 7.6 ms either way), so the compare chain stays below 32 cases.

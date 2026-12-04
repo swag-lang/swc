@@ -59,14 +59,20 @@ impl ViewerWindow
 {
     mtd addSceneCommands()
     {
-        .lens.addCommands(func()->string => appStrings().scene_SceneList, [TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder,
-                                                                           TabCommands.Close, TabCommands.CloseOthers, TabCommands.CloseAll])
+        // In the command menu, the Tabs family also gathers the commands that fill the tab.
+        let tabsLabel   = func()->string => appStrings().scene_SceneList
         let layoutLabel = func()->string => appStrings().scene_Layout
-        .lens.addCommands(layoutLabel, SceneCommands.Layouts[0 until 6], inLens: false)
-        .lens.addCommands(func()->string => appStrings().scene_SceneList, [SceneCommands.Layouts[6], SceneCommands.OpenGrid])
-        .lens.addCommands(func()->string => appStrings().lens_File, [SceneCommands.Beside, SceneCommands.CompareWith, SceneCommands.CompareSelection])
-        .lens.addCommands(func()->string => appStrings().lens_View, [SceneCommands.Compare, SceneCommands.Maximize, SceneCommands.Equalize])
-        .lens.addCommands(func()->string => appStrings().scene_Controls, SceneCommands.SwapDirections)
+        .lens.addCommands(tabsLabel, [TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder])
+        .lens.addCommands(tabsLabel, [TabCommands.Close, TabCommands.CloseOthers, TabCommands.CloseAll], menuSection: 1)
+        .lens.addCommands(layoutLabel, SceneCommands.Layouts[0 until 6], menuFamily: tabsLabel, menuGroup: layoutLabel, inLens: false)
+        .lens.addCommand(tabsLabel, SceneCommands.Layouts[6], menuGroup: layoutLabel)
+        .lens.addCommand(tabsLabel, SceneCommands.OpenGrid, menuSection: 2)
+        .lens.addCommands(func()->string => appStrings().lens_File,
+                          [SceneCommands.Beside, SceneCommands.CompareWith, SceneCommands.CompareSelection],
+                          menuFamily: tabsLabel,
+                          menuSection: 2)
+        .lens.addCommands(func()->string => appStrings().lens_View, [SceneCommands.Compare, SceneCommands.Maximize, SceneCommands.Equalize], menuSection: 1)
+        .lens.addCommands(func()->string => appStrings().scene_Controls, SceneCommands.SwapDirections, inMenu: false)
         for id, index in SceneCommands.SwapDirections
         {
             .registerKeyShortcut(.CtrlAlt, SceneCommands.ArrowKeys[index], id)

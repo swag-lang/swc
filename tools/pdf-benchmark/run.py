@@ -284,8 +284,9 @@ def compare_saves(args, entries):
                         measured = get_swag_save_samples(executable, path, output_path, args.samples)
                 previous = case["results"].get(engine)
                 if previous is None:
-                    measured["outputs"] = [{key: measured[key] for key in
-                                            ("output_bytes", "output_sha256", "page_count")}]
+                    if "error" not in measured:
+                        measured["outputs"] = [{key: measured[key] for key in
+                                                ("output_bytes", "output_sha256", "page_count")}]
                     case["results"][engine] = measured
                 elif "error" in measured:
                     raise ValueError(f"{path.name}: {engine} rejected a save after a successful batch")

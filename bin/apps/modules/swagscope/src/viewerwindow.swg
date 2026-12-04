@@ -1111,7 +1111,7 @@ impl ViewerWindow
         .upCaptionButton.toolTip          = text.explore_Up
         .refreshCaptionButton.toolTip     = text.explore_Refresh
         .findCaptionButton.toolTip        = text.ui_FilterFiles
-        .commandsCaptionButton.toolTip    = Format.toString("% (%)", Gui.strings().lens_Commands, Input.formatKeyShortcut(.Control, .Space))
+        .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
         .fullScreenCaptionButton.toolTip  = Format.toString("% (%)", text.cmd_FullScreen, Input.formatKeyShortcut(.None, .F11))
         .informationCaptionButton.toolTip = (.workspace?.wantsComparisonSheet() orelse false) ?
                                             String.from(text.scene_ComparisonSheet) : .captionFileAction(text.cmd_Information)
@@ -1636,10 +1636,10 @@ impl ViewerWindow
 
         if result.isWorkspacePrimary()
         {
-            // The Commands entrance comes first after the mark: every other leading action follows it.
-            with result.commandsCaptionButton = CaptionButton.createLeading(result.surface, .MainMenu, ViewerCommands.Lens)
+            // The Commands menu comes first after the mark: every other leading action follows it.
+            with result.commandsCaptionButton = CaptionButton.createLeading(result.surface, .MainMenu)
             {
-                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.Lens) }
+                .sigPressed += func|window = result|(_) { window.openCommandMenu() }
             }
 
             with result.returnExplorerCaptionButton = CaptionButton.createLeading(result.surface, .ChevronLeft, ViewerCommands.ReturnToExplorer)
@@ -1817,6 +1817,14 @@ impl ViewerWindow
         dialog.addSectionImage(logoDrawing.rasterize(138, 100), 138, 100)
         dialog.addSection("TMDB / Apple / Wikipedia / Wikidata", appStrings().ui_AboutWikiNotice)
         return dialog
+    }
+
+    // Opens the command menu of the document in the caption under the Commands glyph: the
+    // families of its lens, with their current state. `Ctrl Space` still opens the lens itself.
+    mtd openCommandMenu()
+    {
+        let document = .captionDocument()
+        document.lens.openCommandMenu(&.commandsCaptionButton.button)
     }
 
     // Opens the standard product identity and provenance dialog.

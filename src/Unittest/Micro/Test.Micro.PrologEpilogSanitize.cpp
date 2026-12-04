@@ -8,6 +8,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
+#include "Backend/Micro/Passes/Pass.Emit.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilog.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilogSanitize.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
@@ -322,9 +323,140 @@ SWC_TEST_BEGIN(MicroPrologEpilog_KeepsShadowSpaceUnderVectorSaveOfDeadFrame)
     SWC_RESULT(runDeadFrameUnderVectorSave(ctx, true, shape));
     if (shape.subs != 1 || shape.adds != 1 || shape.pushes != 0)
         return Result::Error;
-    if (shape.allocation != 0x28 + 16 || shape.release != 0x28 + 16 || shape.saveOffset != 0x28)
+    // A host that publishes Windows unwind data keeps the save 16-aligned
+    // above the call-aligned frame, so the area grows by the padding.
+    const bool     windowsUnwind = hostTargetOs() == Runtime::TargetOs::Windows;
+    const uint64_t saveOffset    = windowsUnwind ? 0x30 : 0x28;
+    const uint64_t allocation    = windowsUnwind ? 0x28 + 32 : 0x28 + 16;
+    if (shape.allocation != allocation || shape.release != allocation || shape.saveOffset != saveOffset)
         return Result::Error;
     return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // Collects the xmm registers the UNWIND_INFO records with UWOP_SAVE_XMM128
+    // or UWOP_SAVE_XMM128_FAR, and fails on a code the walk cannot size.
+    bool collectUnwindXmmSaves(const ByteArray& unwind, uint32_t& outXmmMask)
+    {
+        outXmmMask = 0;
+        if (unwind.size() < 4)
+            return false;
+        const auto*    bytes = reinterpret_cast<const uint8_t*>(unwind.data());
+        const uint32_t count = bytes[2];
+        if (unwind.size() < 4 + count * 2)
+            return false;
+        for (uint32_t slot = 0; slot < count;)
+        {
+            const uint8_t op   = bytes[4 + slot * 2 + 1] & 0x0F;
+            const uint8_t info = bytes[4 + slot * 2 + 1] >> 4;
+            switch (op)
+            {
+                case 0: // UWOP_PUSH_NONVOL
+                case 2: // UWOP_ALLOC_SMALL
+                case 3: // UWOP_SET_FPREG
+                    slot += 1;
+                    break;
+                case 1: // UWOP_ALLOC_LARGE
+                    slot += info ? 3 : 2;
+                    break;
+                case 8: // UWOP_SAVE_XMM128
+                    outXmmMask |= 1u << info;
+                    slot += 2;
+                    break;
+                case 9: // UWOP_SAVE_XMM128_FAR
+                    outXmmMask |= 1u << info;
+                    slot += 3;
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    // Plans, sanitizes and encodes for a Windows target a body that keeps the
+    // call alignment (its entry allocation is 8 mod 16, as the body plans it
+    // before any push), calls, and defines xmm6 and xmm7, then checks that each
+    // vector save sits 16-aligned from the final stack pointer and that the
+    // unwind codes restore every one of them: a save at 8 mod 16 cannot be
+    // written as UWOP_SAVE_XMM128, and an exception walking out of the frame
+    // would hand its caller clobbered callee-saved registers.
+    Result checkWindowsVectorSavesAreUnwindable(TaskContext& ctx, const uint64_t bodyAllocation, const bool pushesInt)
+    {
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Windows;
+        CompilerInstance compiler(ctx.global(), command);
+        TaskContext      targetContext(compiler);
+        const CallConv&  conv = CallConv::get(CallConvKind::WindowsX64);
+        MicroBuilder     builder(targetContext);
+
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(bodyAllocation, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadMemReg(conv.stackPointer, 0x20, conv.intReturn, MicroOpBits::B64);
+        builder.emitCallReg(conv.intReturn, CallConvKind::WindowsX64);
+        builder.emitLoadRegReg(MicroReg::floatReg(6), conv.floatReturn, MicroOpBits::B64);
+        builder.emitLoadRegReg(MicroReg::floatReg(7), conv.floatReturn, MicroOpBits::B64);
+        if (pushesInt)
+            builder.emitLoadRegReg(MicroReg::intReg(7), conv.intReturn, MicroOpBits::B64);
+        builder.emitCallReg(conv.intReturn, CallConvKind::WindowsX64);
+        builder.emitLoadRegReg(conv.floatReturn, MicroReg::floatReg(6), MicroOpBits::B64);
+        builder.emitLoadRegReg(conv.floatReturn, MicroReg::floatReg(7), MicroOpBits::B64);
+        if (pushesInt)
+            builder.emitLoadRegReg(conv.intReturn, MicroReg::intReg(7), MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(bodyAllocation, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogPass pass;
+        MicroPassManager      passManager;
+        passManager.addStartPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind           = CallConvKind::WindowsX64;
+        passContext.preservePersistentRegs = true;
+        SWC_RESULT(builder.runPasses(passManager, nullptr, passContext));
+        SWC_RESULT(runPrologEpilogSanitizePass(builder, false, MicroReg::invalid(), UINT64_MAX, 0, nullptr, CallConvKind::WindowsX64));
+
+        uint64_t pushed     = 0;
+        uint64_t allocation = 0;
+        uint32_t saveMask   = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::Push)
+                pushed += 8;
+            else if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg == conv.stackPointer && ops[2].microOp == MicroOp::Subtract)
+                allocation += ops[3].valueU64;
+            else if (inst.op == MicroInstrOpcode::LoadMemReg && ops[2].opBits == MicroOpBits::B128 && ops[1].reg.isFloat())
+            {
+                if (ops[0].reg != conv.stackPointer || (ops[3].valueU64 % 16) != 0)
+                    return Result::Error;
+                saveMask |= 1u << ops[1].reg.index();
+            }
+        }
+
+        const uint32_t expected = (1u << 6) | (1u << 7);
+        if (saveMask != expected || passContext.savedFloatRegMask != expected)
+            return Result::Error;
+        // The return address, the pushes and the frame keep every call 16-aligned.
+        if ((8 + pushed + allocation) % 16 != 0)
+            return Result::Error;
+
+        X64Encoder encoder(targetContext);
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroEmitPass>(builder, &encoder, CallConvKind::WindowsX64));
+        ByteArray unwind;
+        encoder.buildUnwindInfo(unwind);
+        uint32_t unwindMask = 0;
+        if (!collectUnwindXmmSaves(unwind, unwindMask) || unwindMask != expected)
+            return Result::Error;
+        return Result::Continue;
+    }
+}
+
+SWC_TEST_BEGIN(MicroPrologEpilog_WindowsVectorSavesStayUnwindableUnderCallAlignment)
+{
+    SWC_RESULT(checkWindowsVectorSavesAreUnwindable(ctx, 0x28, false));
+    SWC_RESULT(checkWindowsVectorSavesAreUnwindable(ctx, 0x28, true));
+    SWC_RESULT(checkWindowsVectorSavesAreUnwindable(ctx, 0x58, true));
 }
 SWC_TEST_END()
 

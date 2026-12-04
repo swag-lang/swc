@@ -1,10 +1,13 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilog.h"
 #include "Backend/ABI/ABICall.h"
+#include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilogSanitize.h"
+#include "Main/Command/CommandLine.h"
+#include "Main/TaskContext.h"
 #include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
@@ -912,16 +915,49 @@ void MicroPrologEpilogPass::buildSavedRegsPlan(MicroPassContext& context, const 
     // body already computed still addresses the same byte, and the saves land
     // after the one allocation at final-rsp-relative offsets - which is what
     // UWOP_SAVE_XMM128 is defined against.
+    //
+    // UWOP_SAVE_XMM128 stores the offset scaled by 16, so Windows can only
+    // describe a vector save 16-aligned from the final stack pointer, and the
+    // unwinder drops any other one: an exception or a stack walk through the
+    // frame then hands the caller clobbered xmm6-xmm15. A body that keeps the
+    // call alignment allocates 8 mod 16 below the pushes, so the slots start at
+    // the next 16-byte boundary above it and the area grows to match. Only code
+    // that gets Windows unwind data pays for it: the target's, or the JIT
+    // host's when it runs code built for another target.
     mergedIntoBodyAllocation_ = false;
     bodyAllocationSize_       = 0;
-    if (savedRegsStackSubSize_ && canMerge &&
-        bodyAllocation <= std::numeric_limits<uint32_t>::max() - savedRegsStackSubSize_)
+    if (savedRegsStackSubSize_ && canMerge)
     {
-        mergedIntoBodyAllocation_ = true;
-        bodyAllocationSize_       = bodyAllocation;
-        for (auto& slot : savedRegSlots_)
-            slot.offset += bodyAllocation;
+        uint64_t slotBase      = bodyAllocation;
+        uint64_t mergedSubSize = savedRegsStackSubSize_;
+        if (needsUnwindableVectorSlots(context))
+        {
+            slotBase      = Math::alignUpU64(bodyAllocation, 16);
+            mergedSubSize = Math::alignUpU64(pushedRegsSize + slotBase - bodyAllocation + frameOffset, stackAlignment) - pushedRegsSize;
+        }
+
+        if (bodyAllocation <= std::numeric_limits<uint32_t>::max() - mergedSubSize)
+        {
+            mergedIntoBodyAllocation_ = true;
+            bodyAllocationSize_       = bodyAllocation;
+            savedRegsStackSubSize_    = mergedSubSize;
+            for (auto& slot : savedRegSlots_)
+                slot.offset += slotBase;
+        }
     }
+}
+
+bool MicroPrologEpilogPass::needsUnwindableVectorSlots(const MicroPassContext& context) const
+{
+    bool hasVectorSlot = false;
+    for (const SavedRegSlot& slot : savedRegSlots_)
+        hasVectorSlot |= slot.slotBits == MicroOpBits::B128;
+    if (!hasVectorSlot)
+        return false;
+
+    if (hostTargetOs() == Runtime::TargetOs::Windows)
+        return true;
+    return !context.builder || context.builder->ctx().cmdLine().targetOs == Runtime::TargetOs::Windows;
 }
 
 void MicroPrologEpilogPass::insertSavedRegsPrologue(const MicroPassContext& context, const CallConv& conv, MicroInstrRef insertBeforeRef) const

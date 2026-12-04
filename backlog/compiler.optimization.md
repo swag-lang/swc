@@ -1072,3 +1072,25 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   another host.
 - Done when: `--print-micro "benchHisto"` shows `add [rsp + r11 * 8], 1` in the inner loop and
   the min-of-N `histo` time is not above gcc's, with bench, bench2 and bench3 flat.
+
+### compiler.optimization.154 — Drop the bound test and the index copy from the sort's insertion loop
+
+- Evidence: the `swag` bench `sort` (`Array.sort` of 1M `u64`, 3 reps) runs at gcc's speed within
+  the host noise: min of 15 under `chrt -f 50`, interleaved, Swag 183.1 and 184.6 ms, gcc -O2
+  178.5 and 184.5, clang -O2 182.7 and 185.7 (min of 7: Swag 184.7 to 190.6, gcc 178.7 to
+  181.7). The gap to gcc is 0 to 3%, under the 10% the shared host varies by. The partition
+  scans of `Slice.quickSort` already match `std::__introsort_loop`: one load, one compare and
+  one branch per step, the pivot in a register. The difference is the leaves. Swag ends each
+  range of 11 or fewer values with a call to `insertionSort`, whose shift loop is 8
+  instructions: `r10 = &[r9 - 1]`, the load, compare and branch, the store, `r9 = r10`, and
+  `cmp r10, 0; ja` for the `j > 0` bound. gcc leaves ranges of 16 unsorted, then makes one
+  `__final_insertion_sort` pass whose `__unguarded_linear_insert` shifts in 6 (store, copy,
+  load, pointer step, compare, branch) with no bound test, since a smaller value always lies
+  to the left once the first 16 are sorted.
+- Next: in `bin/std/modules/core/src/slice/sort.swg`, let `insertionSort` skip the bound when
+  the caller guarantees a value not greater than any in the range lies just before it (every
+  leaf but the leftmost, after the median-of-three), and measure; then, in the Micro backend,
+  find why the `j - 1` address and `j -= 1` stay two registers joined by a copy in the shift
+  loop instead of one decrement (`--print-micro "insertionSort"`).
+- Done when: the shift loop of an inner leaf has no bound test, `slice/sort.swg` passes in
+  release and devmode, and `sort` is no slower than gcc -O2 in an interleaved min of 15.

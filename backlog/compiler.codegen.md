@@ -300,3 +300,31 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   emitted code, and distinguish a backend miscompile from caller-state or lifetime corruption.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
   disproves the compiler bug and this entry is removed.
+
+### compiler.codegen.026 — Read the error flag on Linux without saving xmm registers
+
+- Evidence: the Swag convention keeps xmm6 to xmm15, rsi and rdi nonvolatile on every target
+  (`setupX64RegisterFile` in `CallConv.cpp`, for Windows unwinding), while System V clobbers
+  them. A Swag-convention function on Linux that calls a C function therefore saves and restores
+  ten xmm registers and pushes rsi and rdi, whether it uses them or not. `__tlsGetPtr` does so
+  around `pthread_getspecific` (`--print-micro __tlsGetPtr`: 20 xmm moves, 3 pushes and 3 pops
+  around an 18-instruction libc call), and it runs for every `Swag.getContext()` and every
+  `try` or `catch` test (`__hasErr`) on Linux. Windows reads the context from its TEB slot inline
+  (`canReadErrorFlagInline`) and never calls. A loop of `catch fwd(i) orelse v`, where `fwd` is
+  `func fwd(x)->Parsed fail => try inner(x)`, runs 647 instructions per iteration under callgrind,
+  with 4 context lookups through `pthread_getspecific`.
+- Refused: a per-module "an error was ever raised" flag would skip the call, but each module has
+  its own data segment while the context is shared, so a test in one module would miss a failure
+  raised in another. Skipping the test after a `try` whose call is the returned value
+  (`return try g()`, both edges are the same return) is sound for lifecycle-free results with no
+  cleanup, but it does not reach `Atod.parse`: its two anonymous result structs are distinct
+  types and are copied field by field. A Release wrapper with no `defer` and no drop also has
+  `hasDeferredStatements` set, so its failure edge emits an empty `__pushErr`/`__popErr` pair
+  and a gate on that flag refuses it.
+- Next: give Linux an inline context read with no C call, an initial-exec ELF TLS slot holding
+  the context pointer (needs PT_TLS and TPOFF relocations, see platform.portability.095), or make
+  the Linux Swag convention treat xmm6 to xmm15 as volatile and measure the new spills across
+  calls in float code (bench `nbody`, bench2 `particles`) against the saves it removes.
+- Done when: a `try` test and `Swag.getContext()` on Linux save no register around a C call,
+  with bench, bench2 and bench3 flat.
+- Related: platform.portability.095.

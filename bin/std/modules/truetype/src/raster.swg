@@ -93,17 +93,17 @@ func flattenCubic(edges: *Array!{Edge}, x0, y0, x1, y1, x2, y2, x3, y3, toleranc
     flattenCubic(edges, x0123, y0123, x123, y123, x23, y23, x3, y3, tolerance, depth + 1)
 }
 
-func buildEdges(outline: const *Outline)->Array!{Edge}
+func buildEdgesInto(outline: const *Outline, commands: *Array!{OutlineCommand}, edges: *Array!{Edge})
 {
-    var edges: Array!{Edge}
-    let commands = buildOutlineCommands(outline)
+    edges.clear()
+    buildOutlineCommandsInto(outline, commands)
 
     var currentX  = 0.0
     var currentY  = 0.0
     var havePos   = false
     let tolerance = 0.20 / OVERSAMPLE
 
-    for cmd in commands
+    for cmd in commands.toSlice()
     {
         switch cmd.op
         {
@@ -117,7 +117,7 @@ func buildEdges(outline: const *Outline)->Array!{Edge}
             {
                 let x = cmd.point.x / 64.0
                 let y = cmd.point.y / 64.0
-                addEdge(&edges, currentX, currentY, x, y)
+                addEdge(edges, currentX, currentY, x, y)
                 currentX = x
                 currentY = y
             }
@@ -129,7 +129,7 @@ func buildEdges(outline: const *Outline)->Array!{Edge}
                 let cy = cmd.conic.control.y / 64.0
                 let x  = cmd.conic.endPoint.x / 64.0
                 let y  = cmd.conic.endPoint.y / 64.0
-                flattenQuadratic(&edges, currentX, currentY, cx, cy, x, y, tolerance)
+                flattenQuadratic(edges, currentX, currentY, cx, cy, x, y, tolerance)
                 currentX = x
                 currentY = y
             }
@@ -143,13 +143,20 @@ func buildEdges(outline: const *Outline)->Array!{Edge}
                 let c1y = cmd.cubic.control1.y / 64.0
                 let x   = cmd.cubic.endPoint.x / 64.0
                 let y   = cmd.cubic.endPoint.y / 64.0
-                flattenCubic(&edges, currentX, currentY, c0x, c0y, c1x, c1y, x, y, tolerance)
+                flattenCubic(edges, currentX, currentY, c0x, c0y, c1x, c1y, x, y, tolerance)
                 currentX = x
                 currentY = y
             }
         }
     }
 
+}
+
+func buildEdges(outline: const *Outline)->Array!{Edge}
+{
+    var commands: Array!{OutlineCommand}
+    var edges:    Array!{Edge}
+    buildEdgesInto(outline, &commands, &edges)
     return edges
 }
 
@@ -289,7 +296,8 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
         return
     }
 
-    let edges = buildEdges(&safeSlot.outline)
+    buildEdgesInto(&safeSlot.outline, &faceData.rasterCommands, &faceData.rasterEdges)
+    let edges = faceData.rasterEdges.toSlice()
     if not edges.count
     {
         return
@@ -300,12 +308,10 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     var dst = bitmapBuffer
 
     // Per-row signed-area accumulation buffers (analytic anti-aliasing).
-    var area:  Array!{f64}
-    var cover: Array!{f64}
-    area.resize(cast(u64, width))
-    cover.resize(cast(u64, width))
-    let areaBuffer  = area.storage()
-    let coverBuffer = cover.storage()
+    faceData.rasterArea.resize(cast(u64, width))
+    faceData.rasterCover.resize(cast(u64, width))
+    let areaBuffer  = faceData.rasterArea.storage()
+    let coverBuffer = faceData.rasterCover.storage()
 
     let leftF = cast(f64, left)
     let topF  = cast(f64, top)
@@ -314,28 +320,27 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     const BandRows = 8
     let rowsPerBand = rows > 2 * BandRows ? BandRows : rows
     var bandStart   = 0_s32
-    var active: Array!{Edge}
     while bandStart < rows
     {
         let bandEnd   = Math.min(rows, bandStart + rowsPerBand)
         let bandLo    = topF - bandEnd
         let bandHi    = topF - bandStart
-        var bandEdges = edges.toSlice()
+        var bandEdges = edges
         if rowsPerBand < rows
         {
-            active.clear()
+            faceData.rasterActive.clear()
             for edge in edges where edge.maxY > bandLo and edge.minY < bandHi and edge.y0 != edge.y1
             {
-                active.add(edge)
+                faceData.rasterActive.add(edge)
             }
 
-            bandEdges = active.toSlice()
+            bandEdges = faceData.rasterActive.toSlice()
         }
 
         for py in bandStart until bandEnd
         {
-            Memory.clear(areaBuffer, area.count * #sizeof(f64))
-            Memory.clear(coverBuffer, cover.count * #sizeof(f64))
+            Memory.clear(areaBuffer, faceData.rasterArea.count * #sizeof(f64))
+            Memory.clear(coverBuffer, faceData.rasterCover.count * #sizeof(f64))
 
             // Glyph-space y band for this row (y points up; row 0 is the top).
             let bandHi = topF - cast(f64, py)

@@ -199,6 +199,8 @@ struct Drawing
 
     shapes:          Array!{Shape}                    // Parsed vector shapes, including hidden definitions.
     imageSize:       Vector2                          // Absolute root dimensions in CSS pixels, independent of view-box units.
+    rasterAspect:    ViewBoxAspect
+    hasRasterAspect: bool
     texts:           Array!{SvgText}                  // Parsed text blocks referenced by the paint-order list.
     images:          Array!{SvgImage}                 // Raster placements referenced by the paint-order list.
     rasterImages:    Array!{Image}                    // Decoded bitmaps shared by their placements.
@@ -448,11 +450,12 @@ private struct GroupState
     // somewhere it was never meant to be.
     transform: Math.Transform2 = Math.Transform2.Identity
 
-    fillColor:   Color  = Color.fromArgb(Argb.Black)     // Inherited fill color.
-    fillPaintId: string = ""       // Inherited fill paint server.
-    fillOpacity: f32    = 1        // Inherited fill-only opacity.
-    hasFill:     bool   = true     // Whether fill is enabled.
-    evenOdd:     bool              // Inherited fill rule.
+    fillColor:            Color  = Color.fromArgb(Argb.Black)     // Inherited fill color.
+    fillPaintId:          string = ""       // Inherited fill paint server.
+    fillOpacity:          f32    = 1        // Inherited fill-only opacity.
+    hasFill:              bool   = true     // Whether fill is enabled.
+    evenOdd:              bool              // Inherited fill rule.
+    fillUsesCurrentColor: bool
 
     strokeColor:   Color                    // Inherited stroke color.
     strokePaintId: string       = ""        // Inherited stroke paint server.
@@ -462,6 +465,7 @@ private struct GroupState
     strokeOffset:  SvgLength                // Inherited offset into the dash sequence.
     strokeMiter:   f32          = 3         // Inherited miter limit.
     hasStroke:     bool                     // Whether stroke is enabled.
+    strokeUsesCurrentColor: bool
     capStyle:      LineCapStyle = None      // Inherited stroke cap.
     joinStyle:     JoinStyle    = Miter     // Inherited stroke join.
 
@@ -483,8 +487,8 @@ private struct GroupState
 
     fontSize:      f32    = 16
     fontFamily:    FontFamilyKind
-    letterSpacing: f32     // Extra space between glyphs, in the user units of this scope.
-    wordSpacing:   f32     // Extra space added to each blank, in the user units of this scope.
+    letterSpacing: FontSpacing     // Extra space between glyphs.
+    wordSpacing:   FontSpacing     // Extra space added to each blank.
     textAnchor:    TextAnchor
     forceBold:     bool
     forceItalic:   bool
@@ -745,17 +749,22 @@ private func attributeKind(name: string)->AttributeKind
     }
 }
 
-private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: string)->{rect, paintRect: Rectangle}
+private enum AspectFit
 {
-    let viewportWidth  = cast(f64, viewport.width)
-    let viewportHeight = cast(f64, viewport.height)
-    let rasterWidth    = cast(f64, raster.width)
-    let rasterHeight   = cast(f64, raster.height)
-    if viewportWidth * rasterHeight == viewportHeight * rasterWidth
-    {
-        return {rect: viewport, paintRect: {}}
-    }
+    Meet
+    Slice
+    Stretch
+}
 
+private struct ViewBoxAspect
+{
+    fraction: Vector2 = {0.5, 0.5}
+    fit:      AspectFit
+}
+
+private func parseViewBoxAspect(aspect: string)->ViewBoxAspect
+{
+    var result: #returntype
     var text  = Latin1.trim(aspect)
     var align = Tokenize.prefixToWhitespace(text)
     if align == "defer"
@@ -764,41 +773,73 @@ private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: 
         align = Tokenize.prefixToWhitespace(text)
     }
 
-    let mode     = Latin1.trim(text[align.count to])
-    var fraction = Vector2{0.5, 0.5}
-    var slice    = mode == "slice"
-    if mode == "" or mode == "meet" or slice
+    let mode  = Latin1.trim(text[align.count to])
+    let slice = mode == "slice"
+    if mode != "" and mode != "meet" and not slice
     {
-        switch align
-        {
-        case "none":     return {rect: viewport, paintRect: {}}
-        case "xMinYMin": fraction = {0, 0}
-        case "xMidYMin": fraction = {0.5, 0}
-        case "xMaxYMin": fraction = {1, 0}
-        case "xMinYMid": fraction = {0, 0.5}
-        case "xMidYMid": break
-        case "xMaxYMid": fraction = {1, 0.5}
-        case "xMinYMax": fraction = {0, 1}
-        case "xMidYMax": fraction = {0.5, 1}
-        case "xMaxYMax": fraction = {1, 1}
-        default:         slice = false
-        }
+        return result
     }
 
-    let scaleX = viewportWidth / rasterWidth
-    let scaleY = viewportHeight / rasterHeight
-    let scale  = slice ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY)
-    let width  = rasterWidth * scale
-    let height = rasterHeight * scale
-    let x      = cast(f64, viewport.x) + (viewportWidth - width) * cast(f64, fraction.x)
-    let y      = cast(f64, viewport.y) + (viewportHeight - height) * cast(f64, fraction.y)
-    let fitted = Rectangle{cast(f32, x), cast(f32, y), cast(f32, width), cast(f32, height)}
+    switch align
+    {
+    case "none":     result.fit = .Stretch; return result
+    case "xMinYMin": result.fraction = {0, 0}
+    case "xMidYMin": result.fraction = {0.5, 0}
+    case "xMaxYMin": result.fraction = {1, 0}
+    case "xMinYMid": result.fraction = {0, 0.5}
+    case "xMidYMid": break
+    case "xMaxYMid": result.fraction = {1, 0.5}
+    case "xMinYMax": result.fraction = {0, 1}
+    case "xMidYMax": result.fraction = {0.5, 1}
+    case "xMaxYMax": result.fraction = {1, 1}
+    default:         return result
+    }
+
     if slice
     {
-        return {rect: viewport, paintRect: fitted}
+        result.fit = .Slice
     }
 
-    return {rect: fitted, paintRect: {}}
+    return result
+}
+
+private func fitViewBox(viewport: Rectangle, sourceWidth, sourceHeight: f64, aspect: ViewBoxAspect)->{rect: Rectangle, scaleX, scaleY: f32}
+{
+    let viewportWidth  = cast(f64, viewport.width)
+    let viewportHeight = cast(f64, viewport.height)
+    let scaleX = viewportWidth / sourceWidth
+    let scaleY = viewportHeight / sourceHeight
+    if aspect.fit == .Stretch
+    {
+        return {rect: viewport, scaleX: cast(f32, scaleX), scaleY: cast(f32, scaleY)}
+    }
+
+    let scale  = aspect.fit == .Slice ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY)
+    let width  = sourceWidth * scale
+    let height = sourceHeight * scale
+    let x      = cast(f64, viewport.x) + (viewportWidth - width) * cast(f64, aspect.fraction.x)
+    let y      = cast(f64, viewport.y) + (viewportHeight - height) * cast(f64, aspect.fraction.y)
+    let rect   = Rectangle{cast(f32, x), cast(f32, y), cast(f32, width), cast(f32, height)}
+    return {rect: rect, scaleX: cast(f32, scale), scaleY: cast(f32, scale)}
+}
+
+private func rasterPlacement(viewport: Rectangle, raster: const *Image, aspect: string)->{rect, paintRect: Rectangle}
+{
+    let rasterWidth  = cast(f64, raster.width)
+    let rasterHeight = cast(f64, raster.height)
+    if cast(f64, viewport.width) * rasterHeight == cast(f64, viewport.height) * rasterWidth
+    {
+        return {rect: viewport, paintRect: {}}
+    }
+
+    let rule   = parseViewBoxAspect(aspect)
+    let fitted = fitViewBox(viewport, rasterWidth, rasterHeight, rule)
+    if rule.fit == .Slice
+    {
+        return {rect: viewport, paintRect: fitted.rect}
+    }
+
+    return {rect: fitted.rect, paintRect: {}}
 }
 
 private struct StyleDeclaration
@@ -1201,25 +1242,22 @@ private func parseFontFamily(value: string)->{ kind: FontFamilyKind, matched: bo
     return result
 }
 
-// Parses a `letter-spacing` or `word-spacing` value into user units.
-//
-// `normal` states the absence of extra spacing. A percentage and the `em` unit both
-// resolve against the current font size, the only relative reference these properties
-// have; every other unit is read as a plain user-unit length.
-private func spacingLength(value: string, fontSize: f32)->f32
+private struct FontSpacing
+{
+    value:          f32
+    relativeToFont: bool
+}
+
+// A percentage or `em` length needs the cascaded font size before it can be resolved.
+private func spacingLength(value: string)->FontSpacing
 {
     let text = Latin1.trim(value)
-    if not Latin1.compare(text, "normal", ignoreCase: true)
+    if not text.count or not isNumberStart(text[0])
     {
-        return 0
+        return {}
     }
 
-    var pos = 0_u64
-    if text.count == 0 or not isNumberStart(text[0])
-    {
-        return 0
-    }
-
+    var pos    = 0_u64
     let amount = readNumber(text, &pos)
     while pos < text.count and text[pos] == ' '
     {
@@ -1228,21 +1266,21 @@ private func spacingLength(value: string, fontSize: f32)->f32
 
     if pos >= text.count
     {
-        return amount
+        return {value: amount}
     }
 
     let unit = text[pos until text.count]
     if unit[0] == '%'
     {
-        return amount * 0.01 * fontSize
+        return {value: amount * 0.01, relativeToFont: true}
     }
 
     if not Latin1.compare(unit, "em", ignoreCase: true) or not Latin1.compare(unit, "rem", ignoreCase: true)
     {
-        return amount * fontSize
+        return {value: amount, relativeToFont: true}
     }
 
-    return amount
+    return {value: amount}
 }
 
 // Reads a predefined XML entity or character reference after '&'.
@@ -1314,29 +1352,27 @@ private func scanTextReference(text: string, pos: *u64)->rune
     return cast(rune, value)
 }
 
-private func normalizedText(value: string)->String
+private func appendNormalizedText(value: string, result: *String, pendingSpace: *bool, decodeReferences: bool)
 {
-    var result: #returntype
-    var pendingSpace = false
     var pos = 0_u64
     while pos < value.count
     {
         let byte = value[pos]
         pos += 1
-        let reference = byte == '&' ? scanTextReference(value, &pos) : cast(rune, 0)
+        let reference = byte == '&' and decodeReferences ? scanTextReference(value, &pos) : cast(rune, 0)
         let c         = reference ? reference : cast(rune, byte)
         if c == ' ' or c == '\t' or c == '\r' or c == '\n'
         {
-            pendingSpace = not result.isEmpty()
+            pendingSpace[] = not result.isEmpty()
             continue
         }
 
-        if pendingSpace
+        if pendingSpace[]
         {
-            result += ' '
+            result[] += ' '
         }
 
-        pendingSpace = false
+        pendingSpace[] = false
         if reference > 0x7F
         {
             result.append(reference)
@@ -1346,8 +1382,6 @@ private func normalizedText(value: string)->String
             result.append(cast(u8, c))
         }
     }
-
-    return result
 }
 
 // Colors ///////////////////////////////////////////////////////////////////////
@@ -1569,27 +1603,27 @@ private func parseDashPattern(value: string)->Array!{SvgLength}
 
 // Group attributes /////////////////////////////////////////////////////////////
 
-private func readStylePaint(value: string, currentColor, previousColor: Color)->{ id: string, color: Color, enabled: bool }
+private func readStylePaint(value: string, previousColor: Color)->{ id: string, color: Color, enabled: bool, usesCurrentColor: bool }
 {
     let text = Latin1.trim(value)
     if text.count and text[0] == '#'
     {
-        return {id: "", color: readHexPaint(text), enabled: true}
+        return {id: "", color: readHexPaint(text), enabled: true, usesCurrentColor: false}
     }
 
     let reference = readPaintId(text)
     if reference.count
     {
-        return {id: reference, color: previousColor, enabled: true}
+        return {id: reference, color: previousColor, enabled: true, usesCurrentColor: false}
     }
 
     if not Latin1.compare(text, "currentColor", ignoreCase: true)
     {
-        return {id: "", color: currentColor, enabled: true}
+        return {id: "", color: previousColor, enabled: true, usesCurrentColor: true}
     }
 
     let {color, enabled} = readColor(text)
-    return {id: "", color: enabled ? color : previousColor, enabled: enabled}
+    return {id: "", color: enabled ? color : previousColor, enabled: enabled, usesCurrentColor: false}
 }
 
 private func applyStyleProperty(state: *GroupState, name, value: string)
@@ -1597,16 +1631,18 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     switch name
     {
     case "fill":
-        let paint = readStylePaint(value, state.currentColor, state.fillColor)
-        state.fillPaintId = paint.id
-        state.fillColor   = paint.color
-        state.hasFill     = paint.enabled
+        let paint = readStylePaint(value, state.fillColor)
+        state.fillPaintId          = paint.id
+        state.fillColor            = paint.color
+        state.hasFill              = paint.enabled
+        state.fillUsesCurrentColor = paint.usesCurrentColor
 
     case "stroke":
-        let paint = readStylePaint(value, state.currentColor, state.strokeColor)
-        state.strokePaintId = paint.id
-        state.strokeColor   = paint.color
-        state.hasStroke     = paint.enabled
+        let paint = readStylePaint(value, state.strokeColor)
+        state.strokePaintId          = paint.id
+        state.strokeColor            = paint.color
+        state.hasStroke              = paint.enabled
+        state.strokeUsesCurrentColor = paint.usesCurrentColor
 
     case "color":
         state.currentColor = parseColor(value).color
@@ -1629,7 +1665,7 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         state.strokeOpacity = Math.saturate(parseLength(value).value)
 
     case "opacity":
-        state.opacity *= Math.saturate(parseLength(value).value)
+        state.opacity = Math.saturate(parseLength(value).value)
 
     case "filter":
         state.filterId = parsePaintId(value)
@@ -1663,13 +1699,11 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     case "font-size":
         state.fontSize = Math.max(parseLength(value, SvgLength{state.fontSize, false}).value, 1)
 
-    // `normal` is the absence of extra spacing, and a percentage is relative to the
-    // font size, which is what `em` already resolves against here.
     case "letter-spacing":
-        state.letterSpacing = spacingLength(value, state.fontSize)
+        state.letterSpacing = spacingLength(value)
 
     case "word-spacing":
-        state.wordSpacing = spacingLength(value, state.fontSize)
+        state.wordSpacing = spacingLength(value)
 
     case "font-weight":
         let weight = Latin1.trim(value)
@@ -3035,7 +3069,7 @@ private impl Parser
     mtd storeStroke(state: const *GroupState)->u64
     {
         var stroke: ShapeStroke
-        stroke.color   = state.strokeColor
+        stroke.color   = state.strokeUsesCurrentColor ? state.currentColor : state.strokeColor
         stroke.paintId = .internReference(state.strokePaintId)
         stroke.opacity = state.strokeOpacity * state.opacity
 
@@ -3112,7 +3146,8 @@ private impl Parser
             }
             else
             {
-                shape.fillColor = applyPaintOpacity(state.fillColor, opacity)
+                let color = state.fillUsesCurrentColor ? state.currentColor : state.fillColor
+                shape.fillColor = applyPaintOpacity(color, opacity)
             }
         }
 
@@ -3722,9 +3757,25 @@ private impl Parser
             .styles.apply(elementName, geo, state)
         }
 
+        .finishStyles(geo, state)
+    }
+
+    mtd finishStyles(geo: *AttributeMap, state: *GroupState)
+    {
         if let inlineStyle = geo.tryFind(.Style)
         {
             .applyInlineStyle(state, inlineStyle.value)
+        }
+
+        // Children inherit the computed spacing length, even if they change the font size.
+        if state.letterSpacing.relativeToFont
+        {
+            state.letterSpacing = {value: state.letterSpacing.value * state.fontSize}
+        }
+
+        if state.wordSpacing.relativeToFont
+        {
+            state.wordSpacing = {value: state.wordSpacing.value * state.fontSize}
         }
     }
 
@@ -3846,10 +3897,6 @@ private impl Parser
             {
             case .Unknown:
                 applyAttribute(state, name, value)
-
-            case .Style:
-                geo.add(kind, value)
-                .applyInlineStyle(state, value)
 
             case .Transform:
                 .applyTransform(state, value)
@@ -4384,15 +4431,9 @@ private impl Parser
         return face
     }
 
-    mtd addTextRun(text: string, state: *GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
+    mtd addTextRun(text: #move String, state: *GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
     {
-        if not state.isDisplayed or not state.isVisible or not state.hasFill
-        {
-            return
-        }
-
-        let normalized = normalizedText(text)
-        if normalized.isEmpty()
+        if text.isEmpty()
         {
             return
         }
@@ -4404,7 +4445,7 @@ private impl Parser
         let dx  = .geoNumber(geo, .Dx)
         let dy  = .geoNumber(geo, .Dy)
         let run = block.runs.emplaceInitAddress()
-        run.text     = #move normalized
+        run.text     = #move text
         run.typeFace = typeFace
         run.hasX     = first or x != null
         run.hasY     = first or y != null
@@ -4416,46 +4457,72 @@ private impl Parser
         run.dy = offset.y
         let scale = state.transform.axisScale()
         run.fontSize      = state.fontSize * scale.y
-        run.letterSpacing = state.letterSpacing * scale.x
-        run.wordSpacing   = state.wordSpacing * scale.x
+        run.letterSpacing = state.letterSpacing.value * scale.x
+        run.wordSpacing   = state.wordSpacing.value * scale.x
         run.rotation      = transformRotation(state.transform)
-        run.color         = state.fillColor
+        run.color         = state.fillUsesCurrentColor ? state.currentColor : state.fillColor
         run.opacity       = state.fillOpacity * state.opacity
         run.anchor        = state.textAnchor
         run.forceBold     = state.forceBold
         run.forceItalic   = state.forceItalic
     }
 
-    // Collects one text run across ignored XML markup, borrowing the source when it is contiguous.
-    mtd readTextContent(storage: *String)->string
+    // Normalizes a text run across XML nodes, interpreting references only in ordinary text.
+    mtd readTextContent(state: const *GroupState)->{text: String, hasContent: bool} fail
     {
-        storage.clear()
-        let len = (.text).count
-        var start = .pos
+        const CDataStart = "![CDATA["
+        const CDataEnd   = "]]>"
+        var result: #returntype
+        let drawable = state.isDisplayed and state.isVisible and state.hasFill
+        let len      = (.text).count
+        var pendingSpace = false
         while true
         {
+            let start = .pos
             .skipUntil('<')
             let end = .pos
-            if end + 1 < len and (.text[end + 1] == '!' or .text[end + 1] == '?')
+            if end > start
             {
-                .pos += 1
-                if .skipCommentOrInstruction()
+                result.hasContent = true
+                if drawable
                 {
-                    storage.append(.text[start until end])
-                    start = .pos
-                    continue
+                    appendNormalizedText(.text[start until end], &result.text, &pendingSpace, decodeReferences: true)
                 }
-
-                .pos = end
             }
 
-            if storage.isEmpty()
+            if end + 1 >= len or (.text[end + 1] != '!' and .text[end + 1] != '?')
             {
-                return .text[start until end]
+                return result
             }
 
-            storage.append(.text[start until end])
-            return storage.toString()
+            .pos += 1
+            if .skipCommentOrInstruction()
+            {
+                continue
+            }
+
+            if not Utf8.startsWith(.text[.pos to], CDataStart)
+            {
+                .pos = end
+                return result
+            }
+
+            let literalStart = .pos + CDataStart.count
+            let literalEnd   = Utf8.indexOf(.text, CDataEnd, literalStart)
+            if literalEnd == Swag.U64.Max
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            .pos = literalEnd + CDataEnd.count
+            if literalEnd > literalStart
+            {
+                result.hasContent = true
+                if drawable
+                {
+                    appendNormalizedText(.text[literalStart until literalEnd], &result.text, &pendingSpace, decodeReferences: false)
+                }
+            }
         }
     }
 
@@ -4468,15 +4535,14 @@ private impl Parser
 
         let len   = (.text).count
         var first = true
-        var block:       SvgText
-        var childGeo:    AttributeMap
-        var textStorage: String
+        var block:    SvgText
+        var childGeo: AttributeMap
         while .pos < len
         {
-            let content = .readTextContent(&textStorage)
-            if content.count
+            var content = try .readTextContent(&state)
+            if content.hasContent
             {
-                try .addTextRun(content, &state, geo, &block, first)
+                try .addTextRun(#move content.text, &state, geo, &block, first)
                 first = false
             }
 
@@ -4508,8 +4574,10 @@ private impl Parser
             let name = .text[nameStart until .pos]
 
             var childState = state
+            childState.opacity = 1
             let {selfClosed: childClosed} = .scanAttributes(&childState, &childGeo)
             .applyStyles(name, &childGeo, &childState)
+            childState.opacity *= state.opacity
             if name != "tspan"
             {
                 if not childClosed
@@ -4520,8 +4588,8 @@ private impl Parser
                 continue
             }
 
-            let childText = .readTextContent(&textStorage)
-            try .addTextRun(childText, &childState, &childGeo, &block, first)
+            var childText = try .readTextContent(&childState)
+            try .addTextRun(#move childText.text, &childState, &childGeo, &block, first)
             first = false
             if not childClosed
             {
@@ -4653,6 +4721,7 @@ private impl Parser
 
                 if not childClosed
                 {
+                    .finishStyles(&attrs, &state)
                     try .parseContent(state)
                 }
             }
@@ -4726,8 +4795,10 @@ private impl Parser
             // The property is not inherited. Ancestor clips are applied to the completed
             // subtree below, after any clip that a descendant declares for itself.
             state.clipPathId = ""
+            state.opacity    = 1
             let {selfClosed} = .scanAttributes(&state, &geo)
             .applyStyles(name, &geo, &state)
+            state.opacity *= inherited.opacity
 
             // A clip is stated in the user space of the element that names it, and children may
             // add transforms of their own; remembering that space here is what keeps an
@@ -4769,6 +4840,18 @@ private impl Parser
                         .drawing.width  = scanNumber(vb.value, &pos)
                         .drawing.height = scanNumber(vb.value, &pos)
                         state.transform = prependTranslation(state.transform, -viewX, -viewY)
+
+                        let aspect = geo.tryFind(.PreserveAspectRatio)
+                        if aspect
+                        {
+                            .drawing.rasterAspect = parseViewBoxAspect(aspect.value)
+                        }
+
+                        let size = .drawing.imageSize
+                        .drawing.hasRasterAspect = aspect or
+                                                   (size.x > 0 and size.y > 0 and
+                                                    cast(f64, size.x) * cast(f64, .drawing.height) !=
+                                                    cast(f64, size.y) * cast(f64, .drawing.width))
                     }
                     else
                     {
@@ -7228,8 +7311,9 @@ impl Drawing
 
     // Rasterizes the drawing into an owned image of exactly `width` by `height` pixels.
     //
-    // The drawing is scaled uniformly from its view box to `width`, antialiased, on
-    // a transparent ground. Rasterization is done in software: no window, no GPU.
+    // A root view box with `preserveAspectRatio` or differing authored proportions is fitted
+    // to the output viewport. In other cases `width` determines the uniform drawing scale.
+    // Rasterization is antialiased in software on a transparent ground.
     //
     // `supersample` renders that many samples per axis and box-filters them down,
     // replacing the renderer's screen-space edge feather with near-exact coverage.
@@ -7266,13 +7350,27 @@ impl Drawing
         return .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide)
     }
 
+    private mtd const rasterViewBoxTransform(width, height: f32)->Transform2
+    {
+        if not .hasRasterAspect or cast(f64, width) * cast(f64, .height) == cast(f64, height) * cast(f64, .width)
+        {
+            let scale = width / .width
+            return Transform2.createScale(scale, scale, 0, 0)
+        }
+
+        let viewport = Rectangle{0, 0, width, height}
+        let fit = fitViewBox(viewport, cast(f64, .width), cast(f64, .height), .rasterAspect)
+        return Transform2{fit.scaleX, 0, 0, fit.scaleY, fit.rect.x, fit.rect.y}
+    }
+
     // Rasterizes with an explicit sampled-tile bound for module tests.
     internal mtd const rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: *RenderCpu? = null)->Image
     {
         Swag.assert(width > 0 and height > 0)
         Swag.assert(sampleTileSide > 0)
 
-        let ss = cast(s32, Math.max(supersample, 1_u8))
+        let ss        = cast(s32, Math.max(supersample, 1_u8))
+        let transform = .rasterViewBoxTransform(cast(f32, width) * cast(f32, ss), cast(f32, height) * cast(f32, ss))
         if cpu and
            .preferScanFills and
            (ss == 1 or
@@ -7281,7 +7379,7 @@ impl Drawing
             let ink = .monochromeScanInk()
             if ink != Swag.U32.Max
             {
-                let samples = .rasterizeScanFills(width * ss, height * ss, sampleTileSide)
+                let samples = .rasterizeScanFills(width * ss, height * ss, sampleTileSide, transform)
                 if ss == 1 or not samples.isValid()
                 {
                     return samples
@@ -7384,7 +7482,20 @@ impl Drawing
                     painter.clear(Color.fromArgb(matte == 0 and mask != .Black ? Argb.Black : Argb.White))
                     painter.setColorMaskColor()
                     painter.pushClippingSurfaceRect({0, 0, cast(f32, sampledWidth), cast(f32, sampledHeight)})
-                    .paintImpl(&painter, cast(f32, (-tileX * ss)), cast(f32, (-tileY * ss)), cast(f32, (width * ss)) / .width)
+                    let x = transform.tx - cast(f32, tileX * ss)
+                    let y = transform.ty - cast(f32, tileY * ss)
+                    if transform.m11 == transform.m22
+                    {
+                        .paintImpl(&painter, x, y, transform.m11)
+                    }
+                    else
+                    {
+                        // `paintImpl` uses one scale for its vector and filter layers. Apply
+                        // the remaining vertical scale and tile offset when composing them.
+                        painter.setTransform(Transform2{1, 0, 0, transform.m22 / transform.m11, x, y})
+                        .paintImpl(&painter, 0, 0, transform.m11)
+                        painter.setTransform(Transform2.Identity)
+                    }
                     painter.popClippingRect()
 
                     if ss > 1
@@ -7805,7 +7916,7 @@ impl Drawing
         return true
     }
 
-    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32)->Image
+    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2)->Image
     {
         var result = Image.create(width, height, .BGRA8)
         if not result.isValid()
@@ -7815,8 +7926,6 @@ impl Drawing
 
         // Keep the raster API's transparent white in pixels untouched by any fill.
         result.fill(Color.fromArgb(0x00FF_FFFF))
-        let scale     = cast(f32, width) / .width
-        let transform = Transform2.createScale(scale, scale, 0, 0)
         var scratch: ScanScratch
         let items     = .items.toSlice()
         if items.count < 512 or Swag.workerCount() <= 1

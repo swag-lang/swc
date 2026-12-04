@@ -4,13 +4,63 @@
 using Swag, Math
 
 private const EncodeGather  = cast(Simd.U8x16, [2_u8, 1, 0, 0x80, 5, 4, 3, 0x80, 8, 7, 6, 0x80, 11, 10, 9, 0x80])
-private const DecodeScatter = cast(Simd.U8x16, [0_u8, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80])
+private const DecodeScatter     = cast(Simd.U8x16, [2_u8, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 0x80, 0x80, 0x80, 0x80])
+private const DecodePairWeights = cast(Simd.S8x16, [64_s8, 1, 64, 1, 64, 1, 64, 1, 64, 1, 64, 1, 64, 1, 64, 1])
+private const DecodeWordWeights = cast(Simd.S16x8, [4096_s16, 1, 4096, 1, 4096, 1, 4096, 1])
+
+private const Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// Only high nibbles 2 through 7 contain base64 digits. The low nibble selects the
+// set of high-nibble classes in which it spells a digit.
+private const DecodeHighClasses = cast(Simd.U8x16, [0_u8, 0, 1, 2, 4, 8, 16, 32, 0, 0, 0, 0, 0, 0, 0, 0])
+private const DecodeLowClassBytes = #run
+{
+    var result: [16] u8
+    for value in Alphabet
+    {
+        result[value & 15] |= cast(u8, 1 << ((value >> 4) - 2))
+    }
+
+    result['-'_u8 & 15] |= 1
+    result['_'_u8 & 15] |= 8
+    return result
+}
+private const DecodeLowClasses = cast(Simd.U8x16, DecodeLowClassBytes)
+
+// Offsets are added modulo 256 to map ASCII byte ranges to sextets.
+private const DecodeOffsets = cast(Simd.U8x16, [0_u8, 0, 62 - '+', 52 - '0', 256 - 'A', 256 - 'A', 256 + 26 - 'a', 256 + 26 - 'a',
+                                              0, 0, 0, 0, 0, 0, 0, 0])
+
+private const DecodePadding = 253_u8
+private const DecodeSpace   = 254_u8
+private const DecodeInvalid = 255_u8
+private const DecodeDigits = #run
+{
+    var result: [256] u8
+    for index in result.count
+    {
+        result[index] = DecodeInvalid
+    }
+
+    for value, index in Alphabet
+    {
+        result[value] = cast(u8, index)
+    }
+
+    for value in " \t\n\v\f\r"
+    {
+        result[value] = DecodeSpace
+    }
+
+    result['-'_u8] = 62
+    result['_'_u8] = 63
+    result['='_u8] = DecodePadding
+    return result
+}
 
 // Encodes bytes as standard base64 text, with `=` padding and no line breaks.
 func encode(bytes: const [..] u8)->String
 {
-    const Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-
     #[Swag.Inline]
     func encodeBlock(input: const [*] u8)->Simd.U8x16
     {
@@ -105,70 +155,28 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
         }
     }
 
-    // Returns the sextet a byte spells, or 255 for a byte outside both alphabets.
-    func digitValue(value: u8)->u8
-    {
-        if value >= 'A' and value <= 'Z'
-        {
-            return value - 'A'
-        }
-
-        if value >= 'a' and value <= 'z'
-        {
-            return value - 'a' + 26
-        }
-
-        if value >= '0' and value <= '9'
-        {
-            return value - '0' + 52
-        }
-
-        if value == '+' or value == '-'
-        {
-            return 62
-        }
-
-        if value == '/' or value == '_'
-        {
-            return 63
-        }
-
-        return 255
-    }
-
     #[Swag.Inline]
     func decodeBlock(input: const [*] u8)->{ decoded: Simd.U8x16, valid: bool }
     {
-        let bytes      = Simd.load(input)
-        let upperMask  = (bytes >= Simd.splat('A'_u8)) & (bytes <= Simd.splat('Z'_u8))
-        let lowerMask  = (bytes >= Simd.splat('a'_u8)) & (bytes <= Simd.splat('z'_u8))
-        let digitMask  = (bytes >= Simd.splat('0'_u8)) & (bytes <= Simd.splat('9'_u8))
-        let symbolMask = (bytes == Simd.splat('+'_u8)) | (bytes == Simd.splat('-'_u8)) |
-                         (bytes == Simd.splat('/'_u8)) | (bytes == Simd.splat('_'_u8))
-        if not Simd.allTrue(upperMask | lowerMask | digitMask | symbolMask)
+        let bytes   = Simd.load(input)
+        let high    = cast #bit(Simd.U8x16, cast #bit(Simd.U16x8, bytes) >> 4) & 15
+        let low     = bytes & 15
+        let allowed = Simd.shuffle(DecodeHighClasses, high) & Simd.shuffle(DecodeLowClasses, low)
+        if Simd.anyTrue(allowed == Simd.splat(0_u8))
         {
             return {decoded: Simd.splat(0_u8), valid: false}
         }
 
-        // Map both alphabets to the same six-bit digits.
-        var values = Simd.splat(0_u8)
-        values = Simd.select(upperMask, bytes - 'A', values)
-        values = Simd.select(lowerMask, bytes - 'a' + 26, values)
-        values = Simd.select(digitMask, bytes - '0' + 52, values)
-        values = Simd.select((bytes == Simd.splat('+'_u8)) | (bytes == Simd.splat('-'_u8)),
-                             Simd.splat(62_u8),
-                             values)
-        values = Simd.select((bytes == Simd.splat('/'_u8)) | (bytes == Simd.splat('_'_u8)),
-                             Simd.splat(63_u8),
-                             values)
+        // The high-nibble offsets already map plus and the letter and digit ranges.
+        var values = bytes + Simd.shuffle(DecodeOffsets, high)
+        values -= (bytes == Simd.splat('-'_u8)) & 2
+        values -= (bytes == Simd.splat('/'_u8)) & 3
+        values += (bytes == Simd.splat('_'_u8)) & 33
 
-        // Reassemble each four-digit group into three contiguous bytes.
-        let sextets    = cast #bit(Simd.U32x4, values)
-        let firstByte  = ((sextets & 63) << 2) | (((sextets >> 8) & 63) >> 4)
-        let secondByte = (((sextets >> 8) & 15) << 4) | (((sextets >> 16) & 63) >> 2)
-        let thirdByte  = (((sextets >> 16) & 3) << 6) | ((sextets >> 24) & 63)
-        let packed     = firstByte | (secondByte << 8) | (thirdByte << 16)
-        return {decoded: Simd.shuffle(cast #bit(Simd.U8x16, packed), DecodeScatter), valid: true}
+        // Join sextets in pairs, then join each pair of 12-bit values into a 24-bit word.
+        let pairs = Simd.mulAddPairs(values, DecodePairWeights)
+        let words = Simd.mulAddPairs(pairs, DecodeWordWeights)
+        return {decoded: Simd.shuffle(cast #bit(Simd.U8x16, words), DecodeScatter), valid: true}
     }
 
     var digits: [4] u8
@@ -193,19 +201,14 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
         }
 
         // Scalar decoding also handles whitespace and padding.
-        let value = text[index]
+        let digit = DecodeDigits[text[index]]
         index += 1
-        if value == ' ' or
-           value == '\t' or
-           value == '\n' or
-           value == '\v' or
-           value == '\f' or
-           value == '\r'
+        if digit == DecodeSpace
         {
             continue
         }
 
-        if value == '='
+        if digit == DecodePadding
         {
             if not ended
             {
@@ -232,8 +235,7 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
             fail Errors.InvalidFormatError{"base64 data continues after its padding"}
         }
 
-        let digit = digitValue(value)
-        if digit == 255
+        if digit == DecodeInvalid
         {
             fail Errors.InvalidFormatError{"invalid base64 character"}
         }
@@ -246,9 +248,11 @@ func decode(text: string, maxOutputBytes: u64 = 0)->Array!{u8} fail
             let firstByte  = cast(u8, ((cast(u32, digits[0]) << 2) | (cast(u32, digits[1]) >> 4)))
             let secondByte = cast(u8, ((cast(u32, (digits[1] & 15)) << 4) | (cast(u32, digits[2]) >> 2)))
             let thirdByte  = cast(u8, ((cast(u32, (digits[2] & 3)) << 6) | digits[3]))
-            result.add(firstByte)
-            result.add(secondByte)
-            result.add(thirdByte)
+            let output = result.storage() + result.count
+            output[0] = firstByte
+            output[1] = secondByte
+            output[2] = thirdByte
+            result.count += 3
             count = 0
         }
     }

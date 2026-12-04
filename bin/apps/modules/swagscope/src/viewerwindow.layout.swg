@@ -149,19 +149,48 @@ impl ViewerWindow
         }
     }
 
-    mtd hasSoloCaption()->bool => .workspace and
-                                  .workspace.scenes.count == 1 and
-                                  .workspace.tabStripHeight() == 0 and
-                                  .workspace.documentCount() == 1 and
-                                  not .workspace.isTiled() and
-                                  .isWorkspaceActive() and
-                                  not .fullScreen
+    // A single view names its file in the strip. A window on its own, outside any workspace, is
+    // always a single view.
+    mtd hasSoloCaption()->bool
+    {
+        if .fullScreen
+        {
+            return false
+        }
 
-    mtd hasViewCaption()->bool => .workspace and
-                                  .workspace.vacancy != me and
-                                  (.hasSoloCaption() or .workspace.usesCellCaptions()) and
-                                  (not .fullScreen or .workspace.isTiled()) and
-                                  (.isExploring() or not .currentFile.isEmpty() or not .pendingFile.isEmpty())
+        if not .workspace
+        {
+            return true
+        }
+
+        return .workspace.scenes.count == 1 and
+               .workspace.tabStripHeight() == 0 and
+               .workspace.documentCount() == 1 and
+               not .workspace.isTiled() and
+               .isWorkspaceActive()
+    }
+
+    mtd hasViewCaption()->bool
+    {
+        if .isExploring() and not .workspace
+        {
+            return false
+        }
+
+        if .currentFile.isEmpty() and .pendingFile.isEmpty() and not .isExploring()
+        {
+            return false
+        }
+
+        if not .workspace
+        {
+            return .hasSoloCaption()
+        }
+
+        return .workspace.vacancy != me and
+               (.hasSoloCaption() or .workspace.usesCellCaptions()) and
+               (not .fullScreen or .workspace.isTiled())
+    }
 
     // A grid cell keeps its reading line for its name and cross, even with nothing else to read.
     mtd hasCellFooter()->bool => .hasViewCaption() and (.workspace?.usesCellCaptions() orelse false)
@@ -228,8 +257,19 @@ impl ViewerWindow
 
     private mtd createCellCaption()
     {
-        .cellCaption         = ViewerFileCaption.create(me)
-        .cellCaption.close.sigPressed += func|document = me|(_) { document.workspace?.closeDocument(document) }
+        .cellCaption = ViewerFileCaption.create(me)
+        .cellCaption.close.sigPressed += func|document = me|(_)
+        {
+            if document.workspace
+            {
+                document.workspace.closeDocument(document)
+            }
+            else
+            {
+                document.closeFile()
+            }
+        }
+
         .readingLine.caption = .cellCaption
     }
 

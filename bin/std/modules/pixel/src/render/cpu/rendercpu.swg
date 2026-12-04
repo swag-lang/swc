@@ -1123,6 +1123,10 @@ private impl RenderCpu
         case .Max:    return Math.max(src, dst)
         case .DstIn:  return dst * srcAlpha
 
+        // The source carries its coverage in its colour already, so only the destination is
+        // weighted: an off-screen layer cleared to transparent stores exactly that colour.
+        case .Premultiplied: return Math.min(src + dst * (1.0 - srcAlpha), 1.0)
+
         case .Multiply, .Screen, .Overlay, .Darken, .Lighten, .ColorDodge, .ColorBurn, .HardLight,
              .SoftLight, .Difference, .Exclusion, .Hue, .Saturation, .Color, .Luminosity:
             return src

@@ -185,8 +185,14 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 - Evidence: SDF rows discard edges beyond the encoded distance range.
   At 64 px and spread 8, the measured fields render 64–74% faster with
   identical bytes.
-- Next: vectorize analytic coverage conversion and process multiple sample points in MSDF
-  distance evaluation, using vector math and gathers only where edge traversal remains profitable.
+- Evidence: a repeated-render comparison on seven public Latin and CJK fonts at 20, 64, and 128 px
+  shows face-owned scratch reuse improving Swag's median by 13.5%, 7.1%, and 3.3%; the bitmap
+  fingerprints stay identical and 20 of 21 cases improve. FreeType 2.14.3 without hinting is still
+  faster in 16 of those 21 cases. Outline loading takes 0.5–2.1 µs per glyph, leaving rasterization
+  as the measured runtime gap.
+- Next: split raster time between curve flattening, per-edge cell accumulation, and row coverage
+  conversion on the same corpus, then optimize the dominant step while keeping exact bitmap bytes.
+  Continue with multi-point MSDF distance evaluation as a separate benchmark.
 - Done when: glyph goldens stay within a declared coverage/distance tolerance and raster and
   MSDF are benchmarked separately across small and large glyphs.
 - Related: std.core.044, std.core.047.

@@ -3,9 +3,10 @@
 
 using Core, Pixel, Gui, Gui.Testing, Viewers
 
-internal func createPdfFixture()->String
+// `name` gives the file a fixed name, for a golden whose window shows it.
+internal func createPdfFixture(name = "")->String
 {
-    let fileName = Gui.Testing.tempFilePath("scope-pdf-", ".pdf")
+    let fileName = name.count ? goldenTempFile(name) : Gui.Testing.tempFilePath("scope-pdf-", ".pdf")
     var document = Pdf.Document.create()
     document.metadata.title  = "Viewer fixture"
     document.metadata.author = "Swag Scope"

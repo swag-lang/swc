@@ -209,7 +209,12 @@ func testPopulate(capture: *Capture)
     Swag.require(cache.zoom == 4.1)
 
     let oldOrigin = cache.origin
-    f.editView.scrollPos.x += 40
+    let oldTexture = cache.layer.contentTarget.colorBuffer.handle
+    f.editView.scrollPos.x += 24
+    f.gui.paint(f.main)
+    Swag.require(cache.origin == oldOrigin and cache.layer.contentTarget.colorBuffer.handle == oldTexture)
+
+    f.editView.scrollPos.x += cache.layer.width
     f.gui.paint(f.main)
     Swag.require(cache.origin.x != oldOrigin.x)
 }

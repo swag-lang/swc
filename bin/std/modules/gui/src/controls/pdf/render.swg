@@ -775,6 +775,8 @@ private func permitsPointMagnification(item: const *Item, transform: Transform2,
     return cast(u64, height) / 8 >= cast(u64, image.width) * cast(u64, image.height) / cast(u64, width)
 }
 
+internal alias PageTextureSource = func||(item: const *Item, slot: u64)->Texture
+
 // Draws the decoded items of a page through a painter, in paint order.
 //
 // This is the one drawing path: [[Pdf.Page.render]] runs it against an offline CPU target,
@@ -782,9 +784,8 @@ private func permitsPointMagnification(item: const *Item, transform: Transform2,
 // points to the painter's surface space and must only scale
 // and translate, because item clips are axis-aligned page rectangles. `devicePerPoint` is
 // how many device pixels one PDF point covers on the target; it sizes hairline strokes,
-// never the geometry. `textures` carries one entry per image item in paint order, and an
-// invalid entry skips its image. An item consumes one entry when it carries an image of its own
-// or a soft mask coverage, which are the two things this drawing needs a texture for.
+// never the geometry. The texture callback receives a visible image or mask and its slot
+// in paint order. An invalid texture skips the image.
 //
 // `flattenScale` is how finely curves are flattened, in the same units. It is normally
 // `devicePerPoint`, and lower only for a caller that has geometry prepared for a coarser scale
@@ -793,7 +794,7 @@ private func permitsPointMagnification(item: const *Item, transform: Transform2,
 //
 // Fills cache their tessellation inside the page items, which is what makes drawing the same
 // page again cheap. The caller owns the painter's transform state and restores it afterwards.
-internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textures: const [..] Texture, scanClips = false) fail
+internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Transform2, devicePerPoint, flattenScale: f32, fonts: *RenderFontCache, fallbackFontFile: string, textureSource: PageTextureSource, scanClips = false) fail
 {
     let previousBlend = painter.blendingMode()
     defer painter.setBlendingMode(previousBlend)
@@ -836,7 +837,12 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
     // What is being repainted, in the painter's own space. A page holds thousands of marks and a
     // frame usually shows a band of it, so a mark that cannot land in that band is worth naming
     // here rather than tessellating it and letting the renderer clip it away.
-    let repainted = painter.clippingRect()
+    var repainted = painter.clippingRect()
+    if painter.hasClippingRect()
+    {
+        // A mark just outside the scissor can still contribute its antialiased edge.
+        repainted.inflate(2 / painter.contentScale())
+    }
 
     for itemIndex in page.items.count
     {
@@ -956,10 +962,11 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
         // transform then maps to the surface. For a decoded path that space is the page, so the
         // mask rectangle travels as it was recorded: mapping it here would move the mask with the
         // zoom while the shape it covers stayed put.
+        let texture = item.kind == .Image or item.hasMask ? textureSource(item, textureIndex) : Texture{}
         var maskBrush: Brush
-        if item.hasMask and textures[textureIndex].isValid()
+        if item.hasMask and texture.isValid()
         {
-            maskBrush = Brush.createTexture(textures[textureIndex])
+            maskBrush = Brush.createTexture(texture)
             maskBrush.mapOver(item.maskRect)
         }
 
@@ -1019,7 +1026,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             }
 
         case .Image:
-            if not textures[textureIndex].isValid()
+            if not texture.isValid()
             {
                 break
             }
@@ -1032,7 +1039,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                     painter.setInterpolationMode(.Pixel)
                 }
 
-                painter.drawTexture(0, 0, 1, 1, textures[textureIndex], item.fillColor)
+                painter.drawTexture(0, 0, 1, 1, texture, item.fillColor)
                 if point
                 {
                     painter.setInterpolationMode(.Linear)
@@ -1045,7 +1052,7 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
             // gets, over the shape the author cut, with an antialiased edge. The shape lives in the
             // image's unit square, where a segment is as many times shorter than on the page as
             // the image is wide in points, so the flattening tolerance follows the image's scale.
-            var brush = Brush.createTexture(textures[textureIndex])
+            var brush = Brush.createTexture(texture)
             brush.mapOver({0, 0, 1, 1})
             brush.setTint(item.fillColor)
             let rule = page.prepareImageClip(item)
@@ -1144,6 +1151,8 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
 
     renderer.init()
 
+    var coverage = region
+    coverage.inflate(2 / options.scale)
     var textures: Array!{Texture}
     textures.reserve(page.items.count)
     for item in page.items
@@ -1178,7 +1187,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
         }
 
         // A region render leaves the textures it cannot show on the CPU side.
-        if not bounds.intersects(region)
+        if not bounds.intersects(coverage)
         {
             textures.add({})
             continue
@@ -1202,6 +1211,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     }
 
     painter.setColorMaskColor()
+    painter.pushClippingSurfaceRect({0, 0, width / options.scale, height / options.scale})
 
     var fonts: RenderFontCache
     fonts.rasterizeAtDeviceSize = true
@@ -1210,8 +1220,11 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
 
     // A region render shifts every mark by the region origin; the whole page is the identity
     // region, so the same path serves both.
-    try drawPageItems(&painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, &fonts, options.fallbackFontFile, textures.toSlice(), scanClips: not paintAlpha)
+    let slots = textures.toSlice()
+    let textureSource = func|slots|(_: const *Item, index: u64)->Texture => slots[index]
+    try drawPageItems(&painter, page, Transform2.createTranslation(-region.x, -region.y), options.scale, options.scale, &fonts, options.fallbackFontFile, textureSource, scanClips: not paintAlpha)
 
+    painter.popClippingRect()
     painter.resetTransform()
 
     if paintAlpha

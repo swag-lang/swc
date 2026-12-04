@@ -202,9 +202,40 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the same shifts. A 173-byte loop (utf8) lost 3.5% at line phase 0 against 16 or 48 with the
   same line count, so the line rule stops at two lines. Memory-bound cases (hash, sieve,
   bsearch) vary 15-60% between runs on a loaded host, independently of layout.
-- Next: decide whether the predictor-alias class deserves anything beyond controls (256-byte
-  placement only fixes one arbitrary class per function). Benchmark comparisons need several
-  shifted builds per side. Then retain layout metadata through object/cache boundaries and reorder
+- Evidence (bench3 indirect, same host): the 15% loss seen when every function started at 0 mod
+  64 is not the step functions' alignment. In the release binary, repointing the call table to
+  copies of the four step functions at 0 mod 64, 0 mod 256, 0 mod 1024, 16 or 32 mod 64, or
+  packed in one line (gcc's layout) left the time within run noise (1331-1415 ms, min of 6-11
+  interleaved runs); an assembly model of the loop gave the same with every target sharing
+  address bits 0-9. Each call mispredicts on random selectors, so target alignment classes and
+  BTB aliasing do not show. Moving benchIndirect instead reproduced the loss: with the 28-byte
+  loop (call, then add/cmp/jb after the return address) in one line, or split so the return
+  address starts the second line, 1318-1410 ms; with the call straddling the line boundary or
+  the return address and back edge in different lines, 1450-1560 ms. A loop containing a call
+  is the same line-touch class `fitInnerLoopsInFetchLines` removes; the current layout keeps it
+  in one line (loop at 0x424b40, 1318-1375 ms).
+- Policy: keep small leaf and indirect-call targets at default alignment; aligning them buys
+  nothing here and costs text. Fitting must keep counting loops that contain calls, including
+  the call instruction and the path from its return address to the back edge, as one loop body.
+- Evidence (bench3 atoi, same host): the slow class is one exact address combination, not an
+  address-bit rule. benchAtoi was reassembled with nop padding at chosen points and placed in
+  the text tail (min of 6-7 interleaved runs under `chrt -f 50`). With the release layout at 0
+  mod 256 (digit loop `ja` exit at +0x5d, `jb` back edge at +0x71, outer `jb` at +0x89) it runs
+  160-166 ms at 0x200, 0x600 and 0xa00 mod 0x1000; at +0x40 117 ms. Moving only the outer back
+  edge by 1, 2, 4, 8, 16, 32, 64 or 128 bytes gives 114-119 ms, although its line, its bits
+  6-7 and the digit loop's line are unchanged for the small moves. Moving the digit loop by 8,
+  16 or 32 bytes gives 129-137 ms, by 64 113 ms. From fast starts (+0x40, +0x80, +0xc0), 11 outer-edge
+  moves of 4 to 128 bytes stayed at 114-123 ms. The time therefore depends on the exact addresses of the
+  loop's taken branches together, as a global-history footprint collision would; the 1-in-4
+  share seen when whole functions move by 64 bytes is the four values of bits 6-7 with the
+  internal layout fixed. Ruled out as rules: keeping the loop's conditional branches in one
+  64-byte line (slow and fast placements have identical line structure), any bit-6/7 relation
+  between the branches (a 1-byte move fixes it), and higher address bits (period 256 holds).
+- Policy: no cheap deterministic layout rule avoids the class; without the undocumented history
+  hash it cannot be predicted statically, and any fixed placement only trades one collision for
+  another. Treat it as measurement noise: compare benchmarks over several shifted builds per
+  side, and leave layout changes to profile-guided placement that measures candidate offsets.
+- Next: retain layout metadata through object/cache boundaries and reorder
   functions by weighted call locality with deterministic static fallback. Measure
   instruction-cache behavior and binary size before expanding to block splitting or data placement.
 - Expansion: global hot/cold separation, constants near consumers, final-size/profile-aware

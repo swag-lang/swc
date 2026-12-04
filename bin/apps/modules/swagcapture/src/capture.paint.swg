@@ -183,10 +183,10 @@ impl Capture
     // and its small shadow mask live across frames: zoom can stretch the content
     // immediately, then [MaxFormCacheRefresh] forms per repaint sharpen at rest.
     // Only a content change rebuilds the shadow. Large unrotated content layers
-    // retain the portion around the visible editor, bounded by [MaxFormCacheDim].
+    // retain a tile-aligned region around the editor, bounded by [MaxFormCacheDim].
     //
     // `boundRect` is the [[BaseForm.paintExtent]] of `f`: the geometry of the direct path, without
-    // its view clip. The cache keeps the whole form, so scrolling never invalidates it.
+    // its view clip. A retained region is reused while it covers the visible editor.
     mtd paintFormCached(painter: *Painter, clip, rect: Math.Rectangle, f: IForm, boundRect: Math.Rectangle, zoom: f32)->bool
     {
         let base: *BaseForm = f
@@ -212,6 +212,9 @@ impl Capture
         }
 
         let scale = painter.contentScale()
+        let view  = unwrap .editView
+        var viewport = view.clientRect()
+        viewport.offset(view.scrollPos)
 
         // A large form's sharp content needs only the part around the visible
         // editor. Its separate shadow mask covers the complete form at a lower
@@ -223,6 +226,49 @@ impl Capture
         if clipped
         {
             cachePos.intersect(clip)
+            if cachePos.isEmpty()
+            {
+                return false
+            }
+
+            // Use the existing overscan budget for grid alignment and for movement inside
+            // the retained layer between grid crossings.
+            const TileSide = 64
+            var local = viewport
+            local.inflate(TileSide / 2)
+            local.intersect(cachePos)
+            local.offset(-pos.x, -pos.y)
+            let grid = ViewportTileGrid.create({pos.width, pos.height}, local, TileSide)
+            if grid.firstColumn < grid.endColumn and grid.firstRow < grid.endRow
+            {
+                var tiled = grid.bounds(grid.firstColumn, grid.firstRow)
+                tiled.expandToInclude(grid.bounds(grid.endColumn - 1, grid.endRow - 1))
+                if layerFits(cast(s32, tiled.width), cast(s32, tiled.height), scale, 1)
+                {
+                    tiled.offset(pos.x, pos.y)
+                    cachePos = tiled
+                }
+            }
+        }
+
+        var entry = .findFormCache(f)
+        if not entry
+        {
+            entry      = .formCaches.addNew()
+            entry.form = f
+        }
+
+        if clipped and entry.clipped and not entry.dirty and
+           entry.layer.contentTarget != null and entry.zoom == zoom and
+           entry.scale == scale and entry.formBounds == boundRect and formContentFresh(f)
+        {
+            let retained = Math.Rectangle{rect.x + entry.origin.x, rect.y + entry.origin.y,
+                                           entry.layer.width, entry.layer.height}
+            let visible = Math.Rectangle.intersect(viewport, pos)
+            if retained.contains(visible)
+            {
+                cachePos = retained
+            }
         }
 
         let wt2 = cast(s32, cachePos.width)
@@ -245,13 +291,6 @@ impl Capture
 
         let origin = Math.Vector2{cachePos.x - rect.x, cachePos.y - rect.y}
 
-        var entry = .findFormCache(f)
-        if not entry
-        {
-            entry      = .formCaches.addNew()
-            entry.form = f
-        }
-
         let shadowDirty = entry.dirty or
                           entry.shadow.contentTarget == null or
                           entry.scale != scale or
@@ -263,6 +302,7 @@ impl Capture
                     entry.clipped == clipped and
                     (not clipped or
                      (entry.zoom == zoom and
+                      entry.formBounds == boundRect and
                       entry.origin.x == origin.x and
                       entry.origin.y == origin.y and
                       entry.layer.width == wt2 and
@@ -274,7 +314,6 @@ impl Capture
         // A zoom gesture can stretch an existing layer immediately. A clipped
         // content layer remains usable while it covers the visible editor. The
         // timer rebuilds it once the gesture settles.
-        let view      = unwrap .editView
         let zooming   = view.zoomTimer != null
         var reuseZoom = false
         var paintRect = cachePos
@@ -283,6 +322,7 @@ impl Capture
            not entry.dirty and
            entry.scale == scale and
            entry.layer.contentTarget != null and
+           (not entry.clipped or entry.formBounds == boundRect) and
            formContentFresh(f)
         {
             let ratio   = zoom / entry.zoom
@@ -357,6 +397,7 @@ impl Capture
             entry.dirty   = false
             entry.clipped = clipped
             entry.origin  = origin
+            entry.formBounds = boundRect
             sharp         = true
         }
 

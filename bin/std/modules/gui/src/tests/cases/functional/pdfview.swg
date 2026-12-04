@@ -194,6 +194,55 @@ func countPageEvidence(image: const *Image)->{ paper: u64, ink: u64 }
     Swag.require(width >= view.effectiveZoom())
 }
 
+// Magnified pages keep their visible tiles across a scroll, including a tile boundary at HiDPI.
+#test
+{
+    let fileName = Testing.tempFilePath("gui-pdfview-tiles-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Document.create()
+    var page     = Page.create(520, 260)
+    var art      = Image.create(4, 4, .BGRA8)
+    art.fill(Argb.Red)
+    page.addImage(art, 0, 0, 520, 260)
+    art.fill(Argb.Blue)
+    page.addImage(art, 430, 180, 90, 80)
+    document.addPage(#move page)
+    expect document.save(fileName)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 280, dpiScale: 1.5)
+    let view = PdfView.create(&host.root)
+    view.resize(640, 280)
+    view.applyLayout()
+    expect view.open(fileName)
+    view.setZoom(4)
+    view.scroll.setScrollPos(420, 20)
+    settlePdfView(&host, view)
+
+    let frame = host.render()
+    let entry = unwrap view.cache.resident(0)
+    let bounds = Math.Rectangle{1024, 0, 1024, 1024}
+    let tile = unwrap entry.tiles.find(bounds)
+    let handle = tile.texture.handle
+    Swag.require(entry.tiles.count() >= 2)
+    Swag.require(entry.textures[0].isValid() and not entry.textures[1].isValid())
+    for x in 140_s32 until 800_s32
+    {
+        Swag.require(frame.pixelColor(x, 160).argb == Argb.Red)
+    }
+
+    view.scroll.setScrollPos(452, 20)
+    let moved = host.render()
+    Swag.require(moved.pixelColor(500, 160).argb == Argb.Red)
+    Swag.require((unwrap entry.tiles.find(bounds)).texture.handle == handle)
+    view.scroll.setScrollPos(1664, 720)
+    host.paint()
+    Swag.require(entry.textures[1].isValid())
+    view.zoomToFit()
+    host.paint()
+    Swag.require(entry.tiles.count() == 0)
+}
+
 // Text set in a font the document does not carry draws in a face compiled into the module when
 // the machine offers none, which is what every test run sees: a page never fails, and never
 // reads differently, for want of an installed font.

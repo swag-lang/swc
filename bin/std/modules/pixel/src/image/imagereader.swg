@@ -83,6 +83,27 @@ public interface IImageSetDecoder
     mtd readFrame(index: u32, options: DecodeOptions)->Image fail
 }
 
+struct ImageRegion
+{
+    x, y:          s32
+    width, height: s32
+    step:          s32
+}
+
+impl ImageRegion
+{
+    mtd const sampleWidth()->s32 => (.width - 1) / .step + 1
+    mtd const sampleHeight()->s32 => (.height - 1) / .step + 1
+    mtd const sampleX(column: s32)->s32 => .x + cast(s32, Math.min(cast(s64, column) * .step + .step / 2, .width - 1))
+    mtd const sampleY(row: s32)->s32 => .y + cast(s32, Math.min(cast(s64, row) * .step + .step / 2, .height - 1))
+}
+
+interface IImageRegionDecoder
+{
+    mtd const supportsRegion(buffer: const [..] u8, index: u32)->bool
+    mtd const decodeRegion(buffer: const [..] u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+}
+
 // Owns encoded input and decodes individual images through a format-neutral interface.
 //
 // Animation reads return complete composited canvases. Independent pages, variants,
@@ -103,6 +124,7 @@ public struct ImageReader
 {
     public readonly info: ImageSetInfo     // Indexed images; valid until close or replacement of the reader.
     bytes:                Array!{u8}
+    mapping:              File.MappedRegion
     decoder:              *void?
     decoderType:          const *TypeInfoStruct?
     decoderAllocator:     IAllocator?
@@ -114,6 +136,11 @@ public struct ImageReader
 
 impl ImageReader
 {
+    mtd const encoded()->const [..] u8
+    {
+        return .mapping.isOpen() ? .mapping.bytes() : .bytes.toSlice()
+    }
+
     mtd release()
     {
         if .decoder
@@ -469,48 +496,53 @@ public impl ImageReader
 
         var result: #returntype
         result.bytes.add(bytes)
-        result.options          = options
-        result.decoderType      = found.type
-        result.decoderAllocator = Swag.getContext().allocator
-        result.decoder          = Memory.new(found.type, result.decoderAllocator)
-        let multiple = Swag.makeInterface(result.decoder, found.type, IImageSetDecoder)
+        try result.indexImages(found.type, options)
+        return result
+    }
+
+    internal mtd indexImages(decoderType: const *TypeInfoStruct, options: DecodeOptions) fail
+    {
+        .options          = options
+        .decoderType      = decoderType
+        .decoderAllocator = Swag.getContext().allocator
+        .decoder          = Memory.new(decoderType, .decoderAllocator)
+        let bytes    = .encoded()
+        let multiple = Swag.makeInterface(.decoder, decoderType, IImageSetDecoder)
         if multiple
         {
-            result.info = try multiple.open(result.bytes.toSlice(), options)
+            .info = try multiple.open(bytes, options)
         }
         else
         {
-            let single       = unwrap Swag.makeInterface(result.decoder, found.type, IImageDecoder)
+            let single       = unwrap Swag.makeInterface(.decoder, decoderType, IImageDecoder)
             var probeOptions = options
             probeOptions.decodePixels   = false
             probeOptions.decodeMetadata = false
-            let probe = try single.decode(result.bytes.toSlice(), probeOptions)
-            result.info.frames.add({width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
+            let probe = try single.decode(bytes, probeOptions)
+            .info.frames.add({width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
         }
 
-        if result.info.frames.isEmpty() or result.info.representativeIndex >= result.info.frames.count
+        if .info.frames.isEmpty() or .info.representativeIndex >= .info.frames.count
         {
             fail InvalidFormatError{"image container has no representative image"}
         }
 
-        try options.checkFrameCount(result.info.frames.count)
-        for frame in result.info.frames
+        try options.checkFrameCount(.info.frames.count)
+        for frame in .info.frames
         {
             try options.checkImage(frame.width, frame.height, frame.pixelFormat)
             if frame.kind == .Animation
             {
-                try options.checkImage(result.info.canvasWidth, result.info.canvasHeight, frame.pixelFormat.bitDepth() > 8 ? .RGBA16 : .RGBA8)
+                try options.checkImage(.info.canvasWidth, .info.canvasHeight, frame.pixelFormat.bitDepth() > 8 ? .RGBA16 : .RGBA8)
                 if frame.x < 0 or
                    frame.y < 0 or
-                   frame.x > result.info.canvasWidth - frame.width or
-                   frame.y > result.info.canvasHeight - frame.height
+                   frame.x > .info.canvasWidth - frame.width or
+                   frame.y > .info.canvasHeight - frame.height
                 {
                     fail InvalidFormatError{"animation frame lies outside its canvas"}
                 }
             }
         }
-
-        return result
     }
 
     // Loads a file into owned storage and indexes its images.
@@ -527,6 +559,83 @@ public impl ImageReader
         return decode(fileName, region.bytes(), options)
     }
 
+    // Indexes a read-only file mapping without copying the encoded input into heap storage.
+    //
+    // On Windows the mapping allows replacement of the path and prevents opening the backing
+    // file for writing until the reader closes. On Linux the reader maps an owned temporary
+    // snapshot which is copied at open and reclaimed on close. The file must stay unchanged
+    // while a snapshot is taken. Use [[Pixel.ImageReader.load]] to own a heap copy.
+    func map(fileName: string, options: DecodeOptions = {})->ImageReader fail
+    {
+        let found = Image.getDecoder(fileName)
+        if not found
+        {
+            fail UnsupportedFormatError{"no matching image decoder"}
+        }
+
+        var file = try File.MappedFile.open(fileName, share: .Read | .Delete)
+        let size = try file.size()
+        if options.maxInputBytes and size > options.maxInputBytes
+        {
+            fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
+        }
+
+        #static if #os == Swag.TargetOs.Linux
+        {
+            let limit = options.maxInputBytes ? Math.min(options.maxInputBytes, Swag.U64.Max - 1) + 1 : Swag.U64.Max
+            file = try File.MappedFile.openSnapshot(fileName, limit)
+            if options.maxInputBytes and try file.size() > options.maxInputBytes
+            {
+                fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
+            }
+        }
+
+        var result: #returntype
+        result.mapping = try file.mapAll()
+        try result.indexImages(found.type, options)
+        return result
+    }
+
+    // Reports whether `index` supports decoding individual regions without decoding the entire image.
+    //
+    // Returns false if the reader is closed, pixel decoding is disabled, or the index is out of range.
+    mtd const canReadRegion(index: u32)->bool
+    {
+        if not .decoder or not .options.decodePixels or index >= .info.frames.count
+        {
+            return false
+        }
+
+        let decoder = Swag.makeInterface(.decoder, unwrap .decoderType, IImageRegionDecoder)
+        return decoder != null and decoder.supportsRegion(.encoded(), index)
+    }
+
+    // Decodes pixels in a rectangle measured from the indexed image's top-left corner.
+    //
+    // The result owns its pixels and contains no image metadata. `step` selects the centre
+    // pixel in each `step`-wide and `step`-high block, clamped to the last pixel of a partial
+    // block. Output dimensions round up. The full rectangle must be inside the image and
+    // all dimensions and `step` must be positive. Fails if regional decoding is unavailable,
+    // an argument is invalid, or the requested data is malformed or truncated.
+    // Concurrent region reads are safe while the reader stays open and unchanged.
+    mtd const readRegion(index: u32, x, y, width, height: s32, step = 1_s32)->Image fail
+    {
+        if not .canReadRegion(index)
+        {
+            fail UnsupportedFormatError{"image does not support regional decoding"}
+        }
+
+        let frame = &.info.frames[index]
+        if x < 0 or y < 0 or width <= 0 or height <= 0 or step <= 0 or
+           x > frame.width - width or y > frame.height - height
+        {
+            fail InvalidFormatError{"region lies outside the image"}
+        }
+
+        let decoder = unwrap Swag.makeInterface(.decoder, unwrap .decoderType, IImageRegionDecoder)
+        return try decoder.decodeRegion(.encoded(), index, {x, y, width, height, step}, .options)
+    }
+
     // Decodes a zero-based image index, failing for a closed reader or an out-of-range index.
     mtd read(index: u32)->Image fail => try .readFrame(index, composeAnimation: true)
 
@@ -541,7 +650,7 @@ public impl ImageReader
         if not multiple
         {
             let single = unwrap Swag.makeInterface(.decoder, .decoderType, IImageDecoder)
-            let image  = try single.decode(.bytes.toSlice(), .options)
+            let image  = try single.decode(.encoded(), .options)
             try .validateDecodedFrame(.info.frames[index], image)
             return image
         }

@@ -76,18 +76,19 @@ ships; history lives in Git, not here.
   its charge with the storage, and adversarial multi-image and metadata fixtures prove that several
   individually legal buffers cannot exceed the caller's total limit.
 
-### std.pixel.image.039 — Decode cannot request a subset or native scale
+### std.pixel.image.039 — Extend native region and scale decoding
 
-- Evidence: `DecodeOptions` selects pixels, metadata, and resource ceilings, but no source rectangle
-  or requested scale. `ImageReader` can select an existing DDS/KTX2 level without decoding the
-  base image; it cannot ask a decoder to produce an arbitrary thumbnail or crop. A caller must
-  decode the selected image and transform it afterwards.
+- Evidence: `ImageReader` can report native region support and request a crop with optional point
+  subsampling. Uncompressed BMP/DIB and upright TIFF strips without a predictor read the relevant
+  row spans or samples directly. Scope uses this path for large stills and thumbnails.
+- Evidence: Release measurements on the 5,184 × 3,456 BMP and TIFF samples under Windows put a
+  1,037 × 692 overview at about 8 ms and a 512 × 512 region below 1 ms (seven-run medians with a
+  warm source for the overview and region). Full decode takes about 37 ms for BMP and 49 ms for TIFF.
 - Evidence: an external manuscript gallery embeds JPEG photographs in roughly 1 MiB SVGs.
   Preparing two such drawings takes roughly 1–2 seconds each in devmode even for a 280-pixel
   thumbnail; `Svg.Parser.loadImage` always decodes the photograph at its full resolution.
-- Next: profile the embedded JPEG decode separately from SVG parsing, then define requested
-  output size, source rectangle, and orientation behavior as decoder
-  capabilities with a documented fallback path.
+- Next: profile the embedded JPEG decode separately from SVG parsing. Evaluate native JPEG
+  reduction, independently compressed TIFF storage, and tiled OpenEXR against the region contract.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.
@@ -448,6 +449,13 @@ ships; history lives in Git, not here.
   Fusing grayscale preparation with prediction lowers the large Gray8 encode
   from 49.74 to 39.89 ms wall time, and the large GrayAlpha8 from 39.46 to
   34.46 ms process CPU. The output bytes match before and after the fusion.
+  Batching the 18 zero-probability VP8 macroblock control decisions preserves
+  every packet byte. Across 21 paired runs, median Gray8 UI encode time falls
+  5.1–5.4% and GrayAlpha8 UI falls 3.2–4.1%; Gray8/GrayAlpha8 photo medians
+  fall 1.5–2.3% at one and four workers. RGB photo and noisy Gray/GrayAlpha
+  controls show no clear timing signal. All seven streams match byte for byte
+  across variants and worker counts, and the first partition is checked at four
+  macroblock counts and qualities 0, 80 and 100.
   A shorter writer path for grayscale runs saves another 7.7% CPU time on
   the large Gray8 photo and 11.9% on the large GrayAlpha8 photo, with identical
   encoded bytes. A chroma profile preserving compact decoder lookup pairs

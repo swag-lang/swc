@@ -1781,15 +1781,12 @@ impl IWnd for InlineView
             if atom.imageLoaded
             {
                 let scale   = .surface != null ? .surface.dpiScale : 1
-                let texture = .images.texture(evt.paintContext.renderer, atom.imageSource.toString(), atom.position.width * scale, atom.position.height * scale)
-                if texture
+                let source = atom.imageSource.toString()
+                if .images.paintImage(painter, source, atom.position, scale, Color.fromArgb(Argb.White))
                 {
-                    let interpolation = painter.interpolationMode()
-                    painter.setInterpolationMode(.Linear)
-                    defer painter.setInterpolationMode(interpolation)
-                    painter.drawTexture(atom.position, texture[], Color.fromArgb(Argb.White))
+                    continue
                 }
-                else if .images.asynchronous and .images.fetch(atom.imageSource.toString()) != null
+                if .images.asynchronous and .images.fetch(source) != null
                 {
                     .images.paintLoading(me, painter, atom.position)
                 }

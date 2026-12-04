@@ -57,9 +57,13 @@ impl ViewerWindow
         if view is Viewers.Picture.Panel as picture
         {
             let display = picture.imageView
-            if let pixels = display.picture()
+            if display.hasPicture()
             {
-                var image = pixels[]
+                var image = #move catch display.readPicture()
+                {
+                    MessageDlg.error(owner, Gui.strings().print_InvalidPage, Swag.err)
+                    return
+                }
                 if display.isMirrored
                 {
                     image.mirror()

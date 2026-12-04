@@ -259,7 +259,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     let drawing = expect Svg.Drawing.parse(Source)
     let view    = ImageView.create(&host.root, {0, 0, 1280, 853})
 
-    // Different colors identify texture reuse and the vector fallback in the rendered frame.
+    // Different colors distinguish the overview from the rasterized tiles.
     var cache = Image.create(2048, 1365, .BGRA8)
     cache.fill(Color.fromRgb(224, 40, 32))
     view.setDrawing(#move drawing, #move cache)
@@ -274,9 +274,99 @@ private func edgeSpread(image: *Image, row: s32)->s32
     view.setZoom(0.625)
     let magnified = view.contentRect()
     Swag.require(Math.isEqualEpsilon(magnified.width, 3240, 0.001) and Math.isEqualEpsilon(magnified.height, 2160, 0.001))
+    discard host.render(&host.root)
+    view.tileRender.task.wait()
     let zoomImage = host.render(&host.root)
     let zoomInk   = zoomImage.pixelColor(640, 426)
     Swag.require(zoomInk.b > zoomInk.r)
+}
+
+// A high-DPI viewport crosses a tile boundary at maximum zoom and keeps its tiles when panned.
+#test
+{
+    const Source = #raw """
+        <svg viewBox="0 0 100 100">
+          <rect x="-20" width="140" height="100" fill="#FF0000"/>
+          <rect x="50" width="70" height="100" fill="#0000FF"/>
+        </svg>
+        """
+    var host: Testing.HeadlessHost
+    host.setup(470, 160, dpiScale: 1.5)
+    let view = ImageView.create(&host.root, {10, 10, 450, 140})
+    let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
+    view.setDrawing(#move drawing)
+    view.setZoom(ImageView.MaxZoom)
+
+    let zoomed = host.render(&host.root)
+    Swag.require(zoomed.pixelColor(300, 120).argb == Argb.Red)
+    for x in 360 until 680
+    {
+        Swag.require(zoomed.pixelColor(x, 120).argb == Argb.Blue)
+    }
+
+    let cached = view.tileRender.tiles.count()
+    Swag.require(cached > 2)
+    host.surface.invalidateRect({30, 30, 4, 4})
+    host.surface.paintWnd(&host.root)
+    Swag.require(view.tileRender.tiles.count() == cached)
+
+    let tileBounds = Math.Rectangle{4608, 4608, 512, 512}
+    let handle = (unwrap view.tileRender.tiles.find(tileBounds)).texture.handle
+    view.setPanOffset({12, 0})
+    let panned = host.render(&host.root)
+    Swag.require(panned.pixelColor(360, 120).argb == Argb.Red)
+    Swag.require(panned.pixelColor(400, 120).argb == Argb.Blue)
+    Swag.require((unwrap view.tileRender.tiles.find(tileBounds)).texture.handle == handle)
+
+    view.setZoom(1)
+    view.setPanOffset({0, 0})
+    let actual = host.render(&host.root)
+    Swag.require(actual.pixelColor(260, 120).argb == view.themeColors().view_Bk.argb)
+    Swag.require(actual.pixelColor(300, 120).argb == Argb.Red)
+}
+
+// A large still image uploads an overview and retains native source tiles across zoom changes.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 160)
+    let view = ImageView.create(&host.root, {0, 0, 320, 160})
+    var source = Image.create(1280, 640, .BGRA8)
+    source.visitPixels()
+    {
+        cast(*u32, pix)[] = x < 640 ? 0xFFFF0000_u32 : 0xFF0000FF_u32
+    }
+
+    var overview = Image.create(320, 160, .BGRA8)
+    overview.fill(Argb.Green)
+    view.takeImage(&source, &overview)
+    Swag.require(not source.isValid())
+    Swag.require(view.picture()!.width == 1280)
+    let fitted = host.render()
+    Swag.require(fitted.pixelColor(100, 80).argb == Argb.Green)
+    Swag.require(view.tileRender.tiles.count() == 0)
+
+    view.actualSize()
+    host.paint()
+    view.tileRender.task.wait()
+    let detail = host.render()
+    Swag.require(detail.pixelColor(100, 80).argb == Argb.Red)
+    Swag.require(detail.pixelColor(250, 80).argb == Argb.Blue)
+    let bounds = Math.Rectangle{512, 0, 512, 512}
+    let handle = (unwrap view.tileRender.tiles.find(bounds)).texture.handle
+
+    view.setZoom(3)
+    let zoomed = host.render()
+    Swag.require(zoomed.pixelColor(100, 80).argb == Argb.Red)
+    Swag.require(zoomed.pixelColor(250, 80).argb == Argb.Blue)
+    Swag.require((unwrap view.tileRender.tiles.find(bounds)).texture.handle == handle)
+
+    view.setZoom(0.5)
+    host.paint()
+    view.tileRender.task.wait()
+    let reduced = host.render()
+    Swag.require(view.tileRender.scale == 0.5)
+    Swag.require(reduced.pixelColor(250, 80).argb == Argb.Blue)
 }
 
 // A vector document is drawn at the scale the view shows it at, so a magnified drawing is drawn

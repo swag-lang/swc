@@ -147,6 +147,34 @@ using Core, Pixel
     Swag.require(cast(u64, view.images.entries[0].image.width) * cast(u64, view.images.entries[0].image.height) <= 8 * 1024 * 1024)
 }
 
+// Scrolling a tall SVG paints more tiles without allocating a bitmap of the whole figure.
+#test
+{
+    let fileName = Testing.tempFilePath("html-svg-tiles-", ".svg")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, "<svg width='260' height='2080'><rect width='260' height='2080' fill='#285078'/></svg>")
+    var host: Testing.HeadlessHost
+    host.setup(320, 180)
+    let html = Format.toString("<style>body { margin: 0 }</style><img src='%'>", fileName)
+    let view = HtmlView.createText(&host.root, html)
+    view.resize(320, 180)
+    view.applyLayout()
+    view.rebuild()
+
+    let first = host.render(view)
+    let entry = &view.images.entries[0]
+    Swag.require(first.pixelColor(120, 80).argb == 0xFF285078)
+    Swag.require(entry.tiles.count() == 1 and not entry.image.isValid())
+    let bounds = Math.Rectangle{0, 0, 260, 512}
+    let texture = (unwrap entry.tiles.find(bounds)).texture.handle
+
+    view.scroll.setScrollPos(0, 480)
+    let next = host.render(view)
+    Swag.require(next.pixelColor(120, 24).argb == 0xFF285078 and next.pixelColor(120, 80).argb == 0xFF285078)
+    Swag.require(entry.tiles.count() == 2 and not entry.image.isValid())
+    Swag.require((unwrap entry.tiles.find(bounds)).texture.handle == texture)
+}
+
 // Large square figures obey the area budget as well as the longest-side limit.
 #test
 {

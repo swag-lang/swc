@@ -2,6 +2,52 @@
 
 using Swag, Core
 
+// Regions cross strip boundaries, preserve file order in both endian variants and clamp partial blocks.
+#test
+{
+    var rgb: [45] u8
+    for &value, index in rgb
+    {
+        value[] = cast(u8, index * 3)
+    }
+
+    for littleEndian in [true, false]
+    {
+        let bytes = buildTiff(littleEndian, 3, 5, 3, 2, 1, 2, 8, rgb, null, false)
+        var reader = expect ImageReader.decode("strips.tiff", bytes.toSlice())
+        Swag.require(reader.canReadRegion(0))
+        let full = expect reader.read(0)
+        let crop = expect reader.readRegion(0, 1, 1, 2, 4)
+        for y in crop.height
+        {
+            for x in crop.width
+            {
+                Swag.require(crop.pixelColor(x, y) == full.pixelColor(x + 1, y + 1))
+            }
+        }
+
+        let reduced = expect reader.readRegion(0, 0, 0, 3, 5, 2)
+        Swag.require(reduced.width == 2 and reduced.height == 3)
+        for y in reduced.height
+        {
+            for x in reduced.width
+            {
+                Swag.require(reduced.pixelColor(x, y) == full.pixelColor(Math.min(2 * x + 1, 2), Math.min(2 * y + 1, 4)))
+            }
+        }
+
+        let truncated = expect ImageReader.decode("strips.tiff", bytes.toSlice()[until bytes.count - 1])
+        let early = expect truncated.readRegion(0, 0, 0, 1, 1)
+        Swag.require(early.pixelColor(0, 0) == full.pixelColor(0, 0))
+        let missing = catch truncated.readRegion(0, 2, 4, 1, 1) orelse Image{}
+        Swag.require(not missing.isValid())
+    }
+
+    let predicted = buildTiff(true, 3, 5, 3, 2, 1, 2, 8, rgb, null, false, predictor: 2)
+    let fallback = expect ImageReader.decode("predicted.tiff", predicted.toSlice())
+    Swag.require(not fallback.canReadRegion(0))
+}
+
 // Low-level, endian-aware writers used to hand-build TIFF byte buffers.
 
 func tw16(cb: *ConcatBuffer, le: bool, v: u16)

@@ -21,6 +21,7 @@ struct Edge
     inverseY: f64
 }
 
+#[Inline]
 func quadraticFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y: f64, tolerance: f64)->bool
 {
     let dx = p0x - 2.0 * p1x + p2x
@@ -69,6 +70,7 @@ func flattenQuadratic(edges: *Array!{Edge}, x0, y0, x1, y1, x2, y2, tolerance: f
 
 // Flatness of a cubic measured as the larger of the two control-point deviations from
 // the chord, which is the bound de Casteljau subdivision halves at every step.
+#[Inline]
 func cubicFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y: f64, tolerance: f64)->bool
 {
     let ax = 3.0 * p1x - 2.0 * p0x - p3x

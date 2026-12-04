@@ -35,6 +35,105 @@ impl Scc.ICodec for ReverseSccCodec
 
 func sccTestId(text: string)->Guid128 => expect Guid128.parse(text)
 
+func readSccHeaderSize(bytes: const [..] u8)->u64 fail
+{
+    var source = ByteSource.openMemory(bytes)
+    try source.seek(16)
+    return try source.readLittleEndian!{u64}()
+}
+
+func alignSccFileSize(value: u64)->u64 fail
+{
+    if value > Swag.U64.Max - 7
+    {
+        fail Errors.OverflowError{"test SCC size overflow"}
+    }
+    return (value + 7) & ~7_u64
+}
+
+func sccTestPrepareEmptyValue(value: *Serialization.Value)
+{
+    if value.kind == .Text and value.textValue.count == 0
+    {
+        value.textValue.reserve(1)
+    }
+    else if value.kind == .Bytes and value.bytesValue.count == 0
+    {
+        value.bytesValue.reserve(1)
+    }
+    else if value.kind == .Array
+    {
+        if value.items.count == 0
+        {
+            value.items.reserve(1)
+        }
+        for index in value.items.count
+        {
+            sccTestPrepareEmptyValue(value.items.opIndexPtr(index))
+        }
+    }
+    else if value.kind == .Record
+    {
+        if value.fields.count == 0
+        {
+            value.fields.reserve(1)
+        }
+        for index in value.fields.count
+        {
+            let field = value.fields.opIndexPtr(index)
+            sccTestPrepareEmptyValue(&field[].value)
+        }
+    }
+}
+
+func sccTestRecordAtVersion(source: const *Serialization.Value, typeId: Guid128, version: u32)->Serialization.Value fail
+{
+    var result = try Serialization.Value.record(typeId, version)
+    let fields = try source.recordFields()
+    for &field in fields
+    {
+        var value = field.value
+        sccTestPrepareEmptyValue(&value)
+        result.fields.reserve(result.fields.count + 1)
+        try result.addFieldMove(field.id, #move value)
+    }
+    return result
+}
+
+func sccTestWriteV2Header(path: string, header: *Serialization.Value) fail
+{
+    var declaredSize = 0_u64
+    var encoded: Array!{u8}
+    var stable = false
+    for 32
+    {
+        encoded = try Serialization.TagBin2.encode(header)
+        let nextSize = try alignSccFileSize(Scc.PrefixSize + encoded.count)
+        if nextSize == declaredSize
+        {
+            stable = true
+            break
+        }
+        declaredSize = nextSize
+        try header.setField(4, Serialization.Value.fromU64(declaredSize))
+    }
+    Swag.require(stable)
+
+    var file: Array!{u8}
+    file.add("SWAGSCC\0")
+    var prefix = ByteStream.openWrite(&file)
+    prefix.setPosition(file.count)
+    prefix.writeLittleEndian(Scc.FormatMajor)
+    prefix.writeLittleEndian(Scc.FormatMinor)
+    prefix.writeLittleEndian(0_u32)
+    prefix.writeLittleEndian(encoded.count)
+    prefix.writeLittleEndian(Hash.Crc32.compute(encoded.toSlice()))
+    prefix.writeLittleEndian(0_u32)
+    prefix.writeBytes(encoded.toSlice())
+    file.resize(declaredSize)
+    try File.writeAllBytes(path, file.toSlice())
+}
+
 namespace Scc
 {
     impl ChunkInfo
@@ -51,6 +150,59 @@ namespace Scc
                              decodedSize: decodedSize, storedChecksum: Hash.Crc32.compute(stored)}
         }
     }
+}
+
+// Isolates Value record field construction used by SCC's TagBin2 header encoder.
+#test
+{
+    let typeId = sccTestId("ea9ac8ef-92ce-4a80-b1a0-43ebc1ff7f1a")
+    var record = expect Serialization.Value.record(typeId, 1)
+    var textValue = expect Serialization.Value.fromText("direct value field")
+    expect record.addFieldMove(1, #move textValue)
+    var secondText = expect Serialization.Value.fromText("second direct value field")
+    expect record.addFieldMove(2, #move secondText)
+    var bytesValue = Serialization.Value.fromBytes([1_u8, 2, 3, 4])
+    expect record.addFieldMove(3, #move bytesValue)
+
+    var child = expect Serialization.Value.record(sccTestId("3a9a0a61-bc67-4283-9eb3-44ecea2fd5fe"), 1)
+    var childText = expect Serialization.Value.fromText("nested text")
+    expect child.addFieldMove(1, #move childText)
+    var childArray = Serialization.Value.array()
+    var childArrayText = expect Serialization.Value.fromText("array text")
+    expect childArray.appendMove(#move childArrayText)
+    expect child.addFieldMove(2, #move childArray)
+    expect record.addFieldMove(4, #move child)
+    var emptyText = expect Serialization.Value.fromText("")
+    emptyText.textValue.reserve(1)
+    expect record.addFieldMove(5, #move emptyText)
+    var emptyBytes = Serialization.Value.fromBytes([])
+    emptyBytes.bytesValue.reserve(1)
+    expect record.addFieldMove(6, #move emptyBytes)
+    var emptyArray = Serialization.Value.array()
+    emptyArray.items.reserve(1)
+    expect record.addFieldMove(7, #move emptyArray)
+
+    var container = Serialization.Value.array()
+    expect container.appendMove(#move record)
+    Swag.require(container.count() == 1)
+    let decodedRecord = expect container.item(0)
+    let field = unwrap decodedRecord.findField(1)
+    Swag.require((expect field.asText()) == "direct value field")
+}
+
+// Isolates an empty SCC v2 header from chunk metadata and payload handling.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("core_scc_v2_empty_safe.tmp")
+    defer discard catch File.delete(path)
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("5516fea9-14c3-462b-b0c0-6cc9152b2939"))
+    expect writer.setFormatVersion(Scc.FormatMajor)
+    writer.setIdentity(sccTestId("5e4d77d1-b3df-42c8-8841-f94204adfb57"), 1)
+    expect writer.saveAtomic(path)
+    var reader: Scc.Reader
+    expect reader.initialize(path)
+    Swag.require((reader.chunks()).count == 0)
 }
 
 // The header and one selected chunk are sufficient; unrelated payload corruption is lazy.
@@ -803,4 +955,356 @@ namespace Scc
     Swag.require(reader.id() == identity and reader.generation() == 7)
     let payload = expect reader.readChunk(chunkId)
     Swag.require(Slice.equals(payload.toSlice(), "reader remains usable"))
+}
+
+// The reader dispatches both majors, while the writer can emit the v1 golden-compatible layout
+// or the TagBin2 v2 header. Aligned chunks exercise size and offset varint width boundaries.
+#test
+{
+    func headerMajor(wire: const [..]u8)->u16
+    {
+        var source = ByteSource.openMemory(wire)
+        expect source.seek(8)
+        return expect source.readLittleEndian!{u16}()
+    }
+
+    const PayloadAlignment = 16_384_u32
+    const Kind = "1368fea9-14c3-462b-b0c0-6cc9152b2939"
+    const ContainerId = "84b377c1-ad23-45f2-8d55-94c9bef0e79a"
+
+    for major in [Scc.FormatMajorV1, Scc.FormatMajor]
+    {
+        let path = CoreTests.makeFilesystemTestPath(Format.toString("core_scc_major_%.tmp", major))
+        defer discard catch File.delete(path)
+
+        let kind = sccTestId(Kind)
+        let container = sccTestId(ContainerId)
+        let chunkId = sccTestId("87362ad4-ffb2-4685-9d26-1148742532df")
+        var writer: Scc.Writer
+        writer.initialize(kind)
+        expect writer.setFormatVersion(major)
+        writer.setIdentity(container, 4)
+        writer.manifest().name = Format.toString("SCC major %", major)
+
+        var payload: Array!{u8}
+        let size = major == Scc.FormatMajorV1 ? 128_u64 : 16_384_u64
+        payload.resize(size)
+        for &byte, index in payload
+        {
+            byte[] = cast(u8, (index * 17 + (index >> 3)) & 0xFF)
+        }
+        discard expect writer.addChunk(payload.toSlice(), {id: chunkId, alignment: PayloadAlignment})
+        expect writer.saveAtomic(path)
+
+        let bytes = expect File.readAllBytes(path)
+        let wire  = bytes.toSlice()
+        Swag.require(headerMajor(wire) == major)
+        var prefix = ByteSource.openMemory(wire)
+        expect prefix.seek(16)
+        let headerSize = expect prefix.readLittleEndian!{u64}()
+        Swag.require(headerSize > 0 and Scc.PrefixSize + headerSize <= wire.count)
+        if major == Scc.FormatMajor
+        {
+            Swag.require(Slice.equals(wire[Scc.PrefixSize until Scc.PrefixSize + 8], "SWAGTB2\0"))
+        }
+
+        var reader: Scc.Reader
+        expect reader.initialize(path)
+        Swag.require(reader.id() == container and reader.generation() == 4)
+        Swag.require(reader.manifest().name == Format.toString("SCC major %", major))
+        let info = unwrap reader.findChunk(chunkId)
+        Swag.require(info.offset == PayloadAlignment and info.storedSize == size)
+        let decoded = expect reader.readChunk(chunkId)
+        Swag.require(Slice.equals(decoded.toSlice(), payload.toSlice()))
+    }
+}
+
+// Payload and chunk-offset values crossing varint boundaries leave the fixed-point header layout
+// stable and the encoded file readable.
+#test
+{
+    const Alignment = 2_097_152_u32
+    for size in [127_u64, 128, 16_383, 16_384]
+    {
+        let path = CoreTests.makeFilesystemTestPath(Format.toString("core_scc_v2_varint_%.tmp", size))
+        defer discard catch File.delete(path)
+
+        let chunkId = sccTestId("2decc54c-456e-4128-9d1c-88bc56682942")
+        var writer: Scc.Writer
+        writer.initialize(sccTestId("1468fea9-14c3-462b-b0c0-6cc9152b2939"))
+        expect writer.setFormatVersion(Scc.FormatMajor)
+
+        var payload: Array!{u8}
+        payload.resize(size)
+        for &byte, index in payload
+        {
+            byte[] = cast(u8, (index * 31 + 5) & 0xFF)
+        }
+        discard expect writer.addChunk(payload.toSlice(), {id: chunkId, alignment: Alignment})
+        expect writer.saveAtomic(path)
+
+        var reader: Scc.Reader
+        expect reader.initialize(path)
+        let info = unwrap reader.findChunk(chunkId)
+        Swag.require(info.offset == Alignment and info.storedSize == size)
+        let decoded = expect reader.readChunk(chunkId)
+        Swag.require(Slice.equals(decoded.toSlice(), payload.toSlice()))
+    }
+}
+
+// Many offsets crowded around a u64-varint boundary force a cascade of header re-encodes.
+#[Swag.TestTag("stress")]
+#test
+{
+    const ChunkCount = 2_048_u64
+    const Boundary = 2_097_152_u64
+    let path = CoreTests.makeFilesystemTestPath("core_scc_v2_offset_cascade.tmp")
+    defer discard catch File.delete(path)
+
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("5516fea9-14c3-462b-b0c0-6cc9152b2939"))
+    writer.setIdentity(sccTestId("5e4d77d1-b3df-42c8-8841-f94204adfb57"), 1)
+    writer.manifest().profileData.resize(1_795_800)
+    for ChunkCount
+    {
+        discard expect writer.addChunk("x", {alignment: 1})
+    }
+    expect writer.saveAtomic(path)
+
+    var reader: Scc.Reader
+    expect reader.initialize(path)
+    let chunks = reader.chunks()
+    Swag.require(chunks.count == ChunkCount)
+    Swag.require(chunks[0].offset >= Boundary)
+    Swag.require(chunks[chunks.count - 1].offset > Boundary,
+                 Format.toString("cascade last offset %", chunks[chunks.count - 1].offset))
+    Swag.require(chunks[chunks.count - 1].offset >= Boundary)
+    var previousEnd = 0_u64
+    for &chunk in chunks
+    {
+        Swag.require(chunk.offset >= previousEnd)
+        previousEnd = chunk.offset + chunk.storedSize
+    }
+    let lastPayload = expect reader.readChunk(chunks[chunks.count - 1].id)
+    Swag.require(Slice.equals(lastPayload.toSlice(), "x"))
+}
+
+// Writer limits mirror Reader defaults and can be tightened without large allocations.
+#test
+{
+    const Kind = "5516fea9-14c3-462b-b0c0-6cc9152b2939"
+    const ContainerId = "5e4d77d1-b3df-42c8-8841-f94204adfb57"
+    let baselinePath = CoreTests.makeFilesystemTestPath("core_scc_writer_limits_baseline.tmp")
+    let exactPath = CoreTests.makeFilesystemTestPath("core_scc_writer_limits_exact.tmp")
+    let overPath = CoreTests.makeFilesystemTestPath("core_scc_writer_limits_over.tmp")
+    defer discard catch File.delete(baselinePath)
+    defer discard catch File.delete(exactPath)
+    defer discard catch File.delete(overPath)
+
+    var baseline: Scc.Writer
+    baseline.initialize(sccTestId(Kind))
+    baseline.setIdentity(sccTestId(ContainerId), 1)
+    expect baseline.saveAtomic(baselinePath)
+    let baselineBytes = expect File.readAllBytes(baselinePath)
+    let headerSize = expect readSccHeaderSize(baselineBytes.toSlice())
+
+    var exact: Scc.Writer
+    exact.initialize(sccTestId(Kind), {maxHeaderSize: headerSize})
+    exact.setIdentity(sccTestId(ContainerId), 1)
+    expect exact.saveAtomic(exactPath)
+
+    var over: Scc.Writer
+    over.initialize(sccTestId(Kind), {maxHeaderSize: headerSize - 1})
+    over.setIdentity(sccTestId(ContainerId), 1)
+    var headerLimitError: Swag.Error
+    discard catch over.saveAtomic(overPath) as headerLimitError
+    Swag.require(headerLimitError.value() is Errors.OverflowError)
+
+    let payloadId1 = sccTestId("10182736-4554-4f00-8a77-665544332211")
+    let payloadId2 = sccTestId("20182736-4554-4f00-8a77-665544332211")
+    var countLimited: Scc.Writer
+    countLimited.initialize(sccTestId(Kind), {maxChunkCount: 1})
+    discard expect countLimited.addChunk("one", {id: payloadId1})
+    var countError: Swag.Error
+    discard catch countLimited.addChunk("two", {id: payloadId2}) as countError
+    Swag.require(countError.value() is Errors.OverflowError)
+
+    var decodedLimited: Scc.Writer
+    decodedLimited.initialize(sccTestId(Kind), {maxDecodedChunk: 4, maxStoredChunk: 8})
+    discard expect decodedLimited.addChunk("1234", {id: payloadId1})
+    var decodedError: Swag.Error
+    discard catch decodedLimited.addChunk("12345", {id: payloadId2}) as decodedError
+    Swag.require(decodedError.value() is Errors.OverflowError)
+
+    var storedLimited: Scc.Writer
+    storedLimited.initialize(sccTestId(Kind), {maxStoredChunk: 4, maxDecodedChunk: 8})
+    discard expect storedLimited.addChunk("1234", {id: payloadId1})
+    var storedError: Swag.Error
+    discard catch storedLimited.addChunk("12345", {id: payloadId2}) as storedError
+    Swag.require(storedError.value() is Errors.OverflowError)
+
+    var compressed: Array!{u8}
+    compressed.resize(256)
+    var ratioLimited: Scc.Writer
+    ratioLimited.initialize(sccTestId(Kind), {maxExpansionRatio: 1})
+    var ratioError: Swag.Error
+    discard catch ratioLimited.addChunk(compressed.toSlice(), {id: payloadId1, codecId: Scc.deflateCodecId()}) as ratioError
+    Swag.require(ratioError.value() is Errors.OverflowError)
+}
+
+// Empty v2 containers roundtrip, and unknown root/nested fields survive read/edit/write.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("core_scc_v2_unknown_fields.tmp")
+    defer discard catch File.delete(path)
+
+    let kind = sccTestId("5516fea9-14c3-462b-b0c0-6cc9152b2939")
+    let containerId = sccTestId("5e4d77d1-b3df-42c8-8841-f94204adfb57")
+    var writer: Scc.Writer
+    writer.initialize(kind)
+    expect writer.setFormatVersion(Scc.FormatMajor)
+    writer.setIdentity(containerId, 9)
+    writer.manifest().name = "Original"
+    expect writer.saveAtomic(path)
+
+    let original = expect File.readAllBytes(path)
+    Swag.require(original.count == expect alignSccFileSize(Scc.PrefixSize + expect readSccHeaderSize(original.toSlice())))
+    let originalHeaderSize = expect readSccHeaderSize(original.toSlice())
+    var header = expect Serialization.TagBin2.decode(original[Scc.PrefixSize until Scc.PrefixSize + originalHeaderSize])
+
+    let manifestPointer = unwrap header.findField(5)
+    var manifest = manifestPointer[]
+    expect manifest.addField(900, expect Serialization.Value.fromText("nested future field"))
+    expect header.setField(5, #move manifest)
+    expect header.addField(901, expect Serialization.Value.fromText("root future field"))
+
+    // The declared size's varint may change the header length, so converge before emitting.
+    var encoded: Array!{u8}
+    var declaredSize = expect alignSccFileSize(Scc.PrefixSize + originalHeaderSize)
+    var stable = false
+    for 16
+    {
+        encoded = expect Serialization.TagBin2.encode(&header)
+        let nextSize = expect alignSccFileSize(Scc.PrefixSize + encoded.count)
+        if nextSize == declaredSize
+        {
+            stable = true
+            break
+        }
+        declaredSize = nextSize
+        expect header.setField(4, Serialization.Value.fromU64(declaredSize))
+    }
+    Swag.require(stable)
+
+    var fixture: Array!{u8}
+    fixture.add("SWAGSCC\0")
+    var prefix = ByteStream.openWrite(&fixture)
+    prefix.setPosition(fixture.count)
+    prefix.writeLittleEndian(Scc.FormatMajor)
+    prefix.writeLittleEndian(Scc.FormatMinor)
+    prefix.writeLittleEndian(0_u32)
+    prefix.writeLittleEndian(encoded.count)
+    prefix.writeLittleEndian(Hash.Crc32.compute(encoded.toSlice()))
+    prefix.writeLittleEndian(0_u32)
+    prefix.writeBytes(encoded.toSlice())
+    fixture.resize(declaredSize)
+    expect File.writeAllBytes(path, fixture.toSlice())
+
+    var reader: Scc.Reader
+    expect reader.initialize(path)
+    Swag.require((reader.chunks()).count == 0)
+    Swag.require(reader.manifest().name == "Original")
+
+    var edited: Scc.Writer
+    edited.initialize(kind)
+    edited.copyHeaderFrom(&reader)
+    edited.manifest().name = "Edited"
+    expect edited.saveAtomic(path)
+
+    let rewritten = expect File.readAllBytes(path)
+    let rewrittenHeaderSize = expect readSccHeaderSize(rewritten.toSlice())
+    let rewrittenHeader = expect Serialization.TagBin2.decode(rewritten[Scc.PrefixSize until Scc.PrefixSize + rewrittenHeaderSize])
+    let rewrittenRootUnknown = unwrap rewrittenHeader.findField(901)
+    Swag.require((expect rewrittenRootUnknown.asText()) == "root future field")
+    let rewrittenManifest = unwrap rewrittenHeader.findField(5)
+    let rewrittenNestedUnknown = unwrap rewrittenManifest.findField(900)
+    Swag.require((expect rewrittenNestedUnknown.asText()) == "nested future field")
+    var finalReader: Scc.Reader
+    expect finalReader.initialize(path)
+    Swag.require(finalReader.manifest().name == "Edited")
+    Swag.require((finalReader.chunks()).count == 0)
+}
+
+// Every SCC TagBin2 record, including the root and manifest, rejects a future schema version.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("core_scc_v2_future_schema.tmp")
+    defer discard catch File.delete(path)
+
+    const HeaderTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0001"
+    const ManifestTypeId = "1f1b3f84-608d-4c64-94cf-8095b9df0002"
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("5516fea9-14c3-462b-b0c0-6cc9152b2939"))
+    writer.setIdentity(sccTestId("5e4d77d1-b3df-42c8-8841-f94204adfb57"), 1)
+    expect writer.saveAtomic(path)
+    let baseline = expect File.readAllBytes(path)
+    let baselineHeaderSize = expect readSccHeaderSize(baseline.toSlice())
+    let baselineHeader = expect Serialization.TagBin2.decode(baseline[Scc.PrefixSize until Scc.PrefixSize + baselineHeaderSize])
+
+    let rootId = sccTestId(HeaderTypeId)
+    var futureRoot = expect sccTestRecordAtVersion(&baselineHeader, rootId, 2)
+    expect sccTestWriteV2Header(path, &futureRoot)
+    var rootReader: Scc.Reader
+    var rootError: Swag.Error
+    discard catch rootReader.initialize(path) as rootError
+    Swag.require(rootError.value() is Errors.InvalidVersion)
+
+    let manifestPointer = unwrap baselineHeader.findField(5)
+    var futureManifest = expect sccTestRecordAtVersion(manifestPointer, sccTestId(ManifestTypeId), 2)
+    var currentRoot = expect sccTestRecordAtVersion(&baselineHeader, rootId, 1)
+    Swag.require(expect currentRoot.removeField(5))
+    sccTestPrepareEmptyValue(&futureManifest)
+    currentRoot.fields.reserve(currentRoot.fields.count + 1)
+    expect currentRoot.addFieldMove(5, #move futureManifest)
+    expect sccTestWriteV2Header(path, &currentRoot)
+    var manifestReader: Scc.Reader
+    var manifestError: Swag.Error
+    discard catch manifestReader.initialize(path) as manifestError
+    Swag.require(manifestError.value() is Errors.InvalidVersion)
+}
+
+// V2 rejects both a damaged SCC envelope checksum and malformed TagBin2 header bytes.
+#test
+{
+    let path = CoreTests.makeFilesystemTestPath("core_scc_v2_corruption.tmp")
+    let crcPath = CoreTests.makeFilesystemTestPath("core_scc_v2_corruption_crc.tmp")
+    defer discard catch File.delete(path)
+    defer discard catch File.delete(crcPath)
+
+    var writer: Scc.Writer
+    writer.initialize(sccTestId("5516fea9-14c3-462b-b0c0-6cc9152b2939"))
+    expect writer.setFormatVersion(Scc.FormatMajor)
+    writer.setIdentity(sccTestId("5e4d77d1-b3df-42c8-8841-f94204adfb57"), 1)
+    expect writer.saveAtomic(path)
+
+    let original = expect File.readAllBytes(path)
+    let headerSize = expect readSccHeaderSize(original.toSlice())
+    var corruptChecksum = original
+    corruptChecksum[24] = corruptChecksum[24] ^ 1
+    expect File.writeAllBytes(crcPath, corruptChecksum.toSlice())
+    var reader: Scc.Reader
+    var checksumError: Swag.Error
+    discard catch reader.initialize(crcPath) as checksumError
+    Swag.require(checksumError.value() is Errors.InvalidFormatError)
+
+    var corruptHeader = original
+    corruptHeader[Scc.PrefixSize] = corruptHeader[Scc.PrefixSize] ^ 1
+    let updatedHeaderChecksum = Hash.Crc32.compute(corruptHeader[Scc.PrefixSize until Scc.PrefixSize + headerSize])
+    var prefix = ByteStream.openWrite(&corruptHeader)
+    prefix.setPosition(24)
+    prefix.writeLittleEndian(updatedHeaderChecksum)
+    expect File.writeAllBytes(path, corruptHeader.toSlice())
+    var tagBinError: Swag.Error
+    discard catch reader.initialize(path) as tagBinError
+    Swag.require(tagBinError.value() is Errors.SerializationError)
 }

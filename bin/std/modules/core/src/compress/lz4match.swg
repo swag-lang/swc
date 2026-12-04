@@ -1,7 +1,7 @@
 #global namespace Compress.Lz4
 #global internal
 
-struct(FastSearch: bool = false) ChainMatchFinder
+struct ChainMatchFinder
 {
     heads:     Array!{u32}
     links:     Array!{u16}
@@ -49,9 +49,7 @@ impl ChainMatchFinder
 
         .indexedTo = indexed
 
-        var at     = start
-        var misses = 32_u64
-        while at <= lastStart
+        for at in start to lastStart
         {
             let match = .probe(source, at, matchEnd)
             if match.length
@@ -67,19 +65,6 @@ impl ChainMatchFinder
                 }
 
                 return match
-            }
-
-            #static if FastSearch
-            {
-                // Increase the probe stride through literal runs instead of indexing every byte.
-                let skip = misses >> 5
-                misses     += 1
-                at         += Math.min(skip, 8_u64)
-                .indexedTo = at
-            }
-            else
-            {
-                at += 1
             }
         }
 

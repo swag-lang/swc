@@ -58,6 +58,34 @@ private func jpxPage(properties: string, samples: const [..] u8, mask: const [..
     }
 }
 
+// Five independent JPX components feed the third output channel through the exact PDF tint program.
+#test
+{
+    let encoded = expect File.readAllBytes(guiTestDataPath("pdfjs-jpx-numcomps-device5.j2k"))
+    var objects: Array!{u8}
+    const ImageProperties    = "/Type /XObject /Subtype /Image /Width 32 /Height 32 /ColorSpace [/DeviceN [/A /B /C /D /E] /DeviceRGB 6 0 R] /Filter /JPXDecode"
+    const FunctionProperties = "/FunctionType 4 /Domain [0 1 0 1 0 1 0 1 0 1] /Range [0 1 0 1 0 1]"
+    addStreamObject(&objects, 5, ImageProperties, encoded.toSlice())
+    addStreamObject(&objects, 6, FunctionProperties, cast(const [..] u8, "{ exch pop exch pop }"))
+    let bytes    = singlePagePdf("/XObject << /Im 5 0 R >>", cast(const [..] u8, "q 32 0 0 32 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 32 32]")
+    let document = expect Document.decode(bytes.toSlice())
+    let image    = unwrap onlyItem(document.pages[0], .Image).imageValue()
+    let samples  = expect Jp2.decodeIndependentComponents(encoded.toSlice(), 32, 32, 5)
+    Swag.require(image.pixelFormat == .RGB8)
+    Swag.require(samples.count == 32 * 32 * 5)
+    for i in 32 * 32
+    {
+        Swag.require(image.pixels[i * 3] == samples[i * 5] and
+                     image.pixels[i * 3 + 1] == samples[i * 5 + 1] and
+                     image.pixels[i * 3 + 2] == samples[i * 5 + 4])
+    }
+
+    let saved    = expect document.encode()
+    let reopened = expect Document.decode(saved.toSlice())
+    let readBack = unwrap onlyItem(reopened.pages[0], .Image).imageValue()
+    Swag.require(Slice.equals(image.pixels.toSlice(), readBack.pixels.toSlice()))
+}
+
 // A separately declared soft mask can carry a raw, higher precision codestream.
 #test
 {

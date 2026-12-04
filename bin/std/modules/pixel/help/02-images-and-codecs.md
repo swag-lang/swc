@@ -112,8 +112,10 @@ It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 pack
 orders and changes of packet progression, multiple quality layers, multiple
 tile parts, and main-header maximum-shift regions of interest.
 [[Pixel.Jp2.loadPreview]] can decode a reduced resolution for a thumbnail or an
-initial preview. [[Pixel.Jp2.decodeSubsampledComponents]] expands independent
-8-bit samples from a raw codestream when the caller determines their color space.
+initial preview. [[Pixel.Jp2.decodeIndependentComponents]] returns one to five
+independent 8-bit components from a raw codestream, including full-sampling data.
+[[Pixel.Jp2.decodeSubsampledComponents]] returns the same component layout when
+the raw codestream uses subsampling. Both leave color interpretation to the caller.
 [[Pixel.Jp2.EncodeOptions]] writes 8- or 16-bit grayscale and RGB as `.jp2`,
 `.j2k`, `.j2c`, or `.jpc`. The default lossless compression uses the reversible
 5/3 transform and can include straight alpha in `.jp2`. Lossy grayscale and RGB

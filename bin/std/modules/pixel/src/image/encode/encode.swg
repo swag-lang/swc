@@ -199,6 +199,7 @@ public impl Image
     Image.registerEncoder!{Pnm.Encoder!{Pnm.EncodeKind.Arbitrary}}()
     Image.registerEncoder!{Xpm.Encoder}()
     Image.registerEncoder!{Xbm.Encoder}()
+    Image.registerEncoder!{Ras.Encoder}()
     Image.registerEncoder!{Jp2.Encoder}()
     Image.registerEncoder!{Jp2.CodestreamEncoder}()
     Image.registerEncoder!{Jxr.Encoder}()

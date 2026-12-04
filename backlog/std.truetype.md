@@ -239,6 +239,23 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   2.24%, 1.82%, and 2.48% in the repeat. Repeating against the previous rasterizer with compiler
   `3dcab10a3a` kept all 318 fingerprints identical and improved the bitmap median by 2.43% (118/159
   cases faster), including 2.74% at 64 px and 2.92% at 128 px.
+- Evidence: inlining the quadratic and cubic flatness predicates keeps all 318 fingerprints
+  identical and improves the bitmap median by 2.07% and 2.05% in two Release A/B runs on the 53-font
+  matrix (115/159 and 108/159 cases faster). Median gains at 20, 64, and 128 px are 2.83%, 2.05%,
+  and 1.76% in the first run and 0.54%, 2.28%, and 2.56% in the repeat. CJK common, extension, and
+  kana/hangul bitmap medians improve 1.23%, 2.68%, and 1.80% in the first run and 0.92%, 2.74%, and
+  1.98% in the repeat. A paired 256/512 px subset gains 0.39% and 1.31% median across eight font
+  families, with 4/8 and 6/8 family wins.
+- Evidence: comparing this Release build with FreeType 2.14.3 without hinting over the same 53
+  fixtures gives 130/159 bitmap wins (median Swag/FreeType ratio 0.66) and 158/159 outline wins;
+  outline point counts match in all 159 cases. Bitmap wins are 44/53 at 20 px, 46/53 at 64 px, and
+  40/53 at 128 px. CJK common and extension each win all 18 cases, while kana/hangul wins 14/18.
+- Evidence: rebuilding with compiler `99489e4154` keeps the A/B fingerprints identical and improves
+  bitmap medians by 1.95% (122/159 cases faster), including 2.44%, 2.02%, and 1.39% at 20, 64, and
+  128 px. Against FreeType 2.14.3 without hinting, this build wins 134/159 bitmap cases (median
+  ratio 0.66) and all 159 outline cases; point counts match. CJK common and extension each win 18/18
+  bitmap cases, and kana/hangul wins 15/18. At 256/512 px the paired eight-family subset changes by
+  -1.89% and +0.48% median, with 2/8 and 6/8 family wins, so high-ppem performance remains mixed.
 - Evidence: the resulting Release build was compared with FreeType 2.14.3 without hinting over the
   same 53 public font fixtures and 318 outline/bitmap cases. Swag was faster in 129/159 bitmap cases
   (median time ratio 0.65) and 157/159 outline cases; outline point counts matched in all 159.

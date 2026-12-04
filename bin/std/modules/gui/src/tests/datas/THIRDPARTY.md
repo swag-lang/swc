@@ -791,3 +791,15 @@ CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
 SOFTWARE.
+
+## Mozilla PDF.js JPX component fixture
+
+`pdfjs-jpx-numcomps-device5.j2k` is the JPEG 2000 image stream from the
+`/D` DeviceN image in Mozilla PDF.js's `test/pdfs/jpx_numcomps.pdf`. The upstream
+PDF is pinned in `tools/pdf-benchmark/fixtures.json` (`pdfjs-jpx_numcomps.pdf`,
+SHA-256 `fa0e65f443c750bc899fe1601b72e817b8160ceff5ad1db95247ddacd4cb15d4`).
+The JPX stream is extracted without transcoding; its SHA-256 is
+`35bd88b91c0ebcf8ca7fa7c0afddb64cef36f76af02e85cb8b163a1b52b87db1`.
+
+Mozilla's PDF.js test files are distributed under Apache-2.0. See
+<https://github.com/mozilla/pdf.js/blob/ac7d3717e478133747f47819816c743b296a2e9c/LICENSE>.

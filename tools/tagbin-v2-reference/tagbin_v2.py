@@ -28,6 +28,13 @@ MAP = 10
 RECORD = 11
 EXTENSION = 12
 FIRST_OPAQUE_KIND = 13
+PACKED_ARRAY = 14
+PACKED_BOOL = 0
+PACKED_SINT = 1
+PACKED_UINT = 2
+PACKED_F32 = 3
+PACKED_F64 = 4
+PACKED_UTF8 = 5
 
 
 class FormatError(ValueError):
@@ -52,6 +59,75 @@ class UInt:
 @dataclass(frozen=True)
 class Float32:
     value: float
+    raw_bits: int | None = field(default=None, repr=False, compare=False)
+
+
+class Float64(float):
+    """Python float retaining optional original IEEE-754 bits for lossless relay."""
+
+    def __new__(cls, value: float, raw_bits: int | None = None):
+        result = super().__new__(cls, value)
+        result.raw_bits = raw_bits
+        return result
+
+
+class ArrayValue(list):
+    """List that relays its original node until the list is edited."""
+
+    def __init__(self, values=(), raw_node: bytes | None = None):
+        super().__init__(values)
+        self.raw_node = raw_node
+
+    def _edited(self):
+        self.raw_node = None
+
+    def __setitem__(self, key, value):
+        self._edited()
+        return super().__setitem__(key, value)
+
+    def __delitem__(self, key):
+        self._edited()
+        return super().__delitem__(key)
+
+    def append(self, value):
+        self._edited()
+        return super().append(value)
+
+    def extend(self, values):
+        self._edited()
+        return super().extend(values)
+
+    def insert(self, index, value):
+        self._edited()
+        return super().insert(index, value)
+
+    def pop(self, index=-1):
+        self._edited()
+        return super().pop(index)
+
+    def remove(self, value):
+        self._edited()
+        return super().remove(value)
+
+    def clear(self):
+        self._edited()
+        return super().clear()
+
+    def reverse(self):
+        self._edited()
+        return super().reverse()
+
+    def sort(self, *args, **kwargs):
+        self._edited()
+        return super().sort(*args, **kwargs)
+
+    def __iadd__(self, values):
+        self._edited()
+        return super().__iadd__(values)
+
+    def __imul__(self, count):
+        self._edited()
+        return super().__imul__(count)
 
 
 @dataclass(frozen=True)
@@ -166,6 +242,63 @@ def _node(kind: int, payload: bytes) -> bytes:
     return bytes((kind,)) + encode_varuint(len(payload)) + payload
 
 
+def _packed_array(value: list[Any] | tuple[Any, ...]) -> bytes | None:
+    """Return canonical kind-14 encoding for a nonempty homogeneous array."""
+    if not value:
+        return None
+    first = value[0]
+    if isinstance(first, bool):
+        subtype = PACKED_BOOL if all(isinstance(item, bool) for item in value) else None
+    elif isinstance(first, UInt):
+        subtype = PACKED_UINT if all(isinstance(item, UInt) for item in value) else None
+    elif isinstance(first, int):
+        subtype = PACKED_SINT if all(type(item) is int for item in value) else None
+        if subtype is not None and any(not -(1 << 63) <= item < (1 << 63) for item in value):
+            raise ValueError("signed integer is outside s64 range")
+    elif isinstance(first, Float32):
+        subtype = PACKED_F32 if all(isinstance(item, Float32) for item in value) else None
+    elif isinstance(first, float):
+        subtype = PACKED_F64 if all(isinstance(item, float) and not isinstance(item, Float32) for item in value) else None
+    elif isinstance(first, str):
+        subtype = PACKED_UTF8 if all(isinstance(item, str) for item in value) else None
+    else:
+        subtype = None
+    if subtype is None:
+        return None
+
+    payload = bytearray((subtype,))
+    payload.extend(encode_varuint(len(value)))
+    if subtype == PACKED_BOOL:
+        for start in range(0, len(value), 8):
+            byte = 0
+            for bit, item in enumerate(value[start:start + 8]):
+                if item:
+                    byte |= 1 << bit
+            payload.append(byte)
+    elif subtype == PACKED_SINT:
+        for item in value:
+            payload.extend(encode_varuint((item << 1) ^ (item >> 63)))
+    elif subtype == PACKED_UINT:
+        for item in value:
+            if not 0 <= item.value <= 0xFFFFFFFFFFFFFFFF:
+                raise ValueError("unsigned integer is outside u64 range")
+            payload.extend(encode_varuint(item.value))
+    elif subtype == PACKED_F32:
+        for item in value:
+            raw = item.raw_bits.to_bytes(4, "little") if item.raw_bits is not None else struct.pack("<f", item.value)
+            payload.extend(raw)
+    elif subtype == PACKED_F64:
+        for item in value:
+            raw_bits = getattr(item, "raw_bits", None)
+            payload.extend(raw_bits.to_bytes(8, "little") if raw_bits is not None else struct.pack("<d", item))
+    else:
+        for item in value:
+            encoded = item.encode("utf-8", "strict")
+            payload.extend(encode_varuint(len(encoded)))
+            payload.extend(encoded)
+    return _node(PACKED_ARRAY, bytes(payload))
+
+
 def _encode_record_payload(value: Record, nested: bool) -> bytes:
     type_id = type_id_bytes(value.type_id)
     if not 0 <= value.schema_version <= 0xFFFFFFFF:
@@ -205,15 +338,23 @@ def encode_value(value: Any) -> bytes:
         zigzag = (value << 1) ^ (value >> 63)
         return _node(SINT, encode_varuint(zigzag))
     if isinstance(value, Float32):
-        return _node(F32, struct.pack("<f", value.value))
+        raw = value.raw_bits.to_bytes(4, "little") if value.raw_bits is not None else struct.pack("<f", value.value)
+        return _node(F32, raw)
     if isinstance(value, float):
-        return _node(F64, struct.pack("<d", value))
+        raw_bits = getattr(value, "raw_bits", None)
+        raw = raw_bits.to_bytes(8, "little") if raw_bits is not None else struct.pack("<d", value)
+        return _node(F64, raw)
     if isinstance(value, str):
         encoded = value.encode("utf-8", "strict")
         return _node(UTF8, encoded)
     if isinstance(value, (bytes, bytearray, memoryview)):
         return _node(BYTES, bytes(value))
     if isinstance(value, (list, tuple)):
+        if isinstance(value, ArrayValue) and value.raw_node is not None:
+            return value.raw_node
+        packed = _packed_array(value)
+        if packed is not None:
+            return packed
         payload = bytearray(encode_varuint(len(value)))
         for item in value:
             payload.extend(encode_value(item))
@@ -246,7 +387,14 @@ def encode_value(value: Any) -> bytes:
             raise ValueError("opaque kinds must be in the unassigned range 13..255")
         if value.raw_node is not None:
             return value.raw_node
-        return _node(value.kind, bytes(value.payload))
+        payload = bytes(value.payload)
+        if value.kind == PACKED_ARRAY:
+            if len(payload) < 2 or payload[0] <= PACKED_UTF8:
+                raise ValueError("opaque packed arrays require an unknown subtype and a count")
+            count, _ = decode_varuint(memoryview(payload), 1, len(payload))
+            if not 1 <= count <= 1_000_000:
+                raise ValueError("opaque packed array count is invalid")
+        return _node(value.kind, payload)
     raise TypeError(f"unsupported TagBin v2 value: {type(value).__name__}")
 
 
@@ -297,11 +445,11 @@ class _Decoder:
         elif kind == F32:
             if payload_size != 4:
                 raise FormatError("f32 payload must be four bytes")
-            result = Float32(struct.unpack("<f", payload)[0])
+            result = Float32(struct.unpack("<f", payload)[0], int.from_bytes(payload, "little"))
         elif kind == F64:
             if payload_size != 8:
                 raise FormatError("f64 payload must be eight bytes")
-            result = struct.unpack("<d", payload)[0]
+            result = Float64(struct.unpack("<d", payload)[0], int.from_bytes(payload, "little"))
         elif kind == UTF8:
             if payload_size > self.limits.max_string_bytes:
                 raise FormatError("string exceeds configured byte limit")
@@ -322,7 +470,59 @@ class _Decoder:
                 cursor -= payload_start
             if cursor != payload_size:
                 raise FormatError("array payload contains trailing bytes")
-            result = items
+            result = ArrayValue(items, raw_node=raw)
+        elif kind == PACKED_ARRAY:
+            if payload_size < 2:
+                raise FormatError("packed array header is truncated")
+            subtype = payload[0]
+            count, cursor = decode_varuint(payload, 1, payload_size)
+            if count == 0 or count > self.limits.max_items:
+                raise FormatError("packed array item count is invalid")
+            if self.nodes + count > self.limits.max_nodes:
+                raise FormatError("node count exceeds configured limit")
+            if depth + 1 > self.limits.max_depth:
+                raise FormatError("nesting depth exceeds configured limit")
+            if subtype > PACKED_UTF8:
+                self.nodes += count
+                result = OpaqueValue(kind, bytes(payload), raw_node=raw)
+                return result, payload_end
+            items = []
+            if subtype == PACKED_BOOL:
+                byte_count = (count + 7) // 8
+                if payload_size - cursor != byte_count:
+                    raise FormatError("packed boolean array length is invalid")
+                if count % 8 and payload[-1] >> (count % 8):
+                    raise FormatError("packed boolean padding bits are nonzero")
+                items = [bool(payload[cursor + index // 8] & (1 << (index % 8))) for index in range(count)]
+                cursor += byte_count
+            elif subtype in (PACKED_SINT, PACKED_UINT):
+                for _ in range(count):
+                    encoded, cursor = decode_varuint(payload, cursor, payload_size)
+                    items.append((encoded >> 1) ^ -(encoded & 1) if subtype == PACKED_SINT else UInt(encoded))
+            elif subtype in (PACKED_F32, PACKED_F64):
+                width = 4 if subtype == PACKED_F32 else 8
+                if count > (payload_size - cursor) // width or count * width != payload_size - cursor:
+                    raise FormatError("packed floating array length is invalid")
+                fmt = "<f" if width == 4 else "<d"
+                for _ in range(count):
+                    float_raw = bytes(payload[cursor:cursor + width])
+                    number = struct.unpack(fmt, float_raw)[0]
+                    items.append(Float32(number, int.from_bytes(float_raw, "little")) if subtype == PACKED_F32 else Float64(number, int.from_bytes(float_raw, "little")))
+                    cursor += width
+            else:
+                for _ in range(count):
+                    size, cursor = decode_varuint(payload, cursor, payload_size)
+                    if size > self.limits.max_string_bytes or size > payload_size - cursor:
+                        raise FormatError("packed text item length is invalid")
+                    try:
+                        items.append(bytes(payload[cursor:cursor + size]).decode("utf-8", "strict"))
+                    except UnicodeDecodeError as error:
+                        raise FormatError("packed text item is not valid UTF-8") from error
+                    cursor += size
+            if cursor != payload_size:
+                raise FormatError("packed array payload contains trailing bytes")
+            self.nodes += count
+            result = ArrayValue(items, raw_node=raw)
         elif kind == MAP:
             count, cursor = decode_varuint(payload, 0, payload_size)
             if count > self.limits.max_items:
@@ -483,7 +683,8 @@ def decode_document(data: bytes | bytearray | memoryview, limits: Limits = Limit
     magic, major, minor, flags, root_type, schema_version, payload_size, checksum = HEADER.unpack_from(source)
     if magic != MAGIC:
         raise FormatError("invalid TagBin v2 magic")
-    if major != MAJOR or minor > MINOR:
+    # Major-2 minor versions are additive-only and retain the core wire grammar.
+    if major != MAJOR:
         raise FormatError("unsupported TagBin version")
     if flags != 0:
         raise FormatError("unsupported document flags")

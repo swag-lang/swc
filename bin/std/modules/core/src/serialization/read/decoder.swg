@@ -316,7 +316,16 @@ impl Decoder
                 cast(*u16, data)[] = try .serializer.readNative!{u16}()
 
             case .U32, .Rune:
-                cast(*u32, data)[] = try .serializer.readNative!{u32}()
+                let value = try .serializer.readNative!{u32}()
+                #static if T == Read.TagBin2
+                {
+                    if type == #typeof(rune) and
+                       (value > 0x10FFFF or (value >= 0xD800 and value <= 0xDFFF))
+                    {
+                        fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
+                    }
+                }
+                cast(*u32, data)[] = value
 
             case .U64:
                 cast(*u64, data)[] = try .serializer.readNative!{u64}()
@@ -342,7 +351,15 @@ impl Decoder
             case .String:
                 if not isEnum
                 {
-                    fail SerializationError{"deserializing a borrowed string is unsupported"}
+                    #static if T == Read.TagBin2
+                    {
+                        try .serializer.readBorrowedString(cast([*]u8, data), type.flags & .Nullable != 0)
+                        return
+                    }
+                    else
+                    {
+                        fail SerializationError{"deserializing a borrowed string is unsupported"}
+                    }
                 }
 
                 // Store a declared enum constant rather than borrowing the temporary parser text.
@@ -385,6 +402,12 @@ impl Decoder
 
         if Reflection.isInterface(type)
         {
+            #static if T == Read.TagBin2
+            {
+                fail SerializationError{"TagBin v2 interfaces are unsupported"}
+            }
+            else
+            {
             let itf = cast(*Swag.Interface, data)
 
             try .serializer.beginSection(.Raw)
@@ -448,6 +471,7 @@ impl Decoder
             }
 
             return
+            }
         }
 
         if Reflection.isStruct(type)
@@ -521,6 +545,34 @@ impl Decoder
                 return
             }
 
+            #static if T == Read.TagBin2
+            {
+                let plan = try .serializer.currentPlan()
+                for &planned in plan.fields
+                {
+                    let field = planned.value
+                    let fieldData = cast([*]u8, data) + field.offset
+                    if not (try .serializer.beginElementId(planned.id))
+                    {
+                        try .serializer.endElementId()
+                        continue
+                    }
+                    scope
+                    {
+                        defer #fail catch .serializer.endElementId()
+                        try .readTypedContent(fieldData, field.pointedType)
+                    }
+                    try .serializer.endElementId()
+                }
+                if itf
+                {
+                    try itf.postRead(data, idecoder)
+                    try validateDecodedEnumOrBooleans(type, cast([*]u8, data))
+                }
+                return
+            }
+            else
+            {
             let plan = try planFor(structType)
             for &field, index in plan.fields
             {
@@ -624,6 +676,7 @@ impl Decoder
             }
 
             return
+            }
         }
 
         // Static array
@@ -642,10 +695,21 @@ impl Decoder
             }
 
             var bufArr = cast([*] u8, data)
-            for count
+            #static if T == Read.TagBin2
             {
-                try .readTypedContent(bufArr, elemType)
-                bufArr += elemType.sizeof
+                while .serializer.toNextSequenceElement(&count)
+                {
+                    try .readTypedContent(bufArr, elemType)
+                    bufArr += elemType.sizeof
+                }
+            }
+            else
+            {
+                for count
+                {
+                    try .readTypedContent(bufArr, elemType)
+                    bufArr += elemType.sizeof
+                }
             }
 
             try validateDecodedEnumOrBoolean(enumType, data)
@@ -666,12 +730,21 @@ impl Decoder
     // `rootType`. Textual decoders ignore the additional type information.
     mtd start(input: const [..] u8, rootType: typeinfo) fail
     {
-        #static if T == Read.TagBin
+        #static if T == Read.TagBin2
         {
-            .serializer.setExpectedRootType(rootType)
+            try .serializer.startRead(input)
+            try .serializer.setExpectedRootType(rootType)
+            try .serializer.beginRoot()
+            return
         }
-
-        try .start(input)
+        else
+        {
+            #static if T == Read.TagBin
+            {
+                .serializer.setExpectedRootType(rootType)
+            }
+            try .start(input)
+        }
     }
 
     // Finishes reading, and fails when a strict decode met corrupt payloads.
@@ -783,6 +856,11 @@ impl IDecoder for Decoder
         if not count
         {
             return null
+        }
+
+        #static if T == Read.TagBin2
+        {
+            try .serializer.chargeReadAllocation(count)
         }
 
         let safeData = cast([*] u8, Memory.alloc(count))

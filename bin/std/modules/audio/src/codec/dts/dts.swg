@@ -243,6 +243,7 @@ private impl BitReader
         .buffer       = .data[.bytePosition - 1]
     }
 
+    #[Swag.Inline]
     mtd readHuffman(root: u32)->s32 fail
     {
         if .bitsBuffered < HuffmanPrefixBits

@@ -92,3 +92,18 @@ with the modular lossy palette option on 23 × 13 procedural RGB8 samples.
 Its group has a local prediction tree, 31 stored colors, 128 delta entries
 and the Average4 predictor. FFmpeg and libjxl agree on the decoded raster.
 SHA-256 d9056186e1f821cc5fccf9ffe0c5894de09f35397d2d8b51d18d4d9b73362845.
+
+### JPEG vertical-only chroma sampling
+
+`jpeg-440-odd.jpg` is a synthetic 37×29 RGB8 image encoded with libjpeg-turbo
+3.2.1 at quality 89. The Y component uses sampling factor 1×2 while Cb and Cr
+use 1×1, exercising JPEG 4:4:0 decoding on odd image edges. Source channels
+are generated in top-down order with `v = (x*(31 + 7*c) + y*(17 + 13*c) +
+x*y*(3 + 2*c) + 71*c) & 255`, then XORed with `(x/5 + y/4 + c)*29`.
+`jpeg-440-odd.ppm` is the libjpeg-turbo RGB decode with fancy upsampling
+disabled. Both fixtures are synthetic and use this repository's license.
+
+| Fixture | Layout and dimensions | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `jpeg-440-odd.jpg` | RGB, Y 1×2 / CbCr 1×1, 37×29 | 1608 | `3cc568755f32c2b6675f9a6763252ba16555b053190514ab7acfaab8c97121c0` |
+| `jpeg-440-odd.ppm` | RGB reference, 37×29 | 3232 | `811f4983516f3b3e69f8d81f25623f0bbf4f75a4458fe49c2c14ee63254c9544` |

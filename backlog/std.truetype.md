@@ -280,6 +280,12 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   FreeType. On the CJK common, extension, and kana/hangul groups, the candidate's median bitmap
   time ratios were 0.57, 0.54, and 0.71 respectively. The comparisons use 7 timed samples per
   process and are exploratory; the Swag A/B measurements are paired across 5 batches.
+- Evidence: a high-ppem comparison of 128 sampled glyphs from eight public font/region pairs,
+  paired over 7 batches against FreeType 2.14.3 without hinting, gives median Swag/FreeType bitmap
+  ratios of 1.13 at 256 px and 1.59 at 512 px; Swag is faster in 3/8 and 1/8 pairs respectively.
+  At 512 px the largest gaps are Lato Greek/Cyrillic (3.17), DejaVu Sans Latin (2.12), and Source
+  Sans 3 Latin (1.88). This larger sample confirms high-ppem rasterization as the main remaining
+  runtime gap; the 20–128 px fixture matrix still has a 0.66 median ratio.
 - Next: profile high-ppem curve flattening and per-edge cell accumulation, especially CJK and Latin
   at 256–512 px. Continue with multi-point MSDF distance evaluation as a separate benchmark.
 - Done when: glyph goldens stay within a declared coverage/distance tolerance and raster and

@@ -38,6 +38,20 @@ interleaved trials encoded 1 GiB per implementation and size; the median rates w
 These short, repeated in-memory inputs isolate the preset overhead and do not predict large-file
 throughput.
 
+A later allocation probe reserved the literal block's maximum output before writing its preamble,
+avoiding the small-to-large array reallocation on this path. Seven interleaved trials processed
+1 GiB per implementation and input; the Snappy output was byte-identical before and after the
+change:
+
+| Random input | Before | With reservation | Change |
+| --- | ---: | ---: | ---: |
+| 12 KiB | 13,621.6 MiB/s | 14,395.7 MiB/s | +5.7% |
+| 16 KiB | 17,585.3 MiB/s | 18,367.8 MiB/s | +4.4% |
+| 1 MiB | 49,486.6 MiB/s | 50,634.3 MiB/s | +2.3% |
+
+This microbenchmark isolates repeated in-memory encoding; the Silesia and Canterbury corpus
+figures above were collected before this allocation-only change.
+
 Swag decoder throughput on Silesia outputs was 1,724.8 MiB/s for `Fast` blocks and 1,896.8 MiB/s
 for `Fastest` blocks. The native decoder measured 1,206.6 and 1,358.9 MiB/s on those same blocks.
 

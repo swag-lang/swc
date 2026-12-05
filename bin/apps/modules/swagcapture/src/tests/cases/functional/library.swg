@@ -432,13 +432,9 @@ impl IAllocator for LibraryRejectAllocator
 
     lib.setSearch("nomatch")
     Swag.require(view.items.count == 0)
-    Swag.require(lib.hintLine.hints.count == 2)
-    Swag.require(lib.hintLine.hints[0].text == appStrings().hint_Filter)
-    Swag.require(lib.hintLine.hints[1].text == appStrings().hint_EmptySearchSpace)
 
     lib.setSearch("")
     Swag.require(view.items.count == 3)
-    Swag.require(lib.hintLine.hints.count == 6)
 }
 
 // Filling the date sidebar from a fresh (empty) list must open the year/month/day
@@ -1086,8 +1082,8 @@ impl IAllocator for LibraryRejectAllocator
     discard catch File.delete(back)
 }
 
-// The library page teaches its keys on its hint line, Ctrl Space last: Enter opens the chosen capture,
-// Delete deletes it, F2 renames it, 0 to 5 rate it and / reaches the field filtering the grid.
+// The library page binds its keys: Enter opens the chosen capture, Delete deletes it, 0 to 5 rate it
+// and / reaches the field filtering the grid.
 #test
 {
     var f: HeadlessFixture
@@ -1100,14 +1096,6 @@ impl IAllocator for LibraryRejectAllocator
     let lib = f.main.libWnd
     lib.setPosition({0, 0, 1100, 700})
     lib.applyLayout()
-
-    let texts = appStrings()
-    let hints = &lib.hintLine.hints
-    Swag.require(hints.count == 6)
-    Swag.require(hints[0].key == strings().key_Enter and hints[0].text == texts.hint_Open)
-    Swag.require(hints[1].key == "Del" and hints[2].key == "F2" and hints[2].text == texts.hint_Rename)
-    Swag.require(hints[3].key == texts.key_Ratings and hints[4].key == "/" and hints[4].text == texts.hint_Filter)
-    Swag.require(hints[5].key == Input.formatKeyShortcut(.Control, .Space))
 
     Swag.require(lib.keyShortcut(.None, .Return) == ActionLibSel.Open)
     Swag.require(lib.keyShortcut(.None, .Delete) == ActionLibSel.Delete)

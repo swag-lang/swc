@@ -247,8 +247,6 @@ explore_Deflated Deflate
 explore_OnlineOff Infos en ligne désactivées.
 explore_TurnOn Activer
 cmd_OpenChosen Ouvrir
-hint_Open ouvrir
-hint_Parent dossier parent
 cmd_ExtractAll Extraire tout…
 cmd_Extract Extraire…
 explore_Extracted % fichiers extraits
@@ -278,7 +276,6 @@ explore_FilterDocuments Documents
 explore_FilterSubtitles Sous-titres
 explore_FilterArchives Archives
 explore_FilterFolders Dossiers
-hint_Filter filtrer
 explore_Length % h %
 explore_Sources Sources
 lens_InFile Dans ce fichier
@@ -295,8 +292,6 @@ explore_Album Album
 explore_Tracks % titres
 explore_Play Lire
 explore_Shuffle Aléatoire
-hint_PlayAlbum lire l’album
-hint_Play lire
 board_Automatic Automatique
 board_Grid Grille
 board_Covers Pochettes
@@ -418,5 +413,4 @@ scene_HintReturn    retour à la disposition
 scene_HintNavigate  vue voisine
 scene_ViewLimit    Une scène peut contenir jusqu’à 16 vues.
 scene_TabLimit     La fenêtre peut contenir jusqu’à 32 scènes.
-hint_KeyBack ⌫
 options_KeySignatureHighlight Mettre en évidence la tonalité

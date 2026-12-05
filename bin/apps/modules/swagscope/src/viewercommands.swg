@@ -1267,7 +1267,6 @@ impl ViewerWindow
             {
                 let column = ExplorerColumnValues[index + 1]
                 name    = explorerColumnTitle(column)
-                icon    = .commandGlyph(.Sort)
                 hidden  = not exploring or not .explorer!.showsColumns()
                 toggle  = true
                 checked = exploring and .explorer!.columns.has(column)
@@ -1801,11 +1800,6 @@ impl ViewerWindow
         else
         {
             .information.stop()
-        }
-
-        if .isExploring()
-        {
-            .teachHints(true)
         }
 
         .layoutSearchBar()

@@ -33,7 +33,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 }
 
 // What the list looks like, against `vault.list`: a title, one vault mounted on its own ground
-// with its actions, two at rest, the two quiet words, and the hint line. One host per palette:
+// with its actions, two at rest, and the two quiet words. One host per palette:
 // a render target keeps what the last paint left.
 #[Swag.TestTag("golden")]
 #test

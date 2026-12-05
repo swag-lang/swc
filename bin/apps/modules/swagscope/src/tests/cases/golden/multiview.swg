@@ -441,3 +441,47 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let image = host.renderSettled(&host.surfaceWnd)
     assertScopeImageGolden(&image, "scene.tabs.pane.focus.encre")
 }
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, light: true, width: 1180, height: 520)
+    defer host.shutdown()
+    let files = [scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt"), scopeTestDataPath("viewer.srt")]
+    workspace.openScene(files, .SideBySide)
+    openViews(&host, workspace)
+    let image = host.renderSettled(&host.surfaceWnd)
+    assertScopeImageGolden(&image, "scene.columns.paper")
+}
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, width: 1180, height: 520)
+    defer host.shutdown()
+    let root   = Testing.tempFilePath("scope-explorer-chain-", "")
+    let nested = Path.combine(root, "Design")
+    expect Directory.create(nested, recurse: true)
+    defer discard catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(Path.combine(root, "Brief.txt"), "Brief")
+    discard expect File.writeAllText(Path.combine(nested, "Notes.txt"), "Design notes")
+    workspace.openScene([root, nested, scopeTestDataPath("sample.cpp")], .SideBySide, manual: true)
+    openViews(&host, workspace)
+    let scene = unwrap workspace.scene()
+    scene.linked                  = true
+    scene.links.explorer          = true
+    scene.links.explorerSingleClick = true
+    for index in 2
+    {
+        let explorer = unwrap scene.views[index].document!.explorer
+        completeExplorer(&host, explorer)
+        explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
+        explorer.updateBreadcrumb()
+        explorer.setMode(.Names)
+    }
+
+    let image = host.renderSettled(&host.surfaceWnd)
+    assertScopeImageGolden(&image, "scene.chain.encre")
+}

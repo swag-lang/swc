@@ -69,7 +69,6 @@ struct ViewerWindow
         commandsCaptionButton:       *CaptionButton
         information:                 *ViewerInformation
         infoSheet:                   *InfoSheet
-        hintLine:                    *HintLine
         readingLine:                 *ViewerReadingLine
         documentHost:                *Wnd
         documentPanel:               *Wnd
@@ -869,9 +868,6 @@ impl ViewerWindow
     // and the narrowest window.
     const BarHeight = 44.0
     const MinWidth  = 880
-
-    // Room the hint line needs under the rows of a listing it teaches.
-    const HintRoom = 72.0
 
     // How long the viewer's commands stay after the pointer last moved.
     const ViewerBarLinger: Time.Duration = 2500_ms
@@ -1748,7 +1744,7 @@ impl ViewerWindow
         result.createDocumentPanel()
         result.createSearchBar()
         result.createViewerBar()
-        result.createSheetAndHint()
+        result.createSheet()
         result.dropHighlight = FileDropHighlight.create(result, appStrings().ui_DropTitle, "scope.drop.highlight")
         result.createLens()
         result.privacy.window = result
@@ -1994,7 +1990,6 @@ impl ViewerWindow
     {
         let texts = appStrings()
         .refreshTitle()
-        .teachHints(.isExploring())
         .searchPrevious.toolTip     = texts.ui_SearchPrevious
         .searchNext.toolTip         = texts.ui_SearchNext
         .searchCancelButton.toolTip = texts.ui_SearchCancel
@@ -2021,54 +2016,6 @@ impl ViewerWindow
         }
 
         .invalidate()
-    }
-
-    // Writes the keys the hint line teaches: those of a listing while a folder is explored,
-    // otherwise only the door; the line shows on the home and on a listing.
-    mtd teachHints(exploring: bool)
-    {
-        let texts   = appStrings()
-        let metrics = .themeMetrics()
-        .hintLine.margin.w = .readingLine.isLocallyVisible() ?
-                             .readingLine.position.height + metrics.floating_Inset : 0
-        let inset      = metrics.floating_Inset
-        let sheetWidth = Math.min(metrics.infoSheet_Width, Math.max(.clientRect().width - 2 * inset, 0))
-        .hintLine.margin.z = exploring and .infoSheet.isLocallyVisible() ? sheetWidth + inset : 0
-        .hintLine.clearHints()
-
-        // The keys of an explored page are taught while what it shows leaves its foot free: an
-        // archive's way in and out, a folder's filter.
-        let roomy = exploring and
-                    .acceptsViewCommands() and
-                    .isWorkspaceActive() and
-                    .explorer and
-                    .explorer.scroll.scrollSize.y + HintRoom < .explorer.scroll.clientRect().height
-        let archive = roomy and .explorer!.listing.isArchive
-        if archive
-        {
-            .hintLine.addHint(Gui.strings().key_Enter, texts.hint_Open)
-            .hintLine.addHint(texts.hint_KeyBack, texts.hint_Parent)
-        }
-
-        // Music is opened and played from its page; pictures use the common grid.
-        let board = roomy and not archive ? .explorer!.grid.board : ExplorerBoard.Grid
-        if board == .Covers
-        {
-            .hintLine.addHint(Gui.strings().key_Enter, texts.hint_Open)
-            .hintLine.addHint("P", texts.hint_PlayAlbum)
-        }
-        else if board == .Album
-        {
-            .hintLine.addHint(Gui.strings().key_Enter, texts.hint_Play)
-        }
-
-        .hintLine.addHint(Input.formatKeyShortcut(.Control, .Space), texts.ui_HintLens)
-        if roomy and not archive and (board == .Grid or board == .Posters)
-        {
-            .hintLine.addHint("/", texts.hint_Filter)
-        }
-
-        .hintLine.show(roomy or (not exploring and .home.isLocallyVisible()))
     }
 
     // Names what the window shows in its title: the open file, followed by the viewer when the

@@ -6,7 +6,6 @@ impl MainWindow
         .privacyModeControl.setChecked(.privacyMode)
         .refreshWindowTitle()
         .publishMountPrivacy()
-        .refreshHint()
         .refreshVaults()
     }
 

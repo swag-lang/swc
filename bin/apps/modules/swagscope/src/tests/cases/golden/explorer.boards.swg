@@ -150,8 +150,6 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
     Swag.require(grid.albumCover == cover and grid.places[0] == firstTrack)
     Swag.require(grid.albumText.right() <= grid.clientRect().width)
     Swag.require(explorer.tools.surfaceRect() == tools and window.infoSheet.surfaceRect().y >= tools.bottom())
-    Swag.require(window.hintLine.isLocallyVisible())
-    Swag.require(window.hintLine.surfaceRect().right() <= window.infoSheet.surfaceRect().x)
     Swag.require(grid.playButton!.text() == appStrings().explore_Play)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.AlbumPlay).hidden)
     host.settleAnimations(window)

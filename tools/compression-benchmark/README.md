@@ -27,5 +27,8 @@ tools/.output/compression-benchmark_*/compression-benchmark decode-owned zlib pa
 ```
 
 The `encode` size argument is ignored. The decode size must be the exact decoded byte count.
-Check output bytes outside the timed run when comparing implementations. For an independent
-comparison and the corpus results, see [the Snappy Fastest report](reports/2026-12-05-snappy-fastest.md).
+Check output bytes outside the timed run when comparing implementations. Swag-only results are in
+the [Snappy Fastest](reports/2026-12-05-snappy-fastest.md) and [LZ4 preset](reports/2026-12-05-lz4-presets.md)
+reports. External libraries appear only as comparison references in the [LZ4 decode](reports/2026-12-05-lz4-decode-comparison.md),
+[Zstandard Fast decode](reports/2026-12-05-zstd-fast-decode-comparison.md), and
+[Zstandard owned-output reserve](reports/2026-12-05-zstd-owned-decode-reserve.md) reports; they are not Swag dependencies.

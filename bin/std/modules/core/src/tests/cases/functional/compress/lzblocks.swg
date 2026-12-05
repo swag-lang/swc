@@ -95,6 +95,10 @@ func checkRoundTrip(input: const [..] u8)
     let snappyFastPacked  = expect Snappy.compressFast(input)
     let snappyFastDecoded = expect Snappy.decompress(snappyFastPacked.toSlice(), input.count)
     Swag.require(Slice.equals(snappyFastDecoded.toSlice(), input))
+
+    let snappyFastestPacked  = expect Snappy.compressFastest(input)
+    let snappyFastestDecoded = expect Snappy.decompress(snappyFastestPacked.toSlice(), input.count)
+    Swag.require(Slice.equals(snappyFastestDecoded.toSlice(), input))
 }
 
 #test
@@ -276,9 +280,9 @@ func checkRoundTrip(input: const [..] u8)
     var state = 0x9E3779B9_u32
     for index in data.count
     {
-        state ^= state << 13
-        state ^= state >> 17
-        state ^= state << 5
+        state       ^= state << 13
+        state       ^= state >> 17
+        state       ^= state << 5
         data[index] = Math.byteAt(state, 0)
     }
 

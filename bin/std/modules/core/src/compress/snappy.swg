@@ -4,9 +4,11 @@
 using Core.Errors
 
 private alias WideMatchFinder = LzWindowMatchFinder!{22_u32, u32}
+
 // The default Snappy search favors a smaller table for throughput.
-private alias SnappyMatchFinder = LzBlockMatchFinder!{32, true, 8192}
-private alias SnappyFastMatchFinder = LzBlockMatchFinder!{32, true, 16384, 4}
+private alias SnappyMatchFinder        = LzBlockMatchFinder!{32, true, 8192}
+private alias SnappyFastMatchFinder    = LzBlockMatchFinder!{32, true, 16384, 4}
+private alias SnappyFastestMatchFinder = LzBlockMatchFinder!{32, true, 16384, 3}
 
 // Compresses `buffer` into an owned Snappy raw block with a decoded-size preamble.
 //
@@ -34,6 +36,22 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
 // than [[Core.Compress.Snappy.compress]].
 func compressFast(buffer: const [..] u8)->Array!{u8} fail
 {
+    return try compressFastWithFinder!{SnappyFastMatchFinder}(buffer)
+}
+
+// Compresses a Snappy raw block with a more aggressive throughput preset.
+//
+// Inputs up to 8 KiB use the default search. Larger inputs with no repeated sampled words skip
+// match indexing. Other inputs use a sparser match search than [[Core.Compress.Snappy.compressFast]]
+// and can produce larger blocks. Inputs above `Swag.U32.Max` bytes fail with
+// [[Core.Errors.UnsupportedFormatError]]. The result uses the same raw block format and decoder.
+func compressFastest(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try compressFastWithFinder!{SnappyFastestMatchFinder}(buffer)
+}
+
+private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} fail
+{
     if buffer.count <= 8 * 1024
     {
         return try compress(buffer)
@@ -47,7 +65,7 @@ func compressFast(buffer: const [..] u8)->Array!{u8} fail
         return result
     }
 
-    return try encode!{SnappyFastMatchFinder}(buffer)
+    return try encode!{Finder}(buffer)
 }
 
 // Compresses `buffer` into a Snappy raw block using a wider match window.

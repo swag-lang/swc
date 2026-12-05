@@ -129,8 +129,9 @@ before relying on them.
   by checking the preceding use, removing a growing linear search while preserving use order.
 - Landed: native backend preparation passes its unique dependency closure to lazy-body scheduling
   through a path that skips redundant membership insertions. The general sema helper retains
-  duplicate protection for callers that do not guarantee uniqueness. DevMode build, C++ suite and
-  focused native runtime-setup checks passed.
+  duplicate protection for callers that do not guarantee uniqueness; compile-time specialization
+  removes the set and per-body branch from the native path. DevMode build, C++ suite and focused
+  native runtime-setup checks passed.
 - Landed: rebuilding native function infos now inserts into the pointer map directly for the
   already-unique function list, avoiding the preliminary lookup performed by `emplace`.
 - Landed: the runtime-hook path uses the same direct insertion when it rebuilds that map from

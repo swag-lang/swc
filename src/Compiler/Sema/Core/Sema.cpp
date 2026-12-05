@@ -2138,11 +2138,16 @@ namespace
         return false;
     }
 
-    bool scheduleLazyBodiesImpl(TaskContext& ctx, std::span<const SymbolFunction* const> functions, const bool functionsAreUnique)
+    struct NoScheduledBodySet
+    {
+    };
+
+    template<bool functionsAreUnique>
+    bool scheduleLazyBodiesImpl(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
     {
         CompilerInstance&          compiler = ctx.compiler();
         JobManager&                jobMgr   = ctx.global().jobMgr();
-        PointerSet<SymbolFunction> scheduled;
+        std::conditional_t<functionsAreUnique, NoScheduledBodySet, PointerSet<SymbolFunction>> scheduled;
         bool                       any = false;
         for (const SymbolFunction* function : functions)
         {
@@ -2152,8 +2157,9 @@ namespace
                 continue;
 
             auto& mutableFunction = *const_cast<SymbolFunction*>(function);
-            if (!functionsAreUnique && !scheduled.insert(&mutableFunction))
-                continue;
+            if constexpr (!functionsAreUnique)
+                if (!scheduled.insert(&mutableFunction))
+                    continue;
 
             auto* payloadContext = const_cast<NodePayload*>(function->declNodePayloadContext());
             if (!payloadContext)
@@ -2175,12 +2181,12 @@ namespace
 
 bool Sema::scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
 {
-    return scheduleLazyBodiesImpl(ctx, functions, false);
+    return scheduleLazyBodiesImpl<false>(ctx, functions);
 }
 
 bool Sema::scheduleLazyBodiesUnique(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
 {
-    return scheduleLazyBodiesImpl(ctx, functions, true);
+    return scheduleLazyBodiesImpl<true>(ctx, functions);
 }
 
 void Sema::waitDone(TaskContext& ctx, JobClientId clientId)

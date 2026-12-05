@@ -3,6 +3,27 @@
 
 using Swag, Core.Errors
 
+enum FastColor: u8
+{
+    Red = 1
+    Green = 2
+    Blue = 7
+}
+
+enum FastSigned: s32
+{
+    Low = -5
+    High = 900
+}
+
+#[Serialization.EnumFlags]
+enum FastBits: u16
+{
+    One = 1
+    Two = 2
+    Four = 4
+}
+
 #[Serialization.Version(1)]
 #[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a01")]
 struct FastInner
@@ -98,6 +119,21 @@ struct FastOuter
 
     #[Serialization.TagBinFieldId(25)]
     empty:   Array!{s32}
+
+    #[Serialization.TagBinFieldId(26)]
+    flags:   Array!{bool}
+
+    #[Serialization.TagBinFieldId(27)]
+    names:   Array!{String}
+
+    #[Serialization.TagBinFieldId(28)]
+    color:   FastColor
+
+    #[Serialization.TagBinFieldId(29)]
+    level:   FastSigned
+
+    #[Serialization.TagBinFieldId(30)]
+    bits:    FastBits
 }
 
 func fillInner(inner: *FastInner, seed: s32)
@@ -144,6 +180,16 @@ func fillOuter(outer: *FastOuter, large: bool)
         outer.pf64.add(cast(f64, index) * -2.25)
     }
 
+    for index in count + 3
+    {
+        outer.flags.add(index % 3 == 0)
+        outer.names.add(String.from(Format.toString("name-%\u00e9", index)))
+    }
+
+    outer.color = .Blue
+    outer.level = .Low
+    outer.bits  = FastBits.One | FastBits.Four
+
     fillInner(&outer.inner, 3)
     for index in count
     {
@@ -170,7 +216,17 @@ func decodeInto(destination: *FastOuter, bytes: const [..] u8, fast: bool)
     Serialization.TagBin2.setFastPathEnabled(fast)
     discard catch Serialization.TagBin2.decodeTyped(bytes, destination, #typeof(FastOuter)) as failure
     Serialization.TagBin2.setFastPathEnabled(true)
-    Swag.require(failure.value() == null, "decoding must succeed")
+    if failure.value() != null
+    {
+        let report = Format.toString("decoding must succeed (fast=%): %", fast, Errors.message(failure.value()))
+        Swag.require(false, report.toString())
+    }
+}
+
+#test
+{
+    let plan = catch Serialization.TagBin2.fastPlanFor(#typeof(FastOuter)) orelse null
+    Swag.require(plan != null, "the fast plan must cover every field kind of the test record")
 }
 
 #test
@@ -196,8 +252,11 @@ func decodeInto(destination: *FastOuter, bytes: const [..] u8, fast: bool)
 
 #test
 {
-    // An empty value uses the empty-array form for every array and default scalars.
+    // An empty value uses the empty-array form for every array and default scalars; the closed
+    // enums need a declared value because the readers reject anything else.
     var source: FastOuter
+    source.color = .Red
+    source.level = .High
     let general = encodeWith(&source, false)
     let fast    = encodeWith(&source, true)
     Swag.require(Slice.equals(general.toSlice(), fast.toSlice()), "an empty record must encode identically")

@@ -426,6 +426,130 @@ impl FastReader
         }
     }
 
+    // Reads an array of booleans or of strings: a packed kind-14 node, or the legacy kind-9 form.
+    private mtd readBoolOrTextArray(field: const *FastField, array: *Array!{u8}, pos: *u64, end: u64, nodeKind: u8) fail
+    {
+        let element  = unwrap field.element
+        let isText   = field.kind == .PackedText
+        if nodeKind != 14 and nodeKind != 9
+        {
+            fail SerializationError{"TagBin v2 sequence value has an unsupported kind"}
+        }
+
+        var count: u64
+        if nodeKind == 14
+        {
+            if pos[] >= end
+            {
+                fail SerializationError{"TagBin v2 value is truncated"}
+            }
+
+            let subtype = .input.buffer[pos[]]
+            pos[] += 1
+            count = try .varint(pos, end)
+            if not count or count > Serialization.TagBin2.MaxItems
+            {
+                fail SerializationError{"TagBin v2 packed array count is invalid"}
+            }
+
+            let expected = isText ? Serialization.TagBin2.PackedText : Serialization.TagBin2.PackedBool
+            if subtype != expected
+            {
+                fail SerializationError{"TagBin v2 packed array subtype does not match the schema"}
+            }
+
+            if .valueNodes > Serialization.TagBin2.MaxNodes or
+               count > Serialization.TagBin2.MaxNodes - .valueNodes
+            {
+                fail SerializationError{"TagBin v2 node count exceeds the limit"}
+            }
+
+            if not isText
+            {
+                let byteCount = (count + 7) / 8
+                if end - pos[] != byteCount
+                {
+                    fail SerializationError{"TagBin v2 packed boolean array length is invalid"}
+                }
+
+                if count % 8
+                {
+                    let lastByte  = .input.buffer[end - 1]
+                    let validBits = cast(u8, (1_u32 << cast(u32, count % 8)) - 1)
+                    if lastByte & (0xFF_u8 ^ validBits)
+                    {
+                        fail SerializationError{"TagBin v2 packed boolean padding bits are nonzero"}
+                    }
+                }
+            }
+        }
+        else
+        {
+            count = try .varint(pos, end)
+            if count > Serialization.TagBin2.MaxItems
+            {
+                fail SerializationError{"TagBin v2 array count exceeds the item limit"}
+            }
+        }
+
+        try .chargeElements(count, element.sizeof)
+        Reflection.clearDynamicArray(array, element)
+        Reflection.reserveDynamicArray(array, element, count)
+        if nodeKind == 14 and not isText
+        {
+            let bits = .input.buffer + pos[]
+            let out  = unwrap cast([*]u8?, array.buffer)
+            for index in count
+            {
+                out[index] = (bits[index / 8] >> cast(u32, index % 8)) & 1
+            }
+
+            array.count = count
+            pos[]       = end
+            .valueNodes += count
+            return
+        }
+
+        let initialize = Reflection.canDefaultInit(element)
+        for count
+        {
+            if nodeKind == 14
+            {
+                let length = try .varint(pos, end)
+                if length > Serialization.TagBin2.MaxStringBytes or length > end - pos[]
+                {
+                    fail SerializationError{"TagBin v2 packed text length is invalid"}
+                }
+
+                let slot = Reflection.appendDynamicArrayElement(array, element, initialize)
+                try .readText(cast(*String, slot), pos, pos[] + length, 7)
+                continue
+            }
+
+            var itemKind: u8
+            let itemEnd = try .header(pos, end, &itemKind)
+            let slot    = Reflection.appendDynamicArrayElement(array, element, initialize)
+            if isText
+            {
+                try .readText(cast(*String, slot), pos, itemEnd, itemKind)
+            }
+            else
+            {
+                if (itemKind != 1 and itemKind != 2) or pos[] != itemEnd
+                {
+                    fail SerializationError{"TagBin v2 boolean payload is invalid"}
+                }
+
+                cast(*bool, slot)[] = itemKind == 2
+            }
+        }
+
+        if nodeKind == 14
+        {
+            .valueNodes += count
+        }
+    }
+
     private mtd readBytes(field: const *FastField, array: *Array!{u8}, pos: *u64, end: u64, nodeKind: u8) fail
     {
         let element = unwrap field.element
@@ -534,6 +658,10 @@ impl FastReader
 
         case .S8, .S16, .S32, .S64, .U8, .U16, .U32, .U64, .F32, .F64:
             try .storeScalar(field.kind, destination, pos, end, nodeKind, true)
+            if field.enumType and not Reflection.hasDeclaredValue(field.enumType, destination)
+            {
+                fail SerializationError{"serialized value is not a member of the requested enum"}
+            }
 
         case .Text:
             try .readText(cast(*String, destination), pos, end, nodeKind)
@@ -544,6 +672,9 @@ impl FastReader
         case .PackedS8, .PackedS16, .PackedS32, .PackedS64,
              .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
             try .readNumericArray(field, cast(*Array!{u8}, destination), pos, end, nodeKind)
+
+        case .PackedBool, .PackedText:
+            try .readBoolOrTextArray(field, cast(*Array!{u8}, destination), pos, end, nodeKind)
 
         case .Record:
             try .readRecordNode(unwrap field.record, destination, pos, end, nodeKind, depth + 1)

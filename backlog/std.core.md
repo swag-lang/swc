@@ -314,9 +314,9 @@ outcomes owned by `core` together.
   decode than v1. Cross-language competitor timings are not treated as format rankings.
 - Next: extend the flat typed fast path (`serialization/tagbin2fast*.swg`, used by `encodeTyped`,
   `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll`) beyond plain records of scalars,
-  `String`, byte arrays, packed numeric arrays, and nested records: enums, `rune`, nullable and
-  borrowed strings, `Array!{bool}`, `Array!{String}`, static arrays, and the unknown-field sidecar
-  still use the general path. The generic `Value` tree remains an order of magnitude slower and
+  `String`, enums, byte arrays, packed numeric, boolean and string arrays, and nested records:
+  `rune`, enum arrays, nullable and borrowed strings, static arrays, tuples, and the unknown-field
+  sidecar still use the general path. The generic `Value` tree remains an order of magnitude slower and
   needs its own allocation work. Re-run the native Protobuf and FlatBuffers profiles on the same
   host as the Swag runner before claiming parity; the typed encode is the remaining gap.
 - Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.

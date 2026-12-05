@@ -31,6 +31,8 @@ public enum FastKind: u8
     PackedU64
     PackedF32
     PackedF64
+    PackedBool
+    PackedText
     Record
     RecordArray
 }
@@ -44,6 +46,7 @@ public struct FastField
     kind:      FastKind               // Wire shape of the field.
     record:    const *FastRecord?     // Nested record plan for `Record` and `RecordArray`.
     element:   typeinfo?              // Element type of an array field, `Bytes` and `RecordArray` included.
+    enumType:  typeinfo?              // Closed enum whose declared values the reader must enforce.
     idBytes:   u64                    // Canonical varint of `id`, little-endian packed.
     idWidth:   u64                    // Width of `idBytes`.
     hintIndex: u64                    // First writer length-width hint owned by the field.
@@ -146,6 +149,7 @@ private func fastPackedKind(type: typeinfo?, kind: *FastKind)->bool
 
     switch scalar
     {
+    case .Bool: kind[] = .PackedBool
     case .S8:  kind[] = .PackedS8
     case .S16: kind[] = .PackedS16
     case .S32: kind[] = .PackedS32
@@ -224,7 +228,23 @@ private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastReco
 
         let fieldType = Reflection.resolveAliases(planned.value.pointedType)
 
-        if fastScalarKind(fieldType, &field.kind)
+        if Reflection.isEnum(fieldType)
+        {
+            // An enum travels as its underlying integer; a closed enum rejects undeclared values.
+            let underlying = Reflection.enumUnderlyingType(fieldType)
+            if not fastScalarKind(underlying, &field.kind) or
+               field.kind == .Bool or field.kind == .F32 or field.kind == .F64
+            {
+                return false
+            }
+
+            if not Reflection.hasAttribute(fieldType, Serialization.EnumFlags) and
+               not Reflection.hasAttribute(fieldType, Serialization.Incomplete)
+            {
+                field.enumType = fieldType
+            }
+        }
+        else if fastScalarKind(fieldType, &field.kind)
         {
         }
         else if Reflection.isStruct(fieldType)
@@ -241,6 +261,10 @@ private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastReco
                 if element == #typeof(u8)
                 {
                     field.kind = .Bytes
+                }
+                else if element == #typeof(Core.String)
+                {
+                    field.kind = .PackedText
                 }
                 else if fastPackedKind(element, &field.kind)
                 {

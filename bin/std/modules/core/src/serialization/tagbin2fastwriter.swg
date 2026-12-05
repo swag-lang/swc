@@ -291,6 +291,110 @@ impl FastWriter
         discard nodeOffset
     }
 
+    // Writes a packed array of booleans (LSB-first bits) or of strings (length + bytes).
+    private mtd writeBoolOrTextArray(field: const *FastField, array: const *Array!{u8})
+    {
+        let count = array.count
+        if count > Serialization.TagBin2.MaxItems
+        {
+            .invalid = true
+            return
+        }
+
+        .room(64)
+        .writeId(field)
+        if not count
+        {
+            var empty = .cursor()
+            empty[0] = 3
+            empty[1] = 9
+            empty[2] = 1
+            empty[3] = 0
+            .bytes.count += 4
+            .nodes += 1
+            return
+        }
+
+        if count > Serialization.TagBin2.MaxNodes - .nodes
+        {
+            .invalid = true
+            return
+        }
+
+        .nodes += count + 1
+        var payloadBytes = (count + 7) / 8
+        let strideSize   = (unwrap field.element).sizeof
+        let source       = unwrap cast(const [*]u8?, array.buffer)
+        if field.kind == .PackedText
+        {
+            payloadBytes = 0
+            for index in count
+            {
+                let text = cast(const *Core.String, source + index * strideSize).toString()
+                let item = cast(const [..]u8, text)
+                if item.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(item)
+                {
+                    .invalid = true
+                    return
+                }
+
+                payloadBytes += fastVarintWidth(item.count) + item.count
+            }
+        }
+
+        let wireOffset = .openLength(field.hintIndex)
+        .room(payloadBytes + 48)
+        if .invalid
+        {
+            return
+        }
+
+        var dst = .cursor()
+        dst[0] = 14
+        .bytes.count += 1
+        let lengthOffset = .openLength(field.hintIndex + 1)
+        dst = .cursor()
+        dst[0] = field.kind == .PackedText ? 5 : 0
+        var used = 1 + fastPutVarint(dst + 1, count)
+        if field.kind == .PackedText
+        {
+            for index in count
+            {
+                let text = cast(const *Core.String, source + index * strideSize).toString()
+                let item = cast(const [..]u8, text)
+                used += fastPutVarint(dst + used, item.count)
+                if item.count
+                {
+                    Memory.copy(dst + used, item.buffer, item.count)
+                }
+
+                used += item.count
+            }
+        }
+        else
+        {
+            let bits = dst + used
+            for index in payloadBytes
+            {
+                bits[index] = 0
+            }
+
+            for index in count
+            {
+                if source[index]
+                {
+                    bits[index / 8] |= cast(u8, 1_u32 << cast(u32, index % 8))
+                }
+            }
+
+            used += payloadBytes
+        }
+
+        .bytes.count += used
+        .closeLength(lengthOffset, field.hintIndex + 1)
+        .closeLength(wireOffset, field.hintIndex)
+    }
+
     private mtd writeText(field: const *FastField, text: string)
     {
         let bytes = cast(const [..]u8, text)
@@ -414,6 +518,9 @@ impl FastWriter
             case .PackedS8, .PackedS16, .PackedS32, .PackedS64,
                  .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
                 .writePackedField(field, cast(const *Array!{u8}, source))
+
+            case .PackedBool, .PackedText:
+                .writeBoolOrTextArray(field, cast(const *Array!{u8}, source))
 
             case .Record:
                 .room(32)

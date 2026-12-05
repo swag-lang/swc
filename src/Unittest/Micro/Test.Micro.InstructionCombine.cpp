@@ -810,6 +810,51 @@ SWC_TEST_BEGIN(InstCombine_OverwrittenStore_IsErased)
 }
 SWC_TEST_END()
 
+// A wide clear is dead once later stores have written each of its bytes again, though none
+// covers it whole. A byte no later store writes keeps it, and so does a read of a byte still
+// holding the clear or a call before the last store. A read of a byte already written again
+// sees the later store and keeps nothing.
+SWC_TEST_BEGIN(InstCombine_ClearCoveredByFieldStores_IsErased)
+{
+    for (const uint32_t mode : {0u, 1u, 2u, 3u, 4u, 5u})
+    {
+        SymbolFunction     callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        constexpr MicroReg base = MicroReg::virtualIntReg(1);
+        constexpr MicroReg low  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg high = MicroReg::virtualIntReg(3);
+        constexpr MicroReg read = MicroReg::virtualIntReg(4);
+        constexpr MicroReg zero = MicroReg::virtualFloatReg(1);
+        MicroBuilder       builder(ctx);
+        builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegReg(low, MicroReg::intReg(8), MicroOpBits::B64);
+        builder.emitLoadRegReg(high, MicroReg::intReg(9), MicroOpBits::B64);
+        builder.emitClearReg(zero, MicroOpBits::B128);
+        builder.emitLoadMemReg(base, 0, zero, MicroOpBits::B128);
+        builder.emitLoadMemReg(base, 0, low, MicroOpBits::B64);
+        if (mode == 2)
+            builder.emitLoadRegMem(read, base, 8, MicroOpBits::B32);
+        if (mode == 3)
+            builder.emitLoadRegMem(read, base, 0, MicroOpBits::B32);
+        if (mode == 4)
+            builder.emitCallLocal(&callee, CallConvKind::Swag);
+        if (mode == 5)
+            builder.emitLoadMemReg(base, 8, high, MicroOpBits::B32);
+        else if (mode != 1)
+            builder.emitLoadMemReg(base, 8, high, MicroOpBits::B64);
+        if (mode == 2 || mode == 3)
+            builder.emitLoadMemReg(MicroReg::intReg(3), 0, read, MicroOpBits::B32);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        const bool     erased = mode == 0 || mode == 3;
+        const uint32_t kept   = (mode == 1 ? 1u : 2u) + (mode == 2 || mode == 3 ? 1u : 0u) + (erased ? 0u : 1u);
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != kept)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(InstCombine_RipForwardingInitializesBeforeFirstMatchedRelocation)
 {
     MicroBuilder builder(ctx);

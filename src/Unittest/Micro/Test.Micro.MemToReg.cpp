@@ -588,8 +588,10 @@ SWC_TEST_BEGIN(MemToReg_AddressCopiesKeepLaneReadsPrivate)
         builder.emitRet();
 
         SWC_RESULT(runMemToRegPass(builder));
+        // A block boundary between the address and its copy (variant 3) does not hide the
+        // address: its one definition holds the same frame address wherever it is read.
         const bool promoted = builder.instructions().ptr(store)->op == MicroInstrOpcode::LoadRegReg;
-        if (promoted != (variant < 2))
+        if (promoted != (variant < 2 || variant == 3))
             return Result::Error;
     }
     return Result::Continue;

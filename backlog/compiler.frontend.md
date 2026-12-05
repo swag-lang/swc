@@ -109,24 +109,28 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   report caused by the failed declaration in that fixture.
 - Related: compiler.frontend.006, compiler.query.001, compiler.query.003.
 
-### compiler.frontend.008 — Read every node reference through the syntax tree that owns it
+### compiler.frontend.012 — Let a script's top-level `#run` see the script's declarations
 
-- Evidence: a node reference is an offset local to one Ast, and `Ast::node` does not check
-  ownership, so a reference read through another file's tree silently names an unrelated node.
-  Declaration Semas now find the tree that holds the declaration pointer (this tree, the
-  symbol's `declNodePayloadContext`, then its source view; `Sema::ownerDeclNodePayloadContext`),
-  and a `GenericResolvedArg` names the tree of its `diagRef`. One guess remains, found by
-  reading and not observable with today's compilers:
-  `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
-  guesses the owner by bounds and prefers the clone source. In two large trees most
-  references are in bounds in both, so a caller-tree reference cloned with a foreign
-  `sourceAst` would clone a source node. Every caller in `SemaClone.cpp` and `SemaInline.cpp`
-  is safe only while it passes source-tree references; the one caller-tree reference
-  (`binding->exprRef` under `resolveBindingExprWithParentBindings`) is dead code today.
-  `cloneIdentifier` already finds its node by pointer (`tryFindNodeRef`), which is exact.
-- Next: have the `resolveValidNodeAst` callers pass the owning tree with each reference (or
-  find it by pointer, as `cloneIdentifier` does) and delete the bounds guess.
-- Done when: cloning reads each reference through the tree that owns it and no tree is chosen
-  from bounds.
-- Related: compiler.frontend.004, compiler.frontend.010.
-- Related: compiler.frontend.004.
+- Evidence: a top-level `#run` block in a `.swgs` script, or in a file a setup `#load` reads,
+  reports `sema_err_unknown_symbol` for a function, constant or struct of that same file,
+  declared before or after it, and for every imported module (`Core`). The same block in a
+  module's `src` file passes, as does `const V = #run f()` and a call from `#main` in the
+  script. This is the setup split, by design:
+  [filterScriptModuleSetupChild](../src/Compiler/Sema/Ast/Sema.Block.cpp) classifies every
+  top-level `#run` block of such a file as a module setup directive, so it is analyzed and
+  executed only by the separate setup compiler
+  (`CompilerInstance::captureModuleSetupSnapshot`), which skips the file's ordinary
+  declarations and runs before any import is resolved; the ordinary pass then skips the
+  block. That is how `bin/examples/scripts/flappy.swgs` sets its build configuration. It
+  contradicts the order independence the reference states with this very form
+  (`#run { functionDeclaredLater() }` in `002_003_global_declaration_order.swg`), and the
+  diagnostic gives no hint; the scripts section of `002_002_source_files.swg` and the `#load`
+  section of `002_001_workspaces_modules_and_dependencies.swg` do not mention it.
+- Next: decide how a script states its setup. Either mark setup explicitly (a dedicated setup
+  block or directive, so a plain top-level `#run` is ordinary source everywhere, migrating
+  `flappy.swgs`), or keep the rule, document it on the scripts and `#load` pages, and attach
+  a note to an unknown name inside a setup `#run` of a script or loaded file that points to
+  `#main` or a `#run` expression.
+- Done when: a script whose top-level `#run` calls a later function of the same script either
+  compiles and runs, or is rejected with a diagnostic that names the setup rule, and the
+  reference states the rule that holds; a `bin/unittests/workspace` script stage covers it.

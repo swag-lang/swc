@@ -136,6 +136,51 @@ SWC_TEST_BEGIN(ConstantFolding_FoldBinaryRegImm)
 }
 SWC_TEST_END()
 
+// A shift count is taken modulo 32, or 64 at 64 bits, as the processor does:
+// instruction combining drops a source "& 31" on that basis. A count of 0x484
+// is a shift by 4, and folding it as a shift past the width gave zero.
+SWC_TEST_BEGIN(ConstantFolding_ShiftCountIsMasked)
+{
+    struct Case
+    {
+        MicroOp     op;
+        MicroOpBits bits;
+        uint64_t    value;
+        uint64_t    count;
+        uint64_t    expected;
+    };
+
+    constexpr Case cases[] = {
+        {MicroOp::ShiftRight, MicroOpBits::B32, 0x80000000, 0x484, 0x08000000},
+        {MicroOp::ShiftLeft, MicroOpBits::B32, 57, 0x484, 912},
+        {MicroOp::ShiftRight, MicroOpBits::B64, 0x8000000000000000, 0x484, 0x0800000000000000},
+        {MicroOp::ShiftArithmeticRight, MicroOpBits::B64, 0xFFFFFFFFFFFFF000, 0xC0, 0xFFFFFFFFFFFFF000},
+        {MicroOp::ShiftRight, MicroOpBits::B8, 0x80, 0x29, 0},
+    };
+
+    for (const Case& test : cases)
+    {
+        constexpr MicroReg value = MicroReg::virtualIntReg(1);
+        constexpr MicroReg count = MicroReg::virtualIntReg(2);
+        MicroBuilder       builder(ctx);
+
+        builder.emitLoadRegImm(value, ApInt(test.value, 64), test.bits);
+        builder.emitLoadRegImm(count, ApInt(test.count, 64), MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(value, count, test.op, test.bits);
+        const MicroInstrRef shift = builder.instructions().lastInstructionRef();
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroConstantFoldingPass>(builder));
+
+        const MicroInstr* inst = builder.instructions().ptr(shift);
+        if (!inst || inst->op != MicroInstrOpcode::LoadRegImm || inst->ops(builder.operands())[2].valueU64 != test.expected)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // load v1, 42; mov v2, v1  ->  load v1, 42; load v2, 42
 SWC_TEST_BEGIN(ConstantFolding_FoldCopyFromKnown)
 {

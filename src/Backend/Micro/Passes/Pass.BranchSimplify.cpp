@@ -201,14 +201,27 @@ namespace
         return false;
     }
 
-    void buildProgramLayout(ProgramLayout& outLayout, const MicroStorage& storage, const MicroOperandStorage& operands, RetainedCountTable* outLabelReferences = nullptr, bool* outIndirectJump = nullptr)
+    // A table dispatch reaches every label its jump names, and its table's label is read for its
+    // address: each counts as a reference, so no rewrite takes such a label for one entered only from
+    // the jumps it sees. Only a jump through a register that names no label hides its targets.
+    template<typename Table>
+    bool countComputedJumpLabels(Table& labelReferences, const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        if (!ops || inst.numOperands < 2)
+            return false;
+        for (uint8_t operandIndex = 1; operandIndex < inst.numOperands; ++operandIndex)
+            ++labelReferences.getOrInsert(static_cast<uint32_t>(ops[operandIndex].valueU64));
+        return true;
+    }
+
+    void buildProgramLayout(ProgramLayout& outLayout, const MicroStorage& storage, const MicroOperandStorage& operands, RetainedCountTable* outLabelReferences = nullptr, bool* outHiddenJump = nullptr)
     {
         outLayout.order.clear();
         outLayout.order.reserve(storage.count());
         if (outLabelReferences)
             outLabelReferences->clear();
-        if (outIndirectJump)
-            *outIndirectJump = false;
+        if (outHiddenJump)
+            *outHiddenJump = false;
         // Only a few branch fusions query ordinals. Retain the table's capacity,
         // but defer filling it until one of those queries actually occurs.
         outLayout.ordinalSlotCount = storage.slotCount();
@@ -225,8 +238,12 @@ namespace
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it, ++ordinal)
         {
             outLayout.order.push_back(it.current);
-            if (outIndirectJump && (it->op == MicroInstrOpcode::JumpReg || it->op == MicroInstrOpcode::LoadLabelAddress))
-                *outIndirectJump = true;
+            if (outLabelReferences && (it->op == MicroInstrOpcode::JumpReg || it->op == MicroInstrOpcode::LoadLabelAddress))
+            {
+                if (!countComputedJumpLabels(*outLabelReferences, *it, it->ops(operands)) && outHiddenJump)
+                    *outHiddenJump = true;
+                continue;
+            }
 
             uint32_t labelId = 0;
             if (it->op == MicroInstrOpcode::Label)
@@ -298,7 +315,7 @@ namespace
         RetainedCountTable             labelReferences;
         RetainedCountTable             mentions;
         FlatKeyMap<uint32_t, uint64_t> diamondImmediateLabelReferences;
-        bool                           indirectJump      = false;
+        bool                           hiddenJump        = false;
         bool                           diamondScanUsable = true;
     };
 
@@ -320,8 +337,8 @@ namespace
             if (!layoutBuilt)
             {
                 RetainedCountTable* labelReferences = countMentions ? nullptr : &scan.labelReferences;
-                bool*               indirectJump    = countMentions ? nullptr : &scan.indirectJump;
-                buildProgramLayout(scan.layout, storage, operands, labelReferences, indirectJump);
+                bool*               hiddenJump      = countMentions ? nullptr : &scan.hiddenJump;
+                buildProgramLayout(scan.layout, storage, operands, labelReferences, hiddenJump);
                 layoutBuilt = true;
             }
         }
@@ -359,8 +376,9 @@ namespace
     struct JumpLabelReferenceCache
     {
         RetainedCountTable        counts;
-        const RetainedCountTable* borrowed = nullptr;
-        bool                      built    = false;
+        const RetainedCountTable* borrowed   = nullptr;
+        bool                      built      = false;
+        bool                      hiddenJump = false;
 
         void invalidate()
         {
@@ -376,15 +394,22 @@ namespace
             built    = false;
         }
 
-        const RetainedCountTable& get(const MicroStorage& storage, const MicroOperandStorage& operands)
+        // Null when a jump through a register names no label: its targets are unknown.
+        const RetainedCountTable* get(const MicroStorage& storage, const MicroOperandStorage& operands)
         {
             if (borrowed)
-                return *borrowed;
+                return borrowed;
             if (!built)
             {
                 counts.clear();
+                hiddenJump = false;
                 for (const MicroInstr& inst : storage.view())
                 {
+                    if (inst.op == MicroInstrOpcode::JumpReg || inst.op == MicroInstrOpcode::LoadLabelAddress)
+                    {
+                        hiddenJump |= !countComputedJumpLabels(counts, inst, inst.ops(operands));
+                        continue;
+                    }
                     if (inst.op != MicroInstrOpcode::JumpCond)
                         continue;
                     uint32_t labelId = 0;
@@ -393,7 +418,7 @@ namespace
                 }
                 built = true;
             }
-            return counts;
+            return hiddenJump ? nullptr : &counts;
         }
     };
 
@@ -404,9 +429,9 @@ namespace
         return count ? *count : 0;
     }
 
-    // Null when the function jumps through a register or takes a label's address:
-    // none of the transforms that share this walk can reason about where such a jump
-    // lands, and each one used to give up on the same test.
+    // Null when the function jumps through a register that names no label: none of the
+    // transforms that share this walk can reason about where such a jump lands. A table
+    // dispatch names its labels, which count as references like any jump's target.
     BranchScan* ensureBranchScan(BranchScanCache& cache, MicroStorage& storage, MicroOperandStorage& operands)
     {
         BranchScan& scan = cache.scan;
@@ -417,14 +442,14 @@ namespace
         {
             if (!cache.countMentions)
             {
-                // The layout walk already decoded every direct jump target and
-                // recorded computed jumps, so the late scan has all its facts.
+                // The layout walk already decoded every jump target, the
+                // labels of table dispatches included, so the late scan has all its facts.
                 cache.built = true;
-                return scan.indirectJump ? nullptr : &scan;
+                return scan.hiddenJump ? nullptr : &scan;
             }
 
             cache.built            = true;
-            scan.indirectJump      = false;
+            scan.hiddenJump        = false;
             scan.diamondScanUsable = true;
             scan.labelReferences.clear();
             scan.mentions.clear();
@@ -434,9 +459,10 @@ namespace
                 const MicroInstr* inst = storage.ptr(ref);
                 if (!inst)
                     continue;
-                if (inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::LoadLabelAddress)
+                if ((inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::LoadLabelAddress) &&
+                    !countComputedJumpLabels(scan.labelReferences, *inst, inst->ops(operands)))
                 {
-                    scan.indirectJump = true;
+                    scan.hiddenJump = true;
                     break;
                 }
 
@@ -465,7 +491,7 @@ namespace
             }
         }
 
-        return scan.indirectJump ? nullptr : &scan;
+        return scan.hiddenJump ? nullptr : &scan;
     }
 
     // The next free virtual integer register index. Answering it walks every instruction and
@@ -781,6 +807,9 @@ namespace
         };
         // By label id; only looked up.
         FlatKeyMap<LabelUse> labelUses;
+        // A label a table dispatch names, or whose address is taken, is entered
+        // from a path the walk does not follow, so the walk stops there.
+        FlatKeyMap<uint32_t> computedReferences;
         struct ConditionalJump
         {
             uint32_t  ordinal   = 0;
@@ -792,8 +821,13 @@ namespace
             const MicroInstr* inst = storage.ptr(layout.order[ordinal]);
             if (!inst)
                 return false;
-            if (inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::JumpCondImm || inst->op == MicroInstrOpcode::LoadLabelAddress ||
-                inst->op == MicroInstrOpcode::JumpTableData)
+            if (inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::LoadLabelAddress)
+            {
+                if (!countComputedJumpLabels(computedReferences, *inst, inst->ops(operands)))
+                    return false;
+                continue;
+            }
+            if (inst->op == MicroInstrOpcode::JumpCondImm)
                 return false;
             uint32_t                 labelId = 0;
             const MicroInstrOperand* jumpOps = inst->op == MicroInstrOpcode::JumpCond ? inst->ops(operands) : nullptr;
@@ -830,7 +864,8 @@ namespace
             const MicroInstr* prev = storage.ptr(layout.order[labelOrdinal - 1]);
             if (!prev)
                 return true;
-            if (prev->op == MicroInstrOpcode::Ret || prev->op == MicroInstrOpcode::Trap || prev->op == MicroInstrOpcode::JumpReg)
+            if (prev->op == MicroInstrOpcode::Ret || prev->op == MicroInstrOpcode::Trap || prev->op == MicroInstrOpcode::JumpReg ||
+                prev->op == MicroInstrOpcode::JumpTableData)
                 return false;
             const MicroInstrFlags    prevFlags = MicroInstr::info(prev->op).flags;
             const MicroInstrOperand* prevOps   = prevFlags.has(MicroInstrFlagsE::ConditionalJump) ? prev->ops(operands) : nullptr;
@@ -887,7 +922,7 @@ namespace
                         visitedLabels.clear();
                         visitedLabelsReady = true;
                     }
-                    if (!visitedLabels.insert(labelId))
+                    if (!visitedLabels.insert(labelId) || computedReferences.find(labelId))
                         break;
                     const LabelUse* labelUse   = labelUses.find(labelId);
                     const uint32_t  references = labelUse ? labelUse->references : 0;
@@ -918,7 +953,8 @@ namespace
                 }
                 else
                 {
-                    if (inst->op == MicroInstrOpcode::Ret || inst->op == MicroInstrOpcode::Trap || inst->op == MicroInstrOpcode::JumpReg)
+                    if (inst->op == MicroInstrOpcode::Ret || inst->op == MicroInstrOpcode::Trap || inst->op == MicroInstrOpcode::JumpReg ||
+                        inst->op == MicroInstrOpcode::JumpTableData)
                         break;
                     // Above a write of the register, the facts speak of an older value.
                     const MicroInstrUseDef* useDef = ssaState.instrUseDef(layout.order[current]);
@@ -1775,8 +1811,8 @@ namespace
     // first so each result register takes over the next one's readers.
     bool coalesceShortCircuitResults(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, ProgramLayoutCache& layoutCache, RelocationRefCache& relocationCache, const BranchScan* branchScan)
     {
-        // The shared scan gives up on a table dispatch; the local count below names its labels.
-        if (branchScan && branchScan->indirectJump)
+        // The shared scan gives up on a jump that names no label, and so does the local count below.
+        if (branchScan && branchScan->hiddenJump)
             branchScan = nullptr;
         const ProgramLayout& layout = layoutCache.get(storage, operands);
         if (!layout.hasConditionalJump || !layout.hasImmediateCompare)
@@ -1802,11 +1838,8 @@ namespace
                     // entered from its operator alone. A jump that names no table hides its targets.
                     if (inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::LoadLabelAddress)
                     {
-                        const MicroInstrOperand* instOps = inst->ops(operands);
-                        if (!instOps || inst->numOperands < 2)
+                        if (!countComputedJumpLabels(*localLabelReferences, *inst, inst->ops(operands)))
                             return std::nullopt;
-                        for (uint8_t operandIndex = 1; operandIndex < inst->numOperands; ++operandIndex)
-                            ++localLabelReferences->getOrInsert(static_cast<uint32_t>(instOps[operandIndex].valueU64));
                         continue;
                     }
                     uint32_t targetId = 0;
@@ -4227,7 +4260,7 @@ namespace
                     continue;
 
                 const uint32_t* cachedSourceMentions = nullptr;
-                if (sourceLoadOps[0].reg.isVirtualInt() && scanCache.built && !scanCache.scan.indirectJump)
+                if (sourceLoadOps[0].reg.isVirtualInt() && scanCache.built && !scanCache.scan.hiddenJump)
                     cachedSourceMentions = scanCache.scan.mentions.find(sourceLoadOps[0].reg.index());
 
                 uint32_t sourceMentions = cachedSourceMentions ? *cachedSourceMentions : 0;
@@ -4327,15 +4360,17 @@ namespace
             MicroReg      skippedMask;
         };
 
+        // The skipped part and the join are consecutive instructions, so a table dispatch can
+        // enter only at the join, which keeps its label; only a jump that names no label stops it.
         SmallVector<Candidate> candidates;
-        if (scanCache.built && scanCache.scan.indirectJump)
+        if (scanCache.built && scanCache.scan.hiddenJump)
             return false;
         const bool hasCurrentBranchScan = scanCache.built;
         if (!hasCurrentBranchScan)
         {
             for (const MicroInstr& inst : storage.view())
             {
-                if (inst.op == MicroInstrOpcode::JumpReg)
+                if (inst.op == MicroInstrOpcode::JumpReg && inst.numOperands < 2)
                     return false;
             }
         }
@@ -4657,7 +4692,7 @@ namespace
             return false;
 
         std::optional<RetainedCountTable> localMentions;
-        const bool                        hasCurrentBranchScan = scanCache.built && !scanCache.scan.indirectJump;
+        const bool                        hasCurrentBranchScan = scanCache.built && !scanCache.scan.hiddenJump;
         const auto*                       mentions             = &scanCache.scan.mentions;
         if (!hasCurrentBranchScan)
         {
@@ -4767,11 +4802,13 @@ namespace
             const auto*         joinJumpOps = joinJump->ops(operands);
             if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
                 continue;
-            const auto& labelReferences = labelCache.get(storage, operands);
-            if (lookupCount(labelReferences, armLabelId) != 1)
+            const RetainedCountTable* labelReferences = labelCache.get(storage, operands);
+            if (!labelReferences)
+                return false;
+            if (lookupCount(*labelReferences, armLabelId) != 1)
                 continue;
             uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || lookupCount(labelReferences, joinLabelId) != 1)
+            if (!tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || lookupCount(*labelReferences, joinLabelId) != 1)
                 continue;
 
             ++fallCopyIt;
@@ -4911,8 +4948,10 @@ namespace
             if (!tryGetJumpTargetLabelId(secondTarget, *secondJump, secondJumpOps) || secondTarget != falseLabelId ||
                 !MicroPassHelpers::invertCondition(candidate.secondTrue, secondJumpOps[0].cpuCond))
                 continue;
-            const auto& labelReferences = labelCache.get(storage, operands);
-            if (lookupCount(labelReferences, falseLabelId) != 2)
+            const RetainedCountTable* labelReferences = labelCache.get(storage, operands);
+            if (!labelReferences)
+                return false;
+            if (lookupCount(*labelReferences, falseLabelId) != 2)
                 continue;
 
             ++patternIt;
@@ -4938,7 +4977,7 @@ namespace
             if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
                 continue;
             uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || lookupCount(labelReferences, joinLabelId) != 1)
+            if (!tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || lookupCount(*labelReferences, joinLabelId) != 1)
                 continue;
 
             ++patternIt;
@@ -8588,7 +8627,7 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
     jumpLabelCache.invalidate();
     // The richer branch scan already counted these jumps when its snapshot is
     // still current and no computed jump interrupted the count.
-    if (scanCache.built && !scanCache.scan.indirectJump)
+    if (scanCache.built && !scanCache.scan.hiddenJump)
         jumpLabelCache.borrow(scanCache.scan.labelReferences);
     // Both shapes begin at a conditional jump. Reuse the current layout when
     // the structural cleanup above left its instruction stream unchanged.
@@ -8631,7 +8670,7 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
 
     thread_local DiamondScanCache diamondCache;
     // Earlier transforms may already have indexed this unchanged relocation list.
-    const BranchScan* currentBranchScan = scanCache.built && !scanCache.scan.indirectJump ? &scanCache.scan : nullptr;
+    const BranchScan* currentBranchScan = scanCache.built && !scanCache.scan.hiddenJump ? &scanCache.scan : nullptr;
     diamondCache.reset(relocationCache, currentBranchScan);
     if (convertComparedLoadDiamond(storage, operands, context, diamondCache))
     {

@@ -156,19 +156,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.016 — Drop overwritten defaults in returned locals
-
-- Evidence: a defaulted local built in the caller's return storage can clear every byte before
-  the succeeding field assignments fill it. Frame dead-store elimination does not prove that
-  the same hidden return pointer stays unread. Fully specified scalar literals already skip
-  their pure zero fill when disjoint field stores cover the return slot.
-- Next: prove which ranges are overwritten before any load, call, or escape of the return
-  pointer. Preserve bytes for incomplete writes, padding, overlapped fields, and dynamic or
-  lifecycle initialization. Include the existing native Scope video test after rebuilding its
-  dependencies.
-- Done when: a local of the return type filled field by field writes each byte of its return
-  slot once, and partial and observable initialization cases preserve their behavior.
-
 ### compiler.codegen.017 — Reduce reflection metadata and absolute-pointer relocations in native images
 
 - Evidence: a Release Swag Capture image contains 132,370 distinct base-relocation sites;
@@ -257,24 +244,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   kernel and end-to-end benchmarks show no regression on the fallback target.
 - Related: compiler.codegen.022.
 
-### compiler.codegen.024 — Branching calls repeat stack adjustments in the loop
-
-- Evidence: 22 pinned Release round-robin runs on an AMD EPYC 9V74, with matching checksums,
-  using the compiler built from `cb20064d3351d04241b39485f92f3bccd8c3764f`, put the six-u64
-  Swag call loop at 17.94 ms versus GCC 14.2 at 14.89 ms, Rust 1.100.1 at 15.09 ms, and Go
-  1.27.4 at 15.94 ms. A second branch-heavy shape is 23.46 ms in Swag, 16.58 ms in GCC,
-  17.34 ms in Rust, and 23.65 ms in Go. GCC uses `-O3 -march=native`, Rust
-  `-C opt-level=3 -C target-cpu=native`, Go's default optimized build, and Swag Release O2 for
-  x86-64. The final Micro output hoists the simple call's stack allocation out of its loop, but
-  keeps one `sub/add rsp, 8` pair at each of the branch shape's two call sites. GCC's final
-  caller has no stack adjustment around either call. A direct argument-register ABI change
-  crashed during compilation and was reverted; preserve the current ABI while investigating.
-- Next: find a production caller with a branch-selected call and measure how its outgoing stack
-  area is built. Prototype hoisting only proven call-alignment adjustments while preserving
-  outgoing stack argument slots; cover calls that do pass stack arguments as the counterexample.
-- Done when: the call gap closes on independent source shapes without regressing the simple call,
-  stack-passed arguments or ABI tests.
-
 ### compiler.codegen.025 — Isolate DNG forward-matrix corruption under caller pressure
 
 - Evidence: `pixel`'s `image.raw.dng.linear.swg` Release test fails in the forward-matrix
@@ -288,49 +257,24 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
   disproves the compiler bug and this entry is removed.
 
-### compiler.codegen.026 — Read the error flag on Linux without saving xmm registers
+### compiler.codegen.026 — Call C functions from Swag code on Linux without saving xmm registers
 
 - Evidence: the Swag convention keeps xmm6 to xmm15, rsi and rdi nonvolatile on every target
   (`setupX64RegisterFile` in `CallConv.cpp`, for Windows unwinding), while System V clobbers
   them. A Swag-convention function on Linux that calls a C function therefore saves and restores
-  ten xmm registers and pushes rsi and rdi, whether it uses them or not. `__tlsGetPtr` does so
-  around `pthread_getspecific` (`--print-micro __tlsGetPtr`: 20 xmm moves, 3 pushes and 3 pops
-  around an 18-instruction libc call), and it runs for every `Swag.getContext()` and every
-  `try` or `catch` test (`__hasErr`) on Linux. Windows reads the context from its TEB slot inline
-  (`canReadErrorFlagInline`) and never calls. A loop of `catch fwd(i) orelse v`, where `fwd` is
-  `func fwd(x)->Parsed fail => try inner(x)`, runs 647 instructions per iteration under callgrind,
-  with 4 context lookups through `pthread_getspecific`.
-- Refused: a per-module "an error was ever raised" flag would skip the call, but each module has
-  its own data segment while the context is shared, so a test in one module would miss a failure
-  raised in another. Skipping the test after a `try` whose call is the returned value
-  (`return try g()`, both edges are the same return) is sound for lifecycle-free results with no
-  cleanup, but it does not reach `Atod.parse`: its two anonymous result structs are distinct
-  types and are copied field by field.
-- Next: give Linux an inline context read with no C call, an initial-exec ELF TLS slot holding
-  the context pointer (needs PT_TLS and TPOFF relocations, see platform.portability.095), or make
-  the Linux Swag convention treat xmm6 to xmm15 as volatile and measure the new spills across
-  calls in float code (bench `nbody`, bench2 `particles`) against the saves it removes.
-- Done when: a `try` test and `Swag.getContext()` on Linux save no register around a C call,
-  with bench, bench2 and bench3 flat.
+  ten xmm registers and pushes rsi and rdi, whether it uses them or not: `__tlsGetPtr` does so
+  around `pthread_getspecific` (20 xmm moves, 3 pushes and 3 pops around an 18-instruction libc
+  call), and so does every runtime or std wrapper around a libc call.
+- Evidence: `try`, `catch` and `Swag.getContext()` no longer reach that path once a module has
+  looked up its context: native Linux code reads the glibc slot through `fs` at the distance
+  `__hostTlsThreadOffset` learns (`canReadContextThreadSlot`), and calls the runtime only on a
+  thread without a context or under a C library laid out otherwise.
+- Refused: a per-module "an error was ever raised" flag, because each module has its own data
+  segment while the context is shared, so a test in one module would miss a failure raised in
+  another.
+- Next: decide whether the Linux Swag convention treats xmm6 to xmm15 as volatile, then measure
+  the new spills across calls in float code (bench `nbody`, bench2 `particles`) against the saves
+  it removes from Swag wrappers around C calls.
+- Done when: a Swag function on Linux that calls a C function saves no register it does not use
+  itself, with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
-
-### compiler.codegen.027 — A forwarding `try` beside an unrelated handler still parks its error
-
-- Evidence: `containsDeferredActions` (`src/Compiler/CodeGen/Core/CodeGen.cpp`) now counts an
-  error-management node only for `catch`, `expect` and `assume`, so a bare forwarding `try`
-  (`func fwdParse(x: u64)->Parsed fail => try innerParse(x)`) no longer sets
-  `hasDeferredStatements_` and its failure edge is a plain return. A function that also holds an
-  unrelated `catch`, `expect` or `assume` elsewhere keeps the flag, and every `try` failure edge
-  in it still emits `call __pushErr; call __popErr` with nothing between them whenever no defer,
-  drop or handler scope lies between that `try` and the function exit. `emitFallibleJump`
-  (`src/Compiler/CodeGen/Ast/CodeGen.Function.Post.cpp`) keys the pair on the flag alone.
-  The success and failure edges of `fwdParse` are now both `pop rsi; ret`, differing only in the
-  `rax` copy, so the error test after the call is still emitted.
-- Next: in `emitFallibleJump`, skip the pair when `emitFallibleDeferredActions` would emit nothing:
-  no temporary drop for the target and no deferred action between the innermost scope and the
-  target. Then revisit dropping the error test of a `try` call that is the returned value, which
-  needs both edges to be the same plain return.
-- Done when: a `try` failure edge with no cleanup emits no `__pushErr`/`__popErr` pair even in a
-  function that holds a handler elsewhere, while `defer`, `catch`, `expect`, droppable-local and
-  value-borrow failure tests in the compiler and `std` suites still pass on Linux and Windows.
-- Related: compiler.codegen.026.

@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.InductionVariable.h"
+#include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
@@ -42,6 +43,20 @@
 // loop carries the pointer in its place; the accumulator of the first family
 // then leaves no register behind. The values move together because they only
 // ever change at one point.
+//
+// The late instance keeps only the sums whose scale needs legalization:
+//
+//     t = &[base + i * 24 + disp] ->  t = &[p + disp]     with, in the preheader,
+//                                                         mov p, i / imul p, 24 / add p, base
+//                                                         and behind the step of i,
+//                                                         lea p, [p + 24 * step]
+//
+// The pointer equals `base + i * 24` wherever the loop reads it, since it
+// changes right behind the only definition of `i`, so the sums keep their
+// meaning before and after the step, and each entry into the loop starts it
+// again from the value `i` has there. The counter keeps its other readers.
+// The lea leaves the flags alone, so a counter whose step feeds a later
+// flag reader (a step before an unconditional back edge) still qualifies.
 
 SWC_BEGIN_NAMESPACE();
 
@@ -80,6 +95,12 @@ namespace
         return false;
     }
 
+    // A scale an x86 address encodes itself.
+    bool isEncodedScale(const uint64_t value)
+    {
+        return value == 1 || value == 2 || value == 4 || value == 8;
+    }
+
     bool fitsSigned32(const int64_t value)
     {
         return value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max();
@@ -91,16 +112,18 @@ namespace
         return bits == MicroOpBits::B32 ? (value & 0xFFFFFFFFull) : value;
     }
 
-    // A register the loop steps once: `add reg, imm` or `add reg, invariant`.
+    // A register the loop steps once: `add reg, imm`, `add reg, invariant` or
+    // `lea reg, [reg + imm]`.
     struct Induction
     {
-        MicroReg      reg      = MicroReg::invalid();
-        MicroInstrRef stepRef  = MicroInstrRef::invalid();
-        MicroOpBits   bits     = MicroOpBits::Zero;
-        MicroOp       stepOp   = MicroOp::Add;
-        MicroReg      stepReg  = MicroReg::invalid(); // invalid when the step is an immediate
-        uint64_t      stepImm  = 0;                   // the magnitude, positive
-        bool          copyStep = false;               // stepped by `i = j` where `j = &[i + c]`
+        MicroReg      reg                = MicroReg::invalid();
+        MicroInstrRef stepRef            = MicroInstrRef::invalid();
+        MicroOpBits   bits               = MicroOpBits::Zero;
+        MicroOp       stepOp             = MicroOp::Add;
+        MicroReg      stepReg            = MicroReg::invalid(); // invalid when the step is an immediate
+        uint64_t      stepImm            = 0;                   // the magnitude, positive
+        bool          copyStep           = false;               // stepped by `i = j` where `j = &[i + c]`
+        bool          flagsReadAfterStep = false;               // a later instruction reads the flags the step leaves
     };
 
     enum class Shape : uint8_t
@@ -139,10 +162,11 @@ namespace
         uint64_t offset      = 0;
     };
 
-    bool sameFamily(const Carrier& carrier, const Candidate& candidate)
+    // The late instance carries `base + i * scale` once for every displacement.
+    bool sameFamily(const Carrier& carrier, const Candidate& candidate, const bool late)
     {
         return carrier.inductionIx == candidate.inductionIx && carrier.isSum == candidate.isSum &&
-               carrier.otherReg == candidate.otherReg && carrier.otherImm == candidate.otherImm && carrier.scale == candidate.scale &&
+               carrier.otherReg == candidate.otherReg && (late || carrier.otherImm == candidate.otherImm) && carrier.scale == candidate.scale &&
                carrier.offset == candidate.offset;
     }
 
@@ -216,6 +240,15 @@ namespace
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::OpBinaryRegImm, ops);
     }
 
+    // `lea dst, [base + offset]`: an add that leaves the flags alone.
+    void insertAddress(MicroStorage& storage, MicroOperandStorage& operands, const MicroInstrRef beforeRef, const MicroReg dst, const MicroReg base, const uint64_t offset)
+    {
+        MicroInstrOperand offsetOp;
+        offsetOp.valueU64              = offset;
+        const MicroInstrOperand ops[4] = {regOperand(dst), regOperand(base), bitsOperand(MicroOpBits::B64), offsetOp};
+        storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadAddrRegMem, ops);
+    }
+
     // Steps a carrier the way its induction is stepped.
     void insertStep(MicroStorage& storage, MicroOperandStorage& operands, const MicroInstrRef beforeRef, const MicroReg dst, const Induction& induction)
     {
@@ -235,6 +268,73 @@ namespace
         ops[2].opBits    = bits;
     }
 
+    // The most integer registers the body holds at once, walking it in
+    // layout order. A register the body reads before writing it is live
+    // around the whole loop.
+    uint32_t maxLiveIntRegisters(const std::vector<MicroInstrUseDef>& useDefs, const NaturalLoop& loop)
+    {
+        FlatKeyMap<uint32_t> slots;
+        std::vector<uint8_t> exposed;
+        const auto           slotOf = [&](const MicroReg reg) {
+            uint32_t& slot = slots.getOrInsert(reg.packed);
+            if (!slot)
+            {
+                exposed.push_back(0);
+                slot = static_cast<uint32_t>(exposed.size());
+            }
+            return slot - 1;
+        };
+
+        // 1 for read before any write, 2 once written.
+        for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd; ++i)
+        {
+            if (!loop.inBody[i])
+                continue;
+            for (const MicroReg use : useDefs[i].uses)
+            {
+                if (use.isAnyInt() && !exposed[slotOf(use)])
+                    exposed[slotOf(use)] = 1;
+            }
+            for (const MicroReg def : useDefs[i].defs)
+            {
+                if (def.isAnyInt() && !exposed[slotOf(def)])
+                    exposed[slotOf(def)] = 2;
+            }
+        }
+
+        std::vector<uint8_t> live(exposed.size(), 0);
+        uint32_t             count = 0;
+        for (size_t slot = 0; slot < exposed.size(); ++slot)
+        {
+            live[slot] = exposed[slot] == 1;
+            count += live[slot];
+        }
+        uint32_t maxCount = count;
+        for (uint32_t i = loop.bodyEnd; i > loop.bodyBegin; --i)
+        {
+            if (!loop.inBody[i - 1])
+                continue;
+            for (const MicroReg def : useDefs[i - 1].defs)
+            {
+                if (def.isAnyInt() && live[slotOf(def)])
+                {
+                    live[slotOf(def)] = 0;
+                    --count;
+                }
+            }
+            for (const MicroReg use : useDefs[i - 1].uses)
+            {
+                if (use.isAnyInt() && !live[slotOf(use)])
+                {
+                    live[slotOf(use)] = 1;
+                    ++count;
+                }
+            }
+            maxCount = std::max(maxCount, count);
+        }
+        return maxCount;
+    }
+
     struct RegOccurrences
     {
         uint32_t      count    = 0;
@@ -248,7 +348,7 @@ namespace
     };
 
     // One round over the natural loops, stopping after the first change.
-    bool reduceRound(MicroPassContext& context, SmallVector<MicroInstrRef, 4>& processedHeaders, bool& hasOtherLoop)
+    bool reduceRound(MicroPassContext& context, SmallVector<MicroInstrRef, 4>& processedHeaders, bool& hasOtherLoop, const bool late)
     {
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
@@ -338,8 +438,9 @@ namespace
             }
         }
 
-        uint32_t nextVirtualIntRegIndex = 0;
-        bool     changed                = false;
+        uint32_t                  nextVirtualIntRegIndex = 0;
+        bool                      changed                = false;
+        std::optional<FlatKeySet> frameDerived;
 
         for (const NaturalLoop* loopPtr : loops)
         {
@@ -369,7 +470,8 @@ namespace
             // The inductions: one in-loop definition, an add or a subtract of an
             // immediate or of an invariant register at the induction's width,
             // whose flags nothing reads before they are redefined (a carrier's
-            // step lands right behind it and writes them too).
+            // step lands right behind it and writes them too), unless the
+            // carriers step without writing them.
             thread_local std::vector<Induction> inductions;
             thread_local FlatKeyMap<uint32_t>   inductionIndexByReg;
             inductions.clear();
@@ -412,6 +514,17 @@ namespace
                     induction.stepOp  = stepOps[3].microOp;
                     induction.stepReg = stepOps[1].reg;
                 }
+                else if (stepInst->op == MicroInstrOpcode::LoadAddrRegMem && stepOps[1].reg == reg)
+                {
+                    // ops: [0] dst, [1] base, [2] opBits, [3] offset. The
+                    // step `i = &[i + c]`, an add that leaves the flags.
+                    const auto offset = static_cast<int64_t>(stepOps[3].valueU64);
+                    if (stepOps[2].opBits != MicroOpBits::B64 || offset == 0 || !fitsSigned32(offset))
+                        return K_INVALID;
+                    induction.bits    = MicroOpBits::B64;
+                    induction.stepOp  = offset > 0 ? MicroOp::Add : MicroOp::Subtract;
+                    induction.stepImm = static_cast<uint64_t>(offset > 0 ? offset : -offset);
+                }
                 else if (stepInst->op == MicroInstrOpcode::LoadRegReg)
                 {
                     // ops: [0] dst, [1] src, [2] opBits. The source is the
@@ -438,7 +551,11 @@ namespace
                 else
                     return K_INVALID;
 
-                if (!MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(storage, operands, stepRef))
+                // The late instance steps its pointers with a lea, which
+                // leaves the flags alone; it then only keeps a step whose
+                // flags are read.
+                induction.flagsReadAfterStep = !MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(storage, operands, stepRef);
+                if (induction.flagsReadAfterStep && !late)
                     return K_INVALID;
                 if (!storage.findNextInstructionRef(stepRef).isValid())
                     return K_INVALID;
@@ -569,6 +686,9 @@ namespace
                 candidate.dstReg   = ops[0].reg;
                 MicroOpBits bits   = MicroOpBits::Zero;
 
+                if (late && inst->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                    continue;
+
                 if (inst->op == MicroInstrOpcode::LoadRegReg)
                 {
                     // `mov t, a` followed by the destructive op on t.
@@ -689,7 +809,25 @@ namespace
                         continue;
                     const MicroReg lhs = throughAdjacentCopy(ref, ops[1].reg, candidate.copyOfInductionRef);
                     const MicroReg rhs = throughAdjacentCopy(ref, ops[2].reg, candidate.copyOfInductionRef);
-                    if (ops[5].valueU64 == 1)
+                    if (late)
+                    {
+                        // Only a scale legalization would split. A frame
+                        // address stays indexed: the frame passes find the
+                        // object a load reads through its constant offset
+                        // from the frame base, which a carried pointer hides.
+                        if (bits != MicroOpBits::B64 || isEncodedScale(ops[5].valueU64) || !isInvariantReg(lhs))
+                            continue;
+                        if (!frameDerived)
+                            MicroPassHelpers::collectFrameDerivedRegs(frameDerived.emplace(), storage, operands, CallConv::get(context.callConvKind).stackPointer);
+                        if (frameDerived->contains(lhs.packed))
+                            continue;
+                        candidate.inductionIx = inductionIndexOf(rhs);
+                        candidate.otherReg    = lhs;
+                        candidate.scale       = ops[5].valueU64;
+                        if (candidate.inductionIx == K_INVALID || inductions[candidate.inductionIx].stepReg.isValid())
+                            continue;
+                    }
+                    else if (ops[5].valueU64 == 1)
                     {
                         if (!splitPair(lhs, rhs, candidate.inductionIx, candidate.otherReg))
                             continue;
@@ -735,7 +873,79 @@ namespace
             thread_local std::vector<Candidate> chosenSums;
             chosenSums.clear();
             const std::vector<Candidate>* chosen = &products;
-            if (products.empty())
+            if (late)
+            {
+                // Legalization computes each sum on its own: a scaled index
+                // (a lea, or a multiply when no lea pair reaches the scale),
+                // then the address unless a memory operand absorbs it. The
+                // pointer replaces all of them with one add beside the
+                // counter's. When the counter stays live for other readers,
+                // a lea pair scale pays only with two sums or more, and the
+                // pointer is one more register around the loop: it must fit
+                // the integer registers beside what the body holds, and stay
+                // off a body with a call, where it would take a callee-saved
+                // register or a spill.
+                thread_local FlatKeyMap<uint32_t>  sumsPerInduction;
+                thread_local std::vector<Carrier>  families;
+                thread_local std::vector<uint32_t> familySums;
+                sumsPerInduction.clear();
+                families.clear();
+                familySums.clear();
+                for (const Candidate& candidate : sums)
+                    ++sumsPerInduction.getOrInsert(candidate.inductionIx);
+                auto familyOf = [&](const Candidate& candidate) -> uint32_t {
+                    for (uint32_t k = 0; k < families.size(); ++k)
+                    {
+                        if (sameFamily(families[k], candidate, true))
+                            return k;
+                    }
+                    Carrier& family    = families.emplace_back();
+                    family.inductionIx = candidate.inductionIx;
+                    family.isSum       = candidate.isSum;
+                    family.otherReg    = candidate.otherReg;
+                    family.scale       = candidate.scale;
+                    family.offset      = candidate.offset;
+                    familySums.push_back(0);
+                    return static_cast<uint32_t>(families.size() - 1);
+                };
+                for (const Candidate& candidate : sums)
+                    ++familySums[familyOf(candidate)];
+                auto counterDies = [&](const uint32_t inductionIx) {
+                    const RegOccurrences* useIt = uses.find(inductions[inductionIx].reg.packed);
+                    return useIt && useIt->count == *sumsPerInduction.find(inductionIx) + 1;
+                };
+                size_t extraRegisters = 0;
+                for (uint32_t k = 0; k < families.size(); ++k)
+                {
+                    if (counterDies(families[k].inductionIx))
+                        continue;
+                    if (familySums[k] < (isAddressMultiplier(families[k].scale) ? 2u : 1u))
+                        familySums[k] = 0;
+                    else
+                        ++extraRegisters;
+                }
+                for (const Candidate& candidate : sums)
+                {
+                    if (familySums[familyOf(candidate)] != 0)
+                        chosenSums.push_back(candidate);
+                }
+                if (chosenSums.empty())
+                    continue;
+                if (extraRegisters != 0)
+                {
+                    bool hasCall = false;
+                    for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd && !hasCall; ++i)
+                    {
+                        const MicroInstr* inst = inBody[i] ? storage.ptr(instrRefs[i]) : nullptr;
+                        hasCall                = inst && MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction);
+                    }
+                    const size_t registers = CallConv::get(context.callConvKind).intRegs.size();
+                    if (hasCall || maxLiveIntRegisters(useDefs, loop) + extraRegisters >= registers)
+                        continue;
+                }
+                chosen = &chosenSums;
+            }
+            else if (products.empty())
             {
                 // A sum is carried only when it takes every use of its
                 // induction with it, so the induction dies and the carried
@@ -769,18 +979,24 @@ namespace
             thread_local std::vector<MicroInstrRef> erased;
             thread_local FlatKeySet                 inductionsCarried;
             thread_local std::vector<uint32_t>      carriedInductionOrder;
+            thread_local FlatKeyMap<uint32_t>       carriedReads;
             carriers.clear();
             erased.clear();
             inductionsCarried.clear();
             carriedInductionOrder.clear();
+            carriedReads.clear();
             for (const Candidate& candidate : *chosen)
             {
                 const Induction& induction = inductions[candidate.inductionIx];
 
+                // The displacement stays on the sum, `&[p + disp]`.
+                if (late && !fitsSigned32(static_cast<int64_t>(candidate.otherImm)))
+                    continue;
+
                 uint32_t carrierIx = K_INVALID;
                 for (uint32_t k = 0; k < carriers.size(); ++k)
                 {
-                    if (sameFamily(carriers[k], candidate))
+                    if (sameFamily(carriers[k], candidate, late))
                     {
                         carrierIx = k;
                         break;
@@ -793,7 +1009,7 @@ namespace
                     carrier.inductionIx = candidate.inductionIx;
                     carrier.isSum       = candidate.isSum;
                     carrier.otherReg    = candidate.otherReg;
-                    carrier.otherImm    = candidate.otherImm;
+                    carrier.otherImm    = late ? 0 : candidate.otherImm;
                     carrier.scale       = candidate.scale;
                     carrier.offset      = candidate.offset;
 
@@ -802,7 +1018,7 @@ namespace
                     {
                         // Preheader: p = induction * scale + base (+ disp).
                         // Behind the induction's step: p += scale * step.
-                        const auto disp       = static_cast<int64_t>(candidate.otherImm);
+                        const auto disp       = static_cast<int64_t>(carrier.otherImm);
                         const auto signedStep = induction.stepOp == MicroOp::Add ? static_cast<int64_t>(induction.stepImm) : -static_cast<int64_t>(induction.stepImm);
                         const auto delta      = static_cast<int64_t>(wrapToBits(candidate.scale * static_cast<uint64_t>(signedStep), induction.bits));
                         if (induction.bits == MicroOpBits::B64 && (!fitsSigned32(disp) || !fitsSigned32(delta) || !fitsSigned32(static_cast<int64_t>(candidate.scale))))
@@ -812,9 +1028,12 @@ namespace
                         insertCopy(storage, operands, headerRef, carrier.reg, induction.reg, induction.bits);
                         insertOpRegImm(storage, operands, headerRef, carrier.reg, MicroOp::MultiplySigned, wrapToBits(candidate.scale, induction.bits), induction.bits);
                         insertOpRegReg(storage, operands, headerRef, carrier.reg, candidate.otherReg, MicroOp::Add, induction.bits);
-                        if (candidate.otherImm != 0)
-                            insertOpRegImm(storage, operands, headerRef, carrier.reg, MicroOp::Add, wrapToBits(candidate.otherImm, induction.bits), induction.bits);
-                        insertOpRegImm(storage, operands, afterStepRef, carrier.reg, MicroOp::Add, static_cast<uint64_t>(delta), induction.bits);
+                        if (carrier.otherImm != 0)
+                            insertOpRegImm(storage, operands, headerRef, carrier.reg, MicroOp::Add, wrapToBits(carrier.otherImm, induction.bits), induction.bits);
+                        if (late)
+                            insertAddress(storage, operands, afterStepRef, carrier.reg, carrier.reg, static_cast<uint64_t>(delta));
+                        else
+                            insertOpRegImm(storage, operands, afterStepRef, carrier.reg, MicroOp::Add, static_cast<uint64_t>(delta), induction.bits);
                     }
                     else if (candidate.isSum)
                     {
@@ -890,7 +1109,18 @@ namespace
                 MicroInstrOperand* firstOps  = firstInst ? firstInst->ops(operands) : nullptr;
                 if (!firstOps)
                     continue;
-                rewriteToCopy(*firstInst, firstOps, candidate.dstReg, carriers[carrierIx].reg, induction.bits);
+                if (late && candidate.otherImm != 0)
+                {
+                    // ops: [0] dst, [1] base, [2] opBits, [3] offset
+                    firstInst->op          = MicroInstrOpcode::LoadAddrRegMem;
+                    firstInst->numOperands = 4;
+                    firstOps[0].reg        = candidate.dstReg;
+                    firstOps[1].reg        = carriers[carrierIx].reg;
+                    firstOps[2].opBits     = induction.bits;
+                    firstOps[3].valueU64   = candidate.otherImm;
+                }
+                else
+                    rewriteToCopy(*firstInst, firstOps, candidate.dstReg, carriers[carrierIx].reg, induction.bits);
                 if (candidate.secondRef.isValid())
                     erased.push_back(candidate.secondRef);
                 if (candidate.copyOfInductionRef.isValid())
@@ -899,15 +1129,22 @@ namespace
                 {
                     if (inductionsCarried.insert(candidate.inductionIx))
                         carriedInductionOrder.push_back(candidate.inductionIx);
+                    ++carriedReads.getOrInsert(candidate.inductionIx);
                 }
                 changed = true;
             }
 
             // An induction whose every use now reads a carrier is dead, and
             // its step with it: nothing else reads the register the step
-            // defines, and liveness alone never sees through the cycle.
+            // defines, and liveness alone never sees through the cycle. The
+            // late instance also carries sums of a counter that stays read.
             for (const uint32_t inductionIx : carriedInductionOrder)
+            {
+                const RegOccurrences* useIt = uses.find(inductions[inductionIx].reg.packed);
+                if (late && (!useIt || useIt->count != *carriedReads.find(inductionIx) + 1 || inductions[inductionIx].flagsReadAfterStep))
+                    continue;
                 erased.push_back(inductions[inductionIx].stepRef);
+            }
 
             for (const MicroInstrRef ref : erased)
                 storage.erase(ref);
@@ -960,7 +1197,7 @@ Result MicroInductionVariablePass::run(MicroPassContext& context)
     {
         ++rounds;
         bool       hasOtherLoop = false;
-        const bool changed      = reduceRound(context, processedHeaders, hasOtherLoop);
+        const bool changed      = reduceRound(context, processedHeaders, hasOtherLoop, late_);
         stopped                 = changed && hasOtherLoop;
         if (!changed)
             break;

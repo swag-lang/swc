@@ -173,6 +173,10 @@ func __hostTlsFree(id: u64)
 func __hostTlsGet(id: u64)->*void? => __Win32RT.TlsGetValue(cast(u32, id))
 func __hostTlsSet(id: u64, value: *void?)->bool => __Win32RT.TlsSetValue(cast(u32, id), value) != 0
 
+// Generated code reads a Windows slot from the thread environment block by its number, so no
+// distance is learned: 1 says so.
+func __hostTlsThreadOffset(id: u64)->u64 => 1
+
 func __hostThreadStorageAlloc(cleanup: __Win32RT.PFLS_CALLBACK_FUNCTION?)->u64
 {
     let slot = __Win32RT.FlsAlloc(cleanup)

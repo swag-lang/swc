@@ -35,20 +35,18 @@ namespace
 
     void inheritCloneContextOptions(SemaClone::CloneContext& outContext, const SemaClone::CloneContext& sourceContext)
     {
-        outContext.preserveResolvedSymbols              = sourceContext.preserveResolvedSymbols;
-        outContext.implicitFieldReceiver                = sourceContext.implicitFieldReceiver;
-        outContext.resolveBindingExprWithParentBindings = sourceContext.resolveBindingExprWithParentBindings;
-        outContext.suppressedImplicitCastSubstituteRef  = sourceContext.suppressedImplicitCastSubstituteRef;
-        outContext.nestedCallableDepth                  = sourceContext.nestedCallableDepth;
+        outContext.preserveResolvedSymbols             = sourceContext.preserveResolvedSymbols;
+        outContext.implicitFieldReceiver               = sourceContext.implicitFieldReceiver;
+        outContext.suppressedImplicitCastSubstituteRef = sourceContext.suppressedImplicitCastSubstituteRef;
+        outContext.nestedCallableDepth                 = sourceContext.nestedCallableDepth;
     }
 
+    // Every reference cloned under a context belongs to the context's source tree: a node read
+    // there holds references into that same tree, and a reference into the destination is cloned
+    // under 'cloneContextForDestinationAst'.
     const Ast* resolveCloneNodeAst(Sema& sema, AstNodeRef nodeRef, const SemaClone::CloneContext& cloneContext)
     {
-        if (nodeRef.isInvalid())
-            return nullptr;
-
-        const Ast& sourceAst = cloneSourceAst(sema, cloneContext);
-        return SemaAstLookup::resolveValidNodeAst(sema, sourceAst, nodeRef);
+        return SemaAstLookup::ownerNodeAst(cloneSourceAst(sema, cloneContext), nodeRef);
     }
 
     const SourceView* resolveCloneSourceView(Sema& sema, const Ast& sourceAst, const AstNode& node)
@@ -62,11 +60,7 @@ namespace
 
     const Ast* resolveCloneSpanAst(Sema& sema, SpanRef spanRef, const SemaClone::CloneContext& cloneContext)
     {
-        if (spanRef.isInvalid())
-            return nullptr;
-
-        const Ast& sourceAst = cloneSourceAst(sema, cloneContext);
-        return SemaAstLookup::resolveValidSpanAst(sema, sourceAst, spanRef);
+        return SemaAstLookup::ownerSpanAst(cloneSourceAst(sema, cloneContext), spanRef);
     }
 
     bool canReadSourcePayload(Sema& sema, const SemaClone::CloneContext& cloneContext)
@@ -332,25 +326,6 @@ namespace
         return nullptr;
     }
 
-    SemaClone::CloneContext cloneContextAfterBinding(const SemaClone::CloneContext& cloneContext, const SemaClone::ParamBinding& binding)
-    {
-        std::span<const SemaClone::ParamBinding> nestedBindings;
-        if (!cloneContext.bindings.empty())
-        {
-            const SemaClone::ParamBinding* begin      = cloneContext.bindings.data();
-            const SemaClone::ParamBinding* end        = begin + cloneContext.bindings.size();
-            const SemaClone::ParamBinding* bindingPtr = &binding;
-            SWC_ASSERT(bindingPtr >= begin && bindingPtr < end);
-            if (bindingPtr >= begin && bindingPtr < end)
-                nestedBindings = std::span{bindingPtr + 1, static_cast<size_t>(end - bindingPtr - 1)};
-        }
-
-        SemaClone::CloneContext result{nestedBindings, cloneContext.replacements, cloneContext.preserveFunctionGenerics, cloneContext.sourceAst, cloneContext.preserveBindingExprState, cloneContext.duplicateRuntimeStorage, cloneContext.breakableDepth};
-        inheritCloneContextOptions(result, cloneContext);
-        result.suppressedImplicitCastSubstituteRef = AstNodeRef::invalid();
-        return result;
-    }
-
     bool isImplicitCastSubstitute(const Sema& sema, AstNodeRef sourceRef, AstNodeRef resolvedRef)
     {
         if (sourceRef.isInvalid() || resolvedRef.isInvalid() || resolvedRef == sourceRef)
@@ -568,18 +543,6 @@ namespace
 
         const auto noBindings = cloneContextWithoutBindings(cloneContext);
         return SemaClone::cloneAst(sema, nodeRef, noBindings);
-    }
-
-    AstNodeRef cloneCodeNodeRefWithoutReplacements(Sema& sema, AstNodeRef nodeRef, const SemaClone::CloneContext& cloneContext)
-    {
-        if (nodeRef.isInvalid())
-            return AstNodeRef::invalid();
-
-        const Ast& sourceAst = cloneSourceAst(sema, cloneContext);
-        if (sourceAst.hasNode(nodeRef))
-            return cloneNodeRefWithoutReplacements(sema, nodeRef, cloneContext);
-
-        return nodeRef;
     }
 
     AstNodeRef markConstParamBindingTarget(Sema& sema, const SemaClone::ParamBinding& binding, AstNodeRef targetRef)
@@ -1296,7 +1259,8 @@ namespace
         receiverPtr->addFlag(AstIdentifierFlagsE::PreResolvedSymbol);
         sema.setSymbol(receiverRef, receiver.sourceParam);
 
-        const AstNodeRef leftRef = SemaClone::cloneAst(sema, receiverRef, cloneContext);
+        // The receiver identifier was just made in the destination: clone it through that tree.
+        const AstNodeRef leftRef = SemaClone::cloneAst(sema, receiverRef, cloneContextForDestinationAst(cloneContext));
         if (leftRef.isInvalid())
             return AstNodeRef::invalid();
 
@@ -1313,13 +1277,10 @@ namespace
 
     AstNodeRef cloneIdentifier(Sema& sema, const AstIdentifier& node, const SemaClone::CloneContext& cloneContext)
     {
-        const Ast* sourceAst = &cloneSourceAst(sema, cloneContext);
-        AstNodeRef sourceRef = sourceAst->tryFindNodeRef(&node);
-        if (sourceRef.isInvalid() && sourceAst != &sema.ast())
-        {
-            sourceAst = &sema.ast();
-            sourceRef = sourceAst->tryFindNodeRef(&node);
-        }
+        // 'cloneAst' read this node through the context's source tree, which owns it.
+        const Ast*       sourceAst = &cloneSourceAst(sema, cloneContext);
+        const AstNodeRef sourceRef = sourceAst->tryFindNodeRef(&node);
+        SWC_ASSERT(sourceRef.isValid());
 
         const std::optional<NodePayload::StoredView> storedView = sourceStoredView(sema, sourceAst, sourceRef);
 
@@ -1413,22 +1374,13 @@ namespace
             const bool bindingNeedsReferenceStateClone       = binding->sourceParam && binding->sourceParam->type(sema.ctx()).isReference();
             if (cloneContext.preserveBindingExprState || bindingNeedsContextualAutoMemberClone || bindingNeedsReferenceStateClone || binding->valueBorrowHomeRef.isValid())
                 clonedExprRef = cloneDetachedExprImpl(sema, binding->exprRef);
-            else if (cloneContext.resolveBindingExprWithParentBindings)
-            {
-                const SemaClone::CloneContext nestedCloneContext = cloneContextAfterBinding(cloneContext, *binding);
-                if (nestedCloneContext.bindings.empty() && nestedCloneContext.replacements.empty())
-                    clonedExprRef = cloneExprPreservingResolvedIdentifierSymbols(sema, binding->exprRef);
-                else
-                    clonedExprRef = SemaClone::cloneAst(sema, binding->exprRef, nestedCloneContext);
-            }
             else
                 clonedExprRef = cloneExprPreservingResolvedIdentifierSymbols(sema, binding->exprRef);
             if (binding->preserveUseCodeRef && clonedExprRef.isValid())
                 sema.node(clonedExprRef).setCodeRef(node.codeRef());
             if (!binding->typeRef.isValid())
             {
-                if (!cloneContext.resolveBindingExprWithParentBindings)
-                    setCallerInlineContextOverride(sema, clonedExprRef, *binding);
+                setCallerInlineContextOverride(sema, clonedExprRef, *binding);
                 return markConstParamBindingTarget(sema, *binding, clonedExprRef);
             }
 
@@ -1440,8 +1392,7 @@ namespace
                 sema.node(castRef).setCodeRef(node.codeRef());
 
             foldTypedBindingConstant(sema, *binding, castRef);
-            if (!cloneContext.resolveBindingExprWithParentBindings)
-                setCallerInlineContextOverride(sema, castRef, *binding);
+            setCallerInlineContextOverride(sema, castRef, *binding);
 
             return markConstParamBindingTarget(sema, *binding, castRef);
         }
@@ -2009,7 +1960,7 @@ AstNodeRef AstCompilerCodeBlock::semaClone(Sema& sema, const CloneContext& clone
 {
     const AstNodeRef newRef   = cloneNodeCopy<AstNodeId::CompilerCodeBlock>(sema, *this);
     auto&            cloned   = sema.node(newRef).cast<AstCompilerCodeBlock>();
-    cloned.nodeBodyRef        = cloneCodeNodeRefWithoutReplacements(sema, nodeBodyRef, cloneContextAsInline(cloneContext));
+    cloned.nodeBodyRef        = cloneNodeRefWithoutReplacements(sema, nodeBodyRef, cloneContextAsInline(cloneContext));
     cloned.payloadTypeRef     = payloadTypeRef;
     cloned.spanBinderNamesRef = cloneTokenSpan(sema, spanBinderNamesRef, cloneContextAsInline(cloneContext));
     return newRef;
@@ -2731,7 +2682,7 @@ AstNodeRef AstCompilerRunExpr::semaClone(Sema& sema, const CloneContext& cloneCo
 AstNodeRef AstCompilerCodeExpr::semaClone(Sema& sema, const CloneContext& cloneContext) const
 {
     auto [newRef, newPtr]      = sema.ast().makeNode<AstNodeId::CompilerCodeExpr>(tokRef());
-    newPtr->nodeExprRef        = cloneCodeNodeRefWithoutReplacements(sema, nodeExprRef, cloneContextAsInline(cloneContext));
+    newPtr->nodeExprRef        = cloneNodeRefWithoutReplacements(sema, nodeExprRef, cloneContextAsInline(cloneContext));
     newPtr->payloadTypeRef     = payloadTypeRef;
     newPtr->spanBinderNamesRef = cloneTokenSpan(sema, spanBinderNamesRef, cloneContextAsInline(cloneContext));
     return newRef;

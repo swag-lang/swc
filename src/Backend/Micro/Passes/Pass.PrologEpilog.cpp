@@ -1,9 +1,13 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilog.h"
 #include "Backend/ABI/ABICall.h"
+#include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
+#include "Backend/Micro/Passes/Pass.PrologEpilogSanitize.h"
+#include "Main/Command/CommandLine.h"
+#include "Main/TaskContext.h"
 #include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
@@ -27,7 +31,13 @@
 //        rounds the prologue stack subtract up to the ABI alignment so the
 //        body sees a properly aligned SP.
 //
-//   3. insertSavedRegsPrologue / insertSavedRegsEpilogue
+//   3. shrinkUnaddressedBodyAllocation
+//        When the plan saves vector registers, trims an entry allocation
+//        that no body instruction addresses to the callees' shadow space and
+//        alignment, or drops it in a leaf, then plans again: the slots must
+//        not be placed above a dead area the sanitize pass can no longer trim.
+//
+//   4. insertSavedRegsPrologue / insertSavedRegsEpilogue
 //        Materializes the planned push/pop, frame setup, stack adjust, and
 //        slot stores/loads. The saved area is a self-contained allocation in
 //        front of the body: the frame pointer anchored right after it (see
@@ -402,6 +412,85 @@ namespace
         return false;
     }
 
+    bool adjustsStackPointer(const MicroPassContext& context, const CallConv& conv)
+    {
+        for (const MicroInstr& inst : context.instructions->view())
+        {
+            const MicroInstrOperand* ops = inst.ops(*context.operands);
+            if (isStackPointerAdjust(inst, ops, conv.stackPointer, MicroOp::Subtract) ||
+                isStackPointerAdjust(inst, ops, conv.stackPointer, MicroOp::Add))
+                return true;
+        }
+
+        return false;
+    }
+
+    // Mem-to-reg can promote every local while the body keeps the entry
+    // allocation that held them. The sanitize pass trims such a frame only
+    // while nothing else addresses the stack pointer, and the callee-saved
+    // vector slots folded above the body allocation do, so the dead area
+    // goes here, before the saves exist. The frame keeps what the sanitize
+    // trim would keep: the callees' shadow space and alignment, or nothing.
+    bool shrinkUnaddressedBodyAllocation(const MicroPassContext& context, const CallConv& conv)
+    {
+        SWC_ASSERT(context.instructions);
+        SWC_ASSERT(context.operands);
+
+        // Debug records place the locals in the frame.
+        if (context.debugStackBasePhysReg.isValid() || bodyMovesStackPointerAfterPrologue(context, conv))
+            return false;
+
+        const uint64_t allocation = findBodyEntryAllocation(context, conv);
+        if (!allocation)
+            return false;
+
+        // A body naming the frame register gets it anchored at entry, where
+        // it could address the allocation without the stack pointer.
+        const auto& operands = *context.operands;
+        for (const MicroInstr& inst : context.instructions->view())
+        {
+            bool namesFramePointer = false;
+            visitRegOperands(inst, operands, [&](const MicroReg reg, MicroInstrRegMode) { namesFramePointer |= reg == conv.framePointer; });
+            if (namesFramePointer)
+                return false;
+        }
+
+        uint64_t retained = 0;
+        if (!MicroPrologEpilogSanitizePass::unaddressedFrameRetainedSize(context, conv, allocation, retained) || retained == allocation)
+            return false;
+
+        // The shape is validated: one entry run of subtracts, and one run of
+        // adds in front of every return releasing exactly the allocation. The
+        // first adjustment of each run carries what remains.
+        SmallVector<MicroInstrRef> resized;
+        SmallVector<MicroInstrRef> erased;
+        bool                       inRun = false;
+        for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
+        {
+            if (it->op == MicroInstrOpcode::Nop || it->op == MicroInstrOpcode::Label)
+                continue;
+            const MicroInstrOperand* ops = it->ops(operands);
+            if (!isStackPointerAdjust(*it, ops, conv.stackPointer, MicroOp::Subtract) &&
+                !isStackPointerAdjust(*it, ops, conv.stackPointer, MicroOp::Add))
+            {
+                inRun = false;
+                continue;
+            }
+
+            if (inRun || !retained)
+                erased.push_back(it.current);
+            else
+                resized.push_back(it.current);
+            inRun = true;
+        }
+
+        for (const MicroInstrRef ref : resized)
+            context.instructions->ptr(ref)->ops(*context.operands)[3].setImmediateValue(ApInt(retained, 64));
+        for (const MicroInstrRef ref : erased)
+            context.instructions->erase(ref);
+        return true;
+    }
+
     bool remapPersistentIntRegsToUnusedTransient(MicroPassContext& context, const CallConv& conv, bool containsCall)
     {
         if (containsCall)
@@ -611,6 +700,18 @@ Result MicroPrologEpilogPass::run(MicroPassContext& context)
     const bool      remappedPersistentRegsToTransient = remapPersistentIntRegsToUnusedTransient(context, conv, containsCall);
 
     buildSavedRegsPlan(context, conv);
+
+    // Only vector saves need the dead area gone before they are placed: any
+    // other frame keeps its allocation until the sanitize pass trims it, so
+    // the post-allocation passes never see a body that starts the function.
+    bool shrankBodyAllocation = false;
+    if (!savedRegSlots_.empty())
+    {
+        shrankBodyAllocation = shrinkUnaddressedBodyAllocation(context, conv);
+        if (shrankBodyAllocation)
+            buildSavedRegsPlan(context, conv);
+    }
+
     bool rewroteIncomingArgs = false;
     if (useFramePointer_ && pushedRegs_.empty() && savedRegSlots_.empty())
     {
@@ -649,7 +750,7 @@ Result MicroPrologEpilogPass::run(MicroPassContext& context)
         }
     }
 
-    context.passChanged = beginIt.current.isValid() || remappedPersistentRegsToTransient || rewroteIncomingArgs;
+    context.passChanged = beginIt.current.isValid() || remappedPersistentRegsToTransient || rewroteIncomingArgs || shrankBodyAllocation;
     return Result::Continue;
 }
 
@@ -778,8 +879,10 @@ void MicroPrologEpilogPass::buildSavedRegsPlan(MicroPassContext& context, const 
     const bool     bodyStackIsOneAllocation = !bodyMovesStackPointerAfterPrologue(context, conv);
     const uint64_t bodyAllocation           = bodyStackIsOneAllocation ? findBodyEntryAllocation(context, conv) : 0;
     const bool     canMerge                 = bodyStackIsOneAllocation && bodyAllocation != 0;
+    // A body that never moves the stack pointer leaves the saved area as the one allocation.
+    const bool     bodyKeepsStackPointer    = bodyStackIsOneAllocation && !adjustsStackPointer(context, conv);
 
-    if (useFramePointer_ && !framePointerNamed && bodyStackIsOneAllocation && (savedRegSlots_.empty() || canMerge))
+    if (useFramePointer_ && !framePointerNamed && bodyStackIsOneAllocation && (savedRegSlots_.empty() || canMerge || bodyKeepsStackPointer))
     {
         useFramePointer_          = false;
         context.forceFramePointer = false;
@@ -812,16 +915,49 @@ void MicroPrologEpilogPass::buildSavedRegsPlan(MicroPassContext& context, const 
     // body already computed still addresses the same byte, and the saves land
     // after the one allocation at final-rsp-relative offsets - which is what
     // UWOP_SAVE_XMM128 is defined against.
+    //
+    // UWOP_SAVE_XMM128 stores the offset scaled by 16, so Windows can only
+    // describe a vector save 16-aligned from the final stack pointer, and the
+    // unwinder drops any other one: an exception or a stack walk through the
+    // frame then hands the caller clobbered xmm6-xmm15. A body that keeps the
+    // call alignment allocates 8 mod 16 below the pushes, so the slots start at
+    // the next 16-byte boundary above it and the area grows to match. Only code
+    // that gets Windows unwind data pays for it: the target's, or the JIT
+    // host's when it runs code built for another target.
     mergedIntoBodyAllocation_ = false;
     bodyAllocationSize_       = 0;
-    if (savedRegsStackSubSize_ && canMerge &&
-        bodyAllocation <= std::numeric_limits<uint32_t>::max() - savedRegsStackSubSize_)
+    if (savedRegsStackSubSize_ && canMerge)
     {
-        mergedIntoBodyAllocation_ = true;
-        bodyAllocationSize_       = bodyAllocation;
-        for (auto& slot : savedRegSlots_)
-            slot.offset += bodyAllocation;
+        uint64_t slotBase      = bodyAllocation;
+        uint64_t mergedSubSize = savedRegsStackSubSize_;
+        if (needsUnwindableVectorSlots(context))
+        {
+            slotBase      = Math::alignUpU64(bodyAllocation, 16);
+            mergedSubSize = Math::alignUpU64(pushedRegsSize + slotBase - bodyAllocation + frameOffset, stackAlignment) - pushedRegsSize;
+        }
+
+        if (bodyAllocation <= std::numeric_limits<uint32_t>::max() - mergedSubSize)
+        {
+            mergedIntoBodyAllocation_ = true;
+            bodyAllocationSize_       = bodyAllocation;
+            savedRegsStackSubSize_    = mergedSubSize;
+            for (auto& slot : savedRegSlots_)
+                slot.offset += slotBase;
+        }
     }
+}
+
+bool MicroPrologEpilogPass::needsUnwindableVectorSlots(const MicroPassContext& context) const
+{
+    bool hasVectorSlot = false;
+    for (const SavedRegSlot& slot : savedRegSlots_)
+        hasVectorSlot |= slot.slotBits == MicroOpBits::B128;
+    if (!hasVectorSlot)
+        return false;
+
+    if (hostTargetOs() == Runtime::TargetOs::Windows)
+        return true;
+    return !context.builder || context.builder->ctx().cmdLine().targetOs == Runtime::TargetOs::Windows;
 }
 
 void MicroPrologEpilogPass::insertSavedRegsPrologue(const MicroPassContext& context, const CallConv& conv, MicroInstrRef insertBeforeRef) const

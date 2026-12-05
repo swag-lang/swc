@@ -6,6 +6,7 @@
 #include "Compiler/Sema/Constant/ConstantLower.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Core/Sema.h"
+#include "Compiler/Sema/Core/SemaScope.h"
 #include "Compiler/Sema/Generic/GenericInstanceStorage.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
@@ -1121,6 +1122,9 @@ struct SymbolStruct::GenericData
     mutable std::recursive_mutex                  evalRunMutex;
     mutable std::shared_mutex                     evalCacheMutex;
     std::vector<SymbolInternal::GenericEvalEntry> evalCache;
+
+    // Written by the walk that declares the root, before any lookup can reach it.
+    std::vector<SemaLexicalScope> lexicalScopes;
 };
 
 SymbolStruct::~SymbolStruct()
@@ -1679,6 +1683,18 @@ void SymbolStruct::setGenericRoot(bool value) noexcept
 const GenericInstanceOrigin* SymbolStruct::genericInstanceOrigin() const noexcept
 {
     return SymbolGenericData::instanceOrigin(genericData());
+}
+
+std::span<const SemaLexicalScope> SymbolStruct::genericLexicalScopes() const noexcept
+{
+    const GenericData* data = genericData();
+    return data ? std::span<const SemaLexicalScope>{data->lexicalScopes} : std::span<const SemaLexicalScope>{};
+}
+
+void SymbolStruct::setGenericLexicalScopes(std::vector<SemaLexicalScope> scopes) noexcept
+{
+    if (!scopes.empty())
+        ensureGenericData().lexicalScopes = std::move(scopes);
 }
 
 void SymbolStruct::setGenericInstance(SymbolStruct* root, const GenericInstanceOrigin& origin) noexcept

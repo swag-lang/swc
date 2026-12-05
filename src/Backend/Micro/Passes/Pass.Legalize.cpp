@@ -332,7 +332,12 @@ namespace
     void applyClampImmediate(const MicroInstr& inst, MicroInstrOperand* ops, const MicroConformanceIssue& issue)
     {
         SWC_ASSERT(hasOperand(inst, ops, issue.operandIndex));
-        const uint64_t clampedValue = std::min(ops[issue.operandIndex].valueU64, issue.valueLimitU64);
+        // Every limit is a low-bit mask: the operand width of an immediate, or 0x7F for a
+        // shift count. Keeping the low bits keeps the result, since an immediate is truncated
+        // to its width and a shift count is taken modulo 32 or 64. Saturating instead turned
+        // a count of 0x84 (a shift by 4) into a shift by 31.
+        SWC_ASSERT((issue.valueLimitU64 & (issue.valueLimitU64 + 1)) == 0);
+        const uint64_t clampedValue = ops[issue.operandIndex].valueU64 & issue.valueLimitU64;
         ops[issue.operandIndex].setImmediateValue(ApInt(clampedValue, 64));
     }
 

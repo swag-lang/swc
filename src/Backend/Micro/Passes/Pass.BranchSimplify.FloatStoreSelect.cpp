@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -42,6 +43,23 @@
 // every tracked location - and its value register is not redefined. The arm may read and
 // write only such locations, may read constants from the read-only pool, and computes with
 // a short list of float operations on registers no one reads after the join.
+//
+// A condition that does not change inside the innermost loop holding the compare predicts
+// perfectly, and the select then only adds its compare, copy and blend to every iteration.
+// That triangle sinks the block's store into the path that skips the arm instead, under the
+// same proof: the arm reads the block's stored values from their registers and stores once,
+// the other path stores the block's value once, and the branch stays.
+//
+//     [X] = h                          ...                ; [X] = h moves down
+//     ...                              cmp   a, b
+//     cmp   a, b                       jcc   .Lskip
+//     jcc   .Ljoin                     t = h
+//     t = [X]                    ->    t = f(t)
+//     t = f(t)                         [X] = t
+//     [X] = t                          jmp   .Ljoin
+//   .Ljoin:                          .Lskip:
+//                                      [X] = h
+//                                    .Ljoin:
 
 SWC_BEGIN_NAMESPACE();
 
@@ -814,6 +832,145 @@ namespace
 
         storage.erase(candidate.jumpRef);
     }
+
+    bool isConstantDefinition(const MicroBuilder& builder, const MicroInstr& inst, const MicroInstrOperand* ops, MicroInstrRef ref)
+    {
+        switch (inst.op)
+        {
+            case MicroInstrOpcode::ClearReg:
+            case MicroInstrOpcode::LoadRegImm:
+                return true;
+            case MicroInstrOpcode::LoadRegMem:
+                return ops[1].reg.isInstructionPointer() && isReadOnlyConstant(builder, ref);
+            default:
+                return false;
+        }
+    }
+
+    // True when the compare sits in a loop and neither operand changes inside the innermost
+    // one: the loop body never defines it, or defines it once from a constant, so the branch
+    // takes the same way on every iteration of one entry into the loop.
+    bool isLoopInvariantCondition(const MicroPassContext& context, const Candidate& candidate)
+    {
+        const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+            return false;
+        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
+        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
+            return false;
+        const uint32_t compareIndex = cfg.indexOf(candidate.compareRef);
+        if (compareIndex == MicroControlFlowGraph::K_NO_INDEX)
+            return false;
+
+        const MicroPassHelpers::MicroDomTree    dom   = MicroPassHelpers::computeInstructionDominators(cfg, entry, context.ssaState);
+        const MicroPassHelpers::NaturalLoopMap& loops = MicroPassHelpers::naturalLoopsFor(context.ssaState, cfg, dom);
+        const MicroPassHelpers::NaturalLoop*    inner = nullptr;
+        for (const MicroPassHelpers::NaturalLoop& loop : loops | std::views::values)
+        {
+            if (compareIndex < loop.inBody.size() && loop.inBody[compareIndex] && (!inner || loop.bodySize < inner->bodySize))
+                inner = &loop;
+        }
+        if (!inner)
+            return false;
+
+        const MicroStorage&        storage  = *context.instructions;
+        const MicroOperandStorage& operands = *context.operands;
+        const auto                 refs     = cfg.instructionRefs();
+        uint32_t                   lhsDefs  = 0;
+        uint32_t                   rhsDefs  = 0;
+        for (uint32_t i = inner->bodyBegin; i < inner->bodyEnd; ++i)
+        {
+            if (!inner->inBody[i])
+                continue;
+            const MicroInstr* inst = storage.ptr(refs[i]);
+            if (!inst)
+                return false;
+            const MicroInstrOperand* ops    = inst->ops(operands);
+            const MicroInstrUseDef   useDef = inst->collectUseDef(operands, context.encoder);
+            if (useDef.isCall)
+                return false;
+            for (const MicroReg def : useDef.defs)
+            {
+                if (def != candidate.lhs && def != candidate.rhs)
+                    continue;
+                if (!isConstantDefinition(*context.builder, *inst, ops, refs[i]))
+                    return false;
+                if ((def == candidate.lhs && ++lhsDefs > 1) || (def == candidate.rhs && ++rhsDefs > 1))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    // The branched form for a predictable condition: the arm reads the block's stored values
+    // from their registers and keeps its last store of each location, and the block's store
+    // of each location the arm writes moves to a new path that skips the arm.
+    void sinkStoresIntoPaths(const Candidate& candidate, MicroPassContext& context)
+    {
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+
+        MicroInstrRef joinRef = candidate.armFirstRef;
+        while (storage.ptr(joinRef)->op != MicroInstrOpcode::Label)
+            joinRef = storage.findNextInstructionRef(joinRef);
+
+        const MicroInstrOperand* jumpOps  = storage.ptr(candidate.jumpRef)->ops(operands);
+        const uint64_t           joinId   = jumpOps[2].valueU64;
+        const MicroOpBits        jumpBits = jumpOps[1].opBits;
+        const uint64_t           skipId   = context.builder->createLabel().get();
+
+        for (const ArmLoad& load : candidate.loads)
+        {
+            MicroInstrOperand ops[3];
+            ops[0].reg    = load.dst;
+            ops[1].reg    = load.source;
+            ops[2].opBits = MicroOpBits::B128;
+            storage.insertDerivedBefore(operands, load.ref, MicroInstrOpcode::LoadRegReg, ops);
+            storage.erase(load.ref);
+        }
+
+        {
+            MicroInstrOperand ops[3];
+            ops[0].cpuCond  = MicroCond::Unconditional;
+            ops[1].opBits   = jumpBits;
+            ops[2].valueU64 = joinId;
+            storage.insertDerivedBefore(operands, joinRef, MicroInstrOpcode::JumpCond, ops);
+            MicroInstrOperand labelOps[1];
+            labelOps[0].valueU64 = skipId;
+            storage.insertDerivedBefore(operands, joinRef, MicroInstrOpcode::Label, labelOps);
+        }
+
+        for (const ArmStore& store : candidate.stores)
+        {
+            if (!store.last)
+            {
+                storage.erase(store.ref);
+                continue;
+            }
+
+            const TrackedStore& tracked = candidate.tracked[store.tracked];
+            if (store.moveBlockStore)
+            {
+                storage.moveBefore(tracked.storeRef, joinRef);
+                continue;
+            }
+
+            // The arm's address names the location on both paths: the arm defines only floats.
+            const MicroInstr* armStore = storage.ptr(store.ref);
+            const uint8_t     numOps   = armStore->numOperands;
+            MicroInstrOperand ops[8];
+            SWC_ASSERT(numOps <= std::size(ops));
+            std::copy_n(armStore->ops(operands), numOps, ops);
+            if (armStore->op == MicroInstrOpcode::LoadMemReg)
+                ops[1].reg = tracked.value;
+            else
+                ops[2].reg = tracked.value;
+            storage.insertDerivedBefore(operands, joinRef, armStore->op, std::span<const MicroInstrOperand>(ops, numOps));
+            storage.erase(tracked.storeRef);
+        }
+
+        storage.ptr(candidate.jumpRef)->ops(operands)[2].valueU64 = skipId;
+    }
 }
 
 bool BranchSimplify::convertFloatStoreTriangles(MicroPassContext& context)
@@ -840,8 +997,9 @@ bool BranchSimplify::convertFloatStoreTriangles(MicroPassContext& context)
         jumps.push_back(it.current);
     }
 
-    bool     changed        = false;
-    uint32_t nextFloatIndex = 0;
+    bool     changed         = false;
+    uint32_t nextFloatIndex  = 0;
+    bool     floatIndexKnown = false;
     for (const MicroInstrRef jumpRef : jumps)
     {
         Candidate candidate;
@@ -854,9 +1012,15 @@ bool BranchSimplify::convertFloatStoreTriangles(MicroPassContext& context)
         if (!qualifyArm(candidate, context, state))
             continue;
 
-        if (!changed)
-            nextFloatIndex = MicroPassHelpers::computeNextVirtualFloatRegIndex(context);
-        rewrite(candidate, context, nextFloatIndex);
+        if (isLoopInvariantCondition(context, candidate))
+            sinkStoresIntoPaths(candidate, context);
+        else
+        {
+            if (!floatIndexKnown)
+                nextFloatIndex = MicroPassHelpers::computeNextVirtualFloatRegIndex(context);
+            floatIndexKnown = true;
+            rewrite(candidate, context, nextFloatIndex);
+        }
         context.builder->invalidateControlFlowGraph();
         changed = true;
     }

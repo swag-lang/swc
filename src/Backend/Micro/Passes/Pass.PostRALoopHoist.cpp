@@ -33,6 +33,18 @@ namespace
         uint64_t hi = 0;
     };
 
+    // The graph gives a jump table's label an edge from its jump, but the label
+    // only names the data behind it: control never runs through it, so it is no
+    // loop exit, and nothing may be inserted between it and the table.
+    bool isJumpTableLabel(const MicroStorage& storage, const MicroInstrRef ref)
+    {
+        const MicroInstr* inst = storage.ptr(ref);
+        if (!inst || inst->op != MicroInstrOpcode::Label)
+            return false;
+        const MicroInstr* next = storage.ptr(storage.findNextInstructionRef(ref));
+        return next && next->op == MicroInstrOpcode::JumpTableData;
+    }
+
     bool isFrameBaseRegister(const MicroReg reg, const CallConv& conv)
     {
         return reg.isValid() && (reg == conv.stackPointer || reg == conv.framePointer);
@@ -720,7 +732,7 @@ namespace
                 continue;
             for (const uint32_t succ : cfg.successors(i))
             {
-                if (succ < n && inBody[succ])
+                if (succ < n && (inBody[succ] || isJumpTableLabel(storage, instrRefs[succ])))
                     continue;
                 if (exitTarget != std::numeric_limits<uint32_t>::max() && exitTarget != succ)
                     return;
@@ -1251,7 +1263,7 @@ namespace
             {
                 if (successor >= refs.size())
                     return false;
-                if (!loop.inBody[successor] && std::ranges::find(exits, successor) == exits.end())
+                if (!loop.inBody[successor] && !isJumpTableLabel(storage, refs[successor]) && std::ranges::find(exits, successor) == exits.end())
                     exits.push_back(successor);
             }
 
@@ -2175,6 +2187,516 @@ namespace
         }
         return false;
     }
+
+    // The value an integer register holds after a constant load, or nothing when
+    // the load is not a plain 32- or 64-bit integer materialization.
+    std::optional<uint64_t> loadedRegisterConstant(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        if (inst.op != MicroInstrOpcode::LoadRegImm || !ops || !ops[0].reg.isInt() || ops[2].hasWideImmediateValue())
+            return std::nullopt;
+        if (ops[1].opBits == MicroOpBits::B64)
+            return ops[2].valueU64;
+        if (ops[1].opBits == MicroOpBits::B32)
+            return ops[2].valueU64 & 0xFFFFFFFFull;
+        return std::nullopt;
+    }
+
+    // The readers of one constant load, when every one of them can read 'held'
+    // instead and the load's destination carries nothing else to them. The walk
+    // follows the straight line after the load until the destination is dead or
+    // redefined; a join, a read-modify-write, a call reading it, or a jump that
+    // carries it elsewhere stops the proof. A reader that also writes the
+    // destination through a separate operand, as a three-operand shift does,
+    // reads the held register and ends the stretch.
+    bool collectConstantReaders(SmallVector<uint32_t, 4>&    out,
+                                const MicroStorage&          storage,
+                                const MicroOperandStorage&   operands,
+                                const MicroControlFlowGraph& cfg,
+                                const MicroPhysLiveness&     liveness,
+                                const uint32_t               loadIndex,
+                                const MicroReg               dead,
+                                const MicroReg               held,
+                                const Encoder*               encoder)
+    {
+        out.clear();
+        const auto     refs     = cfg.instructionRefs();
+        const uint32_t n        = cfg.instructionCount();
+        const uint64_t deadMask = MicroPhysLiveness::maskOf(dead);
+        if (!deadMask)
+            return false;
+
+        for (uint32_t k = loadIndex + 1;; ++k)
+        {
+            if (k >= n)
+                return false;
+            if (!(liveness.liveIn[k] & deadMask))
+                return true;
+            const MicroInstr* inst = storage.ptr(refs[k]);
+            if (!inst || inst->op == MicroInstrOpcode::Label)
+                return false;
+
+            const auto&          useDef = liveness.useDefs[k];
+            const MicroInstrDef& info   = MicroInstr::info(inst->op);
+            const bool           uses   = useDef.usesReg(dead);
+            const bool           defs   = useDef.definesReg(dead);
+            if (uses && (useDef.isCall || info.flags.has(MicroInstrFlagsE::IsCallInstruction)))
+                return false;
+            if (defs && !uses)
+                return true;
+
+            if (uses)
+            {
+                // The reader names the destination as an explicit operand, and
+                // stays encodable once it names the held register instead.
+                const MicroInstrOperand* ops = inst->ops(operands);
+                if (!ops || inst->numOperands > 8)
+                    return false;
+                MicroInstrOperand probe[8] = {};
+                for (uint8_t o = 0; o < inst->numOperands; ++o)
+                    probe[o] = ops[o];
+                const auto modes    = info.resolvedRegModes(ops);
+                bool       replaced = false;
+                for (size_t o = 0; o < modes.size() && o < inst->numOperands; ++o)
+                {
+                    if (modes[o] != MicroInstrRegMode::Use && modes[o] != MicroInstrRegMode::UseDef)
+                        continue;
+                    if (!probe[o].reg.isValid() || probe[o].reg.isNoBase() || probe[o].reg != dead)
+                        continue;
+                    if (modes[o] == MicroInstrRegMode::UseDef)
+                        return false;
+                    probe[o].reg = held;
+                    replaced     = true;
+                }
+                if (!replaced)
+                    return false;
+
+                MicroInstr probeInst;
+                probeInst.op          = inst->op;
+                probeInst.numOperands = inst->numOperands;
+                if (encoder)
+                {
+                    MicroConformanceIssue issue;
+                    if (encoder->queryConformanceIssue(issue, probeInst, probe))
+                        return false;
+                }
+
+                // An implicit read of the destination would survive the rewrite.
+                MicroOperandStorage probeOperands;
+                probeInst.opsRef = probeOperands.append(std::span<const MicroInstrOperand>(probe, inst->numOperands));
+                if (MicroPassHelpers::regTouch(probeInst, probeOperands, dead, encoder).use)
+                    return false;
+                out.push_back(k);
+                if (defs)
+                    return true;
+            }
+
+            if (info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            {
+                // Only the fall-through may still read the destination.
+                if (!info.flags.has(MicroInstrFlagsE::ConditionalJump))
+                    return !(liveness.liveOut[k] & deadMask);
+                for (const uint32_t succ : cfg.successors(k))
+                {
+                    if (succ != k + 1 && (succ >= n || (liveness.liveIn[succ] & deadMask)))
+                        return false;
+                }
+            }
+        }
+    }
+
+    // A constant the register allocator materializes inside a loop is loaded
+    // again on every trip: a 64-bit multiplier costs a ten-byte `movabs` at each
+    // reader, and a BMI2 shift count a `mov`. Value numbering and LICM run before
+    // legalization creates these loads, so they cannot share or hoist them.
+    // After allocation, an integer register that the loop never touches and that
+    // is dead at its entry can carry the value instead: the load moves before the
+    // header once, and the readers in the body name that register. Only registers
+    // already free are taken - a transient one, or a persistent one the prologue
+    // saves - so the rewrite adds no spill, no save and no pressure the allocator
+    // had to fit.
+    bool hoistLoopConstants(MicroPassContext& context, const CallConv& conv)
+    {
+        if (!context.builder->hasLabelReferences())
+            return false;
+
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+
+        bool anyConstant = false;
+        for (const MicroInstr& inst : storage.view())
+        {
+            if (loadedRegisterConstant(inst, inst.ops(operands)).value_or(0) != 0)
+            {
+                anyConstant = true;
+                break;
+            }
+        }
+        if (!anyConstant)
+            return false;
+
+        const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+            return false;
+        const uint32_t n     = cfg.instructionCount();
+        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
+        if (!n || entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
+            return false;
+        const auto dom           = MicroPassHelpers::computeInstructionDominators(cfg, entry);
+        const auto loopsByHeader = MicroPassHelpers::findNaturalLoops(cfg, dom);
+        if (loopsByHeader.empty())
+            return false;
+
+        MicroPhysLiveness liveness;
+        MicroPassHelpers::computePhysicalLiveness(liveness, context);
+        if (!liveness.valid)
+            return false;
+        const auto refs = cfg.instructionRefs();
+
+        // Registers the rewrite may take, transient ones first: they need no save.
+        SmallVector<MicroReg, 16> pool;
+        const auto                addToPool = [&](const MicroReg reg) {
+            if (!isFrameBaseRegister(reg, conv) && reg != context.debugStackBasePhysReg && MicroPhysLiveness::maskOf(reg))
+                pool.push_back(reg);
+        };
+        for (const MicroReg reg : conv.intTransientRegs)
+            addToPool(reg);
+        for (const MicroReg reg : savedIntegerRegisters(context, conv))
+            addToPool(reg);
+        if (pool.empty())
+            return false;
+
+        FlatKeySet relocatedRefs;
+        for (const MicroRelocation& relocation : context.builder->codeRelocations())
+        {
+            if (relocation.instructionRef.isValid())
+                relocatedRefs.insert(relocation.instructionRef.get());
+        }
+
+        // Outermost first: a register free across a whole nest takes the
+        // constant out of every level at once.
+        SmallVector<const NaturalLoop*, 4> loops;
+        for (const auto& loop : loopsByHeader | std::views::values)
+            loops.push_back(&loop);
+        std::ranges::sort(loops, [](const NaturalLoop* a, const NaturalLoop* b) {
+            return a->bodySize != b->bodySize ? a->bodySize > b->bodySize : a->header < b->header;
+        });
+
+        for (const NaturalLoop* loopPtr : loops)
+        {
+            const NaturalLoop& loop   = *loopPtr;
+            const uint32_t     header = loop.header;
+            if (!header || loop.inBody[header - 1])
+                continue;
+
+            // One preheader that falls into the header: what is inserted before
+            // the header label runs once on entry and never on a back edge.
+            uint32_t externalPredCount    = 0;
+            bool     hasOtherExternalPred = false;
+            for (const uint32_t pred : cfg.predecessors(header))
+            {
+                if (pred < n && !loop.inBody[pred])
+                {
+                    ++externalPredCount;
+                    if (pred != header - 1)
+                        hasOtherExternalPred = true;
+                }
+            }
+            if (externalPredCount != 1 || hasOtherExternalPred)
+                continue;
+            const MicroInstr* prevInst = storage.ptr(refs[header - 1]);
+            if (!prevInst)
+                continue;
+            const MicroInstrFlags prevFlags = MicroInstr::info(prevInst->op).flags;
+            if ((prevFlags.has(MicroInstrFlagsE::JumpInstruction) || prevFlags.has(MicroInstrFlagsE::TerminatorInstruction)) &&
+                (!prevFlags.has(MicroInstrFlagsE::ConditionalJump) || cfg.successors(header - 1).size() != 2))
+                continue;
+
+            // Registers the loop leaves alone and that hold nothing on entry.
+            uint64_t touched = liveness.liveIn[header];
+            for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd; ++i)
+            {
+                if (loop.inBody[i])
+                    touched |= liveness.useDefs[i].uses | liveness.useDefs[i].defs;
+            }
+
+            struct Group
+            {
+                uint64_t                 value = 0;
+                SmallVector<uint32_t, 4> loads;
+            };
+            SmallVector<Group, 4> groups;
+            for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd; ++i)
+            {
+                if (!loop.inBody[i] || relocatedRefs.contains(refs[i].get()))
+                    continue;
+                const MicroInstr* inst = storage.ptr(refs[i]);
+                if (!inst)
+                    continue;
+                const auto value = loadedRegisterConstant(*inst, inst->ops(operands));
+                // Zero is an idiom the encoder emits for free.
+                if (!value || !*value)
+                    continue;
+                auto it = std::ranges::find_if(groups, [&](const Group& g) { return g.value == *value; });
+                if (it == groups.end())
+                {
+                    groups.push_back({.value = *value});
+                    it = groups.end() - 1;
+                }
+                it->loads.push_back(i);
+            }
+
+            bool changed = false;
+            for (const Group& group : groups)
+            {
+                MicroReg held = MicroReg::invalid();
+                for (const MicroReg reg : pool)
+                {
+                    if (!(touched & MicroPhysLiveness::maskOf(reg)))
+                    {
+                        held = reg;
+                        break;
+                    }
+                }
+                if (!held.isValid())
+                    break;
+
+                struct Redirect
+                {
+                    uint32_t                 load = 0;
+                    SmallVector<uint32_t, 4> readers;
+                };
+                SmallVector<Redirect, 4> redirects;
+                for (const uint32_t load : group.loads)
+                {
+                    const MicroReg dead = storage.ptr(refs[load])->ops(operands)[0].reg;
+                    Redirect       redirect{.load = load};
+                    if (collectConstantReaders(redirect.readers, storage, operands, cfg, liveness, load, dead, held, context.encoder))
+                        redirects.push_back(std::move(redirect));
+                }
+                if (redirects.empty())
+                    continue;
+
+                MicroInstrOperand loadOps[3] = {};
+                loadOps[0].reg               = held;
+                loadOps[1].opBits            = group.value > 0xFFFFFFFFull ? MicroOpBits::B64 : MicroOpBits::B32;
+                loadOps[2].setImmediateValue(ApInt(group.value, 64));
+                storage.insertDerivedBefore(operands, refs[header], MicroInstrOpcode::LoadRegImm, loadOps);
+
+                for (const Redirect& redirect : redirects)
+                {
+                    const MicroReg dead = storage.ptr(refs[redirect.load])->ops(operands)[0].reg;
+                    for (const uint32_t reader : redirect.readers)
+                    {
+                        const MicroInstr*  inst  = storage.ptr(refs[reader]);
+                        MicroInstrOperand* ops   = inst->ops(operands);
+                        const auto         modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
+                        for (size_t o = 0; o < modes.size() && o < inst->numOperands; ++o)
+                        {
+                            if (modes[o] == MicroInstrRegMode::Use && ops[o].reg.isValid() && !ops[o].reg.isNoBase() && ops[o].reg == dead)
+                                ops[o].reg = held;
+                        }
+                    }
+                    storage.erase(refs[redirect.load]);
+                }
+
+                touched |= MicroPhysLiveness::maskOf(held);
+                changed = true;
+            }
+
+            if (changed)
+            {
+                context.builder->invalidateControlFlowGraph();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // A constant load whose value another register still holds - the one a
+    // loop constant moved to, or an earlier load of the same value - reads that
+    // register instead, and a load into a register that already holds its value
+    // goes. The registers that hold each repeated value on every path come from
+    // a forward must-analysis; nothing is allocated, so nothing can spill.
+    bool forwardHeldConstants(MicroPassContext& context)
+    {
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+
+        // The values loaded more than once, the analysis tracks only these.
+        SmallVector<std::pair<uint64_t, uint32_t>, 16> counts;
+        for (const MicroInstr& inst : storage.view())
+        {
+            const auto value = loadedRegisterConstant(inst, inst.ops(operands));
+            if (!value || !*value)
+                continue;
+            auto it = std::ranges::find_if(counts, [&](const auto& entry) { return entry.first == *value; });
+            if (it != counts.end())
+                ++it->second;
+            else if (counts.size() < 64)
+                counts.push_back({*value, 1});
+        }
+        SmallVector<uint64_t, 16> values;
+        for (const auto& [value, count] : counts)
+        {
+            if (count > 1 && values.size() < MicroOptimizationLimits::PostRALoopHoist::K_MAX_HELD_CONSTANTS)
+                values.push_back(value);
+        }
+        if (values.empty())
+            return false;
+
+        const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+        if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+            return false;
+        const uint32_t n     = cfg.instructionCount();
+        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
+        if (!n || entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
+            return false;
+
+        MicroPhysLiveness liveness;
+        MicroPassHelpers::computePhysicalLiveness(liveness, context);
+        if (!liveness.valid)
+            return false;
+        const auto refs = cfg.instructionRefs();
+
+        FlatKeySet relocatedRefs;
+        for (const MicroRelocation& relocation : context.builder->codeRelocations())
+        {
+            if (relocation.instructionRef.isValid())
+                relocatedRefs.insert(relocation.instructionRef.get());
+        }
+
+        // Per instruction, which value it loads into which register.
+        const uint32_t        numValues = static_cast<uint32_t>(values.size());
+        std::vector<uint8_t>  loadedValue(n, UINT8_MAX);
+        std::vector<uint32_t> loadedMask(n, 0);
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const MicroInstr* inst = storage.ptr(refs[i]);
+            if (!inst || relocatedRefs.contains(refs[i].get()))
+                continue;
+            const MicroInstrOperand* ops   = inst->ops(operands);
+            const auto               value = loadedRegisterConstant(*inst, ops);
+            if (!value)
+                continue;
+            const auto it = std::ranges::find(values, *value);
+            if (it == values.end())
+                continue;
+            loadedValue[i] = static_cast<uint8_t>(it - values.begin());
+            loadedMask[i]  = static_cast<uint32_t>(MicroPhysLiveness::maskOf(ops[0].reg));
+        }
+
+        // Must-analysis: the registers holding each value at the entry of each
+        // instruction. Unreached instructions keep the optimistic start.
+        constexpr uint32_t    K_ALL = UINT32_MAX;
+        std::vector<uint32_t> held(static_cast<size_t>(n) * numValues, K_ALL);
+        const auto            transfer = [&](const uint32_t i, const uint32_t v, const uint32_t in) {
+            const uint32_t killed = static_cast<uint32_t>(liveness.useDefs[i].defs);
+            return (in & ~killed) | (loadedValue[i] == v ? loadedMask[i] : 0);
+        };
+        std::vector<uint32_t> worklist;
+        std::vector<uint8_t>  queued(n, 1);
+        worklist.reserve(n);
+        for (uint32_t i = n; i > 0; --i)
+            worklist.push_back(i - 1);
+        while (!worklist.empty())
+        {
+            const uint32_t i = worklist.back();
+            worklist.pop_back();
+            queued[i]    = 0;
+            bool changed = false;
+            for (uint32_t v = 0; v < numValues; ++v)
+            {
+                uint32_t in = i == entry ? 0 : K_ALL;
+                for (const uint32_t pred : cfg.predecessors(i))
+                {
+                    if (pred < n)
+                        in &= transfer(pred, v, held[static_cast<size_t>(pred) * numValues + v]);
+                }
+                uint32_t& slot = held[static_cast<size_t>(i) * numValues + v];
+                if (slot != in)
+                {
+                    slot    = in;
+                    changed = true;
+                }
+            }
+            if (!changed)
+                continue;
+            for (const uint32_t succ : cfg.successors(i))
+            {
+                if (succ < n && !queued[succ])
+                {
+                    queued[succ] = 1;
+                    worklist.push_back(succ);
+                }
+            }
+        }
+
+        // A load into a register that already holds its value changes no
+        // register state, so every such load can go at once. A redirected load
+        // does change state: its destination stops holding the value, and that
+        // can void a decision taken anywhere the load reaches, earlier ones
+        // included through a back edge. Erasing a redundant load at a loop's
+        // head because the end of the body reloads the register, while the
+        // reload is redirected to another register, left the head reading a
+        // value the body had overwritten. So a round with redundant loads only
+        // erases them; redirects wait for a round whose analysis sees that.
+        SmallVector<MicroInstrRef, 16> erasures;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const uint32_t v = loadedValue[i];
+            if (v != UINT8_MAX && (held[static_cast<size_t>(i) * numValues + v] & loadedMask[i]))
+                erasures.push_back(refs[i]);
+        }
+
+        // Within a round of redirects, one may neither read a register another
+        // stops writing, nor stop writing a register another reads, whichever
+        // comes first in the stream.
+        std::vector<uint32_t>          stale(numValues, 0);
+        std::vector<uint32_t>          taken(numValues, 0);
+        SmallVector<MicroInstrRef, 16> redirected;
+        SmallVector<uint32_t, 4>       readers;
+        for (uint32_t i = 0; i < n && erasures.empty(); ++i)
+        {
+            const uint32_t v = loadedValue[i];
+            if (v == UINT8_MAX)
+                continue;
+            const uint32_t holding = held[static_cast<size_t>(i) * numValues + v] & ~stale[v];
+            if (!holding || (loadedMask[i] & taken[v]))
+                continue;
+
+            const MicroReg dead = storage.ptr(refs[i])->ops(operands)[0].reg;
+            const MicroReg reg  = MicroReg::intReg(static_cast<uint32_t>(std::countr_zero(holding)));
+            if (!collectConstantReaders(readers, storage, operands, cfg, liveness, i, dead, reg, context.encoder))
+                continue;
+            const uint32_t regMask = static_cast<uint32_t>(MicroPhysLiveness::maskOf(reg));
+            if (!std::ranges::all_of(readers, [&](const uint32_t reader) { return (held[static_cast<size_t>(reader) * numValues + v] & regMask) != 0; }))
+                continue;
+
+            for (const uint32_t reader : readers)
+            {
+                const MicroInstr*  inst  = storage.ptr(refs[reader]);
+                MicroInstrOperand* ops   = inst->ops(operands);
+                const auto         modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
+                for (size_t o = 0; o < modes.size() && o < inst->numOperands; ++o)
+                {
+                    if (modes[o] == MicroInstrRegMode::Use && ops[o].reg.isValid() && !ops[o].reg.isNoBase() && ops[o].reg == dead)
+                        ops[o].reg = reg;
+                }
+            }
+            stale[v] |= loadedMask[i];
+            taken[v] |= regMask;
+            redirected.push_back(refs[i]);
+        }
+
+        if (erasures.empty() && redirected.empty())
+            return false;
+        for (const MicroInstrRef ref : erasures)
+            storage.erase(ref);
+        for (const MicroInstrRef ref : redirected)
+            storage.erase(ref);
+        context.builder->invalidateControlFlowGraph();
+        return true;
+    }
 }
 
 Result MicroPostRaLoopHoistPass::run(MicroPassContext& context)
@@ -2208,6 +2730,11 @@ Result MicroPostRaLoopHoistPass::run(MicroPassContext& context)
         context.optimizerStats->observeBudget("post-ra-hoist-levels", levels, K_MAX_LEVELS, stopped);
 
     while (hoistFoldedBitwiseOperand(context, conv))
+        context.passChanged = true;
+
+    for (uint32_t round = 0; round < MicroOptimizationLimits::PostRALoopHoist::K_MAX_CONSTANT_LOOPS && hoistLoopConstants(context, conv); ++round)
+        context.passChanged = true;
+    for (uint32_t round = 0; round < MicroOptimizationLimits::PostRALoopHoist::K_MAX_CONSTANT_LOOPS && forwardHeldConstants(context); ++round)
         context.passChanged = true;
 
     return Result::Continue;

@@ -219,3 +219,39 @@ func multiplyMixedMask(left, right: Quad)->Quad
         Swag.require(wideProduct[lane] == ((left[lane] & MixedMask[lane]) * (right[lane] & MixedMask[lane])))
     }
 }
+
+// Constant two-source patterns that read one source, or keep a source's lanes
+// in place, permute only what moves.
+#[Swag.NoInline]
+func constantShuffles(first, second: Octet)->[6] Octet
+{
+    var result: #returntype
+    result[0] = Swag.vecShuffle2(first, second, cast(Octet, [7, 6, 5, 4, 3, 2, 1, 0]))
+    result[1] = Swag.vecShuffle2(first, second, cast(Octet, [9, 8, 11, 10, 13, 12, 15, 14]))
+    result[2] = Swag.vecShuffle2(first, second, cast(Octet, [0, 9, 2, 11, 12, 13, 6, 7]))
+    result[3] = Swag.vecShuffle2(first, second, cast(Octet, [0, 1, 15, 3, 4, 8, 6, 9]))
+    result[4] = Swag.vecShuffle2(first, second, cast(Octet, [8, 9, 10, 11, 12, 13, 14, 15]))
+    result[5] = Swag.vecShuffle2(first, second, cast(Octet, [5, 14, 3, 12, 1, 10, 7, 8]))
+    return result
+}
+
+#test
+{
+    let first:    Octet      = [1, 2, 3, 4, 5, 6, 7, 8]
+    let second:   Octet      = [10, 20, 30, 40, 50, 60, 70, 80]
+    let result = constantShuffles(first, second)
+    let expected: [6][8] u32 = [
+        [8, 7, 6, 5, 4, 3, 2, 1],
+        [20, 10, 40, 30, 60, 50, 80, 70],
+        [1, 20, 3, 40, 50, 60, 7, 8],
+        [1, 2, 80, 4, 5, 10, 7, 20],
+        [10, 20, 30, 40, 50, 60, 70, 80],
+        [6, 70, 4, 50, 2, 30, 8, 10]]
+    for pattern in 6
+    {
+        for lane in 8
+        {
+            Swag.require(result[pattern][lane] == expected[pattern][lane])
+        }
+    }
+}

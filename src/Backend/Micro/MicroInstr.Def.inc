@@ -1119,6 +1119,24 @@ SWC_MICRO_INSTR_DEF(
         .memOffsetOperandIndex = 0,
     })
 
+// dst = the 64-bit word `offset` bytes past the thread pointer of the calling
+// thread, read through the FS segment as x86-64 Linux sets it up. The C library
+// keeps the first thread-local slots at a fixed place there, which the runtime
+// learns; the error test after a fallible call and the context lookup read their
+// slot with it instead of calling the library. Layout [dst, offset]. Does not
+// touch the CPU flags.
+SWC_MICRO_INSTR_DEF(
+    LoadRegThreadMem,
+    MicroInstrDef{
+        .regModes              = {MicroInstrRegMode::Def, MicroInstrRegMode::Use, MicroInstrRegMode::None},
+        .special               = MicroInstrRegSpecial::None,
+        .microOpIndex          = 0,
+        .callConvIndex         = 0,
+        .flags                 = MicroInstrFlagsE::RegisterDefsAtOutput,
+        .memBaseOperandIndex   = 0,
+        .memOffsetOperandIndex = 0,
+    })
+
 // Memory tests read their operands and define flags without writing a value.
 SWC_MICRO_INSTR_DEF(
     TestMemReg,

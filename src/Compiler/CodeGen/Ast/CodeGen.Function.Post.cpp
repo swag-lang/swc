@@ -1233,11 +1233,10 @@ namespace
         return currentDeclRef == declRef && activeDeclRef == declRef;
     }
 
-    FallibleTarget resolveFallibleTarget(CodeGen& codeGen)
+    bool tryResolveEnclosingFallibleHandler(CodeGen& codeGen, FallibleTarget& handlerTarget)
     {
-        FallibleTarget handlerTarget;
         if (tryResolveFallibleHandlerTarget(codeGen, codeGen.curNodeRef(), handlerTarget))
-            return handlerTarget;
+            return true;
 
         for (size_t parentIndex = 0;; ++parentIndex)
         {
@@ -1246,13 +1245,13 @@ namespace
                 break;
 
             if (tryResolveFallibleHandlerTarget(codeGen, parentRef, handlerTarget))
-                return handlerTarget;
+                return true;
         }
 
         // Lazy handlers have their own visitor. The live cleanup scopes preserve
         // enclosing handlers even when those ancestors are absent from that visitor.
         if (tryResolveFallibleHandlerTarget(codeGen, codeGen.currentFallibleScope(), handlerTarget))
-            return handlerTarget;
+            return true;
 
         for (size_t frameIndex = codeGen.frames().size(); frameIndex != 0; --frameIndex)
         {
@@ -1262,8 +1261,17 @@ namespace
 
             const CodeGenFrame::InlineContext& inlineCtx = frame.currentInlineContext();
             if (inlineCtx.payload && tryResolveFallibleHandlerTarget(codeGen, inlineCtx.payload->callRef, handlerTarget))
-                return handlerTarget;
+                return true;
         }
+
+        return false;
+    }
+
+    FallibleTarget resolveFallibleTarget(CodeGen& codeGen)
+    {
+        FallibleTarget handlerTarget;
+        if (tryResolveEnclosingFallibleHandler(codeGen, handlerTarget))
+            return handlerTarget;
 
         const AstNodeRef functionDeclRef = codeGen.resolvedNodeRef(codeGen.function().declNodeRef());
         SWC_ASSERT(functionDeclRef.isValid());
@@ -1315,7 +1323,8 @@ namespace
             return Result::Continue;
         }
 
-        if (!codeGen.hasDeferredStatements())
+        // Nothing runs between the failure and its target: no need to park the error.
+        if (!codeGen.hasFailureCleanup(target.scopeRef, target.kind == FallibleTarget::Kind::Handler))
         {
             SWC_RESULT(emitFallibleDeferredActions(codeGen, target));
             codeGen.builder().emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, target.failLabel);
@@ -1395,6 +1404,71 @@ Result CodeGenCallHelpers::emitFallibleCastFailure(CodeGen& codeGen)
     return emitFallibleFailureJump(codeGen);
 }
 
+// A 'try' call that is the returned value of a function, with nothing to clean up on
+// the way out, leaves through the same epilogue on both edges: the failure edge only
+// skips copying a value the caller will not read. The error test is then useless.
+// The result must already sit in the return registers or in the caller's storage,
+// and carry no lifecycle, so the success edge runs no hook and no copy either.
+bool CodeGenCallHelpers::isReturnedTryWithPlainFailure(CodeGen& codeGen, const SymbolFunction& calledFunction, const bool resultInCallerStorage)
+{
+    // A plain call: an operator call can still compute on its result after the call.
+    if (codeGen.curNode().isNot(AstNodeId::CallExpr))
+        return false;
+
+    const AstNodeRef tryRef = codeGen.visit().parentNodeRef(0);
+    if (!tryRef.isValid() || codeGen.resolvedNodeRef(tryRef) != tryRef)
+        return false;
+
+    const AstNode& tryNode = codeGen.node(tryRef);
+    if (tryNode.isNot(AstNodeId::ErrorManagementExpr) || codeGen.token(tryNode.codeRef()).id != TokenId::KwdTry)
+        return false;
+    if (hasNotNullRuntimeSafety(codeGen, tryRef))
+        return false;
+
+    const SymbolFunction& function       = codeGen.function();
+    const AstNodeRef      functionDeclRef = codeGen.resolvedNodeRef(function.declNodeRef());
+    if (!functionDeclRef.isValid())
+        return false;
+
+    const AstNode& functionDecl = codeGen.node(functionDeclRef);
+    if (functionDecl.isNot(AstNodeId::FunctionDecl) && functionDecl.isNot(AstNodeId::FunctionExpr) && functionDecl.isNot(AstNodeId::ClosureExpr))
+        return false;
+
+    // The 'try' is the return statement's value, or the expression body itself.
+    const AstNodeRef ownerRef = codeGen.visit().parentNodeRef(1);
+    if (!ownerRef.isValid())
+        return false;
+    if (codeGen.node(ownerRef).isNot(AstNodeId::ReturnStmt) && ownerRef != functionDeclRef)
+        return false;
+
+    // An inlined return jumps to the caller's site, not to the function exit.
+    for (const CodeGenFrame& frame : codeGen.frames())
+    {
+        if (frame.hasCurrentInlineContext())
+            return false;
+    }
+
+    FallibleTarget handlerTarget;
+    if (tryResolveEnclosingFallibleHandler(codeGen, handlerTarget))
+        return false;
+    if (codeGen.hasFailureCleanup(functionDeclRef, false))
+        return false;
+
+    const TypeRef returnTypeRef = function.returnTypeRef();
+    if (returnTypeRef != calledFunction.returnTypeRef() || isReferenceValueType(codeGen, returnTypeRef))
+        return false;
+    if (codeGen.hasLifecycle(returnTypeRef, CodeGen::LifecycleKind::Drop) ||
+        codeGen.hasLifecycle(returnTypeRef, CodeGen::LifecycleKind::PostCopy) ||
+        codeGen.hasLifecycle(returnTypeRef, CodeGen::LifecycleKind::PostMove))
+        return false;
+
+    const CallConv&                        callConv      = CallConv::get(function.callConvKind());
+    const ABITypeNormalize::NormalizedType normalizedRet = ABITypeNormalize::normalize(codeGen.ctx(), callConv, codeGen.typeMgr().get(returnTypeRef), ABITypeNormalize::Usage::Return);
+    if (normalizedRet.isVoid || normalizedRet.isSystemVStorage())
+        return false;
+    return !normalizedRet.isIndirect || resultInCallerStorage;
+}
+
 // Native Windows code can reach the thread's error flag through its TLS slot.
 // Inlining avoids a runtime context lookup and caller-saved register spills
 // after each fallible call, especially inside loops.
@@ -1402,6 +1476,31 @@ bool CodeGenCallHelpers::canReadErrorFlagInline(const CodeGen& codeGen)
 {
     return codeGen.isNativeBuild() && codeGen.ctx().cmdLine().targetOs == Runtime::TargetOs::Windows &&
            !SemaRuntime::isCompilerOnlyFunction(codeGen.compiler(), codeGen.function());
+}
+
+// Native Linux code reads the context slot through the thread pointer, at the
+// place the module's runtime learns on its first context lookup (see
+// '__hostTlsThreadOffset'). Before that, and where the C library keeps no such
+// place, it calls the runtime.
+bool CodeGenCallHelpers::canReadContextThreadSlot(const CodeGen& codeGen)
+{
+    return codeGen.isNativeBuild() && codeGen.ctx().cmdLine().targetOs == Runtime::TargetOs::Linux &&
+           !SemaRuntime::isCompilerOnlyFunction(codeGen.compiler(), codeGen.function());
+}
+
+// Loads the calling thread's context, null for a thread that has none, or jumps
+// to `slowLabel` while the module holds no distance to the slot.
+void CodeGenCallHelpers::emitLoadContextFromThreadSlot(CodeGen& codeGen, MicroReg contextReg, MicroLabelRef slowLabel)
+{
+    MicroBuilder&  builder    = codeGen.builder();
+    const MicroReg storageReg = codeGen.nextVirtualIntRegister();
+    builder.emitLoadRegDataSegmentReloc(storageReg, DataSegmentKind::GlobalZero, codeGen.compiler().nativeRuntimeContextThreadOffsetOffset());
+
+    const MicroReg offsetReg = codeGen.nextVirtualIntRegister();
+    builder.emitLoadRegMem(offsetReg, storageReg, 0, MicroOpBits::B64);
+    builder.emitCmpRegImm(offsetReg, ApInt(1, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, slowLabel);
+    builder.emitLoadRegThreadMem(contextReg, offsetReg);
 }
 
 Result CodeGenCallHelpers::emitFallibleFailureJumpIfHasError(CodeGen& codeGen)
@@ -1466,6 +1565,30 @@ Result CodeGenCallHelpers::emitFallibleFailureJumpIfHasError(CodeGen& codeGen)
     SWC_ASSERT(runtimeHasErr != nullptr);
     if (!runtimeHasErr)
         return raiseInternalCodeGenError(codeGen, "missing runtime helper '__hasErr'");
+
+    if (canReadContextThreadSlot(codeGen))
+    {
+        // A thread without a context has raised nothing. Both tests share one
+        // failure exit, so the cleanup it runs is emitted once.
+        const MicroLabelRef slowPath    = builder.createLabel();
+        const MicroLabelRef raisedLabel = builder.createLabel();
+        const MicroReg      contextReg  = codeGen.nextVirtualIntRegister();
+        emitLoadContextFromThreadSlot(codeGen, contextReg, slowPath);
+        builder.emitCmpRegImm(contextReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
+        builder.emitCmpMemImm(contextReg, offsetof(Runtime::Context, hasError), ApInt(0, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
+        builder.placeLabel(raisedLabel);
+        SWC_RESULT(emitFallibleJump(codeGen));
+
+        builder.placeLabel(slowPath);
+        const MicroReg hasErrReg = codeGen.nextVirtualIntRegister();
+        SWC_RESULT(emitRuntimeCallWithDirectArgsToReg(codeGen, *runtimeHasErr, std::span<const MicroReg>{}, hasErrReg));
+        builder.emitCmpRegImm(hasErrReg, ApInt(0, 64), MicroOpBits::B8);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, raisedLabel);
+        builder.placeLabel(continueLabel);
+        return Result::Continue;
+    }
 
     const MicroReg hasErrReg = codeGen.nextVirtualIntRegister();
     SWC_RESULT(emitRuntimeCallWithDirectArgsToReg(codeGen, *runtimeHasErr, std::span<const MicroReg>{}, hasErrReg));

@@ -15,21 +15,30 @@ struct SemaInlinePayload;
 
 struct SemaCompilerIf
 {
-    std::vector<Symbol*> symbols;
-    SemaCompilerIf*      parent = nullptr;
-    std::mutex           symbolsMutex;
+    SemaCompilerIf* parent = nullptr;
 
-    // Static-control payloads are shared by independent SemaJobs. Lock writes
-    // while declarations register themselves along the chain. Reads occur only
-    // after all branch children complete and need no lock.
+    // Static-control payloads are shared by independent SemaJobs. A declaration in a
+    // branch can run in its own job (a method's receiver, for one) and register itself
+    // along the chain while the enclosing directive finishes in another job, so both
+    // writes and reads take the lock. Readers walk a copy, never the growing vector.
     void addSymbolToChain(Symbol* sym)
     {
         for (auto it = this; it; it = it->parent)
         {
-            const std::scoped_lock lock(it->symbolsMutex);
-            it->symbols.push_back(sym);
+            const std::scoped_lock lock(it->symbolsMutex_);
+            it->symbols_.push_back(sym);
         }
     }
+
+    std::vector<Symbol*> snapshotSymbols() const
+    {
+        const std::scoped_lock lock(symbolsMutex_);
+        return symbols_;
+    }
+
+private:
+    std::vector<Symbol*> symbols_;
+    mutable std::mutex   symbolsMutex_;
 };
 
 struct SemaNamedScope

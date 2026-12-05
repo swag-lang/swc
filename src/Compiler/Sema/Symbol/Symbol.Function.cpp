@@ -2,6 +2,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Backend/ABI/CallConv.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
+#include "Compiler/Sema/Core/SemaScope.h"
 #include "Compiler/Sema/Generic/GenericInstanceStorage.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Match/MatchContext.h"
@@ -636,6 +637,9 @@ struct SymbolFunction::GenericData
 
     std::atomic<bool>            erasedRoot     = false;
     std::atomic<SymbolFunction*> erasedInstance = nullptr;
+
+    // Written by the walk that declares the root, before any lookup can reach it.
+    std::vector<SemaLexicalScope> lexicalScopes;
 };
 
 SymbolFunction::~SymbolFunction()
@@ -1490,6 +1494,18 @@ void SymbolFunction::setGenericRoot(bool value) noexcept
 const GenericInstanceOrigin* SymbolFunction::genericInstanceOrigin() const noexcept
 {
     return SymbolGenericData::instanceOrigin(genericData());
+}
+
+std::span<const SemaLexicalScope> SymbolFunction::genericLexicalScopes() const noexcept
+{
+    const GenericData* data = genericData();
+    return data ? std::span<const SemaLexicalScope>{data->lexicalScopes} : std::span<const SemaLexicalScope>{};
+}
+
+void SymbolFunction::setGenericLexicalScopes(const TaskContext& ctx, std::vector<SemaLexicalScope> scopes) noexcept
+{
+    if (!scopes.empty())
+        ensureGenericData(ctx).lexicalScopes = std::move(scopes);
 }
 
 void SymbolFunction::setGenericInstance(const TaskContext& ctx, SymbolFunction* root, const GenericInstanceOrigin& origin) noexcept

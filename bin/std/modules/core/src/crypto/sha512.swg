@@ -81,20 +81,139 @@ private func(Extend: bool) sha512SchedulePair(index: u64, schedule: [*] u64)->Ma
     }
 }
 
+// Two blocks extend their schedules together. A quad holds one aligned word pair of both blocks,
+// so word `j` of block `b` sits at `2 * j + b` in a run of quads.
+private alias Sha512Quad      = #simd [4] u64
+private alias Sha512QuadWords = #simd [8] u32
+private alias Sha512QuadBytes = #simd [32] u8
+
+private const Sha512QuadConstants = #run
+{
+    var result: [Sha512Constants.count * 2] u64
+    for value, index in Sha512Constants
+    {
+        result[index * 2]     = value
+        result[index * 2 + 1] = value
+    }
+
+    return result
+}
+
+// Words `4 * index` through `4 * index + 3` of both blocks fill two quads.
+#[Swag.Inline]
+private func(High: bool) loadSha512Quad(input: const [*] u8, index: u64)->Sha512Quad
+{
+    const Swap: Sha512QuadBytes = [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8,
+                                   7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8]
+    #static if High
+    {
+        const Pattern: Sha512QuadWords = [4, 5, 12, 13, 6, 7, 14, 15]
+    }
+    else
+    {
+        const Pattern: Sha512QuadWords = [0, 1, 8, 9, 2, 3, 10, 11]
+    }
+
+    let first  = Swag.vecPermute(cast(const [*] Sha512QuadBytes, input)[index], Swap)
+    let second = Swag.vecPermute(cast(const [*] Sha512QuadBytes, input + Sha512BlockSize)[index], Swap)
+    return cast #bit (Sha512Quad, Swag.vecShuffle2(cast #bit (Sha512QuadWords, first), cast #bit (Sha512QuadWords, second), Pattern))
+}
+
+// The pair that starts on the odd word of `older` ends on the even word of `newer`.
+#[Swag.Inline]
+private func sha512StraddleQuad(older, newer: Sha512Quad)->Sha512Quad
+{
+    const Pattern: Sha512QuadWords = [4, 5, 6, 7, 8, 9, 10, 11]
+    return cast #bit (Sha512Quad, Swag.vecShuffle2(cast #bit (Sha512QuadWords, older), cast #bit (Sha512QuadWords, newer), Pattern))
+}
+
+// The eight quads before the result hold the sixteen previous words of both blocks.
+#[Swag.Inline]
+private func sha512ExtendQuad(oldest, older, middle, newer, newest: Sha512Quad)->Sha512Quad
+{
+    let x      = sha512StraddleQuad(oldest, older)
+    let sigma0 = Swag.ror(x, 1_u8) ^ Swag.ror(x, 8_u8) ^ (x >> 7)
+    let sigma1 = Swag.ror(newest, 19_u8) ^ Swag.ror(newest, 61_u8) ^ (newest >> 6)
+    return oldest + sigma0 + sha512StraddleQuad(middle, newer) + sigma1
+}
+
 #[Swag.Inline]
 private func sha512RoundFirst(e, f, g, h, scheduled: u64)->u64
 {
     let sum    = Swag.ror(e, 14_u8) ^ Swag.ror(e, 18_u8) ^ Swag.ror(e, 41_u8)
     let choice = (e & f) ^ (~e & g)
-    return h + sum + choice + scheduled
+    return h + scheduled + choice + sum
 }
 
 #[Swag.Inline]
 private func sha512RoundSecond(a, b, c: u64)->u64
 {
     let sum      = Swag.ror(a, 28_u8) ^ Swag.ror(a, 34_u8) ^ Swag.ror(a, 39_u8)
-    let majority = (a & b) ^ (a & c) ^ (b & c)
+    let majority = b ^ ((a ^ b) & (b ^ c))
     return sum + majority
+}
+
+// Runs rounds `Index` through `Index + 7` on the locals `a` to `h` of the call site; round `i` reads
+// its constant-added word at `scheduled[2 * i]`. With `Extend`, the group first stores the four
+// quads it reads in `quads`, extending the window `q0` to `q7` whose oldest half alternates.
+#[Swag.Mixin]
+private func(Index: u64, Extend: bool) sha512QuadRoundGroup()
+{
+    scope
+    {
+        #static if Extend
+        {
+            const First = Index / 2
+            #static if (Index / 8) % 2 == 0
+            {
+                q0               = sha512ExtendQuad(q0, q1, q4, q5, q7)
+                quads[First]     = q0 + constants[First]
+                q1               = sha512ExtendQuad(q1, q2, q5, q6, q0)
+                quads[First + 1] = q1 + constants[First + 1]
+                q2               = sha512ExtendQuad(q2, q3, q6, q7, q1)
+                quads[First + 2] = q2 + constants[First + 2]
+                q3               = sha512ExtendQuad(q3, q4, q7, q0, q2)
+                quads[First + 3] = q3 + constants[First + 3]
+            }
+            else
+            {
+                q4               = sha512ExtendQuad(q4, q5, q0, q1, q3)
+                quads[First]     = q4 + constants[First]
+                q5               = sha512ExtendQuad(q5, q6, q1, q2, q4)
+                quads[First + 1] = q5 + constants[First + 1]
+                q6               = sha512ExtendQuad(q6, q7, q2, q3, q5)
+                quads[First + 2] = q6 + constants[First + 2]
+                q7               = sha512ExtendQuad(q7, q0, q3, q4, q6)
+                quads[First + 3] = q7 + constants[First + 3]
+            }
+        }
+
+        let words  = scheduled + Index * 2
+        let first0 = sha512RoundFirst(e, f, g, h, words[0])
+        d += first0
+        h = first0 + sha512RoundSecond(a, b, c)
+        let first1 = sha512RoundFirst(d, e, f, g, words[2])
+        c += first1
+        g = first1 + sha512RoundSecond(h, a, b)
+        let first2 = sha512RoundFirst(c, d, e, f, words[4])
+        b += first2
+        f = first2 + sha512RoundSecond(g, h, a)
+        let first3 = sha512RoundFirst(b, c, d, e, words[6])
+        a += first3
+        e = first3 + sha512RoundSecond(f, g, h)
+        let first4 = sha512RoundFirst(a, b, c, d, words[8])
+        h += first4
+        d = first4 + sha512RoundSecond(e, f, g)
+        let first5 = sha512RoundFirst(h, a, b, c, words[10])
+        g += first5
+        c = first5 + sha512RoundSecond(d, e, f)
+        let first6 = sha512RoundFirst(g, h, a, b, words[12])
+        f += first6
+        b = first6 + sha512RoundSecond(c, d, e)
+        let first7 = sha512RoundFirst(f, g, h, a, words[14])
+        e += first7
+        a = first7 + sha512RoundSecond(b, c, d)
+    }
 }
 
 private struct Sha512Core
@@ -278,14 +397,119 @@ impl Sha512Core
         return .state.buffer
     }
 
+    mtd countBlocks(blockCount: u64)
+    {
+        let bits = blockCount * Sha512BlockSize * 8
+        .bitLengthLow += bits
+        if .bitLengthLow < bits
+        {
+            .bitLengthHigh += 1
+        }
+    }
+
+    #[Swag.Mixin]
+    func loadRoundState()
+    {
+        var a = .state[0]
+        var b = .state[1]
+        var c = .state[2]
+        var d = .state[3]
+        var e = .state[4]
+        var f = .state[5]
+        var g = .state[6]
+        var h = .state[7]
+    }
+
+    #[Swag.Mixin]
+    func addRoundState()
+    {
+        .state[0] += a
+        .state[1] += b
+        .state[2] += c
+        .state[3] += d
+        .state[4] += e
+        .state[5] += f
+        .state[6] += g
+        .state[7] += h
+    }
+
+    // Round `index` reads its constant-added word at `scheduled[2 * index]`.
+    mtd compressScheduled(scheduled: const [*] u64)
+    {
+        loadRoundState()
+        sha512QuadRoundGroup!{0, false}()
+        sha512QuadRoundGroup!{8, false}()
+        sha512QuadRoundGroup!{16, false}()
+        sha512QuadRoundGroup!{24, false}()
+        sha512QuadRoundGroup!{32, false}()
+        sha512QuadRoundGroup!{40, false}()
+        sha512QuadRoundGroup!{48, false}()
+        sha512QuadRoundGroup!{56, false}()
+        sha512QuadRoundGroup!{64, false}()
+        sha512QuadRoundGroup!{72, false}()
+        addRoundState()
+    }
+
+    // Compresses the first block while extending the schedules of both blocks into `quads`.
+    mtd compressBlockPair(input: const [*] u8, quads: [*] Sha512Quad)
+    {
+        let constants = cast(const [*] Sha512Quad, Sha512QuadConstants.buffer)
+        let scheduled = cast(const [*] u64, quads)
+        var q0        = loadSha512Quad!{false}(input, 0)
+        var q1        = loadSha512Quad!{true}(input, 0)
+        var q2        = loadSha512Quad!{false}(input, 1)
+        var q3        = loadSha512Quad!{true}(input, 1)
+        var q4        = loadSha512Quad!{false}(input, 2)
+        var q5        = loadSha512Quad!{true}(input, 2)
+        var q6        = loadSha512Quad!{false}(input, 3)
+        var q7        = loadSha512Quad!{true}(input, 3)
+        quads[0] = q0 + constants[0]
+        quads[1] = q1 + constants[1]
+        quads[2] = q2 + constants[2]
+        quads[3] = q3 + constants[3]
+        quads[4] = q4 + constants[4]
+        quads[5] = q5 + constants[5]
+        quads[6] = q6 + constants[6]
+        quads[7] = q7 + constants[7]
+
+        loadRoundState()
+        sha512QuadRoundGroup!{0, false}()
+        sha512QuadRoundGroup!{8, false}()
+        sha512QuadRoundGroup!{16, true}()
+        sha512QuadRoundGroup!{24, true}()
+        sha512QuadRoundGroup!{32, true}()
+        sha512QuadRoundGroup!{40, true}()
+        sha512QuadRoundGroup!{48, true}()
+        sha512QuadRoundGroup!{56, true}()
+        sha512QuadRoundGroup!{64, true}()
+        sha512QuadRoundGroup!{72, true}()
+        addRoundState()
+    }
+
     private mtd transformBlocks(buf: const [*] u8, blockCount = 1_u64)
     {
         using Math
 
+        // Whole pairs of blocks share one quad-wide schedule; an odd last block uses the window below.
+        // The second block of a pair runs from here because a call at the end of `compressBlockPair`
+        // would keep its frame from compacting.
+        let pairedCount = blockCount & ~1_u64
+        if pairedCount
+        {
+            var quads: [Sha512Constants.count / 2] Sha512Quad
+            for pair in pairedCount / 2
+            {
+                .compressBlockPair(buf + pair * 2 * Sha512BlockSize, quads.buffer)
+                .compressScheduled(cast(const [*] u64, quads.buffer) + 1)
+            }
+
+            .countBlocks(pairedCount)
+        }
+
         // Mirror the window so an odd pair spanning its boundary stays contiguous.
         var words: [Sha512ScheduleWords * 2] u64
         let schedule = words.buffer
-        for block in blockCount
+        for block in pairedCount until blockCount
         {
             let input = cast(const [*] u64, buf + block * Sha512BlockSize)
             for pair in Sha512ScheduleWords / 2
@@ -296,14 +520,7 @@ impl Sha512Core
                 Simd.store(schedule + index + Sha512ScheduleWords, converted)
             }
 
-            var a = .state[0]
-            var b = .state[1]
-            var c = .state[2]
-            var d = .state[3]
-            var e = .state[4]
-            var f = .state[5]
-            var g = .state[6]
-            var h = .state[7]
+            loadRoundState()
 
             // Rotate the roles of the locals through all eight positions.
             #[Swag.Mixin]
@@ -356,19 +573,8 @@ impl Sha512Core
             compressGroup!{64, true}()
             compressGroup!{72, true}()
 
-            .state[0]     += a
-            .state[1]     += b
-            .state[2]     += c
-            .state[3]     += d
-            .state[4]     += e
-            .state[5]     += f
-            .state[6]     += g
-            .state[7]     += h
-            .bitLengthLow += Sha512BlockSize * 8
-            if .bitLengthLow < Sha512BlockSize * 8
-            {
-                .bitLengthHigh += 1
-            }
+            addRoundState()
+            .countBlocks(1)
         }
     }
 }

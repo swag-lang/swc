@@ -524,6 +524,7 @@ MicroPassManager::MicroPassManager()
     strengthReductionPass_     = std::make_unique<MicroStrengthReductionPass>(true);
     lateStrengthReductionPass_ = std::make_unique<MicroStrengthReductionPass>();
     inductionVariablePass_     = std::make_unique<MicroInductionVariablePass>();
+    lateInductionVariablePass_ = std::make_unique<MicroInductionVariablePass>(true);
     valueNumberingPass_        = std::make_unique<MicroValueNumberingPass>();
     licmPass_                  = std::make_unique<MicroLoopInvariantCodeMotionPass>();
     sinkToUsePass_             = std::make_unique<MicroSinkToUsePass>();
@@ -650,6 +651,11 @@ void MicroPassManager::configureDefaultPipeline(const Runtime::BuildCfgBackend& 
         // the ordinary cleanup loop folds the new copies.
         if (costly)
             addVectorizePass(*loopLoadForwardPass_);
+        // Then carry the addresses whose scale legalization would split into
+        // two leas per trip. Before this point the index form is what load
+        // forwarding matches adjacent elements with.
+        if (costly)
+            addVectorizePass(*lateInductionVariablePass_);
         // Also once on the converged IR: a short-circuit exit takes the
         // constant its branch pins only when no fold of the loop wants the
         // chain any more. The cleanup loop then drops the dead setcc.

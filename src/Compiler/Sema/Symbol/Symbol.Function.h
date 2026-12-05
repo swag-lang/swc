@@ -28,6 +28,7 @@ class NodePayload;
 class JITPatchJob;
 class NativeBackendBuilder;
 class TaskContext;
+struct SemaLexicalScope;
 
 enum class SymbolFunctionFlagsE : uint16_t
 {
@@ -567,6 +568,9 @@ public:
     const MachineCode& loweredCode() const noexcept { return loweredMicroCode_; }
 
     const GenericInstanceOrigin* genericInstanceOrigin() const noexcept;
+
+    std::span<const SemaLexicalScope> genericLexicalScopes() const noexcept;
+    void                              setGenericLexicalScopes(const TaskContext& ctx, std::vector<SemaLexicalScope> scopes) noexcept;
 
     bool isGenericRoot() const noexcept { return hasExtraFlag(SymbolFunctionFlagsE::GenericRoot); }
     void setGenericRoot(bool value) noexcept;

@@ -177,3 +177,121 @@ func sha512_256DigestBytes(digest: Hash.Sha512_256.Digest)->[32] u8
         Swag.require(Crypto.constantTimeEqual(sha512_256DigestBytes(sha512_256.finalize()), expected256))
     }
 }
+
+// Fills `count` bytes from a linear congruential sequence, so no two blocks repeat.
+#[Swag.Safety(.Overflow, false)]
+func sha512PatternBytes(count: u64)->Array!{u8}
+{
+    var result: #returntype
+    result.resize(count)
+    var state = 1_u32
+    for index in count
+    {
+        state         = state * 1664525 + 1013904223
+        result[index] = cast(u8, state >> 24)
+    }
+
+    return result
+}
+
+// One block per update takes the single-block path, while one call with many blocks pairs them.
+func sha512BlockByBlock(data: const [..] u8)->Hash.Sha512.Digest
+{
+    var hash: Hash.Sha512
+    var start = 0_u64
+    while start < data.count
+    {
+        let stop = Math.min(start + Hash.Sha512BlockSize, data.count)
+        hash.update(data[start until stop])
+        start = stop
+    }
+
+    return hash.finalize()
+}
+
+func sha384BlockByBlock(data: const [..] u8)->Hash.Sha384.Digest
+{
+    var hash: Hash.Sha384
+    var start = 0_u64
+    while start < data.count
+    {
+        let stop = Math.min(start + Hash.Sha512BlockSize, data.count)
+        hash.update(data[start until stop])
+        start = stop
+    }
+
+    return hash.finalize()
+}
+
+#test
+{
+    var million: Array!{u8}
+    million.resize(1_000_000)
+    for index in million.count
+    {
+        million[index] = 'a'
+    }
+
+    let message = million.toSlice()
+    let key     = cast(const [..] u8, "Jefe")
+
+    let expected512     = sha512HexBytes("e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973ebde0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b")
+    let expected384     = sha512HexBytes("9d0e1809716474cb086e834e310a4a1ced149e9c00f248527972cec5704c2a5b07b8b3dc38ecc4ebae97ddd87f3d8985")
+    let expected224     = sha512HexBytes("37ab331d76f0d36de422bd0edeb22a28accd487b7a8453ae965dd287")
+    let expected256     = sha512HexBytes("9a59a052930187a97038cae692f30708aa6491923ef5194394dc68d56c74fb21")
+    let expectedHmac512 = sha512HexBytes("ce26a5405bb0a65fc083f606fa5878c8bf9793b2078d1872f94c52b7dd165cbf6b1ab71e807a4b43a593ee89d6c8f72ab603b68d83d60ce9fb8e2d4e29f6999d")
+    let expectedHmac384 = sha512HexBytes("94bfff6e616011a463a4a788691e4fc7ee5d7a78229d17c6346d63d6a27adebcbb6251916ea2d99221b08642bd9c2f86")
+    Swag.require(Crypto.constantTimeEqual(sha512DigestBytes(Hash.Sha512.compute(message)), expected512.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(sha384DigestBytes(Hash.Sha384.compute(message)), expected384.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(sha512_224DigestBytes(Hash.Sha512_224.compute(message)), expected224.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(sha512_256DigestBytes(Hash.Sha512_256.compute(message)), expected256.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha512.compute(key, message), expectedHmac512.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha384.compute(key, message), expectedHmac384.toSlice()))
+}
+
+#test
+{
+    let data  = sha512PatternBytes((1 << 20) + 300)
+    let bytes = data.toSlice()
+
+    let expected512 = sha512HexBytes("b9023721165c923f2dfad4a61c5ffe9bd4fbb92f7b20a5b04becdf536e0a66453e26b51c673461ec9bfa3ac97a2abdabe86358e8f9161d8d4db073062c992f0a")
+    let expected384 = sha512HexBytes("7632bac3cff54d68283e5528b5f661c2517b1fd5094e1e8ffb3748bf6cc237b72cc430e3eb0fb8e5aecb059dcc3e0f59")
+    Swag.require(Crypto.constantTimeEqual(sha512DigestBytes(Hash.Sha512.compute(bytes)), expected512.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(sha384DigestBytes(Hash.Sha384.compute(bytes[3 to])), expected384.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(sha512DigestBytes(sha512BlockByBlock(bytes)), expected512.toSlice()))
+
+    // A buffered prefix leaves the paired blocks unaligned and an odd last block.
+    var split: Hash.Sha512
+    split.update(bytes[until 5])
+    split.update(bytes[5 until 5 + 7 * Hash.Sha512BlockSize])
+    split.update(bytes[5 + 7 * Hash.Sha512BlockSize to])
+    Swag.require(Crypto.constantTimeEqual(sha512DigestBytes(split.finalize()), expected512.toSlice()))
+
+    let expectedHmac512 = sha512HexBytes("88363c218193dce467f8cac1ecbe12d61165b1911b5d455c75a1a40ccec7c3f402ca12ca16a44daed5315a5ec46561f9af7072ce93912efdb248d2802d991f87")
+    let expectedHmac384 = sha512HexBytes("554a1cff694e00331cb142b6f4e3791dd8f1b246397d4419d35cce7413ffff4d20135fa5231cc4f236977844de0e1b48")
+    Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha512.compute(bytes[until 131], bytes[131 to]), expectedHmac512.toSlice()))
+    Swag.require(Crypto.constantTimeEqual(Crypto.HmacSha384.compute(bytes[until 20], bytes[20 until 4116]), expectedHmac384.toSlice()))
+
+    var hmac = Crypto.HmacSha512.create(bytes[until 131])
+    hmac.update(bytes[131 until 200])
+    hmac.update(bytes[200 to])
+    Swag.require(Crypto.constantTimeEqual(hmac.finalize(), expectedHmac512.toSlice()))
+
+    // Every length around the block boundaries, aligned and not, against the single-block path.
+    for offset in [0_u64, 3]
+    {
+        for length in 0_u64 to 300
+        {
+            let message = bytes[offset until offset + length]
+            Swag.require(Crypto.constantTimeEqual(sha512DigestBytes(Hash.Sha512.compute(message)), sha512DigestBytes(sha512BlockByBlock(message))))
+            Swag.require(Crypto.constantTimeEqual(sha384DigestBytes(Hash.Sha384.compute(message)), sha384DigestBytes(sha384BlockByBlock(message))))
+        }
+    }
+
+    for length in [383_u64, 384, 385, 511, 512, 640, 1000, 4096, 4097, 65664]
+    {
+        let message = bytes[1 until 1 + length]
+        Swag.require(Crypto.constantTimeEqual(sha512DigestBytes(Hash.Sha512.compute(message)), sha512DigestBytes(sha512BlockByBlock(message))))
+        Swag.require(Crypto.constantTimeEqual(sha384DigestBytes(Hash.Sha384.compute(message)), sha384DigestBytes(sha384BlockByBlock(message))))
+    }
+}

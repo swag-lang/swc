@@ -80,14 +80,6 @@ namespace InstructionCombine
             return !(endA <= startB || endB <= startA);
         }
 
-        // Whether the first access holds every byte of the second.
-        bool rangeCovers(uint64_t offA, MicroOpBits bitsA, uint64_t offB, MicroOpBits bitsB)
-        {
-            const int64_t startA = static_cast<int64_t>(offA);
-            const int64_t startB = static_cast<int64_t>(offB);
-            return startA <= startB && startB + static_cast<int64_t>(getNumBytes(bitsB)) <= startA + static_cast<int64_t>(getNumBytes(bitsA));
-        }
-
         // The slot a load or a store names: `[base + off]`, or
         // `[base + index * scale + off]` for an indexed access.
         struct MemoryAccess
@@ -410,12 +402,30 @@ namespace InstructionCombine
         if (!ctx.ssa)
             return;
 
+        // `live` holds one bit per byte of the store that no later store has
+        // written again yet. A store is dead once all of its bytes are, by one
+        // later store or by several: a wide clear followed by the field stores
+        // that fill it loses its clear.
         struct PendingStore
         {
             MicroInstrRef ref;
             MicroReg      base;
             uint64_t      off  = 0;
             MicroOpBits   bits = MicroOpBits::Zero;
+            uint64_t      live = 0;
+        };
+        const auto byteMask = [](const uint64_t count) {
+            return count >= 64 ? ~uint64_t{0} : (uint64_t{1} << count) - 1;
+        };
+        // The bytes of `earlier` that the access `[off, off + bits)` touches.
+        const auto touchedBytes = [&](const PendingStore& earlier, const uint64_t off, const MicroOpBits bits) {
+            const int64_t earlierStart = static_cast<int64_t>(earlier.off);
+            const int64_t earlierEnd   = earlierStart + static_cast<int64_t>(getNumBytes(earlier.bits));
+            const int64_t start        = std::max(earlierStart, static_cast<int64_t>(off));
+            const int64_t end          = std::min(earlierEnd, static_cast<int64_t>(off) + static_cast<int64_t>(getNumBytes(bits)));
+            if (start >= end)
+                return uint64_t{0};
+            return byteMask(static_cast<uint64_t>(end - start)) << static_cast<uint64_t>(start - earlierStart);
         };
         SmallVector<PendingStore, 8> pending;
         const auto                   dropWhere = [&](const auto& predicate) {
@@ -448,18 +458,23 @@ namespace InstructionCombine
                     continue;
                 }
 
-                // Whatever this store covers whole was written for nothing.
-                // A store through another base reads no memory, so the
-                // stores still pending stay pending behind it.
+                // Whatever this store and the ones before it cover whole was
+                // written for nothing. A store through another base reads no
+                // memory, so the stores still pending stay pending behind it.
+                for (PendingStore& earlier : pending)
+                {
+                    if (earlier.base == base)
+                        earlier.live &= ~touchedBytes(earlier, off, bits);
+                }
                 dropWhere([&](const PendingStore& earlier) {
-                    if (earlier.base != base || !rangeCovers(off, bits, earlier.off, earlier.bits))
+                    if (earlier.live)
                         return false;
                     if (ctx.claimAll({earlier.ref}))
                         ctx.emitErase(earlier.ref);
                     return true;
                 });
 
-                pending.push_back({.ref = it.current, .base = base, .off = off, .bits = bits});
+                pending.push_back({.ref = it.current, .base = base, .off = off, .bits = bits, .live = byteMask(getNumBytes(bits))});
                 continue;
             }
 
@@ -470,14 +485,16 @@ namespace InstructionCombine
             {
                 const MicroInstrOperand* ops = inst.ops(*ctx.operands);
                 // A read keeps only the stores it provably misses: the same
-                // base, and bytes that do not overlap. It also redefines its
-                // destination, which may be the base of a pending store.
+                // base, and none of their bytes still live: a byte a later
+                // store wrote again reads that store's value. It also
+                // redefines its destination, which may be the base of a
+                // pending store.
                 const MicroReg    dst  = ops[0].reg;
                 const MicroReg    base = ops[1].reg;
                 const MicroOpBits bits = ops[2].opBits;
                 const uint64_t    off  = ops[3].valueU64;
                 dropWhere([&](const PendingStore& earlier) {
-                    return earlier.base == dst || earlier.base != base || rangesOverlap(earlier.off, earlier.bits, off, bits);
+                    return earlier.base == dst || earlier.base != base || (earlier.live & touchedBytes(earlier, off, bits)) != 0;
                 });
                 continue;
             }

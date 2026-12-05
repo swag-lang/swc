@@ -97,6 +97,54 @@ namespace
         builder.emitRet();
     }
 
+    // The same step in a loop of f[7] iterations. The compare reads a = f[2] against the
+    // stored y, which changes on every iteration, or against limit = f[3], loaded once before
+    // the loop, which makes the condition loop-invariant.
+    void buildParticleLoop(MicroBuilder& builder, MicroCond cond, bool invariant)
+    {
+        const MicroReg data  = dataReg();
+        const MicroReg count = MicroReg::virtualIntReg(1);
+        const MicroReg step  = MicroReg::virtualFloatReg(1);
+        const MicroReg damp  = MicroReg::virtualFloatReg(2);
+        const MicroReg sign  = MicroReg::virtualFloatReg(3);
+        const MicroReg vy    = MicroReg::virtualFloatReg(4);
+        const MicroReg y     = MicroReg::virtualFloatReg(5);
+        const MicroReg a     = MicroReg::virtualFloatReg(6);
+        const MicroReg t1    = MicroReg::virtualFloatReg(7);
+        const MicroReg t2    = MicroReg::virtualFloatReg(8);
+        const MicroReg limit = MicroReg::virtualFloatReg(9);
+
+        const MicroLabelRef top  = builder.createLabel();
+        const MicroLabelRef join = builder.createLabel();
+        builder.emitLoadRegMem(step, data, 16, MicroOpBits::B32);
+        builder.emitLoadRegMem(damp, data, 20, MicroOpBits::B32);
+        builder.emitLoadRegMem(sign, data, 24, MicroOpBits::B32);
+        builder.emitLoadRegMem(a, data, 8, MicroOpBits::B32);
+        builder.emitLoadRegMem(limit, data, 12, MicroOpBits::B32);
+        builder.emitLoadRegMem(count, data, 28, MicroOpBits::B32);
+        builder.placeLabel(top);
+
+        builder.emitLoadRegMem(vy, data, 4, MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(vy, step, MicroOp::FloatSubtract, MicroOpBits::B32);
+        builder.emitLoadMemReg(data, 4, vy, MicroOpBits::B32);
+        builder.emitLoadRegMem(y, data, 0, MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(y, vy, MicroOp::FloatAdd, MicroOpBits::B32);
+        builder.emitLoadMemReg(data, 0, y, MicroOpBits::B32);
+        builder.emitCmpRegReg(a, invariant ? limit : y, MicroOpBits::B32);
+        builder.emitJumpToLabel(cond, MicroOpBits::B32, join);
+
+        builder.emitLoadRegMem(t1, data, 0, MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(t1, sign, MicroOp::FloatXor, MicroOpBits::B32);
+        builder.emitLoadMemReg(data, 0, t1, MicroOpBits::B32);
+        builder.emitLoadRegMem(t2, data, 4, MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(t2, damp, MicroOp::FloatMultiply, MicroOpBits::B32);
+        builder.emitLoadMemReg(data, 4, t2, MicroOpBits::B32);
+        builder.placeLabel(join);
+        builder.emitOpBinaryRegImm(count, ApInt(1, 32), MicroOp::Subtract, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, top);
+        builder.emitRet();
+    }
+
     uint32_t countConditionalJumps(const MicroBuilder& builder)
     {
         uint32_t count = 0;
@@ -187,6 +235,31 @@ namespace
         std::memcpy(f, values, sizeof(values));
         return Result::Continue;
     }
+
+    Result runLoop(TaskContext& ctx, MicroCond cond, bool convert, uint32_t* f)
+    {
+        MicroBuilder             builder(ctx);
+        X64Encoder               encoder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+        builder.setBackendBuildCfg(config);
+        buildParticleLoop(builder, cond, true);
+        if (convert)
+        {
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder, &encoder, CallConvKind::C));
+            if (countConditionalJumps(builder) != 2 || countBlends(builder) != 0)
+                return Result::Error;
+        }
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLegalizePass>(builder, &encoder, CallConvKind::C));
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroRegisterAllocationPass>(builder, &encoder, CallConvKind::C));
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroPrologEpilogPass>(builder, &encoder, CallConvKind::C));
+
+        uint64_t values[4];
+        std::memcpy(values, f, sizeof(values));
+        SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values));
+        std::memcpy(f, values, sizeof(values));
+        return Result::Continue;
+    }
 }
 
 // The arm's two stores become selects; the block's stores of the same locations go. The sign
@@ -248,6 +321,62 @@ SWC_TEST_BEGIN(BranchSimplify_FloatStoreSelectsMatchTheBranch)
                     if (std::memcmp(branchy, selected, sizeof(branchy)) != 0 || (!nanInput && std::memcmp(expected, branchy, sizeof(expected)) != 0))
                         return Result::Error;
                 }
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A condition that changes on every iteration of the loop keeps the select.
+SWC_TEST_BEGIN(BranchSimplify_KeepsFloatStoreSelectForLoopVaryingCondition)
+{
+    MicroBuilder builder(ctx);
+    buildParticleLoop(builder, MicroCond::BelowOrEqual, false);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    if (countConditionalJumps(builder) != 1 || countBlends(builder) != 1)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A loop-invariant condition predicts, so no select forms: the branch stays, the arm reads
+// the stored values from their registers and stores each location once, and the block's
+// two stores move to the path that skips the arm.
+SWC_TEST_BEGIN(BranchSimplify_SinksFloatStoresUnderLoopInvariantCondition)
+{
+    MicroBuilder builder(ctx);
+    buildParticleLoop(builder, MicroCond::BelowOrEqual, true);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    if (countConditionalJumps(builder) != 2 || countBlends(builder) != 0)
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpTernaryRegRegRegImm) != 0)
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != 4)
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegMem) != 8)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The sunk stores leave every bit the branch would have left, on either outcome of the
+// invariant condition, unordered operands included.
+SWC_TEST_BEGIN(BranchSimplify_SunkFloatStoresMatchTheBranch)
+{
+    static constexpr MicroCond CONDITIONS[] = {MicroCond::BelowOrEqual, MicroCond::Below, MicroCond::Above, MicroCond::AboveOrEqual, MicroCond::Equal, MicroCond::NotEqual};
+    for (const MicroCond cond : CONDITIONS)
+    {
+        for (const uint32_t a : {uint32_t{0}, K_NEG_ZERO, K_HALF_BITS, K_MINUS_ONE, K_QNAN_BITS})
+        {
+            for (const uint32_t y : {uint32_t{0}, K_ONE_BITS, K_MINUS_ONE, K_NEG_NAN})
+            {
+                uint32_t branchy[8] = {y, K_HALF_BITS, a, 0, K_STEP_BITS, K_DAMP_BITS, K_SIGN_BITS, 3};
+                uint32_t sunk[8]    = {y, K_HALF_BITS, a, 0, K_STEP_BITS, K_DAMP_BITS, K_SIGN_BITS, 3};
+                SWC_RESULT(runLoop(ctx, cond, false, branchy));
+                SWC_RESULT(runLoop(ctx, cond, true, sunk));
+                if (std::memcmp(branchy, sunk, sizeof(branchy)) != 0)
+                    return Result::Error;
             }
         }
     }

@@ -125,95 +125,41 @@ SWC_TEST_BEGIN(WebRename_DistinguishesStoredLocationsByBase)
 }
 SWC_TEST_END()
 
-SWC_TEST_BEGIN(WebRename_RepeatedDoubleLoadsKeepStableBits)
+// A repeated scalar double load stays a float load, whatever reads it: a reload from memory
+// costs no more than carrying the bits through an integer register and copying them back.
+SWC_TEST_BEGIN(WebRename_RepeatedDoubleLoadsStayFloatLoads)
 {
-    for (uint32_t variant = 0; variant < 14; ++variant)
+    for (uint32_t variant = 0; variant < 3; ++variant)
     {
-        MicroBuilder                 builder(ctx);
-        X64Encoder                   encoder(ctx);
-        const MicroReg               base   = variant == 9 ? encoder.stackPointerReg() : MicroReg::virtualIntReg(1);
-        const MicroReg               value  = MicroReg::virtualFloatReg(1);
-        const MicroReg               output = MicroReg::virtualFloatReg(2);
-        std::array<MicroInstrRef, 2> loads;
-        if (variant == 5)
-            builder.addVirtualRegForbiddenPhysReg(value, MicroReg::floatReg(0));
-        if (variant == 11)
-            builder.emitLoadRegReg(base, encoder.stackPointerReg(), MicroOpBits::B64);
-        if (variant == 12)
-            builder.emitLoadAddressRegMem(base, encoder.stackPointerReg(), 32, MicroOpBits::B64);
-        if (variant == 13)
+        MicroBuilder                      builder(ctx);
+        X64Encoder                        encoder(ctx);
+        const MicroReg                    base  = MicroReg::virtualIntReg(1);
+        const MicroReg                    other = MicroReg::virtualFloatReg(3);
+        std::array<MicroInstrRef, 4>      loads;
+        constexpr std::array<uint64_t, 4> offsets{0x40, 0x48, 0x40, 0x48};
+        builder.emitLoadRegMem(other, base, 0x10, MicroOpBits::B64);
+        for (size_t index = 0; index < loads.size(); ++index)
         {
-            const auto address = MicroReg::virtualIntReg(2);
-            builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, encoder.stackPointerReg(), MicroReg::intReg(1), 8, 16, MicroOpBits::B64);
-            builder.emitLoadRegReg(base, address, MicroOpBits::B64);
-        }
-        for (uint32_t index = 0; index < 2; ++index)
-        {
-            if (index && variant == 1)
-                builder.emitLoadMemImm(base, 0, ApInt(0, 64), MicroOpBits::B64);
-            if (index && variant == 2)
-                builder.placeLabel(builder.createLabel());
-            if (index && variant == 6)
-                builder.emitLoadRegReg(base, MicroReg::intReg(1), MicroOpBits::B64);
-            if (index && variant == 10)
-                builder.emitLoadVolatileRegMem(output, base, 0, MicroOpBits::B64);
-            if (index && variant == 7)
-                builder.emitLoadVolatileRegMem(value, base, 0x40, MicroOpBits::B64);
-            else
-                builder.emitLoadRegMem(value, base, variant == 3 ? 0x40 + index * 8 : 0x40, MicroOpBits::B64);
+            const MicroReg value = variant == 0 ? MicroReg::virtualFloatReg(1) : MicroReg::virtualFloatReg(4 + static_cast<uint32_t>(index));
+            builder.emitLoadRegMem(value, base, offsets[index], MicroOpBits::B64);
             loads[index] = builder.instructions().lastInstructionRef();
-            if (variant == 8)
-                builder.emitOpBinaryRegRegReg(output, value, value, MicroOp::FloatMultiply, MicroOpBits::B64);
-            else
+            if (variant == 0)
                 builder.emitOpBinaryRegReg(value, value, MicroOp::FloatMultiply, MicroOpBits::B64);
+            else
+                builder.emitOpBinaryRegReg(value, other, variant == 1 ? MicroOp::FloatSubtract : MicroOp::FloatMultiply, MicroOpBits::B64);
         }
-        if (variant == 4)
-            builder.emitLoadMemReg(base, 0x80, value, MicroOpBits::B128);
         builder.emitRet();
+
+        const uint32_t count = builder.instructions().count();
         SWC_RESULT(renameWebs(builder, encoder));
-        for (const auto load : loads)
+        if (builder.instructions().count() != count)
+            return Result::Error;
+        for (const MicroInstrRef load : loads)
         {
-            const auto reg = builder.instructions().ptr(load)->ops(builder.operands())[0].reg;
-            if (reg.isVirtualInt() != (variant == 0))
-                return Result::Error;
-            if (variant != 0)
-                continue;
-            const auto* copy = builder.instructions().ptr(builder.instructions().findNextInstructionRef(load));
-            const auto* ops  = copy->ops(builder.operands());
-            if (copy->op != MicroInstrOpcode::LoadRegReg || ops[0].reg != value || ops[1].reg != reg || ops[2].opBits != MicroOpBits::B64)
+            const auto* inst = builder.instructions().ptr(load);
+            if (inst->op != MicroInstrOpcode::LoadRegMem || !inst->ops(builder.operands())[0].reg.isVirtualFloat())
                 return Result::Error;
         }
-        const auto first = builder.instructions().ptr(loads[0])->ops(builder.operands())[0].reg;
-        SWC_RESULT(renameWebs(builder, encoder));
-        if (builder.instructions().ptr(loads[0])->ops(builder.operands())[0].reg != first)
-            return Result::Error;
-    }
-    return Result::Continue;
-}
-SWC_TEST_END()
-
-SWC_TEST_BEGIN(WebRename_PreservesInterleavedRepeatedLocations)
-{
-    MicroBuilder                      builder(ctx);
-    X64Encoder                        encoder(ctx);
-    const MicroReg                    base  = MicroReg::virtualIntReg(1);
-    const MicroReg                    value = MicroReg::virtualFloatReg(1);
-    std::array<MicroInstrRef, 4>      loads;
-    constexpr std::array<uint64_t, 4> offsets{0x40, 0x48, 0x40, 0x48};
-    for (size_t index = 0; index < offsets.size(); ++index)
-    {
-        builder.emitLoadRegMem(value, base, offsets[index], MicroOpBits::B64);
-        loads[index] = builder.instructions().lastInstructionRef();
-        builder.emitOpBinaryRegReg(value, value, MicroOp::FloatMultiply, MicroOpBits::B64);
-    }
-    builder.emitRet();
-
-    SWC_RESULT(renameWebs(builder, encoder));
-    for (const MicroInstrRef load : loads)
-    {
-        const auto reg = builder.instructions().ptr(load)->ops(builder.operands())[0].reg;
-        if (!reg.isVirtualInt())
-            return Result::Error;
     }
     return Result::Continue;
 }

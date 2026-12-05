@@ -19,10 +19,13 @@
 //   analyzeFunctionStackAdjustments  : symbolically execute SP, recording
 //                                      the depth at every instruction, the
 //                                      list of inline sub/add SP sites, and
-//                                      maximum depth reached, and minimum
-//                                      depth at calls. Calls below the frame
-//                                      depth prevent normalization because
-//                                      their stack arguments would move.
+//                                      maximum depth reached, and the depth
+//                                      at every call. A call below the frame
+//                                      depth prevents normalization when its
+//                                      stack arguments would move; one whose
+//                                      reservation is only shadow space and
+//                                      alignment padding may sit lower, by a
+//                                      multiple of the stack alignment.
 //
 //   validateOffsetRebase             : dry-run rewrite; checks that no
 //                                      [sp + off] reference would overflow
@@ -168,6 +171,29 @@ namespace
         return true;
     }
 
+    // Plain calls find their outgoing area at the stack pointer of the call. The
+    // aligned form copies that area inside the encoded instruction, and a tail
+    // call leaves through the caller's own frame, so neither may move.
+    bool canMoveCallFrame(MicroInstrOpcode op)
+    {
+        return op == MicroInstrOpcode::CallLocal || op == MicroInstrOpcode::CallExtern || op == MicroInstrOpcode::CallIndirect;
+    }
+
+    // Whether an instruction between a call's reservation and the call keeps that
+    // reservation free of arguments. Stack arguments and register home slots are
+    // written through the stack pointer, or a copy of it, after the subtract; a
+    // label or a jump would let another path reach the call.
+    bool keepsPaddingOnlyFrame(const MicroPassContext& context, const MicroInstr& inst, MicroReg stackPointer)
+    {
+        if (inst.op == MicroInstrOpcode::Label || inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop)
+            return false;
+        if (MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            return false;
+
+        const MicroInstrUseDef useDef = inst.collectUseDef(*context.operands, context.encoder);
+        return !std::ranges::contains(useDef.uses, stackPointer) && !std::ranges::contains(useDef.defs, stackPointer);
+    }
+
     bool analyzeFunctionStackAdjustments(const MicroPassContext& context, const CallConv& conv, AnalyzeResult& outResult)
     {
         SWC_ASSERT(context.instructions);
@@ -175,13 +201,15 @@ namespace
 
         outResult.instructionDepths.clear();
         outResult.stackAdjustRefs.clear();
-        outResult.frameSize    = 0;
-        outResult.minCallDepth = std::numeric_limits<uint64_t>::max();
+        outResult.callDepths.clear();
+        outResult.frameSize = 0;
         outResult.instructionDepths.reserve(context.instructions->count());
 
         FlatKeyMap<uint64_t> labelDepthById;
 
         uint64_t depth = 0;
+        // True from a stack subtract until something could place data in the area it reserved.
+        bool paddingOnlyFrame = false;
         for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
         {
             const MicroInstrOpcode   op       = it->op;
@@ -197,12 +225,23 @@ namespace
 
             outResult.instructionDepths.push_back({it.current, depth});
             outResult.frameSize = std::max(outResult.frameSize, depth);
-            if (MicroInstr::info(it->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
-                outResult.minCallDepth = std::min(outResult.minCallDepth, depth);
 
             StackAdjustInfo adjustInfo;
-            if (tryParseStackAdjust(*it, ops, conv.stackPointer, adjustInfo))
+            const bool      isStackAdjust = tryParseStackAdjust(*it, ops, conv.stackPointer, adjustInfo);
+            if (MicroInstr::info(it->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
             {
+                outResult.callDepths.push_back({.depth = depth, .paddingOnlyFrame = paddingOnlyFrame && canMoveCallFrame(it->op)});
+                paddingOnlyFrame = false;
+            }
+            else if (!isStackAdjust && paddingOnlyFrame)
+            {
+                paddingOnlyFrame = keepsPaddingOnlyFrame(context, *it, conv.stackPointer);
+            }
+
+            if (isStackAdjust)
+            {
+                paddingOnlyFrame = adjustInfo.op == MicroOp::Subtract;
+
                 if (outResult.stackAdjustRefs.empty())
                     outResult.stackAdjustRefs.reserve(context.instructions->count() / 4 + 1);
                 outResult.stackAdjustRefs.push_back(it.current);
@@ -318,11 +357,19 @@ Result MicroStackAdjustNormalizePass::run(MicroPassContext& context)
         return Result::Continue;
     // Outgoing call frames are interpreted relative to the call-time stack pointer.
     // If we hoist a smaller call frame to a larger function-wide frame, stack-passed
-    // arguments would move to the wrong ABI slots.
-    // Every observed depth is <= frameSize, so its minimum suffices. With no
-    // calls the UINT64_MAX sentinel never rejects, including a maximal frame.
-    if (analysisResult.minCallDepth < analysisResult.frameSize)
-        return Result::Continue;
+    // arguments would move to the wrong ABI slots. A call that reserved only shadow
+    // space and alignment padding reads nothing there, so it may run lower as long
+    // as its stack pointer keeps the alignment it had. The area it then exposes to
+    // the callee lies below its original stack pointer, where nothing is live.
+    const uint64_t stackAlignment = conv.stackAlignment ? conv.stackAlignment : 16;
+    for (const CallDepth& call : analysisResult.callDepths)
+    {
+        if (call.depth == analysisResult.frameSize)
+            continue;
+        if (!call.paddingOnlyFrame || (analysisResult.frameSize - call.depth) % stackAlignment)
+            return Result::Continue;
+    }
+
     if (!validateOffsetRebase(context, analysisResult, conv))
         return Result::Continue;
 

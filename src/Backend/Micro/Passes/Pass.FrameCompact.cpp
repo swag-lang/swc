@@ -105,13 +105,22 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
     if (!stackPointer.isValid())
         return Result::Continue;
 
-    MicroInstrRef  frameBaseDefRef   = MicroInstrRef::invalid();
-    uint64_t       frameBaseSpOffset = 0;
-    const MicroReg frameBase         = MicroPassHelpers::detectFrameBase(storage, operands, stackPointer, context.debugStackBaseVirtualReg, frameBaseDefRef, frameBaseSpOffset);
-    if (!frameBase.isValid() || frameBaseDefRef.isInvalid())
-        return Result::Continue;
-
+    // Once every local has become a register, the base definition is dead code and goes
+    // with them: the frame is then addressed through the stack pointer alone, if at all.
+    // Another register derived from the stack pointer is no base then, only an address the
+    // walk below places like any other.
+    MicroInstrRef frameBaseDefRef   = MicroInstrRef::invalid();
+    uint64_t      frameBaseSpOffset = 0;
+    MicroReg      frameBase         = MicroPassHelpers::detectFrameBase(storage, operands, stackPointer, context.debugStackBaseVirtualReg, frameBaseDefRef, frameBaseSpOffset);
     if (context.debugStackBaseVirtualReg.isValid() && context.debugStackBaseVirtualReg != frameBase)
+    {
+        frameBase         = MicroReg::invalid();
+        frameBaseDefRef   = MicroInstrRef::invalid();
+        frameBaseSpOffset = 0;
+    }
+
+    const bool baseless = !frameBase.isValid();
+    if (!baseless && frameBaseDefRef.isInvalid())
         return Result::Continue;
 
     // The region the code generator laid its locals in, above the frame base.
@@ -153,9 +162,25 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
     };
 
     // The entry subtract sits right before the base definition and covers the locals
-    // and whatever the base is displaced by.
+    // and whatever the base is displaced by. Without a base it opens the function, and the
+    // base it defined was the stack pointer itself: a realigned base sat at an unknown
+    // displacement inside the padding the subtract adds, which keeps the frame as lowered.
     MicroInstrRef entryRef  = MicroInstrRef::invalid();
     uint64_t      frameSize = 0;
+    if (baseless)
+    {
+        for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
+        {
+            if (it->op == MicroInstrOpcode::Nop || it->op == MicroInstrOpcode::Label)
+                continue;
+
+            if (isStackAdjust(*it, it->ops(operands), stackPointer, MicroOp::Subtract, frameSize))
+                entryRef = it.current;
+
+            break;
+        }
+    }
+    else
     {
         const auto             beginIt = storage.view().begin();
         MicroStorage::Iterator it{&storage, frameBaseDefRef};
@@ -174,6 +199,10 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
 
     if (entryRef.isInvalid() || frameSize != frameBaseSpOffset + localRegion)
         return Result::Continue;
+
+    const auto isFrameBase = [&](const MicroReg reg) {
+        return !baseless && reg == frameBase;
+    };
 
     // Every release of the frame precedes its return directly; any other stack-pointer
     // write is a call frame the displacement analysis below accounts for.
@@ -226,7 +255,14 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
         const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
         for (size_t i = 0; i < modes.size(); ++i)
         {
-            if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && (ops[i].reg == stackPointer || ops[i].reg == frameBase))
+            if (modes[i] == MicroInstrRegMode::None)
+                continue;
+
+            // A base the code generator named but never defined cannot be explained.
+            if (baseless && context.debugStackBaseVirtualReg.isValid() && ops[i].reg == context.debugStackBaseVirtualReg)
+                return Result::Continue;
+
+            if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && (ops[i].reg == stackPointer || isFrameBase(ops[i].reg)))
                 return Result::Continue;
         }
     }
@@ -236,15 +272,21 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
 
     std::optional<FlatKeyMap<uint64_t>> stackPointerOffsets;
     if (spMoved)
-        stackPointerOffsets = MicroPassHelpers::collectStackPointerOffsets(context, frameBaseDefRef, frameBaseSpOffset);
+    {
+        // The walk starts at the base definition, or before the entry subtract that sets it.
+        if (baseless)
+            stackPointerOffsets = MicroPassHelpers::collectStackPointerOffsets(context, entryRef, frameBaseSpOffset - frameSize);
+        else
+            stackPointerOffsets = MicroPassHelpers::collectStackPointerOffsets(context, frameBaseDefRef, frameBaseSpOffset);
+    }
 
     const auto isFrameRegister = [&](const MicroReg reg) {
-        return reg == frameBase || reg == stackPointer;
+        return isFrameBase(reg) || reg == stackPointer;
     };
 
     // The displacement of a frame register from the frame base at 'ref'.
     const auto frameRegisterOffset = [&](uint64_t& outOffset, const MicroReg reg, const MicroInstrRef ref) {
-        if (reg == frameBase)
+        if (isFrameBase(reg))
         {
             outOffset = 0;
             return true;
@@ -286,7 +328,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
             return Result::Continue;
 
         const MicroReg addressReg = ops[0].reg;
-        if (!addressReg.isVirtualInt() || addressReg == frameBase || addressRegs.find(addressReg.packed))
+        if (!addressReg.isVirtualInt() || isFrameBase(addressReg) || addressRegs.find(addressReg.packed))
             return Result::Continue;
 
         AddressReg info{.offset = sourceOffset + (inst.op == MicroInstrOpcode::LoadAddrRegMem ? ops[3].valueU64 : 0), .defRef = it.current};
@@ -483,10 +525,20 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
             operand.valueU64 += delta;
     }
 
-    const ApInt newFrameSize(frameSize - shrink, 64);
-    storage.ptr(entryRef)->ops(operands)[3].setImmediateValue(newFrameSize);
-    for (const MicroInstrRef releaseRef : releaseRefs)
-        storage.ptr(releaseRef)->ops(operands)[3].setImmediateValue(newFrameSize);
+    // A frame left empty takes its adjustments with it, as a function without locals has none.
+    if (frameSize == shrink)
+    {
+        storage.erase(entryRef);
+        for (const MicroInstrRef releaseRef : releaseRefs)
+            storage.erase(releaseRef);
+    }
+    else
+    {
+        const ApInt newFrameSize(frameSize - shrink, 64);
+        storage.ptr(entryRef)->ops(operands)[3].setImmediateValue(newFrameSize);
+        for (const MicroInstrRef releaseRef : releaseRefs)
+            storage.ptr(releaseRef)->ops(operands)[3].setImmediateValue(newFrameSize);
+    }
 
     // Publish the layout the later passes read.
     context.frameObjects.clear();

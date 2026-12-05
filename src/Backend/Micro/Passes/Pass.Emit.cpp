@@ -2,6 +2,7 @@
 #include "Backend/Micro/Passes/Pass.Emit.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Main/Command/CommandLine.h"
@@ -61,6 +62,7 @@ namespace
     using MicroOptimizationLimits::Emit::K_LOOP_FIT_MAX_SIZE;
     using MicroOptimizationLimits::Emit::K_LOOP_HEADER_ALIGNMENT;
     using MicroOptimizationLimits::Emit::K_LOOP_HEADER_MAX_KEPT_PADDING;
+    using MicroOptimizationLimits::Emit::K_MAX_BARRIER_LAYOUTS;
 
     // The smallest multiple of the header alignment that lets a loop of `size` bytes at `start`
     // touch as few fetch lines as its size allows, zero when it already does.
@@ -199,28 +201,13 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
             const MicroLabelRef labelRef(static_cast<uint32_t>(ops[0].valueU64));
             LabelInfo&          label = labelInfo(labelRef);
             if (label.loopHeaderStamp == functionStamp_)
-            {
-                const uint32_t offset = static_cast<uint32_t>(encoder.currentOffset());
-                if (label.pinnedStamp == functionStamp_)
-                {
-                    // A pinned header keeps its place in the selected fetch window whatever moves
-                    // before it, so the loop that fixed its branch group stays fixed.
-                    const uint32_t padding = (label.pinnedPhase - offset) & (label.pinnedAlignment - 1);
-                    if (padding)
-                        encoder.encodeNopPadding(padding);
-                    paddingBudget_ += label.pinnedAlignment - 1;
-                }
-                else
-                {
-                    const uint32_t misalignment = offset % K_LOOP_HEADER_ALIGNMENT;
-                    if (misalignment)
-                        encoder.encodeNopPadding(K_LOOP_HEADER_ALIGNMENT - misalignment);
-                    paddingBudget_ += K_LOOP_HEADER_ALIGNMENT - 1;
-                }
-            }
+                encodeHeaderPadding(encoder, label);
 
-            label.offset        = encoder.currentOffset();
-            label.paddingBytes  = static_cast<uint32_t>(label.offset - instructionCodeStartOffset);
+            // Padding behind the barrier moves the loop as header padding would, and counts as such.
+            label.offset       = encoder.currentOffset();
+            label.paddingBytes = static_cast<uint32_t>(label.offset - instructionCodeStartOffset);
+            if (label.barrierStamp == layoutStamp_)
+                label.paddingBytes += label.barrierPadding;
             label.paddingBefore = paddingBudget_;
             label.offsetStamp   = layoutStamp_;
             break;
@@ -486,6 +473,9 @@ void MicroEmitPass::encodeInstruction(const MicroPassContext& context, MicroInst
             break;
         case MicroInstrOpcode::LoadRegTlsSlot:
             encoder.encodeLoadRegTlsSlot(ops[0].reg, ops[1].reg);
+            break;
+        case MicroInstrOpcode::LoadRegThreadMem:
+            encoder.encodeLoadRegThreadMem(ops[0].reg, ops[1].reg);
             break;
         case MicroInstrOpcode::VecUnaryRegMem:
             encoder.encodeVecUnaryRegMem(ops[0].reg, ops[1].reg, ops[3].valueU64, ops[4].microOp, ops[2].opBits);
@@ -857,6 +847,118 @@ void MicroEmitPass::collectLoopHeaders(const MicroPassContext& context)
     }
 }
 
+namespace
+{
+    // Nothing executes the bytes right after this instruction.
+    bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::Trap ||
+               MicroInstrInfo::isUnconditionalJumpInstruction(inst, ops);
+    }
+
+    struct HeaderWindow
+    {
+        uint32_t alignment = K_LOOP_HEADER_ALIGNMENT;
+        uint32_t phase     = 0;
+    };
+}
+
+// Header padding is executed by every entry that falls into the loop: 15 nops per exponent-form
+// token in `Atod.shortNumber`, whose five short loops each open behind 14 to 31 bytes of it. Placed
+// behind the last return, jump or trap between the previous loop header and this one, the same
+// bytes move the loop the same way and nothing runs them. A header with no such barrier keeps its
+// padding in place: jumping over it cost more than the nops (bench `hash` 274 -> 292 ms, a 4-nop
+// entry to a hash probe loop), and leaving those loops unaligned cost more still (bench3 `strcmp`
+// 92 -> 108 ms, `utf8` 494 -> 534 ms).
+void MicroEmitPass::collectHeaderEntries(const MicroPassContext& context)
+{
+    if (!alignLoopHeaders_)
+        return;
+
+    MicroInstrRef barrierRef   = MicroInstrRef::invalid();
+    bool          fallsThrough = true;
+    for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt && it.current != context.coldTailRef; ++it)
+    {
+        const MicroInstr&        inst = *it;
+        const MicroInstrOperand* ops  = inst.ops(*context.operands);
+        switch (inst.op)
+        {
+            case MicroInstrOpcode::Label:
+            {
+                LabelInfo& label = labelInfo(MicroLabelRef(static_cast<uint32_t>(ops[0].valueU64)));
+                if (label.loopHeaderStamp != functionStamp_)
+                    break;
+                if (fallsThrough && barrierRef.isValid())
+                {
+                    SlotInfo& slot    = slots_[barrierRef.get()];
+                    slot.paddedLabel  = static_cast<uint32_t>(ops[0].valueU64);
+                    slot.barrierStamp = functionStamp_;
+                }
+                barrierRef = MicroInstrRef::invalid();
+                break;
+            }
+            case MicroInstrOpcode::End:
+            case MicroInstrOpcode::SanityInvalidate:
+            case MicroInstrOpcode::SanityRelease:
+            case MicroInstrOpcode::SanityIntDivision:
+                break;
+            case MicroInstrOpcode::JumpTableData:
+                // Padding would move the table away from the jump that reads it.
+                fallsThrough = false;
+                barrierRef   = MicroInstrRef::invalid();
+                break;
+            default:
+                fallsThrough = !endsFallThrough(inst, ops);
+                if (!fallsThrough)
+                    barrierRef = it.current;
+                break;
+        }
+    }
+}
+
+// The barrier pads for the distance its header had in the previous layout. Until that distance
+// holds, the header pads the rest itself and the layout is redone.
+void MicroEmitPass::encodeBarrierPadding(Encoder& encoder, const MicroInstrRef instructionRef)
+{
+    const uint32_t slotIndex = instructionRef.get();
+    if (slotIndex >= slots_.size() || slots_[slotIndex].barrierStamp != functionStamp_)
+        return;
+    LabelInfo&         label   = labels_[slots_[slotIndex].paddedLabel];
+    const HeaderWindow window  = label.pinnedStamp == functionStamp_ ? HeaderWindow{label.pinnedAlignment, label.pinnedPhase} : HeaderWindow{};
+    uint32_t           padding = 0;
+    if (label.distanceStamp == functionStamp_)
+    {
+        const auto offset = static_cast<uint32_t>(encoder.currentOffset());
+        padding           = (window.phase - offset - label.barrierDistance) & (window.alignment - 1);
+        if (padding)
+            encoder.encodeNopPadding(padding);
+    }
+
+    paddingBudget_ += window.alignment - 1;
+    label.barrierPadding = padding;
+    label.barrierPadEnd  = static_cast<uint32_t>(encoder.currentOffset());
+    label.barrierStamp   = layoutStamp_;
+}
+
+void MicroEmitPass::encodeHeaderPadding(Encoder& encoder, LabelInfo& label)
+{
+    // A pinned header keeps its place in the selected fetch window whatever moves
+    // before it, so the loop that fixed its branch group stays fixed.
+    const HeaderWindow window  = label.pinnedStamp == functionStamp_ ? HeaderWindow{label.pinnedAlignment, label.pinnedPhase} : HeaderWindow{};
+    const auto         offset  = static_cast<uint32_t>(encoder.currentOffset());
+    const uint32_t     padding = (window.phase - offset) & (window.alignment - 1);
+    paddingBudget_ += window.alignment - 1;
+
+    if (label.barrierStamp == layoutStamp_)
+    {
+        label.barrierDistance = offset - label.barrierPadEnd;
+        label.distanceStamp   = functionStamp_;
+        barrierMismatch_      = barrierMismatch_ || padding;
+    }
+    if (padding)
+        encoder.encodeNopPadding(padding);
+}
+
 // LLVM pads right before a branch group that needs it (X86AsmBackend, -x86-align-branch=fused+jcc+jmp),
 // which a loop's closing branch then executes on every iteration. Here the loop is known, so the
 // whole loop moves instead. A group of at most 16 bytes that crosses or ends on a boundary lands
@@ -1131,9 +1233,11 @@ Result MicroEmitPass::run(MicroPassContext& context)
     }
 
     collectLoopHeaders(context);
+    collectHeaderEntries(context);
     cleanUpperState_ = usesUpperVectorState(context);
     encoder.prepareUnwind(*context.builder, context.callConvKind);
 
+    uint32_t barrierLayouts = 0;
     for (;;)
     {
         encoder.resetCode();
@@ -1145,14 +1249,18 @@ Result MicroEmitPass::run(MicroPassContext& context)
 
         nextLayoutStamp();
         pendingLabelJumps_.clear();
-        paddingBudget_  = 0;
-        prevInstrStart_ = 0;
-        prevInstrEnd_   = 0;
-        prevFusion_     = FusionKind::None;
+        paddingBudget_   = 0;
+        barrierMismatch_ = false;
+        prevInstrStart_  = 0;
+        prevInstrEnd_    = 0;
+        prevFusion_      = FusionKind::None;
 
         // Emit with the short branches already proved by the preceding layout.
         for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
+        {
             encodeInstruction(context, it.current, *it);
+            encodeBarrierPadding(encoder, it.current);
+        }
 
         bool foundShorterJump = false;
         for (const auto& pending : pendingLabelJumps_)
@@ -1201,9 +1309,16 @@ Result MicroEmitPass::run(MicroPassContext& context)
 
         // Once the branches are settled, pin the headers of the loops whose closing branch
         // group sits badly. Each header is pinned at most once, so this ends.
+        // A header padded behind a barrier is redone once the distance to it is known; the
+        // same short branches give the same distance, so that layout is final.
         if (!pinLoopBranchGroups() && !fitInnerLoopsInFetchLines())
-            break;
+        {
+            if (!barrierMismatch_ || ++barrierLayouts > K_MAX_BARRIER_LAYOUTS)
+                break;
+            continue;
+        }
         nextShortJumpEpoch();
+        barrierLayouts = 0;
     }
 
     // Offsets are relative to the function. Its final placement must preserve

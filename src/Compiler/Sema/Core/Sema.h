@@ -40,6 +40,7 @@ struct ScopedBreakSemaPayload
 namespace SemaGeneric
 {
     void prepareGenericInstantiationContext(Sema& sema, SymbolMap* startSymMap, const SymbolImpl* impl, const SymbolInterface* itf, const AttributeList& attrs);
+    void restoreLexicalScopes(Sema& sema, std::span<const SemaLexicalScope> scopes);
 }
 
 enum class SemaEscapeKind : uint8_t
@@ -742,6 +743,7 @@ public:
 private:
     friend struct SemaNodeView;
     friend void SemaGeneric::prepareGenericInstantiationContext(Sema& sema, SymbolMap* startSymMap, const SymbolImpl* impl, const SymbolInterface* itf, const AttributeList& attrs);
+    friend void SemaGeneric::restoreLexicalScopes(Sema& sema, std::span<const SemaLexicalScope> scopes);
 
     bool hasActiveLookupScopeOverride() const;
 

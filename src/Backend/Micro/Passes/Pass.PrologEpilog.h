@@ -29,6 +29,7 @@ private:
     void insertSavedRegsPrologue(const MicroPassContext& context, const CallConv& conv, MicroInstrRef insertBeforeRef) const;
     void insertSavedRegsEpilogue(const MicroPassContext& context, const CallConv& conv, MicroInstrRef insertBeforeRef) const;
     bool containsSavedSlot(MicroReg reg) const;
+    bool needsUnwindableVectorSlots(const MicroPassContext& context) const;
 
     uint64_t savedRegsStackSubSize_ = 0;
     // When the body's whole stack shape is one subtract at entry and one add

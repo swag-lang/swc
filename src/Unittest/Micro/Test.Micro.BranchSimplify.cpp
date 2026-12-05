@@ -60,6 +60,50 @@ namespace
 
         return false;
     }
+
+    // Where a table dispatch placed ahead of a shape can jump: only past its own
+    // table, or also to a label inside the shape.
+    enum class TableDispatch : uint8_t
+    {
+        None,
+        Ahead,
+        IntoShape,
+    };
+
+    void emitTableDispatch(MicroBuilder& builder, const TableDispatch dispatch, const MicroLabelRef shapeLabel)
+    {
+        if (dispatch == TableDispatch::None)
+            return;
+        constexpr MicroReg  table      = MicroReg::virtualIntReg(120);
+        const MicroLabelRef tableLabel = builder.createLabel();
+        const MicroLabelRef entry      = builder.createLabel();
+        const MicroLabelRef targets[]  = {entry, dispatch == TableDispatch::IntoShape ? shapeLabel : entry};
+        builder.emitLoadLabelAddress(table, tableLabel);
+        builder.emitJumpReg(table, targets);
+        builder.placeLabel(tableLabel);
+        builder.emitJumpTableData(targets);
+        builder.placeLabel(entry);
+    }
+
+    bool isLabelPlaced(const MicroBuilder& builder, const MicroLabelRef labelRef)
+    {
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::Label && ops && ops[0].valueU64 == labelRef.get())
+                return true;
+        }
+        return false;
+    }
+
+    // The dispatch and its table stay, and so does the label of the shape the table names.
+    bool keepsTableDispatch(const MicroBuilder& builder, const TableDispatch dispatch, const MicroLabelRef shapeLabel)
+    {
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpReg) != 1 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpTableData) != 1)
+            return false;
+        return dispatch != TableDispatch::IntoShape || isLabelPlaced(builder, shapeLabel);
+    }
 }
 
 SWC_TEST_BEGIN(BranchSimplify_EmptyStreamIsUnchanged)
@@ -2250,13 +2294,15 @@ SWC_TEST_END()
 
 namespace
 {
-    // cmp v, C; sete t; r = t; je .end ... for each constant, the last one falling into .end
-    void emitEqualityChain(MicroBuilder& builder, std::span<const uint64_t> constants)
+    // cmp v, C; sete t; r = t; je .end ... for each constant, the last one falling into .end.
+    // Returns .end, the label a table dispatch may name.
+    MicroLabelRef emitEqualityChain(MicroBuilder& builder, std::span<const uint64_t> constants, TableDispatch dispatch = TableDispatch::None)
     {
         const MicroReg base   = MicroReg::virtualIntReg(9);
         const MicroReg value  = MicroReg::virtualIntReg(10);
         const MicroReg result = MicroReg::virtualIntReg(11);
         const auto     end    = builder.createLabel();
+        emitTableDispatch(builder, dispatch, end);
         builder.emitLoadRegMem(value, base, 0, MicroOpBits::B32);
         for (size_t i = 0; i < constants.size(); ++i)
         {
@@ -2270,6 +2316,7 @@ namespace
         builder.placeLabel(end);
         builder.emitLoadZeroExtendRegReg(CallConv::get(CallConvKind::Swag).intReturn, result, MicroOpBits::B64, MicroOpBits::B8);
         builder.emitRet();
+        return end;
     }
 }
 
@@ -2302,7 +2349,8 @@ namespace
 
     // `c - '0' <= 9 or c - 'a' <= 5 or c - 'A' <= 5` once its ranges fold.
     // `storeInSecond` makes the second link write memory.
-    void emitRangeChain(MicroBuilder& builder, bool storeInSecond)
+    // Returns .end, the label a table dispatch may name.
+    MicroLabelRef emitRangeChain(MicroBuilder& builder, bool storeInSecond, TableDispatch dispatch = TableDispatch::None)
     {
         constexpr uint64_t lows[]  = {0x30, 0x61, 0x41};
         constexpr uint64_t spans[] = {9, 5, 5};
@@ -2310,6 +2358,7 @@ namespace
         const MicroReg     value   = MicroReg::virtualIntReg(10);
         const MicroReg     result  = MicroReg::virtualIntReg(11);
         const auto         end     = builder.createLabel();
+        emitTableDispatch(builder, dispatch, end);
         builder.emitLoadRegMem(value, base, 0, MicroOpBits::B32);
         for (uint32_t i = 0; i < 3; ++i)
         {
@@ -2327,6 +2376,7 @@ namespace
         builder.placeLabel(end);
         builder.emitLoadZeroExtendRegReg(CallConv::get(CallConvKind::Swag).intReturn, result, MicroOpBits::B64, MicroOpBits::B8);
         builder.emitRet();
+        return end;
     }
 }
 
@@ -2377,8 +2427,9 @@ SWC_TEST_END()
 namespace
 {
     // x > y ? 1 : -zext(x < y), the diamond `x > y ? 1 : (x < y ? -1 : 0)`
-    // leaves. `plainElse` replaces the negated byte with a loaded value.
-    void emitSignDiamond(MicroBuilder& builder, MicroCond branchCond, MicroCond lessCond, bool plainElse, bool mirrored = false)
+    // leaves. `plainElse` replaces the negated byte with a loaded value. Returns
+    // the else label, the one a table dispatch may name.
+    MicroLabelRef emitSignDiamond(MicroBuilder& builder, MicroCond branchCond, MicroCond lessCond, bool plainElse, bool mirrored = false, TableDispatch dispatch = TableDispatch::None)
     {
         const MicroReg base   = MicroReg::virtualIntReg(9);
         const MicroReg value  = MicroReg::virtualIntReg(10);
@@ -2388,6 +2439,7 @@ namespace
         const MicroReg wide   = MicroReg::virtualIntReg(14);
         const auto     other_ = builder.createLabel();
         const auto     end    = builder.createLabel();
+        emitTableDispatch(builder, dispatch, other_);
         builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
         builder.emitLoadRegMem(other, base, 8, MicroOpBits::B64);
         builder.emitCmpRegReg(value, other, MicroOpBits::B64);
@@ -2406,6 +2458,7 @@ namespace
         builder.placeLabel(end);
         builder.emitLoadMemReg(base, 24, result, MicroOpBits::B64);
         builder.emitRet();
+        return other_;
     }
 
     bool hasSignedByteExtend(const MicroBuilder& builder)
@@ -2485,7 +2538,8 @@ namespace
 {
     // switch on a loaded key: `values[i]` for `keys[i]`, the default otherwise.
     // `returns` makes every arm return; otherwise they join after loading.
-    void emitConstantSwitch(MicroBuilder& builder, std::span<const uint64_t> keys, std::span<const uint64_t> values, uint64_t fallback, bool returns, bool readArm, MicroOpBits keyBits = MicroOpBits::B32)
+    // Returns the second case's label, the one a table dispatch may name.
+    MicroLabelRef emitConstantSwitch(MicroBuilder& builder, std::span<const uint64_t> keys, std::span<const uint64_t> values, uint64_t fallback, bool returns, bool readArm, MicroOpBits keyBits = MicroOpBits::B32, TableDispatch dispatch = TableDispatch::None)
     {
         const MicroReg             base   = MicroReg::virtualIntReg(9);
         const MicroReg             key    = MicroReg::virtualIntReg(10);
@@ -2495,6 +2549,7 @@ namespace
             arms.push_back(builder.createLabel());
         const auto fallbackLabel = builder.createLabel();
         const auto end           = builder.createLabel();
+        emitTableDispatch(builder, dispatch, arms[1]);
 
         builder.emitLoadRegMem(key, base, 0, keyBits);
         if (!returns)
@@ -2527,6 +2582,7 @@ namespace
         if (!returns)
             builder.emitLoadMemReg(base, 8, result, MicroOpBits::B32);
         builder.emitRet();
+        return arms[1];
     }
 }
 
@@ -2722,7 +2778,8 @@ SWC_TEST_END()
 namespace
 {
     // comiss x, y ; j(cond) .E ; d = p ; jmp .J ; .E: d = q ; .J: ret
-    void emitFloatSelect(MicroBuilder& builder, MicroCond cond, bool fallTakesLeft)
+    // Returns .E, the label a table dispatch may name.
+    MicroLabelRef emitFloatSelect(MicroBuilder& builder, MicroCond cond, bool fallTakesLeft, TableDispatch dispatch = TableDispatch::None)
     {
         const MicroReg x = MicroReg::virtualFloatReg(10);
         const MicroReg y = MicroReg::virtualFloatReg(11);
@@ -2730,6 +2787,7 @@ namespace
 
         const MicroLabelRef elseLabel = builder.createLabel();
         const MicroLabelRef joinLabel = builder.createLabel();
+        emitTableDispatch(builder, dispatch, elseLabel);
         builder.emitCmpRegReg(x, y, MicroOpBits::B32);
         builder.emitJumpToLabel(cond, MicroOpBits::B32, elseLabel);
         builder.emitLoadRegReg(d, fallTakesLeft ? x : y, MicroOpBits::B32);
@@ -2739,6 +2797,7 @@ namespace
         builder.placeLabel(joinLabel);
         builder.emitLoadRegReg(CallConv::get(CallConvKind::Swag).floatReturn, d, MicroOpBits::B32);
         builder.emitRet();
+        return elseLabel;
     }
 
     MicroOp floatSelectOp(const MicroBuilder& builder)
@@ -2854,12 +2913,14 @@ SWC_TEST_END()
 namespace
 {
     // cmp ; jae .E ; D = [base] (or D += [base]) ; jmp .J ; .E: D = 0 (or clear D) ; .J: store D ; ret
-    void emitLoadOrZeroDiamond(MicroBuilder& builder, bool thenReadsResult, bool clearElse = false)
+    // Returns .E, the label a table dispatch may name.
+    MicroLabelRef emitLoadOrZeroDiamond(MicroBuilder& builder, bool thenReadsResult, bool clearElse = false, TableDispatch dispatch = TableDispatch::None)
     {
         constexpr MicroReg  result = MicroReg::virtualIntReg(1);
         constexpr MicroReg  base   = MicroReg::virtualIntReg(2);
         const MicroLabelRef other  = builder.createLabel();
         const MicroLabelRef join   = builder.createLabel();
+        emitTableDispatch(builder, dispatch, other);
         builder.emitLoadRegMem(base, MicroReg::intReg(1), 0, MicroOpBits::B64);
         builder.emitLoadRegMem(result, MicroReg::intReg(1), 8, MicroOpBits::B64);
         builder.emitCmpRegReg(MicroReg::intReg(2), MicroReg::intReg(8), MicroOpBits::B64);
@@ -2877,6 +2938,7 @@ namespace
         builder.placeLabel(join);
         builder.emitLoadMemReg(MicroReg::intReg(1), 16, result, MicroOpBits::B32);
         builder.emitRet();
+        return other;
     }
 
     uint32_t countUnconditionalJumps(const MicroBuilder& builder)
@@ -2932,7 +2994,8 @@ SWC_TEST_END()
 namespace
 {
     // cmp C, D ; seta ; R = T ; jbe .J ; cmp D, N ; seta ; R = T' ; .J: rax = R ; ret
-    void emitFloatRangeAnd(MicroBuilder& builder, uint64_t negatedBits)
+    // Returns .J, the label a table dispatch may name.
+    MicroLabelRef emitFloatRangeAnd(MicroBuilder& builder, uint64_t negatedBits, TableDispatch dispatch = TableDispatch::None)
     {
         constexpr MicroReg  value    = MicroReg::virtualFloatReg(1);
         constexpr MicroReg  limit    = MicroReg::virtualFloatReg(2);
@@ -2941,6 +3004,7 @@ namespace
         constexpr MicroReg  first    = MicroReg::virtualIntReg(2);
         constexpr MicroReg  second   = MicroReg::virtualIntReg(3);
         const MicroLabelRef join     = builder.createLabel();
+        emitTableDispatch(builder, dispatch, join);
         builder.emitLoadRegMem(value, MicroReg::intReg(1), 0, MicroOpBits::B32);
         builder.emitLoadRegImm(limit, ApInt(0x3A83126F, 64), MicroOpBits::B32);
         builder.emitCmpRegReg(limit, value, MicroOpBits::B32);
@@ -2954,6 +3018,7 @@ namespace
         builder.placeLabel(join);
         builder.emitLoadRegReg(MicroReg::intReg(0), result, MicroOpBits::B8);
         builder.emitRet();
+        return join;
     }
 
     bool hasFloatAnd(const MicroBuilder& builder)
@@ -3109,6 +3174,274 @@ SWC_TEST_BEGIN(BranchSimplify_KeepsCanonicalJoinWhenExitReadsFlags)
         const auto* jump = builder.instructions().ptr(early);
         const auto* ops  = jump && jump->op == MicroInstrOpcode::JumpCond ? jump->ops(builder.operands()) : nullptr;
         if (!ops || (ops[2].valueU64 == exit.get()) != (mode != 0))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A table dispatch ahead of a shape leaves each branch rewrite free to take
+// that shape; one that names a label inside the shape keeps the shape, and
+// every label the table names stays where it is.
+//   Ahead     - the table names a label ahead of the shape: rewritten.
+//   IntoShape - the table also names a label of the shape: kept.
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_BitTestsOnlyChainsTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder                  builder(ctx);
+        const std::array<uint64_t, 4> constants = {32, 9, 10, 13};
+        const MicroLabelRef           named     = emitEqualityChain(builder, constants, dispatch);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool bitTest = countLoadImmValue(builder, (1ULL << 32) | (1ULL << 9) | (1ULL << 10) | (1ULL << 13)) == 1;
+        if (bitTest != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_OrsOnlyChainsTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef named = emitRangeChain(builder, false, dispatch);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool branchless = countConditionalJumps(builder) == 0 && countBinaryRegRegOps(builder, MicroOp::Or) == 2;
+        if (branchless != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_SignsOnlyDiamondsTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef named = emitSignDiamond(builder, MicroCond::LessOrEqual, MicroCond::Less, false, false, dispatch);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        if (hasSignedByteExtend(builder) != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_PacksOnlySwitchesTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder                  builder(ctx);
+        const std::array<uint64_t, 3> keys   = {0, 1, 2};
+        const std::array<uint64_t, 3> values = {1, 4, 9};
+        const MicroLabelRef           named  = emitConstantSwitch(builder, keys, values, 16, true, false, MicroOpBits::B32, dispatch);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool table = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegPtrReloc) == 1;
+        if (table != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_MinMaxesOnlySelectsTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef named = emitFloatSelect(builder, MicroCond::BelowOrEqual, true, dispatch);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool minMax = floatSelectOp(builder) == MicroOp::FloatMax;
+        if (minMax != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_SpeculatesOnlyElseArmsTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef named = emitLoadOrZeroDiamond(builder, false, false, dispatch);
+
+        SWC_RESULT(runLateBranchSimplifyPass(builder));
+
+        const bool speculated = countUnconditionalJumps(builder) == 0;
+        if (speculated != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_AbsolutesOnlyRangesTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef named = emitFloatRangeAnd(builder, 0xBA83126F, dispatch);
+
+        SWC_RESULT(runLateBranchSimplifyPass(builder));
+
+        if (hasFloatAnd(builder) != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // cmp a, b ; jl .ARM ; t = x ; t *= c ; r = t ; jmp .J ; .ARM: u = x ; u *= d ; r = u ; .J: store r ; ret
+    // with byte multiplies. Returns .ARM, the label a table dispatch may name.
+    MicroLabelRef emitByteMultiplyDiamond(MicroBuilder& builder, TableDispatch dispatch)
+    {
+        constexpr MicroReg  base = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  x    = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  c    = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  d    = MicroReg::virtualIntReg(4);
+        constexpr MicroReg  a    = MicroReg::virtualIntReg(5);
+        constexpr MicroReg  b    = MicroReg::virtualIntReg(6);
+        constexpr MicroReg  t    = MicroReg::virtualIntReg(7);
+        constexpr MicroReg  u    = MicroReg::virtualIntReg(8);
+        constexpr MicroReg  r    = MicroReg::virtualIntReg(9);
+        const MicroLabelRef arm  = builder.createLabel();
+        const MicroLabelRef join = builder.createLabel();
+        emitTableDispatch(builder, dispatch, arm);
+        builder.emitLoadRegMem(x, base, 0, MicroOpBits::B8);
+        builder.emitLoadRegMem(c, base, 1, MicroOpBits::B8);
+        builder.emitLoadRegMem(d, base, 2, MicroOpBits::B8);
+        builder.emitLoadRegMem(a, base, 8, MicroOpBits::B32);
+        builder.emitLoadRegMem(b, base, 16, MicroOpBits::B32);
+        builder.emitCmpRegReg(a, b, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Less, MicroOpBits::B32, arm);
+        builder.emitLoadRegReg(t, x, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(t, c, MicroOp::MultiplyUnsigned, MicroOpBits::B8);
+        builder.emitLoadRegReg(r, t, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, join);
+        builder.placeLabel(arm);
+        builder.emitLoadRegReg(u, x, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(u, d, MicroOp::MultiplyUnsigned, MicroOpBits::B8);
+        builder.emitLoadRegReg(r, u, MicroOpBits::B64);
+        builder.placeLabel(join);
+        builder.emitLoadMemReg(base, 24, r, MicroOpBits::B8);
+        builder.emitRet();
+        return arm;
+    }
+
+    // cmp a, b ; jge .F ; cmp c, d ; jne .F ; r = 1 ; jmp .J ; .F: r = 0 ; .J: store r ; ret.
+    // Returns .F, the label a table dispatch may name.
+    MicroLabelRef emitBooleanGuardPair(MicroBuilder& builder, TableDispatch dispatch)
+    {
+        constexpr MicroReg  base   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  a      = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  b      = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  c      = MicroReg::virtualIntReg(4);
+        constexpr MicroReg  d      = MicroReg::virtualIntReg(5);
+        constexpr MicroReg  result = MicroReg::virtualIntReg(6);
+        const MicroLabelRef fail   = builder.createLabel();
+        const MicroLabelRef join   = builder.createLabel();
+        emitTableDispatch(builder, dispatch, fail);
+        builder.emitLoadRegMem(a, base, 0, MicroOpBits::B32);
+        builder.emitLoadRegMem(b, base, 4, MicroOpBits::B32);
+        builder.emitLoadRegMem(c, base, 8, MicroOpBits::B32);
+        builder.emitLoadRegMem(d, base, 12, MicroOpBits::B32);
+        builder.emitCmpRegReg(a, b, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, fail);
+        builder.emitCmpRegReg(c, d, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, fail);
+        builder.emitLoadRegImm(result, ApInt(1, 64), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, join);
+        builder.placeLabel(fail);
+        builder.emitLoadRegImm(result, ApInt(0, 64), MicroOpBits::B32);
+        builder.placeLabel(join);
+        builder.emitLoadMemReg(base, 16, result, MicroOpBits::B32);
+        builder.emitRet();
+        return fail;
+    }
+}
+
+// The byte multiply diamond erases both of its labels.
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_FactorsOnlyByteMultipliesTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef named = emitByteMultiplyDiamond(builder, dispatch);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool factored = countBinaryRegRegOps(builder, MicroOp::MultiplyUnsigned) == 1;
+        if (factored != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A guard pair erases the label both guards leave for.
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_CombinesOnlyGuardPairsTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef named = emitBooleanGuardPair(builder, dispatch);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool combined = countConditionalJumps(builder) == 0;
+        if (combined != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, named))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The walk that proves `n <= 0` false after `n == 0` was left climbs through a
+// label nothing else reaches; a table that names it reaches it with any `n`.
+SWC_TEST_BEGIN(BranchSimplify_TableDispatch_ImpliesOnlyThroughLabelsTheTableCannotEnter)
+{
+    for (const TableDispatch dispatch : {TableDispatch::Ahead, TableDispatch::IntoShape})
+    {
+        constexpr MicroReg  vBase = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  vN    = MicroReg::virtualIntReg(2);
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef labelRet  = builder.createLabel();
+        const MicroLabelRef labelMid  = builder.createLabel();
+        const MicroLabelRef labelSkip = builder.createLabel();
+
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegMem(vN, vBase, 0, MicroOpBits::B64);
+        emitTableDispatch(builder, dispatch, labelMid);
+        builder.emitCmpRegImm(vN, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelRet);
+        builder.placeLabel(labelMid);
+        builder.emitCmpRegImm(vN, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, labelSkip);
+        builder.emitLoadMemReg(vBase, 8, vN, MicroOpBits::B64);
+        builder.placeLabel(labelSkip);
+        builder.placeLabel(labelRet);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const bool folded = countConditionalJumps(builder) == 1;
+        if (folded != (dispatch == TableDispatch::Ahead) || !keepsTableDispatch(builder, dispatch, labelMid))
             return Result::Error;
     }
     return Result::Continue;

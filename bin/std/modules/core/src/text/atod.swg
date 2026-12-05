@@ -9,6 +9,11 @@
 
 using Globalization
 
+// Every integer up to 2^53 is an `f64`, so a mantissa up to it converts without rounding.
+const ExactMantissaLimit = 1_u64 << (Swag.F64.MantBits + 1)
+
+// Converts with one correctly rounded multiplication or division when both the mantissa and the
+// power of ten are exact `f64` values (Clinger's fast path).
 func exact(neg: bool, mantissa: u64, exponent: s64)->{ f: f64, ok: bool }
 {
     const Pow10: [?] f64 = [
@@ -16,51 +21,40 @@ func exact(neg: bool, mantissa: u64, exponent: s64)->{ f: f64, ok: bool }
 
     var result: #returntype
 
-    if mantissa >> Swag.F64.MantBits != 0
+    if mantissa > ExactMantissaLimit or exponent < -22 or exponent > 15 + 22
     {
         return result
     }
 
-    var exp = exponent
-    var f   = cast(f64, mantissa)
+    // The mantissa fits an `s64`, so the shorter signed conversion is exact as well.
+    var f = cast(f64, cast(s64, mantissa))
     if neg
     {
         f = -f
     }
 
-    switch
+    if exponent < 0
     {
-    case exp == 0:
-        result.f  = f
-        result.ok = true
-        return result
-
-    case exp > 0 and exp <= 15 + 22:
-
-        // If the exponent is big but the number of digits is not, move a few zeros
-        // into the integer part.
-        if exp > 22
-        {
-            f   *= Pow10[exp - 22]
-            exp = 22
-        }
-
-        // The exponent was really too large.
+        result.f = f / Pow10[-exponent]
+    }
+    else if exponent <= 22
+    {
+        result.f = f * Pow10[exponent]
+    }
+    else
+    {
+        // A short mantissa moves a few zeros of a large exponent into its integer part, as long
+        // as that part stays exact.
+        f *= Pow10[exponent - 22]
         if f > 1e15 or f < -1e15
         {
             return result
         }
 
-        result.f  = f * Pow10[exp]
-        result.ok = true
-        return result
-
-    case exp < 0 and exp >= -22:
-        result.f  = f / Pow10[-exp]
-        result.ok = true
-        return result
+        result.f = f * Pow10[22]
     }
 
+    result.ok = true
     return result
 }
 
@@ -898,17 +892,16 @@ func special(s: const [..] u8)->{ value: f64, eat: u32 }
 public func parse(s: const [..] u8)->{ value: f64, eat: u32, ovf: bool } fail
 {
     // Short tokens return without the error test of a forwarded `try`.
-    let numberFormat = g_CultureInfo.numberFormat
     if s.count
     {
-        let short = shortNumber(s, numberFormat)
+        let short = shortNumber(s, g_CultureInfo.numberFormat)
         if short.ok
         {
             return {value: short.f, eat: cast(u32, short.eat), ovf: false}
         }
     }
 
-    return try parseGeneral(s, numberFormat)
+    return try parseGeneral(s, g_CultureInfo.numberFormat)
 }
 
 // Reads the number at the start of `s` in one pass when its mantissa has at most nineteen digits
@@ -988,20 +981,17 @@ private func shortNumber(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f:
             position += 1
         }
 
+        // A run past three digits is left whole to the general reader, so the
+        // magnitude may wrap before the run is rejected.
         let exponentStart = position
         var magnitude     = 0_s64
         while position < s.count and Latin1.isDigit(s[position])
         {
-            if position - exponentStart == 3
-            {
-                return unmatched
-            }
-
             magnitude = magnitude * 10 + (s[position] - '0')
             position  += 1
         }
 
-        if position == exponentStart
+        if position == exponentStart or position - exponentStart > 3
         {
             return unmatched
         }
@@ -1010,7 +1000,7 @@ private func shortNumber(s: const [..] u8, numberFormat: NumberFormatInfo)->{ f:
     }
 
     // A mantissa past 2^53 never converts exactly.
-    if mantissa >> Swag.F64.MantBits == 0
+    if mantissa <= ExactMantissaLimit
     {
         let {f, ok} = exact(negative, mantissa, exponent)
         if ok

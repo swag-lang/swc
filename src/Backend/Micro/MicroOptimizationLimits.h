@@ -133,6 +133,9 @@ namespace MicroOptimizationLimits
         // [target-layout] Header padding a loop keeps rather than move its closing branch group (gcc's `.p2align 4,,10`).
         inline constexpr uint32_t K_LOOP_HEADER_MAX_KEPT_PADDING = 10;
 
+        // [analysis-budget] Layouts redone per pinning round so that header padding sits behind a barrier; past it the header pads in place.
+        inline constexpr uint32_t K_MAX_BARRIER_LAYOUTS = 2;
+
         // [target-layout] Keep fused loop compare/branch groups away from the affected x64 fetch boundary.
         inline constexpr uint32_t K_BRANCH_BOUNDARY = 32;
 
@@ -437,6 +440,12 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound raw-bit copy tracing for an invariant spill source.
         inline constexpr uint32_t K_MAX_SPILL_SOURCE_LOOKBACK = 16;
+
+        // [analysis-budget] Bound the loops whose constants move to a free register; each one recomputes liveness.
+        inline constexpr uint32_t K_MAX_CONSTANT_LOOPS = 16;
+
+        // [analysis-budget] Bound the repeated constants whose holding registers the forward analysis tracks.
+        inline constexpr uint32_t K_MAX_HELD_CONSTANTS = 16;
     }
 
     namespace PostRALoopRotate

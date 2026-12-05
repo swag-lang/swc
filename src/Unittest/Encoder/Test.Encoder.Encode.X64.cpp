@@ -17,6 +17,7 @@
 #include "Main/CompilerInstance.h"
 #include "Main/TaskContext.h"
 #include "Support/Core/ByteArray.h"
+#include "Support/Report/Logger.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
 
@@ -222,6 +223,8 @@ namespace
         // displacement is one slot short of the array.
         ENCODE_CASE("load_reg_tls_slot_rax_rcx", "65 48 8B 04 CD 78 14 00 00", b.emitLoadRegTlsSlot(RAX, RCX););
         ENCODE_CASE("load_reg_tls_slot_r8_r9", "65 4E 8B 04 CD 78 14 00 00", b.emitLoadRegTlsSlot(R8, R9););
+        ENCODE_CASE("load_reg_thread_mem_rax_rcx", "64 48 8B 04 0D 00 00 00 00", b.emitLoadRegThreadMem(RAX, RCX););
+        ENCODE_CASE("load_reg_thread_mem_r8_r13", "64 4E 8B 04 2D 00 00 00 00", b.emitLoadRegThreadMem(R8, R13););
 
         ENCODE_CASE("lea_reg_mem_rip", "4C 8D 15 00 00 00 00", b.emitLoadAddressRegMem(R10, MicroReg::instructionPointer(), 0, MicroOpBits::B64););
         ENCODE_CASE("lea_reg_mem_r11_r12_0", "4D 89 E3", b.emitLoadAddressRegMem(R11, R12, 0, MicroOpBits::B64););
@@ -509,7 +512,10 @@ namespace
         ENCODE_CASE("op_binary_reg_imm_fround_b32_trunc", "C4 E3 71 0A C9 03", b.emitOpBinaryRegImm(XMM1, ApInt(3, 64), MicroOp::FloatRound, MicroOpBits::B32););
         ENCODE_CASE("op_binary_reg_imm_shl_0_b64", "49 C1 E0 00", b.emitOpBinaryRegImm(R8, ApInt(0, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_imm_shl_1", "49 D1 E0", b.emitOpBinaryRegImm(R8, ApInt(1, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_reg_imm_shl_80_b64_conform", "49 C1 E0 3F", b.emitOpBinaryRegImm(R8, ApInt(0x80, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
+        // An out-of-range count keeps its low bits, as the count register form does: 0x80 is a
+        // shift by 0 at 64 bits, and 0x84 a shift by 4 at 32 bits.
+        ENCODE_CASE("op_binary_reg_imm_shl_80_b64_conform", "49 C1 E0 00", b.emitOpBinaryRegImm(R8, ApInt(0x80, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_reg_imm_shl_84_b32_conform", "41 C1 E0 04", b.emitOpBinaryRegImm(R8, ApInt(0x84, 64), MicroOp::ShiftLeft, MicroOpBits::B32););
         ENCODE_CASE("op_binary_reg_imm_shr_5", "49 C1 E9 05", b.emitOpBinaryRegImm(R9, ApInt(5, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_imm_shr_63_b64", "49 C1 E9 3F", b.emitOpBinaryRegImm(R9, ApInt(63, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_imm_sar_9", "49 C1 FA 09", b.emitOpBinaryRegImm(R10, ApInt(9, 64), MicroOp::ShiftArithmeticRight, MicroOpBits::B64););
@@ -524,7 +530,7 @@ namespace
         ENCODE_CASE("op_binary_mem_imm_or_neg1", "48 83 4D 40 FF", b.emitOpBinaryMemImm(RBP, 0x40, ApInt(0xFFFFFFFFFFFFFFFF, 64), MicroOp::Or, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_xor", "49 83 74 24 50 7F", b.emitOpBinaryMemImm(R12, 0x50, ApInt(0x7F, 64), MicroOp::Xor, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_shl_1", "49 D1 65 60", b.emitOpBinaryMemImm(R13, 0x60, ApInt(1, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_mem_imm_shr_80_b64_conform", "48 C1 AD 80 00 00 00 3F", b.emitOpBinaryMemImm(RBP, 0x80, ApInt(0x80, 64), MicroOp::ShiftRight, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_mem_imm_shr_80_b64_conform", "48 C1 AD 80 00 00 00 00", b.emitOpBinaryMemImm(RBP, 0x80, ApInt(0x80, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_shr_4", "48 C1 6C 24 70 04", b.emitOpBinaryMemImm(RSP, 0x70, ApInt(4, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_sar", "48 C1 BD 80 00 00 00 08", b.emitOpBinaryMemImm(RBP, 0x80, ApInt(8, 64), MicroOp::ShiftArithmeticRight, MicroOpBits::B64););
         return Result::Continue;
@@ -1361,6 +1367,119 @@ SWC_TEST_BEGIN(Encoder_AlignedCallsPreserveStackArgumentsAndRegisters)
             }
         }
     }
+}
+SWC_TEST_END()
+
+// Every flag condition against every conditional encoding: jcc rel8, jcc rel32, setcc and
+// cmovcc. The expected bytes are the x86 condition codes as llvm-mc and GNU as encode them.
+// The encoder is driven directly so both jump forms are checked whatever the emit pass's
+// branch relaxation would pick.
+namespace
+{
+    class X64ConditionProbe final : public X64Encoder
+    {
+    public:
+        using X64Encoder::encodeJump;
+        using X64Encoder::encodeLoadCondRegReg;
+        using X64Encoder::encodeSetCondReg;
+        using X64Encoder::X64Encoder;
+    };
+
+    struct X64ConditionCase
+    {
+        const char* name;
+        MicroCond   cond;
+        uint8_t     code;
+    };
+
+    constexpr X64ConditionCase K_X64_CONDITION_CASES[] = {
+        {"overflow", MicroCond::Overflow, 0x0},
+        {"not_overflow", MicroCond::NotOverflow, 0x1},
+        {"below", MicroCond::Below, 0x2},
+        {"above_or_equal", MicroCond::AboveOrEqual, 0x3},
+        {"equal", MicroCond::Equal, 0x4},
+        {"zero", MicroCond::Zero, 0x4},
+        {"not_equal", MicroCond::NotEqual, 0x5},
+        {"not_zero", MicroCond::NotZero, 0x5},
+        {"below_or_equal", MicroCond::BelowOrEqual, 0x6},
+        {"not_above", MicroCond::NotAbove, 0x6},
+        {"above", MicroCond::Above, 0x7},
+        {"sign", MicroCond::Sign, 0x8},
+        {"not_sign", MicroCond::NotSign, 0x9},
+        {"parity", MicroCond::Parity, 0xA},
+        {"even_parity", MicroCond::EvenParity, 0xA},
+        {"not_parity", MicroCond::NotParity, 0xB},
+        {"not_even_parity", MicroCond::NotEvenParity, 0xB},
+        {"less", MicroCond::Less, 0xC},
+        {"greater_or_equal", MicroCond::GreaterOrEqual, 0xD},
+        {"less_or_equal", MicroCond::LessOrEqual, 0xE},
+        {"greater", MicroCond::Greater, 0xF},
+    };
+
+    // Every condition except the unconditional marker has exactly one case above.
+    static_assert(std::size(K_X64_CONDITION_CASES) == static_cast<size_t>(MicroCond::NotSign));
+
+    Result checkConditionBytes(TaskContext& ctx, const X64ConditionProbe& encoder, const char* form, const char* name, std::initializer_list<uint8_t> expected)
+    {
+        bool same = encoder.size() == expected.size();
+        for (uint32_t i = 0; same && i < encoder.size(); ++i)
+            same = encoder.byteAt(i) == std::data(expected)[i];
+        if (same)
+            return Result::Continue;
+
+        std::string produced;
+        for (uint32_t i = 0; i < encoder.size(); ++i)
+            produced += std::format(" {:02X}", encoder.byteAt(i));
+        std::string wanted;
+        for (const uint8_t byte : expected)
+            wanted += std::format(" {:02X}", byte);
+        Logger::print(ctx, std::format("[encode-cond] {} {} produced{}, expected{}\n", form, name, produced, wanted));
+        return Result::Error;
+    }
+}
+
+SWC_TEST_BEGIN(EncodeX64_EveryConditionEveryForm)
+{
+    for (const auto& test : K_X64_CONDITION_CASES)
+    {
+        {
+            X64ConditionProbe encoder(ctx);
+            MicroJump         jump;
+            encoder.encodeJump(jump, test.cond, MicroOpBits::B8);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "jcc_rel8", test.name, {static_cast<uint8_t>(0x70 | test.code), 0x00}));
+        }
+        {
+            X64ConditionProbe encoder(ctx);
+            MicroJump         jump;
+            encoder.encodeJump(jump, test.cond, MicroOpBits::B32);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "jcc_rel32", test.name, {0x0F, static_cast<uint8_t>(0x80 | test.code), 0x00, 0x00, 0x00, 0x00}));
+        }
+        {
+            X64ConditionProbe encoder(ctx);
+            encoder.encodeSetCondReg(R8, test.cond);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "setcc_r8", test.name, {0x41, 0x0F, static_cast<uint8_t>(0x90 | test.code), 0xC0}));
+        }
+        {
+            X64ConditionProbe encoder(ctx);
+            encoder.encodeLoadCondRegReg(R9, R10, test.cond, MicroOpBits::B64);
+            SWC_RESULT(checkConditionBytes(ctx, encoder, "cmovcc_r9_r10_b64", test.name, {0x4D, 0x0F, static_cast<uint8_t>(0x40 | test.code), 0xCA}));
+        }
+    }
+
+    {
+        X64ConditionProbe encoder(ctx);
+        MicroJump         jump;
+        encoder.encodeJump(jump, MicroCond::Unconditional, MicroOpBits::B8);
+        SWC_RESULT(checkConditionBytes(ctx, encoder, "jmp_rel8", "unconditional", {0xEB, 0x00}));
+    }
+    {
+        X64ConditionProbe encoder(ctx);
+        MicroJump         jump;
+        encoder.encodeJump(jump, MicroCond::Unconditional, MicroOpBits::B32);
+        SWC_RESULT(checkConditionBytes(ctx, encoder, "jmp_rel32", "unconditional", {0xE9, 0x00, 0x00, 0x00, 0x00}));
+    }
+
+    return Result::Continue;
 }
 SWC_TEST_END()
 

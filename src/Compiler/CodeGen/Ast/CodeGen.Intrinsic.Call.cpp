@@ -1983,16 +1983,35 @@ namespace
 
         codeGen.function().addCallDependency(tlsGetPtrFunction);
 
-        MicroBuilder& builder = codeGen.builder();
-        MicroReg      tlsIdReg;
+        MicroBuilder&       builder         = codeGen.builder();
+        const MicroReg      contextReg      = codeGen.nextVirtualIntRegister();
+        const MicroLabelRef haveContext     = builder.createLabel();
+        const MicroReg      threadOffsetReg = codeGen.nextVirtualIntRegister();
+        if (CodeGenCallHelpers::canReadContextThreadSlot(codeGen))
+        {
+            // The slot needs no number here, so the number is only fetched for
+            // the runtime helper.
+            const MicroLabelRef slowPath = builder.createLabel();
+            CodeGenCallHelpers::emitLoadContextFromThreadSlot(codeGen, contextReg, slowPath);
+            builder.emitCmpRegImm(contextReg, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, haveContext);
+            builder.placeLabel(slowPath);
+
+            // The helper records the slot's place for the next lookups.
+            builder.emitLoadRegDataSegmentReloc(threadOffsetReg, DataSegmentKind::GlobalZero, codeGen.compiler().nativeRuntimeContextThreadOffsetOffset());
+        }
+        else
+        {
+            builder.emitLoadRegImm(threadOffsetReg, ApInt(0, 64), MicroOpBits::B64);
+        }
+
+        MicroReg tlsIdReg;
         SWC_RESULT(materializeNativeRuntimeContextTlsId(tlsIdReg, codeGen, *tlsAllocFunction));
 
         const MicroReg tlsIdPlusOneReg = codeGen.nextVirtualIntRegister();
         builder.emitLoadRegReg(tlsIdPlusOneReg, tlsIdReg, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(tlsIdPlusOneReg, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
 
-        const MicroReg      contextReg  = codeGen.nextVirtualIntRegister();
-        const MicroLabelRef haveContext = builder.createLabel();
         if (codeGen.ctx().cmdLine().targetOs == Runtime::TargetOs::Windows)
         {
             // Windows keeps the first 64 dynamic TLS slots in the TEB. Expansion
@@ -2007,13 +2026,16 @@ namespace
         }
 
         // The runtime creates a missing context itself, zeroed, so every call site passes the
-        // slot alone.
+        // slot and the module's record of its place.
         ABICall::PreparedArg directU64Arg;
         directU64Arg.kind    = ABICall::PreparedArgKind::Direct;
         directU64Arg.numBits = 64;
         directU64Arg.srcReg  = tlsIdReg;
 
-        const std::array<ABICall::PreparedArg, 1> preparedArgs = {directU64Arg};
+        ABICall::PreparedArg threadOffsetArg = directU64Arg;
+        threadOffsetArg.srcReg               = threadOffsetReg;
+
+        const std::array<ABICall::PreparedArg, 2> preparedArgs = {directU64Arg, threadOffsetArg};
 
         const CallConvKind          tlsGetPtrCallConvKind = tlsGetPtrFunction->callConvKind();
         const ABICall::PreparedCall preparedTlsGetPtrCall = ABICall::prepareArgs(builder, tlsGetPtrCallConvKind, preparedArgs);
@@ -2485,6 +2507,62 @@ namespace
                         {
                             const auto control = static_cast<uint8_t>((laneIndices[0] >> 2) | ((laneIndices[4] >> 2) << 4));
                             builder.emitOpTernaryRegRegRegImm(result.reg, firstReg, secondReg, control, MicroOp::VecPermute128, vectorBits);
+                            outHandled = true;
+                            return Result::Continue;
+                        }
+
+                        // A source no lane reads needs no permutation, nor does one whose lanes
+                        // all stay in place. vpermd reads the low three bits of each index, so
+                        // the pattern itself permutes either source.
+                        bool    usesFirst      = false;
+                        bool    usesSecond     = false;
+                        bool    firstInPlace   = true;
+                        bool    secondInPlace  = true;
+                        uint8_t secondLaneMask = 0;
+                        for (uint32_t lane = 0; lane < 8; ++lane)
+                        {
+                            const bool fromSecond = laneIndices[lane] >= 8;
+                            usesFirst |= !fromSecond;
+                            usesSecond |= fromSecond;
+                            firstInPlace &= fromSecond || laneIndices[lane] == lane;
+                            secondInPlace &= !fromSecond || laneIndices[lane] == lane + 8;
+                            secondLaneMask |= static_cast<uint8_t>(fromSecond ? 1u << lane : 0u);
+                        }
+
+                        const auto permuteSource = [&](MicroReg sourceReg, bool inPlace) {
+                            if (inPlace)
+                                return sourceReg;
+                            uint8_t control = 0;
+                            bool    same128 = true;
+                            for (uint32_t lane = 0; lane < 4; ++lane)
+                            {
+                                const uint32_t low  = laneIndices[lane] & 7u;
+                                const uint32_t high = laneIndices[lane + 4] & 7u;
+                                same128 &= low < 4 && high == low + 4;
+                                control |= static_cast<uint8_t>(low << (lane * 2));
+                            }
+                            const MicroReg permuted = codeGen.nextVirtualFloatRegister();
+                            if (same128)
+                                builder.emitVecShuffleRegRegImm(permuted, sourceReg, control, vectorBits);
+                            else
+                                builder.emitOpBinaryRegRegReg(permuted, loadArg(patternArg), sourceReg, MicroOp::VecPermD32, vectorBits);
+                            return permuted;
+                        };
+
+                        if (!usesFirst || !usesSecond)
+                        {
+                            const MicroReg sourceReg = usesFirst ? firstReg : secondReg;
+                            const MicroReg permuted  = permuteSource(sourceReg, usesFirst ? firstInPlace : secondInPlace);
+                            builder.emitLoadRegReg(result.reg, permuted, vectorBits);
+                            outHandled = true;
+                            return Result::Continue;
+                        }
+
+                        if (firstInPlace || secondInPlace)
+                        {
+                            const MicroReg firstPart  = permuteSource(firstReg, firstInPlace);
+                            const MicroReg secondPart = permuteSource(secondReg, secondInPlace);
+                            builder.emitOpTernaryRegRegRegImm(result.reg, firstPart, secondPart, secondLaneMask, MicroOp::VecBlend32, vectorBits);
                             outHandled = true;
                             return Result::Continue;
                         }

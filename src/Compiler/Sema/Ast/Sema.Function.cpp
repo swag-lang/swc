@@ -601,6 +601,8 @@ Result AstFunctionDecl::semaPreDecl(Sema& sema) const
     }
 
     sym.setGenericRoot(spanGenericParamsRef.isValid());
+    if (spanGenericParamsRef.isValid())
+        sym.setGenericLexicalScopes(sema.ctx(), SemaGeneric::captureLexicalScopes(sema));
     if (nodeBodyRef.isInvalid())
         sym.addExtraFlag(SymbolFunctionFlagsE::Empty);
 
@@ -1252,6 +1254,7 @@ namespace
         {
             const TypeRef returnTypeRef = sema.viewType(node.nodeReturnTypeRef).typeRef();
             SWC_RESULT(SemaCheck::noMoveRefType(sema, returnTypeRef, sema.node(node.nodeReturnTypeRef).codeRef()));
+            SWC_RESULT(SemaCheck::noGenericStructFamily(sema, returnTypeRef, sema.node(node.nodeReturnTypeRef).codeRef()));
             sym.setReturnTypeRef(returnTypeRef);
             return Result::Continue;
         }
@@ -1844,6 +1847,11 @@ Result AstFunctionDecl::semaPostNodeChild(Sema& sema, const AstNodeRef& childRef
             return SemaError::raiseCodeTypeRestricted(sema, nodeReturnTypeRef.isValid() ? nodeReturnTypeRef : childRef, sym.returnTypeRef());
 
         SWC_RESULT(SemaCheck::noMoveRefType(sema, sym.returnTypeRef(), sema.node(nodeReturnTypeRef.isValid() ? nodeReturnTypeRef : childRef).codeRef()));
+
+        // A declaration that is still generic, such as a method of a generic struct, can return
+        // the struct's family: each specialization binds it to itself.
+        if (nodeReturnTypeRef.isValid() && !sym.hasUnmaterializedGenericBody())
+            SWC_RESULT(SemaCheck::noGenericStructFamily(sema, sym.returnTypeRef(), sema.node(nodeReturnTypeRef).codeRef()));
 
         sym.setVariadicParamFlag(sema.ctx());
 

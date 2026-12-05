@@ -1112,6 +1112,12 @@ Math::FoldStatus MicroPassHelpers::foldBinaryImmediate(uint64_t& outValue, uint6
     if (!bitWidth)
         return Math::FoldStatus::Unsupported;
 
+    // A machine shift takes its count modulo 32, or 64 at 64 bits, like the
+    // processor: a pass may drop the source mask on that basis. Folding an
+    // unmasked count instead turned a shift by 0x484 (by 4) into a zero.
+    if (op == MicroOp::ShiftLeft || op == MicroOp::ShiftRight || op == MicroOp::ShiftArithmeticRight)
+        rhs &= bitWidth == 64 ? 63 : 31;
+
     const bool   isUnsigned = !isSigned;
     const ApsInt lhsInt(static_cast<int64_t>(lhs), bitWidth, isUnsigned);
     const ApsInt rhsInt(static_cast<int64_t>(rhs), bitWidth, isUnsigned);

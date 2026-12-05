@@ -307,6 +307,108 @@ SWC_TEST_BEGIN(SinkToUse_FormsSingleUseAddressInCopiedRegister)
 }
 SWC_TEST_END()
 
+namespace
+{
+    enum class InPlaceSumShape
+    {
+        SumOnlyCopied,
+        SumAlsoRead,
+        BaseRedefined,
+    };
+
+    struct InPlaceSumLoop
+    {
+        MicroInstrRef sum;
+        MicroInstrRef copy;
+        MicroInstrRef store;
+    };
+
+    // A shift loop: `j - 1` is formed at the header, the load reads `j` directly,
+    // and the latch copies the sum back into `j`.
+    //
+    //   loop: lea v2, [v1 - 1]; v3 = [v1 - 8]; cmp v3, 0; je exit
+    //         [v1] = v3; mov v1, v2; jmp loop
+    //   exit: [r2] = v1; ret
+    void emitInPlaceSumLoop(InPlaceSumLoop& out, MicroBuilder& builder, InPlaceSumShape shape)
+    {
+        constexpr MicroReg v1   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg v2   = MicroReg::virtualIntReg(2);
+        constexpr MicroReg v3   = MicroReg::virtualIntReg(3);
+        const auto         loop = builder.createLabel();
+        const auto         exit = builder.createLabel();
+
+        builder.emitLoadRegMem(v1, MicroReg::intReg(1), 0, MicroOpBits::B64);
+        builder.placeLabel(loop);
+        builder.emitLoadAddressRegMem(v2, v1, static_cast<uint64_t>(-1), MicroOpBits::B64);
+        out.sum = builder.instructions().lastInstructionRef();
+        builder.emitLoadRegMem(v3, v1, static_cast<uint64_t>(-8), MicroOpBits::B64);
+        builder.emitCmpRegImm(v3, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Zero, MicroOpBits::B64, exit);
+        builder.emitLoadMemReg(v1, 0, v3, MicroOpBits::B64);
+        out.store = builder.instructions().lastInstructionRef();
+        if (shape == InPlaceSumShape::SumAlsoRead)
+            builder.emitLoadMemReg(MicroReg::intReg(2), 8, v2, MicroOpBits::B64);
+        if (shape == InPlaceSumShape::BaseRedefined)
+            builder.emitLoadRegMem(v1, MicroReg::intReg(1), 8, MicroOpBits::B64);
+        builder.emitLoadRegReg(v1, v2, MicroOpBits::B64);
+        out.copy = builder.instructions().lastInstructionRef();
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B64, loop);
+        builder.placeLabel(exit);
+        builder.emitLoadMemReg(MicroReg::intReg(2), 0, v1, MicroOpBits::B64);
+        builder.emitRet();
+    }
+}
+
+// The latch copies `j - 1` back into `j` and nothing else reads the sum: the
+// copy becomes `lea v1, [v1 - 1]`, inside the loop and across its blocks, and
+// the header sum disappears, so one register carries `j` around the loop.
+SWC_TEST_BEGIN(SinkToUse_FormsSumInPlaceOfCopyIntoItsBase)
+{
+    constexpr MicroReg v1 = MicroReg::virtualIntReg(1);
+    MicroBuilder       builder(ctx);
+    InPlaceSumLoop     loop;
+    emitInPlaceSumLoop(loop, builder, InPlaceSumShape::SumOnlyCopied);
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroSinkToUsePass>(builder));
+
+    if (builder.instructions().ptr(loop.sum) || builder.instructions().ptr(loop.copy))
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrRegMem) != 1)
+        return Result::Error;
+
+    // The sum takes the copy's place, after the store that still reads the old `j`.
+    const MicroInstr* sum = builder.instructions().ptr(builder.instructions().findNextInstructionRef(loop.store));
+    if (!sum || sum->op != MicroInstrOpcode::LoadAddrRegMem)
+        return Result::Error;
+    const MicroInstrOperand* ops = sum->ops(builder.operands());
+    if (ops[0].reg != v1 || ops[1].reg != v1 || ops[2].opBits != MicroOpBits::B64 || ops[3].valueU64 != static_cast<uint64_t>(-1))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Another reader of the sum, or a base that changes before the copy, keeps the
+// sum and the copy: the base would no longer give the value the sum holds.
+SWC_TEST_BEGIN(SinkToUse_KeepsCopyIntoBaseWhenSumIsNotItsOnlyValue)
+{
+    for (const InPlaceSumShape shape : {InPlaceSumShape::SumAlsoRead, InPlaceSumShape::BaseRedefined})
+    {
+        MicroBuilder   builder(ctx);
+        InPlaceSumLoop loop;
+        emitInPlaceSumLoop(loop, builder, shape);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroSinkToUsePass>(builder));
+
+        if (!builder.instructions().ptr(loop.sum) || !builder.instructions().ptr(loop.copy))
+            return Result::Error;
+        if (builder.instructions().ptr(loop.copy)->op != MicroInstrOpcode::LoadRegReg)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

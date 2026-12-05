@@ -14,9 +14,11 @@ SWC_BEGIN_NAMESPACE();
 // folded away. The pass runs once on the converged pre-RA IR:
 // it maps every surviving frame access to its object, drops the objects nothing reaches,
 // packs the rest in their original order, and rewrites the displacements, the entry
-// subtract and the releases. An access it cannot explain - a stack-pointer use at an
-// unknown displacement, a frame address redefined by arithmetic, an access straddling two
-// objects - keeps the frame as lowered. Debug builds keep it too, because the debug
+// subtract and the releases. A body whose base definition died with the last local it
+// addressed is read through the stack pointer alone; when nothing reaches the frame any
+// more, the entry subtract and the releases go. An access it cannot explain - a
+// stack-pointer use at an unknown displacement, a frame address redefined by arithmetic,
+// an access straddling two objects - keeps the frame as lowered. Debug builds keep it too, because the debug
 // records locate every local by its lowering offset.
 class MicroFrameCompactPass final : public MicroPass
 {

@@ -41,7 +41,7 @@ namespace
         function.setDebugStackFrameSize(frameSize);
     }
 
-    Result runFrameCompactPass(MicroBuilder& builder, const SymbolFunction& function)
+    Result runFrameCompactPass(MicroBuilder& builder, const SymbolFunction& function, const bool keepLocalStackBase = false)
     {
         MicroFrameCompactPass pass;
         MicroPassManager      passManager;
@@ -51,6 +51,7 @@ namespace
         passContext.callConvKind             = CallConvKind::Swag;
         passContext.sanitizerFunction        = &function;
         passContext.debugStackBaseVirtualReg = K_FRAME;
+        passContext.keepLocalStackBase       = keepLocalStackBase;
         return builder.runPasses(passManager, nullptr, passContext);
     }
 
@@ -70,6 +71,28 @@ namespace
         const MicroInstrRef entryRef = builder.instructions().lastInstructionRef();
         builder.emitLoadAddressRegMem(K_FRAME, sp, 0, MicroOpBits::B64);
         return entryRef;
+    }
+
+    // The entry subtract alone: the base definition went with the last local it addressed.
+    MicroInstrRef emitBaselessFrameEntry(MicroBuilder& builder, const uint64_t frameSize)
+    {
+        const MicroReg sp = CallConv::get(CallConvKind::Swag).stackPointer;
+        builder.emitOpBinaryRegImm(sp, ApInt(frameSize, 64), MicroOp::Subtract, MicroOpBits::B64);
+        return builder.instructions().lastInstructionRef();
+    }
+
+    // The stack-pointer adjustments left in the body, in order.
+    SmallVector<uint64_t> stackAdjustments(MicroBuilder& builder)
+    {
+        const MicroReg        sp = CallConv::get(CallConvKind::Swag).stackPointer;
+        SmallVector<uint64_t> result;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg == sp)
+                result.push_back(ops[3].valueU64);
+        }
+        return result;
     }
 
     MicroInstrRef emitFrameExit(MicroBuilder& builder, const uint64_t frameSize)
@@ -278,6 +301,113 @@ SWC_TEST_BEGIN(FrameCompact_BoundaryAddressFollowsLivePredecessor)
         if (displacementOf(builder, entryRef) != expectedFrame || displacementOf(builder, releaseRef) != expectedFrame)
             return Result::Error;
         if (displacementOf(builder, addressRef) != expectedAddress)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Several inlined expansions whose locals all became registers: the base definition is
+// dead, nothing addresses the frame any more, and the entry subtract and its release go.
+SWC_TEST_BEGIN(FrameCompact_PromotedExpansionsLeaveNoFrame)
+{
+    SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    std::array<FrameLocal, 4> locals = {FrameLocal{.offset = 0x0, .size = 32}, FrameLocal{.offset = 0x20, .size = 32}, FrameLocal{.offset = 0x40, .size = 8}, FrameLocal{.offset = 0x50, .size = 32}};
+    declareLocals(ctx, function, locals, 0x70);
+
+    constexpr MicroReg left  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg right = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+    emitBaselessFrameEntry(builder, 0x70);
+    builder.emitLoadRegImm(left, ApInt(3, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(right, ApInt(4, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(left, right, MicroOp::Add, MicroOpBits::B64);
+    emitFrameExit(builder, 0x70);
+
+    SWC_RESULT(runFrameCompactPass(builder, function));
+    if (!stackAdjustments(builder).empty())
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Without a base, an address formed from the stack pointer still names its object: an
+// escaping one keeps its local, and the dead ones around it leave.
+SWC_TEST_BEGIN(FrameCompact_BaselessEscapingAddressKeepsObject)
+{
+    SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    std::array<FrameLocal, 3> locals = {FrameLocal{.offset = 0x0, .size = 8}, FrameLocal{.offset = 0x10, .size = 8}, FrameLocal{.offset = 0x20, .size = 8}};
+    declareLocals(ctx, function, locals, 0x30);
+
+    const MicroReg      sp      = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg  address = MicroReg::virtualIntReg(2);
+    constexpr MicroReg  target  = MicroReg::virtualIntReg(3);
+    MicroBuilder        builder(ctx);
+    const MicroInstrRef entryRef = emitBaselessFrameEntry(builder, 0x30);
+    builder.emitLoadRegImm(target, ApInt(0x1000, 64), MicroOpBits::B64);
+    builder.emitLoadAddressRegMem(address, sp, 0x10, MicroOpBits::B64);
+    const MicroInstrRef addressRef = builder.instructions().lastInstructionRef();
+    builder.emitLoadMemReg(target, 0, address, MicroOpBits::B64);
+    const MicroInstrRef releaseRef = emitFrameExit(builder, 0x30);
+
+    SWC_RESULT(runFrameCompactPass(builder, function));
+    if (displacementOf(builder, entryRef) != 0x10 || displacementOf(builder, releaseRef) != 0x10)
+        return Result::Error;
+    if (displacementOf(builder, addressRef) != 0x0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A stack-pointer copy moved by arithmetic may reach any local: the frame stays as lowered.
+SWC_TEST_BEGIN(FrameCompact_BaselessAddressArithmeticKeepsFrame)
+{
+    SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    std::array<FrameLocal, 2> locals = {FrameLocal{.offset = 0x0, .size = 8}, FrameLocal{.offset = 0x10, .size = 8}};
+    declareLocals(ctx, function, locals, 0x20);
+
+    const MicroReg     sp      = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg address = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg target  = MicroReg::virtualIntReg(4);
+    MicroBuilder       builder(ctx);
+    emitBaselessFrameEntry(builder, 0x20);
+    builder.emitLoadRegImm(target, ApInt(0x1000, 64), MicroOpBits::B64);
+    builder.emitLoadRegReg(address, sp, MicroOpBits::B64);
+    builder.emitLoadRegImm(index, ApInt(0x10, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(address, index, MicroOp::Add, MicroOpBits::B64);
+    builder.emitLoadMemReg(target, 0, address, MicroOpBits::B64);
+    emitFrameExit(builder, 0x20);
+
+    SWC_RESULT(runFrameCompactPass(builder, function));
+    const SmallVector<uint64_t> adjustments = stackAdjustments(builder);
+    if (adjustments.size() != 2 || adjustments[0] != 0x20 || adjustments[1] != 0x20)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Debug records locate every local by its lowering offset, and a realigned base sat at an
+// unknown displacement inside its padding: either keeps an unaddressed frame as lowered.
+SWC_TEST_BEGIN(FrameCompact_BaselessFrameKeptForDebugRecordsAndRealignment)
+{
+    for (uint32_t variant = 0; variant < 2; ++variant)
+    {
+        const bool                debugRecords = variant == 0;
+        const uint64_t            allocation   = debugRecords ? 0x40 : 0x60;
+        SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        std::array<FrameLocal, 2> locals = {FrameLocal{.offset = 0x0, .size = 32}, FrameLocal{.offset = 0x20, .size = 32}};
+        declareLocals(ctx, function, locals, 0x40);
+
+        constexpr MicroReg value = MicroReg::virtualIntReg(2);
+        MicroBuilder       builder(ctx);
+        emitBaselessFrameEntry(builder, allocation);
+        builder.emitLoadRegImm(value, ApInt(1, 64), MicroOpBits::B64);
+        emitFrameExit(builder, allocation);
+
+        SWC_RESULT(runFrameCompactPass(builder, function, debugRecords));
+        const SmallVector<uint64_t> adjustments = stackAdjustments(builder);
+        if (adjustments.size() != 2 || adjustments[0] != allocation || adjustments[1] != allocation)
             return Result::Error;
     }
     return Result::Continue;

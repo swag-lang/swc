@@ -80,6 +80,34 @@ func requireGeneralResult(text: string, numberFormat: Globalization.NumberFormat
     }
 }
 
+// Clinger's fast path converts every mantissa up to 2^53 with every exponent whose power of ten
+// is exact, and the larger exponents a short mantissa absorbs, to the bits the Eisel-Lemire
+// conversion finds wherever that one decides.
+#test
+{
+    const Limit     = 1_u64 << 53
+    const Mantissas = [1_u64, 7, 999999999999999, 1000000000000001, (Limit >> 1) - 1, Limit >> 1, (Limit >> 1) + 1, 6929919620289543, Limit - 1, Limit]
+    for mantissa in Mantissas
+    {
+        for exponent in -23_s64 to 38
+        {
+            for neg in [false, true]
+            {
+                let fast = StrConv.Atod.exact(neg, mantissa, exponent)
+                let full = StrConv.Atod.eiselLemire64(neg, mantissa, exponent)
+                Swag.require(fast.ok or exponent < -22 or exponent > 22)
+                Swag.require(not fast.ok or exponent >= -22 and exponent <= 37)
+                if fast.ok and full.ok
+                {
+                    Swag.require(cast #bit (u64, fast.f) == cast #bit (u64, full.f))
+                }
+            }
+        }
+    }
+
+    Swag.require(not StrConv.Atod.exact(false, Limit + 1, 0).ok)
+}
+
 // The short reader stops where the general reader stops, and reports the consumed bytes.
 #test
 {

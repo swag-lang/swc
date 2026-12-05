@@ -759,6 +759,20 @@ uint32_t CompilerInstance::nativeRuntimeContextTlsIdOffset()
     return nativeRuntimeContextTlsIdOffset_;
 }
 
+// Where the module keeps the distance from the thread pointer to the context slot, as
+// '__tlsGetPtr' learns it: zero until then, one when the platform has no such place.
+uint32_t CompilerInstance::nativeRuntimeContextThreadOffsetOffset()
+{
+    std::call_once(nativeRuntimeContextThreadOffsetOffsetOnce_, [this] {
+        const auto [offset, storage]            = globalZeroSegment_.reserve<uint64_t>();
+        nativeRuntimeContextThreadOffsetOffset_ = offset;
+        *storage                                = 0;
+    });
+
+    SWC_ASSERT(nativeRuntimeContextThreadOffsetOffset_ != UINT32_MAX);
+    return nativeRuntimeContextThreadOffsetOffset_;
+}
+
 uint32_t CompilerInstance::nativeProcessInfoOffset()
 {
     std::call_once(nativeProcessInfoOffsetOnce_, [this] {

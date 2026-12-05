@@ -6,6 +6,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.InductionVariable.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Unittest/Unittest.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -381,6 +382,135 @@ SWC_TEST_BEGIN(InductionVariable_CarriesProductOfInductionPlusConstant)
                 sawOffset = true;
         }
         if (!sawOffset)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(InductionVariable_LateCarriesPointerForUnencodableScales)
+{
+    // `&[base + i * scale]` and `&[base + i * scale + scale]`, the addresses of
+    // `p[i]` and `p[i + 1]`, with a scale no x86 address encodes: the late
+    // instance replaces both with one pointer stepped by `scale * step`, even
+    // when the counter stays read by the loop test. It leaves alone an
+    // encodable scale, a counter stepped by a register, a single lea pair sum
+    // beside a live counter, a body with a call, and the early instance.
+    struct Variant
+    {
+        uint64_t scale        = 24;
+        uint64_t step         = 1;
+        bool     twoSums      = true;
+        bool     liveCounter  = true;
+        bool     registerStep = false;
+        bool     call         = false;
+        bool     late         = true;
+        bool     carried      = true;
+    };
+
+    const Variant variants[] = {
+        {.scale = 24},
+        {.scale = 12},
+        {.scale = 40, .step = 3},
+        {.scale = 56, .twoSums = false},
+        {.scale = 24, .liveCounter = false},
+        {.scale = 8, .carried = false},
+        {.scale = 24, .registerStep = true, .carried = false},
+        {.scale = 24, .twoSums = false, .carried = false},
+        {.scale = 24, .call = true, .carried = false},
+        {.scale = 24, .late = false, .carried = false},
+    };
+
+    for (const Variant& variant : variants)
+    {
+        SymbolFunction     callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        constexpr MicroReg induction = MicroReg::virtualIntReg(1);
+        constexpr MicroReg base      = MicroReg::virtualIntReg(2);
+        constexpr MicroReg count     = MicroReg::virtualIntReg(3);
+        constexpr MicroReg current   = MicroReg::virtualIntReg(4);
+        constexpr MicroReg next      = MicroReg::virtualIntReg(5);
+        constexpr MicroReg stepReg   = MicroReg::virtualIntReg(6);
+        const MicroReg     sp        = CallConv::get(CallConvKind::Swag).stackPointer;
+        MicroBuilder       builder(ctx);
+        const auto         header = builder.createLabel();
+        builder.emitLoadRegImm(induction, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegImm(stepReg, ApInt(variant.step, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAddressAmcRegMem(current, MicroOpBits::B64, base, induction, variant.scale, 0, MicroOpBits::B64);
+        const auto currentRef = builder.instructions().lastInstructionRef();
+        builder.emitLoadMemReg(sp, 0x40, current, MicroOpBits::B64);
+        MicroInstrRef nextRef = MicroInstrRef::invalid();
+        if (variant.twoSums)
+        {
+            builder.emitLoadAddressAmcRegMem(next, MicroOpBits::B64, base, induction, variant.scale, variant.scale, MicroOpBits::B64);
+            nextRef = builder.instructions().lastInstructionRef();
+            builder.emitLoadMemReg(sp, 0x48, next, MicroOpBits::B64);
+        }
+        if (variant.call)
+            builder.emitCallLocal(&callee, CallConvKind::Swag);
+        if (variant.registerStep)
+            builder.emitOpBinaryRegReg(induction, stepReg, MicroOp::Add, MicroOpBits::B64);
+        else
+            builder.emitOpBinaryRegImm(induction, ApInt(variant.step, 64), MicroOp::Add, MicroOpBits::B64);
+        const auto stepRef = builder.instructions().lastInstructionRef();
+        if (variant.liveCounter)
+            builder.emitCmpRegImm(induction, ApInt(64, 64), MicroOpBits::B64);
+        else
+        {
+            builder.emitOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegImm(count, ApInt(4, 64), MicroOpBits::B64);
+        }
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.emitRet();
+
+        MicroPassContext passContext;
+        passContext.builder      = &builder;
+        passContext.instructions = &builder.instructions();
+        passContext.operands     = &builder.operands();
+        passContext.callConvKind = CallConvKind::Swag;
+        MicroInductionVariablePass pass(variant.late);
+        SWC_RESULT(pass.run(passContext));
+
+        const auto* currentInst = builder.instructions().ptr(currentRef);
+        const auto* nextInst    = nextRef.isValid() ? builder.instructions().ptr(nextRef) : nullptr;
+        if (!currentInst || (variant.twoSums && !nextInst))
+            return Result::Error;
+        if (!variant.carried)
+        {
+            if (passContext.passChanged || currentInst->op != MicroInstrOpcode::LoadAddrAmcRegMem || !builder.instructions().ptr(stepRef))
+                return Result::Error;
+            continue;
+        }
+
+        // p[i] is the pointer, p[i + 1] the pointer plus one element.
+        if (currentInst->op != MicroInstrOpcode::LoadRegReg)
+            return Result::Error;
+        const MicroReg carrier = currentInst->ops(builder.operands())[1].reg;
+        if (nextInst)
+        {
+            const auto* nextOps = nextInst->ops(builder.operands());
+            if (nextInst->op != MicroInstrOpcode::LoadAddrRegMem || nextOps[1].reg != carrier || nextOps[3].valueU64 != variant.scale)
+                return Result::Error;
+        }
+
+        // The counter keeps its step while the loop test reads it.
+        if ((builder.instructions().ptr(stepRef) != nullptr) != variant.liveCounter)
+            return Result::Error;
+
+        // The preheader scales once; the loop steps the pointer by a lea.
+        uint32_t carrierScales = 0;
+        uint32_t carrierSteps  = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg == carrier && ops[2].microOp == MicroOp::MultiplySigned && ops[3].valueU64 == variant.scale)
+                ++carrierScales;
+            if (inst.op == MicroInstrOpcode::LoadAddrRegMem && ops[0].reg == carrier && ops[1].reg == carrier && ops[3].valueU64 == variant.scale * variant.step)
+                ++carrierSteps;
+        }
+        if (carrierScales != 1 || carrierSteps != 1)
             return Result::Error;
     }
     return Result::Continue;

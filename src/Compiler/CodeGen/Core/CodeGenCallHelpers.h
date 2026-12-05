@@ -26,7 +26,10 @@ namespace CodeGenCallHelpers
     Result emitFallibleFailureJump(CodeGen& codeGen);
     Result emitFallibleCastFailure(CodeGen& codeGen);
     Result emitFallibleFailureJumpIfHasError(CodeGen& codeGen);
+    bool   isReturnedTryWithPlainFailure(CodeGen& codeGen, const SymbolFunction& calledFunction, bool resultInCallerStorage);
     bool   canReadErrorFlagInline(const CodeGen& codeGen);
+    bool   canReadContextThreadSlot(const CodeGen& codeGen);
+    void   emitLoadContextFromThreadSlot(CodeGen& codeGen, MicroReg contextReg, MicroLabelRef slowLabel);
 
     void isolatePreparedRegisterArgSources(CodeGen& codeGen, const CallConv& callConv, SmallVector<ABICall::PreparedArg>& args);
     void emitPreparedCall(CodeGen& codeGen, const SymbolFunction& function, const CallConv& callConv, SmallVector<ABICall::PreparedArg>& preparedArgs);

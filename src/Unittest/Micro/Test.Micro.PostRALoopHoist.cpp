@@ -517,6 +517,60 @@ SWC_TEST_BEGIN(PostRALoopHoist_CarriedSlot_LeavesTheLoop)
 }
 SWC_TEST_END()
 
+// A dense switch in the loop body: the computed jump has an edge to its table
+// label so the table stays reachable, but that label only leads to data. It is
+// not a way out of the loop, and no write-back may land between the label and
+// the table, where it would become the first entry the jump reads.
+SWC_TEST_BEGIN(PostRALoopHoist_JumpTableLabelIsNotALoopExit)
+{
+    const CallConv& conv  = CallConv::get(CallConvKind::Swag);
+    const MicroReg  sp    = conv.stackPointer;
+    const MicroReg  acc   = conv.intTransientRegs[3];
+    const MicroReg  cnt   = conv.intTransientRegs[4];
+    const MicroReg  table = conv.intTransientRegs[5];
+    MicroBuilder    builder(ctx);
+
+    const MicroLabelRef top        = builder.createLabel();
+    const MicroLabelRef done       = builder.createLabel();
+    const MicroLabelRef tableLabel = builder.createLabel();
+    const MicroLabelRef targets[]  = {top, top};
+    builder.emitLoadRegImm(cnt, ApInt(0, 64), MicroOpBits::B64);
+    builder.placeLabel(top);
+    builder.emitCmpRegImm(cnt, ApInt(10, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B64, done);
+    builder.emitLoadRegMem(acc, sp, 0x40, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(acc, ApInt(3, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitLoadMemReg(sp, 0x40, acc, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(cnt, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitLoadLabelAddress(table, tableLabel);
+    builder.emitJumpReg(table, targets);
+    builder.placeLabel(tableLabel);
+    builder.emitJumpTableData(targets);
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    SWC_RESULT(runPostRaLoopHoistPass(builder, 0x40, 0x48));
+
+    bool afterTableLabel = false;
+    bool sawTable        = false;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        if (afterTableLabel && inst.op != MicroInstrOpcode::JumpTableData)
+            return Result::Error;
+        if (inst.op == MicroInstrOpcode::JumpTableData)
+            sawTable = true;
+        afterTableLabel = inst.op == MicroInstrOpcode::Label && inst.ops(builder.operands())[0].valueU64 == tableLabel.get();
+    }
+    if (!sawTable)
+        return Result::Error;
+
+    // The slot still reaches memory once the loop is done.
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) == 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The same shape, except the register also carries something across the
 // iteration outside the load/store window. Promoting it would lose that value.
 SWC_TEST_BEGIN(PostRALoopHoist_CarriedRegisterReusedElsewhere_Blocks)
@@ -1551,6 +1605,241 @@ SWC_TEST_BEGIN(PostRALoopHoist_SpillCacheMustRespectOtherFrameBase)
             return Result::Error;
     }
     return Result::Continue;
+}
+SWC_TEST_END()
+
+// The allocator materializes a wide multiplier at each reader inside a loop.
+// A register the loop never touches carries it from the preheader instead;
+// a three-operand shift reads its constant count the same way. With every
+// transient register busy, only a register the prologue saves can take a
+// constant, and a reader past a join keeps its own load.
+SWC_TEST_BEGIN(PostRALoopHoist_LoopConstantMovesToFreeRegister)
+{
+    constexpr uint64_t multiplier = 0xC6A4A7935BD1E995ull;
+    constexpr uint64_t shift      = 47;
+    const MicroReg     arg        = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg acc        = MicroReg::intReg(0);
+    constexpr MicroReg saved      = MicroReg::intReg(1);
+    constexpr MicroReg count      = MicroReg::intReg(2);
+    constexpr MicroReg factor     = MicroReg::intReg(10);
+    constexpr MicroReg bits       = MicroReg::intReg(9);
+    constexpr MicroReg busy[]     = {MicroReg::intReg(3), MicroReg::intReg(8), MicroReg::intReg(11)};
+    for (uint32_t mode = 0; mode < 4; ++mode)
+    {
+        uint64_t     values[2] = {0x0123456789ABCDEFull, 0};
+        MicroBuilder builder(ctx);
+        const auto   top  = builder.createLabel();
+        const auto   join = builder.createLabel();
+        if (mode == 2)
+            builder.emitPush(saved);
+        builder.emitLoadRegMem(acc, arg, 0, MicroOpBits::B64);
+        builder.emitLoadRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(top);
+        builder.emitLoadRegImm(factor, ApInt(multiplier, 64), MicroOpBits::B64);
+        if (mode == 3)
+        {
+            // The join reached with another value in the factor register.
+            builder.emitCmpRegImm(count, ApInt(1, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, join);
+            builder.emitLoadRegImm(factor, ApInt(multiplier, 64), MicroOpBits::B64);
+            builder.placeLabel(join);
+        }
+        builder.emitOpBinaryRegReg(acc, factor, MicroOp::MultiplySigned, MicroOpBits::B64);
+        builder.emitLoadRegImm(bits, ApInt(shift, 64), MicroOpBits::B32);
+        builder.emitOpBinaryRegRegReg(bits, acc, bits, MicroOp::ShiftRight, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(acc, bits, MicroOp::Xor, MicroOpBits::B64);
+        builder.emitLoadRegImm(factor, ApInt(multiplier, 64), MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(acc, factor, MicroOp::MultiplySigned, MicroOpBits::B64);
+        if (mode == 1 || mode == 2)
+        {
+            for (const MicroReg reg : busy)
+                builder.emitOpBinaryRegImm(reg, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        }
+        builder.emitOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(3, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Less, MicroOpBits::B32, top);
+        builder.emitLoadMemReg(arg, 8, acc, MicroOpBits::B64);
+        if (mode == 2)
+            builder.emitPop(saved);
+        builder.emitRet();
+
+        X64Encoder encoder(ctx);
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopHoistPass>(builder, &encoder, CallConvKind::Swag));
+
+        // Constant loads left after the loop label, by value.
+        uint32_t loopMultipliers = 0;
+        uint32_t loopShifts      = 0;
+        bool     inLoop          = false;
+        bool     savedReads      = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::Label)
+                inLoop = true;
+            if (inst.op == MicroInstrOpcode::OpBinaryRegReg && ops[1].reg == saved)
+                savedReads = true;
+            if (!inLoop || inst.op != MicroInstrOpcode::LoadRegImm)
+                continue;
+            if (ops[2].valueU64 == multiplier)
+                ++loopMultipliers;
+            else if (ops[2].valueU64 == shift)
+                ++loopShifts;
+        }
+
+        // Without a free register the second load still reads the first one's
+        // register; past the join only the hoisted register and that one remain.
+        const uint32_t expectedMultipliers = mode == 1 || mode == 3 ? 1 : 0;
+        // Once the saved register carries the multiplier, the register its
+        // loads used is free for the shift count.
+        const uint32_t expectedShifts = mode == 1 ? 1 : 0;
+        if (loopMultipliers != expectedMultipliers || loopShifts != expectedShifts || savedReads != (mode == 2))
+            return Result::Error;
+
+        SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values));
+        uint64_t expected = 0x0123456789ABCDEFull;
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            expected *= multiplier;
+            expected ^= expected >> shift;
+            expected *= multiplier;
+        }
+        if (values[1] != expected)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A constant load whose value a register holds on every path reads that
+// register instead; a load into the register already holding the value goes.
+// A path that arrives without the value, or a redefinition of the holder
+// before the reader, keeps the load.
+SWC_TEST_BEGIN(PostRALoopHoist_HeldConstantReplacesLaterLoad)
+{
+    constexpr uint64_t multiplier = 0xC6A4A7935BD1E995ull;
+    const MicroReg     arg        = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg acc        = MicroReg::intReg(0);
+    constexpr MicroReg holder     = MicroReg::intReg(10);
+    constexpr MicroReg other      = MicroReg::intReg(9);
+    constexpr MicroReg flag       = MicroReg::intReg(2);
+    for (uint32_t mode = 0; mode < 4; ++mode)
+    {
+        for (const uint64_t input : {0ull, 1ull})
+        {
+            uint64_t      values[2] = {input, 0};
+            MicroBuilder  builder(ctx);
+            MicroLabelRef skip;
+            if (mode == 2)
+                skip = builder.createLabel();
+            builder.emitLoadRegMem(flag, arg, 0, MicroOpBits::B64);
+            builder.emitLoadRegReg(acc, flag, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(acc, ApInt(3, 64), MicroOp::Add, MicroOpBits::B64);
+            if (mode == 2)
+            {
+                // Only one path loads the value before the join.
+                builder.emitCmpRegImm(flag, ApInt(0, 64), MicroOpBits::B64);
+                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skip);
+            }
+            builder.emitLoadRegImm(holder, ApInt(multiplier, 64), MicroOpBits::B64);
+            builder.emitOpBinaryRegReg(acc, holder, MicroOp::MultiplySigned, MicroOpBits::B64);
+            if (mode == 2)
+                builder.placeLabel(skip);
+            if (mode == 3)
+                builder.emitOpBinaryRegImm(holder, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            const MicroReg reload = mode == 1 ? holder : other;
+            builder.emitLoadRegImm(reload, ApInt(multiplier, 64), MicroOpBits::B64);
+            builder.emitOpBinaryRegReg(acc, reload, MicroOp::MultiplySigned, MicroOpBits::B64);
+            builder.emitLoadMemReg(arg, 8, acc, MicroOpBits::B64);
+            builder.emitRet();
+
+            X64Encoder encoder(ctx);
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopHoistPass>(builder, &encoder, CallConvKind::Swag));
+
+            uint32_t loads   = 0;
+            uint32_t readers = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (inst.op == MicroInstrOpcode::LoadRegImm && ops[2].valueU64 == multiplier)
+                    ++loads;
+                if (inst.op == MicroInstrOpcode::OpBinaryRegReg && ops[1].reg == holder)
+                    ++readers;
+            }
+            const bool forwarded = mode == 0 || mode == 1;
+            if (loads != (forwarded ? 1u : 2u) || (forwarded && readers != 2))
+                return Result::Error;
+
+            SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values));
+            uint64_t expected = input + 3;
+            if (mode != 2 || input)
+                expected *= multiplier;
+            expected *= multiplier;
+            if (values[1] != expected)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The loop reloads the constant at its head and again at the end of its body,
+// overwriting the register in between. The head reload is redundant only while
+// the end one writes the register; redirecting the end one to another register
+// that holds the value removes that write. One round used to do both, and every
+// trip after the first multiplied by the overwritten value.
+SWC_TEST_BEGIN(PostRALoopHoist_HeldConstantKeepsTheReloadItRelies)
+{
+    constexpr uint64_t multiplier = 0x100000001B3ull;
+    const MicroReg     arg        = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg acc        = MicroReg::intReg(0);
+    constexpr MicroReg holder     = MicroReg::intReg(10);
+    constexpr MicroReg other      = MicroReg::intReg(9);
+    constexpr MicroReg counter    = MicroReg::intReg(11);
+    constexpr uint64_t input      = 5;
+
+    uint64_t      values[2] = {input, 0};
+    MicroBuilder  builder(ctx);
+    MicroLabelRef top = builder.createLabel();
+    builder.emitLoadRegImm(acc, ApInt(1, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(holder, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(counter, ApInt(3, 64), MicroOpBits::B64);
+    builder.placeLabel(top);
+
+    // Every other free register is busy, so no fresh one can carry the value.
+    for (const MicroReg reg : CallConv::get(CallConvKind::Swag).intTransientRegs)
+    {
+        if (reg != acc && reg != holder && reg != other && reg != counter && reg != arg)
+            builder.emitLoadRegImm(reg, ApInt(0, 64), MicroOpBits::B64);
+    }
+
+    builder.emitOpBinaryRegImm(acc, ApInt(13, 64), MicroOp::Xor, MicroOpBits::B64);
+    builder.emitLoadRegImm(holder, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::MultiplySigned, MicroOpBits::B64);
+    builder.emitLoadRegMem(holder, arg, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::Xor, MicroOpBits::B64);
+    builder.emitLoadRegImm(other, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, other, MicroOp::MultiplySigned, MicroOpBits::B64);
+    builder.emitLoadRegMem(holder, arg, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::Xor, MicroOpBits::B64);
+    builder.emitLoadRegImm(holder, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::MultiplySigned, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+    builder.emitLoadMemReg(arg, 8, acc, MicroOpBits::B64);
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopHoistPass>(builder, &encoder, CallConvKind::Swag));
+    SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values));
+
+    uint64_t expected = 1;
+    for (uint32_t trip = 0; trip < 3; ++trip)
+    {
+        expected = ((expected ^ 13) * multiplier ^ input) * multiplier;
+        expected = (expected ^ input) * multiplier;
+    }
+
+    return values[1] == expected ? Result::Continue : Result::Error;
 }
 SWC_TEST_END()
 

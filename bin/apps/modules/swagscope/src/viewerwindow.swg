@@ -1005,7 +1005,7 @@ impl ViewerWindow
         .refreshExplorerCaption()
     }
 
-    mtd refreshOutlineCaption(animate = false)
+    mtd refreshOutlineCaption()
     {
         if not .canRefreshCaption()
         {
@@ -1013,30 +1013,9 @@ impl ViewerWindow
         }
 
         let toggle = .currentSidePanelButton
-        .showCaptionAction(.outlineCaptionButton, not .fullScreen and toggle and toggle.id == OutlineToggleId, animate)
+        .outlineCaptionButton.show(not .fullScreen and toggle and toggle.id == OutlineToggleId)
         .outlineCaptionButton.toolTip = Format.toString("% (%)", .captionFileAction(outlineTitle()), Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
         .updateOutlineCaptionState()
-    }
-
-    private mtd showCaptionAction(action: *CaptionButton, visible, animate: bool)
-    {
-        if action.isLocallyVisible() == visible
-        {
-            return
-        }
-
-        if not animate
-        {
-            action.show(visible)
-        }
-        else if visible
-        {
-            action.button.wnd.show()
-        }
-        else
-        {
-            discard .app().animator.leave(action)
-        }
     }
 
     private mtd captionFileAction(action: string)->String
@@ -1073,22 +1052,12 @@ impl ViewerWindow
             return
         }
 
-        let animate = .workspace and
-                      .workspace.newTabButton != null and
-                      not .fullScreen and
-                      .fullScreenCaptionButton.isLocallyVisible() and
-                      not .app().isReducedMotion()
-        var before: [CaptionActionCount] CaptionActionLayout
-        if animate
-        {
-            before = .workspace!.captureCaptionLayout()
-        }
-
+        // The caption packs visible actions immediately so their glyphs and hit targets move together.
         .privacy.refreshIndicator()
-        .refreshOutlineCaption(animate)
+        .refreshOutlineCaption()
         let text = appStrings()
         .returnExplorerCaptionButton.toolTip = text.cmd_ReturnToExplorer
-        .showCaptionAction(.returnExplorerCaptionButton, .canReturnToExplorer() and not .fullScreen, animate)
+        .returnExplorerCaptionButton.show(.canReturnToExplorer() and not .fullScreen)
 
         .surface?.wnd.showTitle(.showsCaptionTitle())
         let selected = .acceptsViewCommands()
@@ -1098,21 +1067,17 @@ impl ViewerWindow
         .informationCaptionButton.enable(selected or (.workspace?.wantsComparisonSheet() orelse false))
         .refreshCaptionButton.enable(selected)
         let exploring = .isExploring() and not .fullScreen
-        .showCaptionAction(.backCaptionButton, exploring, animate)
-        .showCaptionAction(.forwardCaptionButton, exploring, animate)
-        .showCaptionAction(.upCaptionButton, exploring, animate)
-        .showCaptionAction(.refreshCaptionButton, exploring, animate)
+        .backCaptionButton.show(exploring)
+        .forwardCaptionButton.show(exploring)
+        .upCaptionButton.show(exploring)
+        .refreshCaptionButton.show(exploring)
         .findCaptionButton.hide()
         .commandsCaptionButton.show(not .fullScreen)
         .fullScreenCaptionButton.show(not .fullScreen)
-        .showCaptionAction(.informationCaptionButton, (.isExploring() or not .currentFile.isEmpty()) and not .fullScreen, animate)
+        .informationCaptionButton.show((.isExploring() or not .currentFile.isEmpty()) and not .fullScreen)
         let archiveFile = exploring and .explorer and .explorer.listing.isArchive
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
-        .showCaptionAction(.viewerCaptionButton, (openFile or archiveFile) and not .fullScreen, animate)
-        if animate
-        {
-            .workspace!.animateCaptionLayout(before)
-        }
+        .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
 
         var alternateViewer = openFile and .activeChoiceIndex < .choices.count and .activeChoiceIndex != 0
         if archiveFile

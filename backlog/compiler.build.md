@@ -161,6 +161,9 @@ before relying on them.
   and the scheduled-bit claim before enqueue, instead of re-reading completion and machine-code
   state for every function in a second pass. DevMode build, C++ suite and focused native runtime
   setup checks passed.
+- Landed: recursive sema wait waves now share one escape-summary callee vector, avoiding a fresh
+  allocation at each recursive drain while releasing its capacity when the outer wait returns.
+  DevMode build, C++ suite and focused native runtime setup checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

@@ -138,3 +138,29 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     Swag.require(rejected.value() is InvalidFormatError)
     Swag.require(not incompletePicture.isValid())
 }
+
+// The separate-plane CABAC case reuses JM's procedural source and adds reference entropy coverage.
+#test
+{
+    const Input  = "jm19-separate-planes-idr-p-cabac.h264"
+    const Golden = "jm19-separate-planes-idr-p-cabac.yuv"
+    const Count  = 4_u64
+
+    var reader        = expect Reader.open(videoFixturePath(Input))
+    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Golden)
+    let expected      = expect File.readAllBytes(referencePath.toString())
+    Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
+    Swag.require(reader.hasPlanarFrames() and reader.frameCount() == Count)
+    Swag.require(expected.count == Count * SeparateFrame)
+
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 2, 3, 0, 3, 1]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        Swag.require(reader.syncFrameAt(rank) == (rank == 0 ? 0_u64 : Count))
+        let source = expected.storage() + rank * SeparateFrame
+        Swag.require(Memory.compare(picture.luma.storage(), source, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaB.storage(), source + SeparatePlane, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaR.storage(), source + 2 * SeparatePlane, SeparatePlane) == 0)
+    }
+}

@@ -792,11 +792,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Measured: a whole-struct vector select ran faster in a C model but stores a field on a path
   that did not store it. Do not extend the conversion to arms whose locations the block only
   read.
-- Next: choose the default with a misprediction input. Without profile data, either keep the
-  branch, as GCC and LLVM do, and lose `particles` by about 20 %, or keep the select and lose
-  16 to 45 % on guards and clamps that predict. For a loop-invariant condition, sink the
-  block's store into both paths instead (one store per path, no select), which beats both
-  current forms on either outcome.
+- Measured: a loop-invariant condition no longer forms a select. When neither compare
+  operand changes in the innermost loop, `sinkStoresIntoPaths` keeps the branch, the arm
+  reads the stored registers and stores once, and the block's store moves to a path that
+  skips the arm. `k < 0` runs at 31.3 to 32.9 ms (select 39.5 to 42.7) when false and 38.1 to
+  40.1 ms (select 40.3 to 42.7) when true. The true path still issues six loads per
+  iteration, two of them the sign-flip constants folded into its `xor`s, as the select does.
+- Next: choose the default for data-dependent conditions with a misprediction input. Without
+  profile data, either keep the branch, as GCC and LLVM do, and lose `particles` by about
+  20 %, or keep the select and lose 16 to 45 % on guards and clamps that predict.
 - Done when: a predictable-branch control loop keeps its branch while particles keeps its
   select, with bench, bench2 and bench3 controls flat.
 - Related: compiler.optimization.138.

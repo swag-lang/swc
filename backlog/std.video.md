@@ -97,6 +97,10 @@ ms with a maximum per-sample difference of one level.
   stream and grows `pixel.so` text by 12,272 bytes (0.15%). Two A/B/A triplets
   give -0.49% and +1.44%, against roughly 10% A/A variation; the signal is too
   small to retain.
+- Experiment: capturing the three plane pointers once per decoded macroblock
+  preserves all 12 YUV420p frames against FFmpeg 7.1.5. Seven A/B/A triplets
+  put the paired median at +0.99% slower, with two gains and 2.66% median
+  absolute A/A variation; reject the candidate.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.

@@ -985,7 +985,8 @@ impl HtmlPainter
         let target  = .layout.constBox(box)
         let content = target.content
         let font    = .layout.font(target.style)
-        let left    = content.x + offset.x - target.markerWidth - font.height * 0.35
+        let inside  = target.markerKind == .DisclosureOpen or target.markerKind == .DisclosureClosed
+        let left    = inside ? content.x + offset.x : content.x + offset.x - target.markerWidth - font.height * 0.35
         var top     = content.y + offset.y
 
         // The marker sits on the baseline of the item's first line, as in a browser, so a taller

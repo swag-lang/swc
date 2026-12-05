@@ -2727,3 +2727,20 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     Swag.require(marker(view, "c") == "I.", marker(view, "c"))
     Swag.require(marker(view, "e") == "•" and marker(view, "f") == "◦" and marker(view, "g") == "▪")
 }
+
+// A disclosure triangle stands inside its summary: the text of the first line starts after it,
+// and the summary's content edge stays on the page margin.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+    let view = HtmlView.createText(&host.root, "<details><summary id=\"s\">Title</summary><p>Body</p></details><p id=\"p\">Plain</p>")
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let summary = view.layout.constBox(view.boxOfNode(view.elementById("s")))
+    let plain   = view.layout.constBox(view.boxOfNode(view.elementById("p")))
+    Swag.require(summary.rect.x >= plain.rect.x, "the triangle is not outside the summary")
+    Swag.require(summary.items[0].x > plain.items[0].x + 4, "the first line starts after the triangle")
+}

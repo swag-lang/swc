@@ -1,0 +1,50 @@
+# Snappy `Fastest` evaluation
+
+Date: 2026-12-05. The implementation and generated API page are on `master`.
+
+## Swag implementation
+
+`Snappy.compressFastest` is an opt-in raw-block preset. It shares the 8 KiB fallback and
+no-repeat literal path with `Snappy.compressFast`, then uses a sparser matcher
+(`LzBlockMatchFinder!{32, true, 16384, 3}`). Existing `compressFast` behavior is preserved.
+The encoder and decoder are implemented in Swag; native Snappy was used only as a comparison
+and an independent block decoder.
+
+## Measurements
+
+Silesia throughput is weighted over the corpus. Each input used seven interleaved timing trials
+with at least three 64 MiB input batches per file. Every produced block round-tripped through the
+Swag decoder, and Snappy blocks were also decoded by the native comparator.
+
+| Encoder | Silesia throughput | Packed ratio |
+| --- | ---: | ---: |
+| Swag `Snappy.compressFast` | 505.6 MiB/s | 48.40% |
+| Swag `Snappy.compressFastest` | 601.0 MiB/s | 52.60% |
+| Native Snappy comparator | 721.2 MiB/s | 47.93% |
+
+On Canterbury, `compressFastest` measured 499.1 MiB/s versus 405.2 MiB/s for `compressFast`
+(+23.2%). The packed ratio rose from 50.30% to 53.54%. Thus `Fastest` trades compression ratio
+for encoding throughput and remains slower and less compact than the native comparator on
+Silesia.
+
+Swag decoder throughput on Silesia outputs was 1,724.8 MiB/s for `Fast` blocks and 1,896.8 MiB/s
+for `Fastest` blocks. The native decoder measured 1,206.6 and 1,358.9 MiB/s on those same blocks.
+
+## Rejected probes
+
+- 8 KiB and 32 KiB match tables gave no stable throughput benefit; smaller tables reduced the
+  packed ratio.
+- A 64 KiB table improved Silesia ratio but slowed periodic inputs.
+- `SkipShift=2` was 17.1% faster than the selected `SkipShift=3` preset, but increased the packed
+  ratio from 52.60% to 58.46%.
+- Half-size repeated-word sampling showed no stable aggregate speedup. Reducing the shared sparse
+  sampler to 64 samples missed repeats in `webster`.
+- A bulk short-copy decoder path round-tripped correctly but reduced weighted decode throughput
+  by about 1.2%.
+
+## Validation
+
+Release `compress/lzblocks.swg` passed 12/12 focused cases, including Fastest round trips,
+size boundaries, and match patterns. The generated `std.core.html` page contains the public API;
+its audit found no duplicate IDs, unresolved references, or broken links. Formatter and
+`git diff --check` passed.

@@ -2283,6 +2283,8 @@ namespace
             return false;
 
         // Grow the trees; a group that fails simply keeps its scalar stores.
+        // Groups are emitted by root in increasing offset order, so the final lane start of the
+        // last retained group gives the exact overlap boundary without a per-lane set.
         size_t   retainedGroups           = 0;
         uint32_t claimedRootKey           = K_INVALID_ID;
         uint64_t lastClaimedLaneOffset    = 0;

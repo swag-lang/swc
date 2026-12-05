@@ -145,26 +145,37 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Evidence: every module compiles its own descriptor for each type it reflects, and the final link
   only merges the copies whose whole closure is byte-identical. A Release Swag Capture on Linux
-  keeps 5,586 live descriptors for 3,535 distinct types, in 2.43 MB of type metadata out of a
+  keeps 5,493 live descriptors for 3,535 distinct types, in 2.3 MB of type metadata out of a
   23.2 MB image (about 116,000 pointer slots, the base-relocation sites of the Windows image).
-  Three causes block the remaining 2,051 copies:
-  - 981 groups reach a function whose `SourceCodeLocation` constant differs: the defining module
-    compiles the real source path, an importer compiles the same body from the generated module
-    interface, so the embedded file name, and the declaration key of the function, differ.
-  - 477 groups are equal but sit on a cycle that crosses a function (a descriptor names a lifecycle
-    function, which names a descriptor). `foldCyclicContentGraph` only refines classes inside type
-    metadata, and the iterative fold cannot enter a cycle.
-  - About 120 groups differ by design: an importer does not see private fields or every `impl`, so
-    `fields`, `interfaces` and anonymous-tuple `crc` values diverge.
+  Importers of one module now agree with each other: a body compiled from a published API file
+  carries the published path in its location constants and in its declaration key, whichever
+  staged snapshot it was read from, and both linkers fold constants and functions to a fixed
+  point. A partition refinement over the link inputs of that image bounds what is left:
+  - 1,248 metadata allocations (169 KB) and 114 functions are equal but sit on a cycle that
+    crosses a function (a descriptor names a lifecycle function, which names a descriptor).
+    `foldCyclicContentGraph` only refines classes inside type metadata, and the iterative fold
+    cannot enter a cycle.
+  - Every module links its own copy of the runtime, with its own globals, so a function that
+    calls it differs from the same function in another module. Treating module globals as shared
+    would merge 2,016 more functions (368 KB) but only 50 more metadata allocations.
+  - The defining module compiles the real source and an importer the published API file, so their
+    location constants differ in file and line. Making them equal frees almost nothing on its
+    own.
+  - About 1,500 other duplicate descriptors differ in content. An importer does not see private
+    fields or every `impl`, so `fields`, `interfaces` and anonymous-tuple `crc` values diverge,
+    and every descriptor that reaches such a type differs with it.
 - Evidence: pruning by type is not available soundly. Fields connect the type graph into one
   component: treating descriptors rooted only by an interface table as identity-only frees 37 of
   2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
   metadata, struct payloads 0.59 MB, pointer descriptors 0.15 MB, sealed identities 0.13 MB.
-- Next: give a body compiled from a module interface the source identity of its declaration, so its
-  location constants and its declaration key match the defining module (see compiler.build.120).
-  Then extend the cyclic fold to classes that mix functions and type metadata. On Windows, run the
-  constant and function folds to a fixed point as the ELF linker does, and split the executable's
-  own functions and read-only allocations per object when it links static dependencies.
+- Decisions: whether a static link identifies the descriptors of one type by the type rather than
+  by their bytes, keeping the defining module's copy. Content folding cannot merge copies that an
+  importer compiled from a narrower view of the type.
+- Next: extend the cyclic fold to classes that mix functions and type metadata, in both linkers.
+  Prototype descriptors named after their type, with the defining module's copy preferred, and
+  measure how many of the remaining copies it removes. On Windows, split the executable's own
+  functions and read-only allocations per object when it links static dependencies, as the Linux
+  executable does, and measure the fixed point on a real link.
 - Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
   with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
   loading and native/JIT behavior preserved. Measure link time and memory as well as image size.

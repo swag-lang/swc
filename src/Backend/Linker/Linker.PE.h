@@ -24,10 +24,11 @@ public:
 
     // Fold compiler-owned immutable allocations after archive extraction. Keep object indices
     // stable for function candidates; discarded objects become empty and aliases name survivors.
+    // Names already in 'outAliases' are followed to their survivor.
     static void foldReadOnlyData(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases);
 
 #if SWC_HAS_UNITTEST
-    static void foldIdenticalFunctionsForTest(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases, const LinkImage& image);
+    static void foldIdenticalContentForTest(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases, const LinkImage& image);
 #endif
 
 private:

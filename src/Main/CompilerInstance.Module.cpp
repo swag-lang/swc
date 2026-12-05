@@ -2245,7 +2245,7 @@ Result ModuleSetupInputApplier::apply(const CompilerInstance::ModuleSetupSnapsho
         for (const size_t nodeIndex : resolvedImport.binding->closure)
         {
             const CompilerInstance::ResolvedDependencyNode& node = resolvedImport.plan->nodes[nodeIndex];
-            instance().appendImportedApiSnapshot(node.apiFiles, node.moduleName.view());
+            instance().appendImportedApiSnapshot(node.apiFiles, node.moduleName.view(), node.paths.apiDir, node.apiSourceDir);
             for (const ModuleApi::SourceSnapshot& source : node.apiFiles)
                 instance().moduleApiInputs_.push_back((node.apiSourceDir / source.path.lexically_relative(node.paths.apiDir)).lexically_normal());
             auto [readTime, inserted] = instance().moduleApiReadTimes_.emplace(node.apiSourceDir, node.apiReadTime);
@@ -4270,7 +4270,7 @@ Utf8 CompilerInstance::apiModuleNameFromPath(const fs::path& file)
     return dir.has_filename() ? Utf8(dir.filename().string().c_str()) : Utf8{};
 }
 
-void CompilerInstance::appendImportedApiSnapshot(const std::span<const ModuleApi::SourceSnapshot> files, const std::string_view moduleName)
+void CompilerInstance::appendImportedApiSnapshot(const std::span<const ModuleApi::SourceSnapshot> files, const std::string_view moduleName, const fs::path& snapshotDir, const fs::path& publishedDir)
 {
     files_.reserve(files_.size() + files.size());
     for (const ModuleApi::SourceSnapshot& source : files)
@@ -4282,6 +4282,7 @@ void CompilerInstance::appendImportedApiSnapshot(const std::span<const ModuleApi
             continue;
         SourceFile& file = addResolvedFile(source.path, FileFlagsE::ImportedApi);
         file.setApiModuleName(moduleName);
+        file.setPublishedPath((publishedDir / source.path.lexically_relative(snapshotDir)).lexically_normal());
         file.setContent(source.content);
         Stats::get().numFiles.fetch_add(1, std::memory_order_relaxed);
     }
@@ -4296,7 +4297,7 @@ Result CompilerInstance::collectImportedApiFolderFiles(TaskContext& ctx, const f
 
     std::vector<ModuleApi::SourceSnapshot> sources;
     SWC_RESULT(captureModuleApiSources(ctx, sources, folder));
-    appendImportedApiSnapshot(sources, moduleName);
+    appendImportedApiSnapshot(sources, moduleName, folder, folder);
     return Result::Continue;
 }
 

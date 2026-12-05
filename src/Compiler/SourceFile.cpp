@@ -32,6 +32,12 @@ const Utf8& SourceFile::pathString() const
 }
 
 // Runtime symbol tables use a cached path with forward slashes.
+const Utf8& SourceFile::publishedPathString() const
+{
+    std::call_once(publishedPathStringOnce_, [this] { publishedPathString_ = publishedPath().string(); });
+    return publishedPathString_;
+}
+
 const Utf8& SourceFile::genericPathString() const
 {
     std::call_once(genericPathStringOnce_, [this] { genericPathString_ = Utf8(path_); });

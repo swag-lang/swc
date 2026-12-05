@@ -143,6 +143,12 @@ namespace
         return true;
     }
 
+    // A folded object stays in place, emptied, so the indices of the others do not move.
+    size_t liveObjectCount(const std::vector<CoffObject>& objects)
+    {
+        return static_cast<size_t>(std::ranges::count_if(objects, [](const CoffObject& object) { return !object.sections.empty(); }));
+    }
+
     CoffObject makeFoldableFunction(const std::string_view name, const Utf8& target = {})
     {
         CoffObject       object;
@@ -1077,8 +1083,8 @@ SWC_TEST_BEGIN(PeLinker_FunctionGraphsKeepObservedAddressesDistinct)
     data.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_fn_observed_a"}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_fn_observed_b"}};
     image.sections.push_back(std::move(data));
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, image);
-    if (objects.size() != 4 || aliases.size() != 1 || !aliases.contains("__swc_fn_unobserved") || aliases.contains("__swc_fn_observed_a") || aliases.contains("__swc_fn_observed_b"))
+    PELinker::foldIdenticalContentForTest(objects, aliases, image);
+    if (liveObjectCount(objects) != 4 || aliases.size() != 1 || !aliases.contains("__swc_fn_unobserved") || aliases.contains("__swc_fn_observed_a") || aliases.contains("__swc_fn_observed_b"))
         return Result::Error;
     if (aliases.at("__swc_fn_unobserved") != "__swc_fn_observed_a" && aliases.at("__swc_fn_unobserved") != "__swc_fn_observed_b")
         return Result::Error;
@@ -1104,13 +1110,49 @@ SWC_TEST_BEGIN(PeLinker_FunctionGraphsFoldObservedCopiesOfOneDeclarationAcrossAr
     data.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(first)}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(second)}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(other)}};
     image.sections.push_back(std::move(data));
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, image);
-    if (objects.size() != 2 || aliases.size() != 1 || aliases.contains(Utf8(other)))
+    PELinker::foldIdenticalContentForTest(objects, aliases, image);
+    if (liveObjectCount(objects) != 2 || aliases.size() != 1 || aliases.contains(Utf8(other)))
         return Result::Error;
     const bool firstFolded  = aliases.contains(Utf8(first)) && aliases.at(Utf8(first)).view() == second;
     const bool secondFolded = aliases.contains(Utf8(second)) && aliases.at(Utf8(second)).view() == first;
     if (firstFolded == secondFolded)
         return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeLinker_ContentFoldsReachAFixedPointAcrossConstantsAndFunctions)
+{
+    // Each artifact holds a descriptor naming its copy of one declaration, which reads the
+    // artifact's own constant. The constants fold first, then the copies, then the descriptors.
+    // A function of another declaration keeps its address although its code is the same.
+    constexpr std::string_view first  = "__swc_fn_aaaaaaaa_000001_11111111";
+    constexpr std::string_view second = "__swc_fn_bbbbbbbb_000007_11111111";
+    constexpr std::string_view other  = "__swc_fn_aaaaaaaa_000002_22222222";
+    for (const bool reverse : {false, true})
+    {
+        std::vector<CoffObject> objects = {
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_0", 7, Utf8(first)),
+            makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_0", 7, Utf8(second)),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_1", 9, Utf8(other)),
+            makeFoldableFunction(first, "__swc_rdata_aaaaaaaa_2"),
+            makeFoldableFunction(second, "__swc_rdata_bbbbbbbb_2"),
+            makeFoldableFunction(other, "__swc_rdata_aaaaaaaa_3"),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_2", 3),
+            makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_2", 3),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_3", 3),
+        };
+        if (reverse)
+            std::ranges::reverse(objects);
+        std::unordered_map<Utf8, Utf8> aliases;
+        PELinker::foldIdenticalContentForTest(objects, aliases, {});
+        if (liveObjectCount(objects) != 5 || aliases.size() != 4 || aliases.contains(Utf8(other)) || aliases.contains("__swc_rdata_aaaaaaaa_1"))
+            return Result::Error;
+        if (aliases.contains(Utf8(first)) == aliases.contains(Utf8(second)) || aliases.contains("__swc_rdata_aaaaaaaa_0") == aliases.contains("__swc_rdata_bbbbbbbb_0"))
+            return Result::Error;
+        for (const auto& [_, target] : aliases)
+            if (aliases.contains(target) || target.view() == other)
+                return Result::Error;
+    }
 }
 SWC_TEST_END()
 
@@ -1121,8 +1163,8 @@ SWC_TEST_BEGIN(PeLinker_FunctionSelfKeysCannotCollideWithForeignSymbols)
         makeFoldableFunction("__swc_fn_foreign", "$self"),
     };
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, {});
-    if (objects.size() != 2 || !aliases.empty())
+    PELinker::foldIdenticalContentForTest(objects, aliases, {});
+    if (liveObjectCount(objects) != 2 || !aliases.empty())
         return Result::Error;
 }
 SWC_TEST_END()
@@ -1143,8 +1185,8 @@ SWC_TEST_BEGIN(PeLinker_FunctionGraphsKeepOtherStorageAndPublicDefinitions)
     objects[0].definedSymbols.push_back({.name = "mutable", .sectionIndex = 1});
     objects[1].definedSymbols.push_back({.name = "inner_entry", .value = 1});
     std::unordered_map<Utf8, Utf8> aliases;
-    PELinker::foldIdenticalFunctionsForTest(objects, aliases, {});
-    if (objects.size() != 4 || !aliases.empty())
+    PELinker::foldIdenticalContentForTest(objects, aliases, {});
+    if (liveObjectCount(objects) != 4 || !aliases.empty())
         return Result::Error;
 }
 SWC_TEST_END()

@@ -111,18 +111,20 @@ namespace
         std::vector<const ELF::Relocation*> relocations;
     };
 
+    // The name whose content stands for a symbol once identical contents have folded.
+    std::string_view survivingContentName(std::string_view name, const std::unordered_map<std::string_view, std::string_view>& aliases)
+    {
+        for (auto found = aliases.find(name); found != aliases.end(); found = aliases.find(name))
+            name = found->second;
+        return name;
+    }
+
     std::pair<bool, std::string_view> contentRelocationTarget(const ElfContentCandidate& candidate, const ELF::Relocation& relocation, const std::unordered_map<std::string_view, std::string_view>& aliases)
     {
-        std::string_view name = candidate.file->symbols[relocation.symbol].name;
+        const std::string_view name = candidate.file->symbols[relocation.symbol].name;
         if (candidate.normalizeSelf && name == candidate.symbol->name)
             return {true, {}};
-        for (;;)
-        {
-            const auto found = aliases.find(name);
-            if (found == aliases.end())
-                return {false, name};
-            name = found->second;
-        }
+        return {false, survivingContentName(name, aliases)};
     }
 
     template<typename TargetKey>
@@ -991,7 +993,8 @@ namespace
         for (const auto& file : objects_)
             for (const ELF::Relocation& relocation : file->relocations)
             {
-                const auto target = byName.find(file->symbols[relocation.symbol].name);
+                // A reference to a copy folded by an earlier pass observes the copy that stands for it.
+                const auto target = byName.find(survivingContentName(file->symbols[relocation.symbol].name, contentAliases_));
                 if (target == byName.end())
                     continue;
                 const ELF::Section& source = file->sections[relocation.section];
@@ -1005,7 +1008,7 @@ namespace
         for (const auto& library : libraries_)
             for (const ELF::Symbol& symbol : library->symbols)
                 if (!symbol.section && symbol.binding())
-                    if (const auto target = byName.find(symbol.name); target != byName.end())
+                    if (const auto target = byName.find(survivingContentName(symbol.name, contentAliases_)); target != byName.end())
                         observed[target->second] = true;
         std::vector<size_t> order;
         order.reserve(candidates.size());

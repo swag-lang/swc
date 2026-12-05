@@ -185,7 +185,7 @@ namespace
 
     bool sourceFilePathMatchesNormalized(const SourceFile& sourceFile, const Utf8& normalizedPath)
     {
-        return Utf8Helper::normalizePathForCompare(sourceFile.path()) == normalizedPath;
+        return Utf8Helper::normalizePathForCompare(sourceFile.path()) == normalizedPath || Utf8Helper::normalizePathForCompare(sourceFile.publishedPath()) == normalizedPath;
     }
 
     const SourceView* preferHigherLineOffsetMatch(const SourceView* currentMatch, const SourceView* candidate)

@@ -1213,7 +1213,8 @@ ms with a maximum per-sample difference of one level.
   9.1 fixture preserves ranks, direct IDR starts and nonmonotone seeks. A
   separate POC test checks the half-modulo boundary and a negative bottom delta.
   A temporal-direct B picture uses its pre-marking POC and matches FFmpeg 9.1
-  and JM 19.0 in a separate 12-picture fixture.
+  and JM 19.0 in a separate 12-picture fixture. The focused Release selection
+  passes 41/41 tests with one and two runtime workers.
 - Next: extend Annex B indexing across other parameter changes while preserving
   seek setup.
 - Done when: these access points and configuration changes preserve stable

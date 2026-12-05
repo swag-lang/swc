@@ -195,7 +195,7 @@ internal func(ExactSize: bool, PreserveTail: bool = false) decodeBlock(output: [
             fail InvalidFormatError{"LZ4 block ends inside a match"}
         }
 
-        let distance = cast(u64, buffer[offset]) | (cast(u64, buffer[offset + 1]) << 8)
+        let distance = cast(u64, Math.littleEndianToNative(cast(const [*] u16, buffer.buffer + offset)[0]))
         offset += 2
         if not distance or distance > written
         {

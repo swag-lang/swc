@@ -92,7 +92,9 @@ same arguments. For the Windows toolchain from Linux, WSL, and cross-compilation
 ## Validate your build
 
 `tools\unittests.bat dm cpp` runs the compiler's internal tests and `tools\tests.bat dm` runs the
-default campaign. [Contribute](contribute.html) explains which validation fits which change.
+default campaign. The repository's
+[agent guide](https://github.com/swag-lang/swc/blob/master/AGENTS.md) states which validation fits
+which kind of change.
 
 ## Regenerate the website
 

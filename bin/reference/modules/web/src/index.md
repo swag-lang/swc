@@ -166,10 +166,10 @@ Save it as `demo.swgs` and run `swc demo.swgs`. There is no project and no binar
         <strong>See what is built with it</strong>
         <span>Three desktop applications and a shelf of games and demonstrations.</span>
     </a>
-    <a class="doc-card" href="contribute.html">
-        <span class="doc-card-label">Contribute</span>
-        <strong>Work on Swag itself</strong>
-        <span>Find the backlog entry, follow the rules, and prove the change with a test.</span>
+    <a class="doc-card" href="how-to-build-swag.html">
+        <span class="doc-card-label">Install</span>
+        <strong>Build the compiler from source</strong>
+        <span>Compile <code>swc</code> on Windows or Linux and register it.</span>
     </a>
 </div>
 </html>

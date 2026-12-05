@@ -537,3 +537,34 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let image = host.renderSettled(&host.surfaceWnd)
     assertScopeImageGolden(&image, "scene.setup.explorers.paper")
 }
+
+// A short text file in the narrow file cell of the Explorer, Explorer and File setup keeps its
+// words on lines of a readable length, whatever the width of the window it was first opened in.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, width: 1500, height: 420)
+    defer host.shutdown()
+    let root = Testing.tempFilePath("scope-explorer-text-", "")
+    expect Directory.create(root, recurse: true)
+    defer discard catch Directory.delete(root, recurse: true)
+    let notes = Path.combine(root, "Notes.txt")
+    discard expect File.writeAllText(notes, "Short notes about the calibration run, written down while the sample labels were replaced.\nSecond line of plain words.\n")
+    workspace.openDocument(notes)
+    openViews(&host, workspace)
+    Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerExplorerFile))
+    let scene = unwrap workspace.scene()
+    openViews(&host, workspace)
+    for cell in 2
+    {
+        let explorer = unwrap scene.views[scene.viewInCell(cell)].document!.explorer
+        completeExplorer(&host, explorer)
+        explorer.listing.path = "/Projects/Design"
+        explorer.updateBreadcrumb()
+        explorer.setMode(.Names)
+    }
+
+    let image = host.renderSettled(&host.surfaceWnd)
+    assertScopeImageGolden(&image, "scene.setup.explorerfile.text.encre")
+}

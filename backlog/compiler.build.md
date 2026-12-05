@@ -62,8 +62,10 @@ before relying on them.
   padding before the aligned instruction reference, so the record size is unchanged. The DevMode
   build, C++ suite and focused native SLP case passed.
 - Landed: the SLP tuple memo reuses the hash computed for its initial miss when inserting the
-  resulting tuple, including the canonical in-memory load tuple. This avoids rehashing each newly
-  interned result; DevMode build, C++ suite and focused native SLP checks passed.
+  resulting tuple, including the canonical in-memory load tuple. The sorted-tuple memo also reuses
+  the hash from its permutation lookup when retaining the tuple, without changing first-entry
+  behavior. This avoids rehashing each newly interned result; DevMode build, C++ suite and focused
+  native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 

@@ -1,0 +1,69 @@
+#global private
+
+using Core, Core.Compress
+
+func encode(input: const [..] u8, preset: string)->Array!{u8}
+{
+    switch preset
+    {
+    case "snappy":
+        return expect Snappy.compress(input)
+    case "snappy-fast":
+        return expect Snappy.compressFast(input)
+    case "snappy-fastest":
+        return expect Snappy.compressFastest(input)
+    default:
+        Swag.require(false)
+    }
+
+    return {}
+}
+
+func decode(input: const [..] u8, output: [..] u8, preset: string)
+{
+    switch preset
+    {
+    case "snappy", "snappy-fast", "snappy-fastest":
+        Swag.require(expect Snappy.decompressInto(output, input) == output.count)
+    default:
+        Swag.require(false)
+    }
+}
+
+#main
+{
+    let args = Env.arguments()
+    Swag.require(args.count == 7 and Time.monotonicFrequency() == 1_000_000_000)
+    let input = expect File.readAllBytes(args[3])
+    let size = expect StrConv.toU64(args[5])
+    let rounds = expect StrConv.toU64(args[6])
+    Swag.require(rounds > 0)
+
+    var result: Array!{u8}
+    var elapsed: u64
+    if args[1] == "encode"
+    {
+        discard encode(input.toSlice(), args[2])
+        let start = Time.monotonicTicks()
+        for rounds
+        {
+            result = encode(input.toSlice(), args[2])
+        }
+        elapsed = Time.monotonicTicks() - start
+    }
+    else
+    {
+        Swag.require(args[1] == "decode")
+        result.resize(size)
+        decode(input.toSlice(), result.toSlice(), args[2])
+        let start = Time.monotonicTicks()
+        for rounds
+        {
+            decode(input.toSlice(), result.toSlice(), args[2])
+        }
+        elapsed = Time.monotonicTicks() - start
+    }
+
+    expect File.writeAllBytes(args[4], result.toSlice())
+    Console.println(elapsed)
+}

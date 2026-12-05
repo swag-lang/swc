@@ -1,0 +1,23 @@
+# Compression benchmark
+
+This Swag CLI measures the Snappy encoder presets and decoder without adding any native codec to
+Swag. Native implementations used for comparison are external benchmark references only.
+
+Build it from the repository root with the compiler from the active Swag checkout:
+
+```sh
+SWAG_PATH="$PWD/bin" /path/to/swc build --module tools/compression-benchmark --build-cfg release
+```
+
+The executable accepts an operation, preset, input file, output file, decoded size, and iteration
+count. It prints elapsed nanoseconds and writes the final encoded or decoded bytes to the output
+file:
+
+```sh
+tools/.output/compression-benchmark_*/compression-benchmark encode snappy-fastest input.bin packed.bin 0 100
+tools/.output/compression-benchmark_*/compression-benchmark decode snappy-fastest packed.bin decoded.bin 1048576 100
+```
+
+The `encode` size argument is ignored. The decode size must be the exact decoded byte count.
+Check output bytes outside the timed run when comparing implementations. For an independent
+comparison and the corpus results, see [the Snappy Fastest report](reports/2026-12-05-snappy-fastest.md).

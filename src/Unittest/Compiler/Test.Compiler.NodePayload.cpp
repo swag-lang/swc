@@ -8,6 +8,7 @@
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Core/NodePayload.h"
 #include "Compiler/Sema/Core/Sema.h"
+#include "Compiler/Sema/Core/SemaFrame.h"
 #include "Compiler/Sema/Helpers/SemaClone.h"
 #include "Compiler/Sema/Symbol/Symbol.Alias.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
@@ -142,6 +143,93 @@ SWC_TEST_BEGIN(NodePayload_SideTablesPublishPointersDuringGrowth)
     payload.setSemaPayload(first, &values[1]);
     if (payload.getSemaPayload(first) != &values[1])
         return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(NodePayload_CompilerIfBranchesSnapshotWhileDeclarationsRegister)
+{
+    static constexpr uint32_t SYMBOL_COUNT = 20'000;
+
+    // A method's receiver registers along the chain from its own job while the enclosing
+    // directive's post-node reads the branch. Every snapshot must be a published prefix.
+    SemaCompilerIf outer;
+    SemaCompilerIf inner;
+    inner.parent = &outer;
+
+    std::vector<std::byte> identities(SYMBOL_COUNT);
+    std::atomic<bool>      writing = true;
+    std::atomic<bool>      failed  = false;
+    std::jthread           reader([&] {
+        size_t previousSize = 0;
+        while (writing.load(std::memory_order_acquire))
+        {
+            const std::vector<Symbol*> snapshot = outer.snapshotSymbols();
+            if (snapshot.size() < previousSize)
+                failed.store(true, std::memory_order_relaxed);
+            for (size_t i = 0; i < snapshot.size(); ++i)
+            {
+                if (snapshot[i] != reinterpret_cast<Symbol*>(&identities[i]))
+                    failed.store(true, std::memory_order_relaxed);
+            }
+            previousSize = snapshot.size();
+        }
+    });
+
+    for (uint32_t i = 0; i < SYMBOL_COUNT; ++i)
+        inner.addSymbolToChain(reinterpret_cast<Symbol*>(&identities[i]));
+    writing.store(false, std::memory_order_release);
+    reader.join();
+
+    if (failed.load(std::memory_order_relaxed))
+        return Result::Error;
+    if (outer.snapshotSymbols().size() != SYMBOL_COUNT || inner.snapshotSymbols().size() != SYMBOL_COUNT)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(NodePayload_CompilerIfMethodsRegisterWhileTheDirectiveCompletes)
+{
+    // Methods in a static branch analyze their receivers in separate jobs. Before branch
+    // reads were snapshotted, the directive's post-node walked the vector those jobs grew
+    // and crashed about once in a few hundred multi-threaded runs.
+    std::string source = "#global private\nconst Enabled = true\n";
+    for (uint32_t block = 0; block < 4; ++block)
+    {
+        source += "#static if Enabled\n{\n";
+        for (uint32_t index = 0; index < 24; ++index)
+        {
+            source += std::format("    struct S{0}_{1}\n    {{\n        v: s32\n    }}\n", block, index);
+            source += std::format("    impl S{0}_{1}\n    {{\n", block, index);
+            source += "        mtd get()->s32 { return .v }\n        mtd add(x: s32)->s32 { return .v + x }\n    }\n";
+        }
+        source += "    #static if Enabled\n    {\n";
+        source += std::format("        struct Inner{0}\n        {{\n            v: s32\n        }}\n", block);
+        source += std::format("        impl Inner{0}\n        {{\n            mtd get()->s32 {{ return .v }}\n        }}\n", block);
+        source += "    }\n}\nelse\n{\n";
+        source += std::format("    struct Disabled{0}\n    {{\n        v: s32\n    }}\n", block);
+        source += std::format("    impl Disabled{0}\n    {{\n        mtd get()->s32 {{ return .v }}\n    }}\n}}\n", block);
+    }
+
+    for (uint32_t run = 0; run < 6; ++run)
+    {
+        const fs::path sourcePath = Unittest::makeTestSourcePath("Compiler", std::format("CompilerIfMethodsRegisterWhileTheDirectiveCompletes_{}", run));
+
+        CommandLine cmdLine;
+        cmdLine.command  = CommandKind::Sema;
+        cmdLine.targetOs = hostTargetOs();
+        cmdLine.name     = std::format("node_payload_compiler_if_methods_{}", run);
+        cmdLine.silent   = true;
+        cmdLine.numCores = Unittest::compilerWorkerCount(ctx);
+        cmdLine.files.insert(sourcePath);
+        CommandLineParser::refreshBuildCfg(cmdLine);
+
+        const uint64_t                          errorsBefore = Stats::getNumErrors();
+        const Unittest::ScopedErrorCountRestore restoreErrors{errorsBefore};
+        CompilerInstance                        compiler(ctx.global(), cmdLine);
+        Unittest::registerTestSource(compiler, sourcePath, source);
+        if (compiler.run() != ExitCode::Success || Stats::getNumErrors() != errorsBefore)
+            return Result::Error;
+    }
 }
 SWC_TEST_END()
 

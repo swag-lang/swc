@@ -538,7 +538,7 @@ Result AstCompilerIf::semaPostNode(Sema& sema) const
     const SemaCompilerIf*        selectedIfData = payload ? (takenIfBranch ? payload->ifData : payload->elseData) : nullptr;
     if (selectedIfData)
     {
-        for (Symbol* sym : selectedIfData->symbols)
+        for (Symbol* sym : selectedIfData->snapshotSymbols())
         {
             if (sym && !sym->isIgnored())
                 SemaHelpers::ensureCurrentLocalScopeSymbol(sema, sym);
@@ -548,7 +548,7 @@ Result AstCompilerIf::semaPostNode(Sema& sema) const
     const SemaCompilerIf* ignoredIfData = payload ? (takenIfBranch ? payload->elseData : payload->ifData) : nullptr;
     if (ignoredIfData)
     {
-        for (Symbol* sym : ignoredIfData->symbols)
+        for (Symbol* sym : ignoredIfData->snapshotSymbols())
             if (sym)
                 sym->setExcludedByCondition(sema.ctx());
     }
@@ -667,7 +667,7 @@ Result AstCompilerSwitch::semaPostNode(Sema& sema) const
 
         if (caseData.bodyRef == payload.selectedBodyRef)
         {
-            for (Symbol* sym : caseData.branch->symbols)
+            for (Symbol* sym : caseData.branch->snapshotSymbols())
             {
                 if (sym && !sym->isIgnored())
                     SemaHelpers::ensureCurrentLocalScopeSymbol(sema, sym);
@@ -675,7 +675,7 @@ Result AstCompilerSwitch::semaPostNode(Sema& sema) const
         }
         else
         {
-            for (Symbol* sym : caseData.branch->symbols)
+            for (Symbol* sym : caseData.branch->snapshotSymbols())
             {
                 if (sym)
                     sym->setExcludedByCondition(sema.ctx());

@@ -143,7 +143,17 @@ def run_stage(stage, scratch, environment, timeout):
         state = 'failed'
     result = dict(name=stage.name, status=state, returncode=code,
                   seconds=round(time.monotonic() - start, 2), log=str(log), command=stage.command)
-    print(f'{state.upper()} {stage.name} ({result["seconds"]}s)', flush=True)
+    # A fatal signal loses the compiler's buffered output, so the log alone cannot tell a
+    # crash from a failure: name the signal.
+    ending = ''
+    if state == 'failed' and code < 0:
+        try:
+            ending = f', killed by {signal.Signals(-code).name}'
+        except ValueError:
+            ending = f', killed by signal {-code}'
+    elif state == 'failed':
+        ending = f', exit code {code}'
+    print(f'{state.upper()} {stage.name} ({result["seconds"]}s{ending})', flush=True)
     if state != 'passed':
         print('\n'.join(log.read_text(errors='replace').splitlines()[-35:]), flush=True)
     return result

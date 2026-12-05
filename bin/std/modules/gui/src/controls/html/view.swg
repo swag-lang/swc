@@ -1659,6 +1659,12 @@ img, video, table { max-width: 100% !important; }
         result.scrollBarExpansion = .barExpansion
         result.scrollThumbMin     = .themeMetrics().scrollBar_BoxMinSize
         result.barRegion          = .barRegion
+        result.scrollRest         = .themeMetrics().scrollBar_RestPresence
+        result.scrollBoxPadding   = .themeMetrics().scrollBar_BoxPadding
+        result.scrollHotThumb     = .themeColors().scrollBar_HotBox
+        result.scrollPressedThumb = .themeColors().scrollBar_PressedBox
+        result.barHot             = .isBarExpanded
+        result.barPressed         = .scrollDragBox != HtmlNoNode and .scrollDragBox == .barRegion
         return result
     }
 

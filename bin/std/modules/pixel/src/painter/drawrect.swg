@@ -80,6 +80,8 @@ impl Painter
         // Other blend modes can depend on the general shader discarding zero-alpha texels;
         // explicit effects and custom shaders must never be replaced by this shortcut.
         let simpleCopy = .usesDefaultShader and brush.type == .Texture and .curState.blendingMode == .Copy
+        let fullCoverageRect = .usesDefaultShader and .canSetTexture0 and not simpleCopy and
+                               brush.type == .SolidColor
         if simpleCopy
         {
             .setDefaultShader(.Simple)
@@ -100,8 +102,8 @@ impl Painter
         let v1 = Math.Vector2{l + w, t}
         let v2 = Math.Vector2{l + w, t + h}
         let v3 = Math.Vector2{l, t + h}
-        discard .pushTriangle(v0, v1, v2, brush.color)
-        discard .pushTriangle(v0, v2, v3, brush.color)
+        discard .pushTriangle(v0, v1, v2, brush.color, fullCoverageRect)
+        discard .pushTriangle(v0, v2, v3, brush.color, fullCoverageRect)
     }
 
     // Fills a rectangle.

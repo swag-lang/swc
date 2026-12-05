@@ -367,6 +367,11 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
 {
     var input       = BitInput{source: bytes}
     let shape       = try readImageHeader(&input)
+    if not shape.width or not shape.height
+    {
+        fail InvalidFormatError{"JPEG XL image dimensions must be positive"}
+    }
+
     let width       = shape.width
     let height      = shape.height
     let layout      = shape.samples
@@ -421,8 +426,24 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
 
     let w     = cast(s32, width)
     let h     = cast(s32, height)
-    var image = options.decodePixels ? Image.create(w, h, shape.format, alphaMode: shape.mode) :
-                Image.describe(transposed ? h : w, transposed ? w : h, shape.format, shape.mode)
+    if w <= 0 or h <= 0
+    {
+        fail InvalidFormatError{"JPEG XL dimensions exceed image limits"}
+    }
+
+    var image: Image
+    if options.decodePixels
+    {
+        image = Image.create(w, h, shape.format, alphaMode: shape.mode)
+    }
+    else if transposed
+    {
+        image = Image.describe(h, w, shape.format, shape.mode)
+    }
+    else
+    {
+        image = Image.describe(w, h, shape.format, shape.mode)
+    }
     if profile.count
     {
         var entry: ImageMetadata

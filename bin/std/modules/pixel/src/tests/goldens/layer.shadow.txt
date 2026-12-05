@@ -78,7 +78,6 @@ SetBlendingMode Max
 ColorMask ---a
 BindTexture0 Texture uv=FillSubRect interp=Linear tex#1 bound=(5,6)-(85,54) src=(0.003906,0.007813)-(0.621094,0.742188)
 DrawTriangles n=6 bbox=(5,6)-(85,54) colors=[FFFFFFFF] cov=solid
-Transform 1 0 0 1 0 0
 SetBlendingMode Alpha
 ColorMask rgb-
 ReleaseRenderTarget rt#2

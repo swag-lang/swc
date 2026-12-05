@@ -2344,6 +2344,17 @@ impl RenderOgl
 
         case .DrawTriangles:
             let params = &cmd.drawTriangles
+            var restoreAAShader = false
+            if .curShader == &.shaderAA and params.fullCoverageRect and
+               .blendingMode == .Alpha and not .clipMaskOn and not .clipMaskWriting and
+               not .overlapMode and not .alphaReplay
+            {
+                .selectProgram(&.shaderSimple)
+                glUniform1f(cast(GLint, .shaderSimple.paintType), cast(GLfloat, cast(u32, BrushType.SolidColor)))
+                glUniform1i(cast(GLint, .shaderSimple.gradientCount), 0)
+                restoreAAShader = true
+            }
+
             if not .overlapMode
             {
                 // An advanced equation weighs the backdrop by the destination alpha. When the
@@ -2426,6 +2437,11 @@ impl RenderOgl
                         .clearScissor()
                     }
                 }
+            }
+
+            if restoreAAShader
+            {
+                .selectProgram(&.shaderAA)
             }
 
         case .StartFont:

@@ -80,45 +80,80 @@ func appendPart(out: *Array!{u8}, part: const [..] u8, index: u32)
     out.add(part)
 }
 
-#test
+const TestExif: [14] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondPartStart: u64}
 {
-    var image = Image.create(3, 5, .RGBA8)
-    image.fill(Color.fromArgb(107, 41, 53, 67))
-    let packet = expect image.encodeToBytes("image.jxl")
     const Header: [32] u8 = [0, 0, 0, 12, 0x4A, 0x58, 0x4C, 0x20, 13, 10, 0x87, 10,
                              0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x6A, 0x78, 0x6C, 0x20,
                              0, 0, 0, 0, 0x6A, 0x78, 0x6C, 0x20]
-    const Exif: [14] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     var container: Array!{u8}
     container.add(Header)
     appendWord(&container, 26)
     container.add("Exif")
     appendWord(&container, 0)
-    container.add(Exif)
-    appendPart(&container, packet.toSlice()[until 7], 0)
-    let last = container.count
-    appendPart(&container, packet.toSlice()[7 to], 0x8000_0001)
+    container.add(TestExif)
+    appendPart(&container, packet[until 7], 0)
+    let secondPartStart = container.count
+    appendPart(&container, packet[7 to], 0x8000_0001)
+    return {container, secondPartStart}
+}
+
+#test
+{
+    var image = Image.create(3, 5, .RGBA8)
+    image.fill(Color.fromArgb(107, 41, 53, 67))
+    let packet = expect image.encodeToBytes("image.jxl")
+    let {bytes: container} = createMetadataContainer(packet.toSlice())
 
     let picture = expect Image.decode("image.jxl", container.toSlice())
     Swag.require(Slice.equals(picture.pixels.toSlice(), image.pixels.toSlice()))
     Swag.require(picture.metadata.count == 1 and picture.metadata[0].isTag("Exif"))
-    Swag.require(Slice.equals(picture.metadata[0].value.toSlice(), Exif))
+    Swag.require(Slice.equals(picture.metadata[0].value.toSlice(), TestExif))
+}
+
+#test
+{
+    var image = Image.create(3, 5, .RGBA8)
+    let packet = expect image.encodeToBytes("image.jxl")
+    let {bytes: container} = createMetadataContainer(packet.toSlice())
     let info = expect Image.decode("image.jxl", container.toSlice(), {decodePixels: false, decodeMetadata: false})
     Swag.require(info.width == 3 and info.height == 5 and not info.pixels.count and not info.metadata.count)
+}
+
+#test
+{
+    var image = Image.create(3, 5, .RGBA8)
+    let packet = expect image.encodeToBytes("image.jxl")
+    let {bytes: container} = createMetadataContainer(packet.toSlice())
     var reader  = expect ImageReader.decode("image.jxl", container.toSlice())
     let indexed = expect reader.read(0)
     Swag.require(reader.info.frames.count == 1 and Slice.equals(indexed.pixels.toSlice(), image.pixels.toSlice()))
+}
 
+#test
+{
+    var image = Image.create(3, 5, .RGBA8)
+    let packet = expect image.encodeToBytes("image.jxl")
+    var container = createMetadataContainer(packet.toSlice())
     var error: Swag.Error
-    discard catch Image.decode("image.jxl", container.toSlice(), {maxPixels: 14}) as error
+    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxPixels: 14}) as error
     Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("image.jxl", container.toSlice(), {maxDecodedBytes: 59}) as error
+    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxDecodedBytes: 59}) as error
     Swag.require(error.value() is UnsupportedFormatError)
-    container[last + 11] = 2
-    discard catch Image.decode("image.jxl", container.toSlice()) as error
+    container.bytes[container.secondPartStart + 11] = 2
+    discard catch Image.decode("image.jxl", container.bytes.toSlice()) as error
     Swag.require(error.value() is InvalidFormatError)
     discard catch Image.decode("image.jxl", packet.toSlice()[until packet.count - 1]) as error
     Swag.require(error.value() is InvalidFormatError)
+}
+
+#test
+{
+    var image = Image.create(3, 5, .RGBA8)
+    let packet = expect image.encodeToBytes("image.jxl")
+    let info = expect Image.decode("image.jxl", packet.toSlice(), {decodePixels: false, decodeMetadata: false})
+    Swag.require(info.width == 3 and info.height == 5 and not info.pixels.count)
 }
 
 #test

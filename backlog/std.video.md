@@ -960,6 +960,12 @@ ms with a maximum per-sample difference of one level.
   0.52% slower at the paired median, with four wins; median absolute A/A
   variation is 1.90% and two baseline pairs drift by 12.74% and 18.93%.
   Reject this candidate as indistinguishable from noise.
+- Experiment: retaining per-slice packet buffers on each H.264 Encoder and
+  clearing only their used length preserves all 21 1080p QP 25 MP4 hashes,
+  packet CRCs, Reader Y/U/V CRCs and FFmpeg 7.1.5 frame hashes. Focused QP0/
+  QP28 tests pass for one, two and four slices. Seven one-worker A/B/A
+  triplets put the candidate 1.92% slower at the paired median (two wins);
+  median absolute A/A variation is 3.62%. Reject this candidate as noise.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   The matched camera4K profile attributes 3.7% to `Core.Array.resize`; first evaluate reusing

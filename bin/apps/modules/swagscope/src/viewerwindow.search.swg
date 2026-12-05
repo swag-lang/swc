@@ -680,9 +680,7 @@ impl ViewerWindow
 
         if .isExploring()
         {
-            .layoutSearchBar()
-            .searchBox.setFocus()
-            .searchBox.selectAll()
+            .explorer!.openFilter()
             return
         }
 
@@ -707,7 +705,16 @@ impl ViewerWindow
     {
         if .isExploring()
         {
-            .explorer!.focusContent()
+            // An empty field closes; one holding a query stays open for it to be edited.
+            if .searchBox.text().count == 0
+            {
+                .explorer!.closeFilter()
+            }
+            else
+            {
+                .explorer!.focusContent()
+            }
+
             return
         }
 

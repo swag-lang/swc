@@ -39,9 +39,9 @@ impl ViewerHomeRow
 
 struct ViewerHomePlace
 {
-    folder:           String
-    glyph:            Icon
-    specialDirectory: Env.SpecialDirectory  // Only the known places have a localized label.
+    folder: String
+    glyph:  Icon
+    specialDirectory: Env.SpecialDirectory     // Only the known places have a localized label.
 }
 
 // Probes an immutable history snapshot away from the GUI thread, including when the shared
@@ -639,7 +639,7 @@ impl ViewerHome
         case .UserMusic:     return labels.browser_Music
         case .UserDocuments: return labels.browser_Documents
         case .Downloads:     return labels.browser_Downloads
-        default: break
+        default:             break
         }
 
         let folder = place.folder.toString()

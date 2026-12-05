@@ -470,8 +470,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     workspace.openScene([root, nested, scopeTestDataPath("sample.cpp")], .SideBySide, manual: true)
     openViews(&host, workspace)
     let scene = unwrap workspace.scene()
-    scene.linked                  = true
-    scene.links.explorer          = true
+    scene.linked         = true
+    scene.links.explorer = true
     scene.links.explorerSingleClick = true
     for index in 2
     {

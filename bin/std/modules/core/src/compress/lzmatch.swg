@@ -4,7 +4,7 @@
 alias LzMatchFinder = LzBlockMatchFinder!{32, true}
 alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
-struct(PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384) LzBlockMatchFinder
+struct(PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384, SkipShift: u32 = 5) LzBlockMatchFinder
 {
     positions: Array!{u32}
     shift:     u32
@@ -72,7 +72,7 @@ impl LzBlockMatchFinder
             }
 
             // Probe sparsely through long literal runs, resuming at full density after a match.
-            at     += Math.min(misses >> 5, 32_u64)
+            at     += Math.min(misses >> SkipShift, 32_u64)
             misses += 1
         }
 

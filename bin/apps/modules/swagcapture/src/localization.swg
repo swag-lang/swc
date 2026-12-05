@@ -222,7 +222,7 @@ struct AppStrings
     count_Step:                   string = "% step|% steps"
     count_Image:                  string = "% image|% images"
     count_Object:                 string = "% object|% objects"
-    ui_NextObjects:               string = "new objects"     // Detail of the inspector title when nothing is selected: the tool's settings apply to what is drawn next.
+    ui_NextObjects:               string = "new objects"                                                   // Detail of the inspector title when nothing is selected: the tool's settings apply to what is drawn next.
     ui_LibraryEmpty:              string = "No captures here yet."                                         // Sentence of a library folder that holds nothing.
     ui_LibraryNoMatch:            string = "No capture matches the filters or the search."                 // Sentence of a library page the filters emptied.
     lens_Tools:                   string = "Tools"                                                         // Lens section of the drawing tools.

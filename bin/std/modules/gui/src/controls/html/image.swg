@@ -69,7 +69,10 @@ internal func htmlSvgDataUriText(uri: string)->String
     while index < payload.count
     {
         let value = payload[index]
-        if value == '%' and index + 2 < payload.count + 0 and Latin1.isHexDigit(payload[index + 1]) and Latin1.isHexDigit(payload[index + 2])
+        if value == '%' and
+           index + 2 < payload.count + 0 and
+           Latin1.isHexDigit(payload[index + 1]) and
+           Latin1.isHexDigit(payload[index + 2])
         {
             let hex = catch StrConv.toU32(Format.toString("0x%", payload[index + 1 until index + 3]).toString()) orelse 0_u32
             bytes.add(cast(u8, hex))

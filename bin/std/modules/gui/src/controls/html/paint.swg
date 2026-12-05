@@ -47,12 +47,12 @@ struct HtmlPainter
     scrollBarHoverSize: f32
     scrollBarExpansion: f32
     scrollThumbMin:     f32
-    scrollRest:         f32       // Presence of a bar at rest, as the GUI scroll bars keep it.
+    scrollRest:         f32     // Presence of a bar at rest, as the GUI scroll bars keep it.
     scrollBoxPadding:   f32
     scrollHotThumb:     Color
     scrollPressedThumb: Color
-    barHot:             bool      // The pointer is on the bar of `barRegion`.
-    barPressed:         bool      // The thumb of `barRegion` is being dragged.
+    barHot:             bool     // The pointer is on the bar of `barRegion`.
+    barPressed:         bool     // The thumb of `barRegion` is being dragged.
 
     // The region whose overlay is under the pointer or fading out.
     barRegion = HtmlNoNode
@@ -607,7 +607,9 @@ impl HtmlPainter
 
             // The edges of an inline element hold its padding and border: its background covers
             // them, so the chip around a `code` run reaches past the glyphs.
-            if (item.kind == .OpenInline or item.kind == .CloseInline) and item.width > 0 and item.style != target.style
+            if (item.kind == .OpenInline or item.kind == .CloseInline) and
+               item.width > 0 and
+               item.style != target.style
             {
                 let edgeStyle = .layout.constStyle(item.style)
                 if edgeStyle.visible and edgeStyle.background.a

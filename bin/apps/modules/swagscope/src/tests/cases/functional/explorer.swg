@@ -95,7 +95,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.setMode(.Details)
     completeExplorer(&host, explorer)
     Swag.require(explorer.isLocallyVisible() and explorer.shown.count > 0)
-    Swag.require(explorer.address.surfaceRect().bottom() <= explorer.tools.surfaceRect().y)
+    Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     window.showSearch()
     window.searchBox.setText(".txt")
     Swag.require(explorer.filter.text() == ".txt" and explorer.shown.count > 0)
@@ -125,7 +125,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     window.hideSearch()
     Swag.require(explorer.filter.text() == ".txt" and explorer.shown.count > 0)
     Swag.require(window.searchBox.text() == ".txt" and window.searchGroup.isVisible())
-    Swag.require(not explorer.kindMenu.showsFocusRing())
+    Swag.require(not explorer.searchButton.showsFocusRing())
     window.closeFile()
     Swag.require(not window.explorerActive and window.home.isLocallyVisible())
 }
@@ -400,16 +400,15 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
     var host: Testing.HeadlessHost
     let window   = archivePage(&host, light: false)
     let explorer = unwrap window.explorer
-    let back     = &window.backCaptionButton.button
-    let forward  = &window.forwardCaptionButton.button
-    let up       = &window.upCaptionButton.button
+    let back     = explorer.backButton
+    let forward  = explorer.forwardButton
+    let up       = explorer.upButton
     window.updateCommandState()
     Swag.require(back.position.right() <= forward.position.x)
     Swag.require(forward.position.right() <= up.position.x)
 
-    // The Commands glyph opens the strip's leading group; folder traversal follows it.
+    // The Commands glyph opens the strip's leading group; the traversal is in the folder's header.
     Swag.require(window.commandsCaptionButton.isLocallyVisible())
-    Swag.require(window.commandsCaptionButton.position.right() <= back.position.x)
     Swag.require(window.informationCaptionButton.isLocallyVisible())
     Swag.require(window.informationCaptionButton.position.x > window.clientRect().width / 2)
     Swag.require(not back.isEnabled() and not forward.isEnabled())
@@ -417,16 +416,16 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
     completeExplorer(&host, explorer)
     window.updateCommandState()
     Swag.require(back.isEnabled() and not forward.isEnabled())
-    back.sigPressed.call(back)
+    back.sigPressed.call(cast(*Button, back))
     completeExplorer(&host, explorer)
     window.updateCommandState()
     Swag.require(explorer.folder.isEmpty(), "the caption Back button navigates to the prior folder")
     Swag.require(not back.isEnabled(), "Back is disabled at the first history entry")
     Swag.require(forward.isEnabled(), "Forward is enabled after going back")
-    forward.sigPressed.call(forward)
+    forward.sigPressed.call(cast(*Button, forward))
     completeExplorer(&host, explorer)
     Swag.require(explorer.folder == "docs/")
-    up.sigPressed.call(up)
+    up.sigPressed.call(cast(*Button, up))
     completeExplorer(&host, explorer)
     Swag.require(explorer.folder.isEmpty())
     explorer.address.beginEdit()
@@ -615,11 +614,11 @@ func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
         explorer.revealFilter()
         Swag.require(window.searchBox.position.width > 100 and window.searchBox.hasFocus())
 
-        // The permanent filter shares the header with sort and view.
+        // The opened filter shares the header line with the View button and the search glyph.
         let filterRect = window.searchBox.surfaceRect()
-        let sortRect   = explorer.sortMenu.surfaceRect()
+        let sortRect   = explorer.searchButton.surfaceRect()
         let toolsRect  = explorer.tools.surfaceRect()
-        Swag.require(filterRect.height == Explorer.ToolHeight)
+        Swag.require(filterRect.height == Explorer.FieldHeight)
         Swag.require(filterRect.right() <= toolsRect.x or
                      filterRect.bottom() <= toolsRect.y or
                      filterRect.y >= toolsRect.bottom())

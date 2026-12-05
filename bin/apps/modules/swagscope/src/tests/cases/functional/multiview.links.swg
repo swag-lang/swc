@@ -473,7 +473,10 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.views[scene.viewInCell(0)].document == left and scene.views[scene.viewInCell(1)].document == middle)
     workspace.setSceneLink(MediaCommands.Explorer, true)
     workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
-    Swag.require(scene.linked and scene.links.explorer and scene.links.explorerSingleClick and workspace.canLinkExplorer())
+    Swag.require(scene.linked and
+                 scene.links.explorer and
+                 scene.links.explorerSingleClick and
+                 workspace.canLinkExplorer())
 
     let leftExplorer   = left.explorer
     let middleExplorer = middle.explorer
@@ -503,7 +506,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     clickEntry(&host, leftExplorer, nested)
     completeExplorer(&host, middleExplorer)
     Swag.require(Path.equals(middleExplorer.listing.path, nested) and Path.equals(leftExplorer.listing.path, folder))
-    Swag.require(Path.equals(content.currentFile, first) and scene.views.count == 3 and workspace.activeDocument() == left)
+    Swag.require(Path.equals(content.currentFile, first) and
+                 scene.views.count == 3 and
+                 workspace.activeDocument() == left)
 
     // A file selected in the middle Explorer opens in the third cell.
     clickEntry(&host, middleExplorer, inner)

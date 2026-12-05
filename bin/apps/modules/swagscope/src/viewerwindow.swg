@@ -57,10 +57,6 @@ struct ViewerWindow
         appearanceButton:            *AppearanceButton
         outlineCaptionButton:        *CaptionButton
         returnExplorerCaptionButton: *CaptionButton
-        backCaptionButton:           *CaptionButton
-        forwardCaptionButton:        *CaptionButton
-        upCaptionButton:             *CaptionButton
-        refreshCaptionButton:        *CaptionButton
         findCaptionButton:           *CaptionButton
         fullScreenCaptionButton:     *CaptionButton
         informationCaptionButton:    *CaptionButton
@@ -1042,7 +1038,6 @@ impl ViewerWindow
             return
         }
 
-        .explorer?.address.show(.isExploring())
         if not .canRefreshCaption()
         {
             return
@@ -1061,12 +1056,7 @@ impl ViewerWindow
         .returnExplorerCaptionButton.enable(selected)
         .viewerCaptionButton.enable(selected)
         .informationCaptionButton.enable(selected or (.workspace?.wantsComparisonSheet() orelse false))
-        .refreshCaptionButton.enable(selected)
         let exploring = .isExploring() and not .fullScreen
-        .backCaptionButton.show(exploring)
-        .forwardCaptionButton.show(exploring)
-        .upCaptionButton.show(exploring)
-        .refreshCaptionButton.show(exploring)
         .findCaptionButton.hide()
         .commandsCaptionButton.show(not .fullScreen)
         .fullScreenCaptionButton.show(not .fullScreen)
@@ -1083,10 +1073,6 @@ impl ViewerWindow
         }
 
         .viewerCaptionButton.setIconColor(alternateViewer ? .themeColors().signature : Color{})
-        .backCaptionButton.toolTip        = text.explore_Back
-        .forwardCaptionButton.toolTip     = text.explore_Forward
-        .upCaptionButton.toolTip          = text.explore_Up
-        .refreshCaptionButton.toolTip     = text.explore_Refresh
         .findCaptionButton.toolTip        = text.ui_FilterFiles
         .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
         .fullScreenCaptionButton.toolTip  = Format.toString("% (%)", text.cmd_FullScreen, Input.formatKeyShortcut(.None, .F11))
@@ -1101,14 +1087,7 @@ impl ViewerWindow
             .workspace.tabs.layoutTabs()
         }
 
-        if not .explorer
-        {
-            return
-        }
-
-        .backCaptionButton.enable(selected and .explorer.history.canGoBack())
-        .forwardCaptionButton.enable(selected and .explorer.history.canGoForward())
-        .upCaptionButton.enable(selected and .explorer.canGoUp())
+        .explorer?.refreshNavigation()
     }
 
     // Lays the home out again for the history or theme in force.
@@ -1369,8 +1348,8 @@ impl ViewerWindow
         {
             .searchBar.hide()
             .explorer!.layoutTools()
-            let tools       = .explorer.tools.surfaceRect()
-            let toolsBottom = .surfaceToLocal(Math.Point{tools.x, tools.bottom()}).y
+            let header      = .explorer.header.surfaceRect()
+            let toolsBottom = .surfaceToLocal(Math.Point{header.x, header.bottom()}).y
             let sheetInset  = Math.max(sheetBase, toolsBottom + sheetMetrics.floating_Inset - Math.max(sheetMetrics.floating_Inset, .stripInset()))
             if .infoSheet.margin.y != sheetInset or bottomChanged
             {
@@ -1390,6 +1369,7 @@ impl ViewerWindow
         }
 
         .searchGroup.setParent(.searchBar)
+        .searchGroup.show()
         .searchCloseButton.show()
 
         let metrics          = .themeMetrics()
@@ -1626,34 +1606,6 @@ impl ViewerWindow
                 .hide()
             }
 
-            with result.backCaptionButton = CaptionButton.createLeading(result.surface, .ChevronLeft, ViewerCommands.Back)
-            {
-                .toolTip    = appStrings().explore_Back
-                .sigPressed += func|window = result|(_) { discard window.captionDocument().runCommand(ViewerCommands.Back) }
-                .hide()
-            }
-
-            with result.forwardCaptionButton = CaptionButton.createLeading(result.surface, .ChevronRight, ViewerCommands.Forward)
-            {
-                .toolTip    = appStrings().explore_Forward
-                .sigPressed += func|window = result|(_) { discard window.captionDocument().runCommand(ViewerCommands.Forward) }
-                .hide()
-            }
-
-            with result.upCaptionButton = CaptionButton.createLeading(result.surface, .ParentFolder, ViewerCommands.Up)
-            {
-                .toolTip    = appStrings().explore_Up
-                .sigPressed += func|window = result|(_) { discard window.captionDocument().runCommand(ViewerCommands.Up) }
-                .hide()
-            }
-
-            with result.refreshCaptionButton = CaptionButton.createLeading(result.surface, .Update, ViewerCommands.Refresh)
-            {
-                .toolTip    = appStrings().explore_Refresh
-                .sigPressed += func|window = result|(_) { discard window.captionDocument().runCommand(ViewerCommands.Refresh) }
-                .hide()
-            }
-
             with result.findCaptionButton = CaptionButton.createLeading(result.surface, .Search, ViewerCommands.Find)
             {
                 .toolTip    = appStrings().ui_FilterFiles
@@ -1700,10 +1652,6 @@ impl ViewerWindow
             let primary = workspace!.primary
             result.commandsCaptionButton       = primary.commandsCaptionButton
             result.returnExplorerCaptionButton = primary.returnExplorerCaptionButton
-            result.backCaptionButton           = primary.backCaptionButton
-            result.forwardCaptionButton        = primary.forwardCaptionButton
-            result.upCaptionButton             = primary.upCaptionButton
-            result.refreshCaptionButton        = primary.refreshCaptionButton
             result.findCaptionButton           = primary.findCaptionButton
             result.outlineCaptionButton        = primary.outlineCaptionButton
             result.appearanceButton            = primary.appearanceButton

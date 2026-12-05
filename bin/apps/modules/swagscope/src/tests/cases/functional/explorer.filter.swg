@@ -3,7 +3,7 @@
 
 using Core, Gui
 
-// The permanent folder filter keeps its place through focus changes, resizing and the sheet.
+// The folder filter keeps its place through focus changes, resizing and the sheet once opened.
 // Escape returns to the listing while the field and its query stay visible.
 #test
 {
@@ -17,6 +17,7 @@ using Core, Gui
 
     showBoard(&host, window, "Documents", "Notes")
 
+    Swag.require(not window.searchGroup.isVisible() and explorer.searchButton.isVisible())
     host.keyPress(.F, .Control)
     Swag.require(window.searchBox.hasFocus())
     Swag.require(not window.searchBar.isLocallyVisible() and window.searchGroup.isVisible())
@@ -70,6 +71,7 @@ using Core, Gui
     }
 
     showBoard(&host, window, "Documents", "Notes")
+    Swag.require(not window.searchOptionsButton.isVisible())
     window.sendCommandEvent(ViewerCommands.Find)
     Swag.require(window.searchOptionsButton.isLocallyVisible())
     let menu = window.createSearchOptionsMenu()
@@ -90,7 +92,7 @@ using Core, Gui
     Swag.require(not window.searchBox.isValid() and explorer.shown.isEmpty())
 }
 
-// Resizing keeps the permanent filter and listing tools on one line.
+// Resizing keeps the opened filter and listing tools on one line.
 #test
 {
     var host: Testing.HeadlessHost
@@ -107,4 +109,52 @@ using Core, Gui
     Swag.require(bar.right() < tools.x)
     Swag.require(Math.abs(bar.vertCenter() - tools.vertCenter()) < 1)
     Swag.require(window.searchBox.hasFocus())
+}
+
+// The search glyph opens the field in place, and a query leaves a chip once the field is put away.
+// The glyph, Escape on an empty field, the slash key and typing in the cell are the routes.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(&host, false, films: false, width: 960, height: 640)
+    let explorer = unwrap window.explorer
+    for name in ["Alpha.txt", "Beta.md", "Alpine.png"]
+    {
+        explorer.entries.add({name: name, attempted: true})
+    }
+
+    showBoard(&host, window, "Documents", "Notes")
+    Swag.require(not window.searchGroup.isVisible() and
+                 not explorer.queryChip.isLocallyVisible() and
+                 not explorer.kindChip.isLocallyVisible())
+
+    host.clickWnd(explorer.searchButton)
+    Swag.require(explorer.filterOpen and window.searchGroup.isVisible() and window.searchBox.hasFocus())
+    Swag.require(window.searchOptionsButton.isLocallyVisible())
+    host.keyPress(.Escape)
+    Swag.require(not explorer.filterOpen and not window.searchGroup.isVisible() and explorer.grid.hasFocus())
+
+    explorer.grid.setFocus()
+    host.keyPress(.Oem2)
+    Swag.require(explorer.filterOpen and window.searchBox.hasFocus())
+    host.keyPress(.Escape)
+    Swag.require(not explorer.filterOpen)
+
+    explorer.grid.setFocus()
+    host.keyPress(.A)
+    host.sendRune(.A, 'a'_rune)
+    Swag.require(explorer.filterOpen and window.searchBox.hasFocus() and window.searchBox.text() == "a")
+    window.searchBox.setText("Alp")
+    Swag.require(explorer.shown.count == 2)
+    Swag.require(not explorer.queryChip.isLocallyVisible())
+
+    host.clickWnd(explorer.searchButton)
+    Swag.require(not explorer.filterOpen and not window.searchGroup.isVisible())
+    Swag.require(explorer.queryChip.isLocallyVisible() and explorer.queryChip.text.toString() == "Alp")
+    Swag.require(explorer.address.surfaceRect().right() <= explorer.queryChip.surfaceRect().x)
+    Swag.require(explorer.queryChip.surfaceRect().right() <= explorer.tools.surfaceRect().x)
+
+    host.clickWnd(explorer.queryChip)
+    Swag.require(window.searchBox.text().count == 0 and explorer.shown.count == 3)
+    Swag.require(not explorer.queryChip.isLocallyVisible() and not explorer.filterOpen)
 }

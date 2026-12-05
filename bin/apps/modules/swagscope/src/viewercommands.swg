@@ -90,7 +90,7 @@ namespace ViewerCommands
                     "scope.explore.board.3"]
     const ThumbnailCrops = ["scope.explore.crop.attention", "scope.explore.crop.entropy",
                             "scope.explore.crop.center", "scope.explore.crop.none"]
-    const Artwork     = [ArtworkOnline, ArtworkLocal]
+    const Artwork = [ArtworkOnline, ArtworkLocal]
 
     // The columns of the Details listing a reader can show, ordered like `ExplorerColumn` after the name.
     const Columns = ["scope.explore.column.type", "scope.explore.column.size", "scope.explore.column.modified",

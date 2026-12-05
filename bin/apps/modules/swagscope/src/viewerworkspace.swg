@@ -905,7 +905,7 @@ impl ViewerWorkspace
         let scene = unwrap .scene()
         scene.views.add({path: String.from(path), document: document, cellPlusOne: .vacantCell + 1})
         scene.active = scene.views.count - 1
-        .vacancy = null
+        .vacancy     = null
         .layoutScene()
     }
 

@@ -921,7 +921,6 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(window.surface!.wnd.name.text == ProductName)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Open).name == "Ouvrir…")
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Close).name == "Fermer le fichier")
-    Swag.require(window.hintLine.hints[0].text == "tout le reste")
     Swag.require(window.dropHighlight.prompt.text() == "Déposez un fichier pour l'afficher")
     Swag.require(host.openedSurfaceCount() == 0)
 }
@@ -1250,8 +1249,6 @@ internal func writeTempFile(suffix: string, bytes: const [..] u8)->String
     Swag.require(not window.searchPrevious.isEnabled() and not window.searchNext.isEnabled())
     Swag.require(window.viewerBar.parent == window and not window.viewerBar.isLocallyVisible())
     Swag.require(window.infoSheet.dockStyle == .Float and not window.infoSheet.isLocallyVisible())
-    Swag.require(window.hintLine.isLocallyVisible() and window.hintLine.hints.count == 1)
-    Swag.require(window.hintLine.hints[0].key == Input.formatKeyShortcut(.Control, .Space) and window.hintLine.hints[0].text == appStrings().ui_HintLens)
     Swag.require(not window.lens.isOpen())
     Swag.require(window.readingLine.parent == window and not window.readingLine.isLocallyVisible())
     Swag.require(window.documentHost.backgroundStyle == .Transparent and window.documentPanel.backgroundStyle == .View)
@@ -1740,7 +1737,7 @@ var selectionRetireCalls: u32
     Swag.require(window.instances.isEmpty())
     Swag.require(window.currentFile.isEmpty())
     Swag.require(window.readingLine.details.name.text.isEmpty() and not window.readingLine.isLocallyVisible())
-    Swag.require(window.home.isLocallyVisible() and window.hintLine.isLocallyVisible())
+    Swag.require(window.home.isLocallyVisible())
     Swag.require(window.surface!.wnd.name.text == ProductName)
 }
 

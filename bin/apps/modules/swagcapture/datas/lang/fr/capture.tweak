@@ -510,16 +510,6 @@ count_Step             % étape|% étapes
 count_Image            % image|% images
 count_Object           % objet|% objets
 ui_NextObjects         prochains objets
-hint_Space             capturer, ouvrir, bibliothèque
-hint_Open              ouvrir
-hint_Rename            renommer
-key_Ratings            0–5
-hint_Rate              noter
-hint_Filter            filtrer
-hint_DeleteForever     supprimer définitivement
-hint_TrashSpace        restaurer, filtres, dossiers
-hint_LibrarySpace      exporter, étiqueter, noter, déplacer
-hint_EmptySearchSpace  recherche, filtres, dossiers
 ui_LibraryEmpty        Aucune capture ici pour l'instant.
 ui_LibraryNoMatch      Aucune capture ne correspond aux filtres ou à la recherche.
 lens_Tools             Outils

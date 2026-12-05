@@ -61,9 +61,6 @@ struct AppStrings
     ui_CreateHidden:        string = "Create Hidden Volume…"
     ui_StopCreating:        string = "Stop Creating"
     ui_StopResizing:        string = "Stop Resizing"
-    ui_HintList:            string = "search commands"
-    ui_HintNewVault:        string = "new vault"
-    ui_HintOpenFile:        string = "open a file"
 
     // The home: the window without a vault and the hint for opening one by dropping a file.
     ui_HomeTitle:   string = "No vault open"

@@ -9,7 +9,7 @@ using Core, Gui, Pixel
 const PageColumnWidth = 584_f32     // Width of the column the words of a page stand in.
 const PageGutter      = 32_f32      // Least air kept between the column and a window edge.
 const PageTop         = 64_f32      // Distance from the top of the window to the head of a page.
-const PageFoot        = 48_f32      // The foot of the window the hint line stands in; a centred column is centred above it.
+const PageFoot        = 48_f32      // The foot of the window; a centred column is centred above it.
 const ListTop         = 64_f32      // Distance from the strip to the title of the list, which has no way back above it.
 const PageTitleSize   = 40_u32      // Size of a page title.
 const PageNavGap      = 16_f32      // Air between page navigation and the title below it.

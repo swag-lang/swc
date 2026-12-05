@@ -2691,8 +2691,8 @@ impl MainWnd
         return base.subKind == .PixSel
     }
 
-    // Writes the foot line: what the tool in hand does, the key of the inspector while it is
-    // folded, and the searchable lens.
+    // Writes the foot line: what the tool in hand does and the key of the inspector while it is
+    // folded.
     mtd fillHintLine()
     {
         if .hintLine == null
@@ -2724,7 +2724,7 @@ impl MainWnd
 
         // With a selection, the line teaches its keys: nudge, duplicate, then the words of a shape
         // that has some, or delete; four keys are what the room beside the inspector holds. Without
-        // one, what the tool in hand does, and the lens.
+        // one, what the tool in hand does.
         let capture = .getCapture()
         if capture and capture.isTracingPolygon()
         {
@@ -2763,11 +2763,6 @@ impl MainWnd
         if .inspector != null and .inspector.folded
         {
             .hintLine.addHint(.inspector.foldKey, appStrings().hint_AllProperties)
-        }
-
-        if not selected
-        {
-            .hintLine.addHint(Input.formatKeyShortcut(.Control, .Space), appStrings().hint_Space)
         }
     }
 

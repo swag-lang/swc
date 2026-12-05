@@ -166,11 +166,33 @@ picture payloads are unchanged. FFmpeg 7.1.5 decodes all twelve pictures to the
 same hashes and decodes the final six from the second IDR cut. The second GOP
 starts at byte 6,812. Its displayed ranks remain 0 through 11.
 
+`ffmpeg-h264-annexb-mmco5-poc0.h264` changes the same two SPS units to POC type 0
+with five-bit POC LSBs. Both PPS units indicate a bottom-field delta. Insert
+LSBs `0,2,6,8,12,14` and `0,2,4,6,8,10` in the two GOPs. The bottom-field
+delta is `−2` at rank 2 and zero elsewhere. The three reset operations and
+CAVLC payload bits stay unchanged. FFmpeg 9.1 strict decoding confirms the
+same twelve hashes and six exact images from the second GOP at byte 6,816.
+
+`ffmpeg-h264-annexb-mmco5-temporal.h264` uses twelve `testsrc2` pictures at
+80×50 and 24 fps. FFmpeg 7.1.5 with the same libx264 uses Main profile,
+slow preset, `yuv420p` and
+`threads=1:slices=1:ref=3:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:b-pyramid=none:weightp=0:weightb=0:direct=temporal:repeat-headers=1:aud=1:cabac=0:qp=23`.
+In the last decoded B slice of the first GOP, make the slice a reference,
+change its five-bit POC LSB from 8 to 12 and add MMCO 5 before `slice_qp_delta`.
+Signal list modifications to preserve L0 `[P frame_num 1, IDR]` and L1
+`[P frame_num 2]` after the POC change. The CAVLC payload bits stay unchanged.
+The B picture becomes display rank 5. FFmpeg 9.1 strict and JM 19.0 with
+concealment disabled agree on all twelve picture hashes. A start at the
+second GOP (byte 2,543) gives the final six hashes in FFmpeg.
+
 | Local file | Size in bytes | SHA-256 |
 | --- | ---: | --- |
 | `ffmpeg-h264-annexb-mmco5-poc2.h264` | 13,077 | `35260db91183c59e1ed88bdf679e8fd0cbe42648feea514e189d09c3699209f1` |
 | `ffmpeg-h264-annexb-mmco5-poc2.sha256` | 384 | `a63e70016dbf7b46e98e0c4ebf5ada723e58a222cb9869acaf4445b23afca616` |
 | `ffmpeg-h264-annexb-mmco5-poc1.h264` | 13,079 | `191071e0c0820016fde33c65d6f9ead735f80c38c9c2650c4b3b53b493652e1d` |
+| `ffmpeg-h264-annexb-mmco5-poc0.h264` | 13,087 | `e59d173c6aad9f161aa2baab8ad3941e50831110e18a491159f90330de23453c` |
+| `ffmpeg-h264-annexb-mmco5-temporal.h264` | 4,409 | `aabede62c32fca7bf3b9bab5ceb91c6b09794632b5f3905e1a240af95d1be510` |
+| `ffmpeg-h264-annexb-mmco5-temporal.sha256` | 384 | `1f6e0c1a75641e430eda82d32f0acf226c4e2c6d94608711c9b91bab04c2b8a6` |
 
 ### H.264 transform bypass
 

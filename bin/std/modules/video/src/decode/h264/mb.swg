@@ -893,7 +893,7 @@ impl Slice
     {
         let dec        = unwrap .dec
         let col        = unwrap .refs[1, 0].frame
-        let currentPoc = dec.current!.poc
+        let currentPoc = dec.currentDecodePoc
 
         let quadFirst   = quad < 0 ? 0 : quad
         let quadLast    = quad < 0 ? 3 : quad

@@ -1,7 +1,7 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
 //! Supported: Progressive pictures, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
-//! Supported: MMCO 5 picture order resets with POC types 1 and 2.
-//! Not supported: SPS changes, MMCO 5 with POC type 0, and container timestamps.
+//! Supported: MMCO 5 picture order resets.
+//! Not supported: SPS changes and container timestamps.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -215,11 +215,6 @@ impl AnnexIndex
         var resetsOrder = false
         for operation in .probe.mmcoOps where operation.op == 5
         {
-            let sps = unwrap .probe.sps
-            if sps.pocType == 0
-            {
-                fail UnsupportedFormatError{"H.264 Annex B stream resets picture order outside an IDR"}
-            }
             resetsOrder = true
             break
         }
@@ -243,9 +238,7 @@ impl AnnexIndex
         var poc = 0_s32
         if resetsOrder
         {
-            // MMCO 5 resets the current POC and the frame number used by the next picture.
-            .probe.prevFrameNum       = 0
-            .probe.prevFrameNumOffset = 0
+            .probe.resetOrderAfterMarking(slice.header.deltaPocBottom)
         }
         else
         {

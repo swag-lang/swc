@@ -147,6 +147,9 @@ struct Decoder
     pipelineScheduled:   u32
     pipelineGroup:       Swag.TaskGroup     // Reconstructs the bands already parsed; joined before the picture is used.
 
+    // Current picture order before marking publishes the rebased reference.
+    currentDecodePoc: s32
+
     // Picture order state carried between pictures.
     prevPocMsb:         s32
     prevPocLsb:         s32
@@ -1009,9 +1012,10 @@ impl Decoder
         let frame = found
         frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome())
         frame.setColorSignal(sps)
-        frame.frameNum = frameNum
-        frame.poc      = poc
-        .current       = frame
+        frame.frameNum    = frameNum
+        frame.poc         = poc
+        .current          = frame
+        .currentDecodePoc = poc
 
         let mbCount     = cast(u64, sps.mbWidth) * cast(u64, sps.mbHeight)
         let blocks      = mbCount * 16
@@ -1240,12 +1244,9 @@ impl Decoder
 
                 .shortRefs.clear()
                 .longRefs.clear()
-                .prevPocMsb         = 0
-                .prevPocLsb         = frame.poc
-                .prevFrameNum       = 0
-                .prevFrameNumOffset = 0
-                frame.frameNum      = 0
-                frame.poc           = 0
+                .resetOrderAfterMarking(.pictureSlices[0].header.deltaPocBottom)
+                frame.frameNum = 0
+                frame.poc      = 0
 
             case 6:
                 .unmarkLongIndex(cast(s32, operation.arg0))
@@ -1287,6 +1288,16 @@ impl Decoder
         }
 
         .longRefs.add(frame)
+    }
+
+    // MMCO 5 rebases both fields against their minimum. Type 0 uses the rebased
+    // top field of this progressive picture as the next reference's previous LSB.
+    mtd resetOrderAfterMarking(deltaPocBottom: s32)
+    {
+        .prevPocMsb         = 0
+        .prevPocLsb         = Math.max(0, -deltaPocBottom)
+        .prevFrameNum       = 0
+        .prevFrameNumOffset = 0
     }
 
     // Computes the picture order count of the picture a slice header starts, section 8.2.1.

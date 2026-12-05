@@ -12,8 +12,8 @@ using Corpus
 // Swag: proven at compile time on the direct shape, through the same FREES summary that
 // carries CWE-416, on a copy of the pointer into a second local, and closed on the ownership
 // shape: a value that declares 'opDrop' owns what it releases and states no copy, so two
-// owners of one block cannot be written. What is left is the shape nothing marks as an owner
-// at all.
+// owners of one block cannot be written. A plain struct copy can still retain a released field
+// when a callee frees and clears only the original struct.
 // -----------------------------------------------------------------------------
 
 // --- Faults ---
@@ -110,12 +110,9 @@ struct OwnerHolder
     discard second
 }
 
-// --- Known misses ---
+// --- Faults ---
 
-// GAP compiler.safety.020 - the same fault without 'opDrop': a plain struct carrying a
-// pointer, released through a helper, copied in between. Nothing marks the type as an owner,
-// and the caller has no field-release summary. The retaining allocator makes the second
-// release observable without handing it to the real allocator.
+// A plain struct copy retains the field after the callee releases and clears the original.
 struct Handle { pointer: *s32? }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -183,6 +180,23 @@ func freeReallocateFree()
     Swag.require(heap.frees == 4)
     Swag.require(heap.duplicates == 0)
     Swag.require(heap.liveCount() == 0)
+}
+
+// Distinct struct fields own distinct blocks; a field summary must not conflate them.
+#[Swag.Sanity(.Lifecycle, true)]
+func releaseDistinctHandles()
+{
+    var first: Handle
+    var second: Handle
+    first.pointer  = cast(*s32, heapAlloc(4))
+    second.pointer = cast(*s32, heapAlloc(4))
+    releaseHandle(&first)
+    releaseHandle(&second)
+}
+
+#test
+{
+    releaseDistinctHandles()
 }
 
 // Resetting one handle makes a repeated call harmless; copying it created the fault above.

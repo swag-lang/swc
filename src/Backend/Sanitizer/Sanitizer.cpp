@@ -1331,6 +1331,44 @@ bool Sanitizer::writeMayReachFrame(const SanitizerState& state, const MicroInstr
 
 void Sanitizer::recordSlotCopy(SanitizerState& state, const int64_t slot, const MicroReg valueReg, const MicroOpBits opBits) const
 {
+    if (opBits == MicroOpBits::B128)
+    {
+        // Small aggregate copies use a 128-bit load/store pair. Preserve pointer-field
+        // equality for each qword lane whose source and destination types are pointers,
+        // just as the scalar path does for a B64 copy.
+        const SanitizerRegInfo* source = findReg(state, valueReg);
+        if (!source || !source->hasOriginSlot || source->originSlotBits < 128)
+            return;
+
+        for (const int64_t lane : {int64_t{0}, int64_t{8}})
+        {
+            const int64_t sourceSlot      = source->originSlot + lane;
+            const int64_t destinationSlot = slot + lane;
+            if (!stackSlotPointerType(sourceSlot) || !stackSlotPointerType(destinationSlot) || frameObjectReachable(state, destinationSlot))
+                continue;
+
+            int64_t    root      = sourceSlot;
+            const auto rootEntry = state.aliasPtrSlots.find(root);
+            if (rootEntry != state.aliasPtrSlots.end())
+                root = rootEntry->second;
+            if (root != destinationSlot)
+                state.aliasPtrSlots.insertOrAssign(destinationSlot, root);
+
+            const auto released = state.freedPtrSlots.find(root);
+            if (released != state.freedPtrSlots.end())
+            {
+                state.freedPtrSlots.insertOrAssign(destinationSlot, released->second);
+                state.maybeFreedPtrSlots.insertOrAssign(destinationSlot, released->second);
+            }
+            else if (const auto maybeReleased = state.maybeFreedPtrSlots.find(root); maybeReleased != state.maybeFreedPtrSlots.end())
+                state.maybeFreedPtrSlots.insertOrAssign(destinationSlot, maybeReleased->second);
+
+            if (const auto location = state.aliasPtrLocations.find(sourceSlot); location != state.aliasPtrLocations.end())
+                state.aliasPtrLocations.insertOrAssign(destinationSlot, location->second);
+        }
+        return;
+    }
+
     // Only a whole pointer proves the two slots hold the same address; a narrower store
     // keeps part of the value and answers nothing about what it points at.
     if (opBits != MicroOpBits::B64)
@@ -2157,6 +2195,8 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     if (!payloadType.isStruct())
                         continue;
                     const SymbolStruct&   payloadStruct = payloadType.payloadSymStruct();
+                    if (payloadStruct.opDrop() || payloadStruct.hasDynamicStorage())
+                        continue;
                     const SymbolVariable* field         = nullptr;
                     for (const SymbolVariable* candidate : payloadStruct.fields())
                     {
@@ -2191,6 +2231,21 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     }
                     if (!haveLocation)
                         continue;
+
+                    // A plain aggregate copy can put the pointer field in a second frame
+                    // slot. The slot-copy relation is independent of the receiver's
+                    // address: releasing this field invalidates every copied field that
+                    // still carries the same pointer, even when the callee clears only
+                    // the receiver it was passed.
+                    if (fieldLocation.fromSlot)
+                    {
+                        SmallVector<int64_t> fieldAliases;
+                        const int64_t        fieldSlot = fieldLocation.slot + fieldLocation.offset;
+                        appendAliasClass(fieldAliases, state, fieldSlot);
+                        for (const int64_t alias : fieldAliases)
+                            if (alias != fieldSlot)
+                                newlyFreed.push_back(alias);
+                    }
 
                     state.regs.forEach([&](uint32_t packed, const SanitizerRegInfo& info) {
                         if (info.hasOriginLocation && info.originLocation == fieldLocation)

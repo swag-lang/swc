@@ -30,9 +30,9 @@ no copy without being annotated either. The use-after-free proof reaches the sto
 actually keeps a pointer in — a parameter, an element of a local table, a field, a copy into
 another local — and survives an ordinary call: what a function never hands an address to, no callee
 can reassign. What is left on the heap side is the shape nothing marks as an owner at all, a
-release proven on only one path, storage whose address the function does hand over, a release
-reached through a field of a receiver, and the operations that forge a pointer out of nothing being
-spelled like ordinary code.
+release proven on only one path, storage whose address the function does hand over, and the
+operations that forge a pointer out of nothing being spelled like ordinary code. Field release
+summaries now invalidate copied pointer fields when a callee frees and clears only its receiver.
 
 The fault-class entries use [bin/unittests/safety/corpus](../bin/unittests/safety/corpus):
 one file per CWE, a fault half that names the diagnostic it expects and a sound half that must

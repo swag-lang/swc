@@ -1077,12 +1077,12 @@ bool SymbolFunction::hasCompleteParamFieldWriteSummary() const noexcept
     return decl && decl->nodeBodyRef.isValid();
 }
 
-void SymbolFunction::addFreedParamField(size_t paramIndex, std::string_view fieldName)
+void SymbolFunction::addFreedParamField(size_t paramIndex, std::string_view fieldName, const bool allowWrittenField)
 {
     if (paramIndex >= 64 || fieldName.empty())
         return;
     ReturnFieldBorrow entry{static_cast<uint8_t>(paramIndex), std::string(fieldName)};
-    if (unknownCallMayWriteParamFields_ || std::ranges::find(writtenParamFields_, entry) != writtenParamFields_.end())
+    if (unknownCallMayWriteParamFields_ || (!allowWrittenField && std::ranges::find(writtenParamFields_, entry) != writtenParamFields_.end()))
         return;
     if (std::ranges::find(freedParamFields_, entry) == freedParamFields_.end())
         freedParamFields_.push_back(std::move(entry));

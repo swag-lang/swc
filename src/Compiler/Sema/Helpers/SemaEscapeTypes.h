@@ -228,6 +228,7 @@ struct SemaEscapeFieldSummaryForwarding
     uint32_t              calleeParamIndex            = 0;
     const SymbolVariable* field                       = nullptr;
     bool                  calleeFreesProjectedPointer = false;
+    bool                  callerFieldWrittenBeforeCall = false;
 
     // Pointer calls do not require a complete pointee. Read its final fields only
     // after semantic jobs drain, rather than retaining a growing vector's entries.

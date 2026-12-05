@@ -155,6 +155,13 @@ impl IAllocator for UafRetainedAllocator
 
     mtd impl free(request: *AllocatorRequest)
     {
+        for index in .count
+        {
+            if .requests[index].address == request.address
+            {
+                return
+            }
+        }
         Swag.assert(.count < .requests.count)
         .requests[.count] = request[]
         .count += 1
@@ -507,6 +514,31 @@ impl UafNode
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
+func freeAndClearNodeData(n: *UafNode)
+{
+    if n.data != null
+    {
+        myFree(n.data, 4)
+        n.data = null
+    }
+}
+
+struct UafCopiedHandle
+{
+    data: *s32?
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+func freeAndClearCopiedHandle(n: *UafCopiedHandle)
+{
+    if n.data != null
+    {
+        myFree(n.data, 4)
+        n.data = null
+    }
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
 #test
 {
     var touched: UafNode
@@ -527,6 +559,48 @@ impl UafNode
     recycled.reset()
     Swag.require(recycled.data[] == 1)
     myFree(recycled.data, 4)
+}
+
+// Copying a plain value keeps its pointer field even when a callee frees and clears the
+// original receiver. The second release must follow the copied field to the same block.
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap    = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    var first: UafNode
+    first.data = cast(*s32, myAlloc(4))
+    var copied = first
+    freeAndClearNodeData(&first)  // swc-expected-note {{sanity_note_pointer_released_here}}
+    freeAndClearNodeData(&copied) // swc-expected-error {{sanity_err_double_free}}
+
+    var handle: UafCopiedHandle
+    handle.data = cast(*s32, myAlloc(4))
+    var handleCopy = handle
+    freeAndClearCopiedHandle(&handle)
+    freeAndClearCopiedHandle(&handleCopy) // swc-expected-error {{sanity_err_double_free}}
+}
+
+// Distinct receivers keep distinct field allocations; freeing one cannot taint its sibling.
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let context = Swag.getContext()
+    var heap    = UafRetainedAllocator{base: unwrap context.allocator}
+    context.allocator = &heap
+    defer context.allocator = heap.base
+
+    var first: UafNode
+    var second: UafNode
+    first.data  = cast(*s32, myAlloc(4))
+    second.data = cast(*s32, myAlloc(4))
+    freeAndClearNodeData(&first)
+    freeAndClearNodeData(&second)
+    Swag.require(first.data == null)
+    Swag.require(second.data == null)
 }
 
 // What correct code does with that shape, and what the rule may not claim: the field is

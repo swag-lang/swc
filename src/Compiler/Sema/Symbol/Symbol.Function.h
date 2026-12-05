@@ -123,7 +123,7 @@ public:
     bool hasPossiblyWrittenParamField(size_t paramIndex, std::string_view fieldName) const noexcept;
     bool hasCompleteParamFieldWriteSummary() const noexcept;
     bool mayWriteUnknownParamFields() const noexcept { return unknownCallMayWriteParamFields_; }
-    void addFreedParamField(size_t paramIndex, std::string_view fieldName);
+    void addFreedParamField(size_t paramIndex, std::string_view fieldName, bool allowWrittenField = false);
     // Possible writes suppress inferred freesFields when no must-reset proof exists.
     void                               markParamFieldPossiblyWritten(size_t paramIndex, std::string_view fieldName);
     void                               suppressInferredFreedParamFields();

@@ -6,6 +6,7 @@
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Sanitizer/Sanitizer.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Main/TaskContext.h"
@@ -100,9 +101,6 @@ void UseAfterFreeCheck::run(Sanitizer& sanitizer, const SanitizerState& state, c
             return;
 
         const uint64_t freesMask = fn->freesParamsMask();
-        if (!freesMask)
-            return;
-
         for (uint64_t remaining = freesMask; remaining; remaining &= remaining - 1)
         {
             const size_t i = std::countr_zero(remaining);
@@ -144,6 +142,94 @@ void UseAfterFreeCheck::run(Sanitizer& sanitizer, const SanitizerState& state, c
                 return;
             }
         }
+
+        // A field release has the same obligation as a direct frees-parameter effect:
+        // if this receiver still holds a value proven dead by an earlier field release,
+        // the call would free the same block again. Resets clear the receiver field only;
+        // they do not make copied struct fields live again.
+        const auto checkFieldEffects = [&](std::span<const SymbolFunction::ReturnFieldBorrow> effects) {
+            for (const SymbolFunction::ReturnFieldBorrow& effect : effects)
+            {
+                if (effect.paramIndex >= fn->parameters().size())
+                    continue;
+
+                MicroReg argReg;
+                if (!sanitizer.callParameterRegister(argReg, *fn, ops[0].callConv, effect.paramIndex))
+                    continue;
+                const SanitizerRegInfo* argInfo = Sanitizer::regInfo(state, argReg);
+                if (!argInfo)
+                    continue;
+
+                const TypeInfo& paramType = sanitizer.ctx().typeMgr().unwrapAliasEnumTypeOrSelf(sanitizer.ctx(), fn->parameters()[effect.paramIndex]->typeRef());
+                if (!paramType.isPointerOrReference())
+                    continue;
+                const TypeInfo& payloadType = sanitizer.ctx().typeMgr().unwrapAliasEnumTypeOrSelf(sanitizer.ctx(), paramType.payloadTypeRef());
+                if (!payloadType.isStruct())
+                    continue;
+                const SymbolStruct& payloadStruct = payloadType.payloadSymStruct();
+                if (payloadStruct.opDrop() || payloadStruct.hasDynamicStorage())
+                    continue;
+
+                const SymbolVariable* field = nullptr;
+                for (const SymbolVariable* candidate : payloadStruct.fields())
+                    if (candidate && candidate->name(sanitizer.ctx()) == effect.fieldName)
+                    {
+                        field = candidate;
+                        break;
+                    }
+                if (!field)
+                    continue;
+
+                SanitizerLocation fieldLocation;
+                bool              haveLocation = false;
+                if (argInfo->value.isStackAddr())
+                {
+                    fieldLocation.fromSlot = true;
+                    fieldLocation.slot     = argInfo->value.stackOffset;
+                    fieldLocation.offset   = field->offset();
+                    haveLocation           = true;
+                }
+                else if (argInfo->hasOriginSlot)
+                {
+                    fieldLocation.fromSlot = true;
+                    fieldLocation.slot     = argInfo->originSlot;
+                    fieldLocation.offset   = field->offset();
+                    haveLocation           = true;
+                }
+                else if (argInfo->hasAddressLocation)
+                {
+                    fieldLocation = argInfo->addressLocation;
+                    fieldLocation.offset += field->offset();
+                    haveLocation = true;
+                }
+                if (!haveLocation)
+                    continue;
+
+                const SourceCodeRef* released = nullptr;
+                if (fieldLocation.fromSlot)
+                {
+                    const auto freed = state.freedPtrSlots.find(fieldLocation.slot + fieldLocation.offset);
+                    if (freed != state.freedPtrSlots.end())
+                        released = &freed->second;
+
+                    if (!released)
+                        if (const auto alias = state.aliasPtrLocations.find(fieldLocation.slot + fieldLocation.offset); alias != state.aliasPtrLocations.end())
+                            released = state.findFreedPtrLocation(alias->second);
+                }
+                else
+                    released = state.findFreedPtrLocation(fieldLocation);
+
+                if (released)
+                {
+                    sanitizer.report(inst, DiagnosticId::sanity_err_double_free, *released, DiagnosticId::sanity_note_pointer_released_here);
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        if (checkFieldEffects(fn->freedParamFields()) || checkFieldEffects(fn->importedFreedParamFields()))
+            return;
 
         return;
     }

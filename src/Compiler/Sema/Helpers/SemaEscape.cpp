@@ -6142,12 +6142,23 @@ namespace SemaEscape
             }
 
             const TypeInfo& payloadType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), paramType.payloadTypeRef());
-            if (!payloadType.isStruct() && projectedField && unwrapAliasEnum(sema, projectedField->typeRef()) == paramTypeRef)
+            bool forwardsProjectedPointer = false;
+            if (projectedField)
+            {
+                const TypeInfo& projectedType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), projectedField->typeRef());
+                if (projectedType.isPointerOrReference() && paramType.isPointerOrReference())
+                {
+                    const TypeInfo& projectedPayload = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), projectedType.payloadTypeRef());
+                    forwardsProjectedPointer = projectedPayload.typeRef() == payloadType.typeRef() || payloadType.isVoid();
+                }
+            }
+            if (!payloadType.isStruct() && forwardsProjectedPointer)
             {
                 for (uint64_t remaining = origins; remaining; remaining &= remaining - 1)
                 {
                     const size_t origin = std::countr_zero(remaining);
-                    sema.ctx().compiler().addEscapeFieldSummaryForwarding({caller, callee, static_cast<uint32_t>(origin), static_cast<uint32_t>(thisParam), projectedField, true});
+                    const bool fieldWrittenBeforeCall = caller->hasPossiblyWrittenParamField(origin, projectedField->name(sema.ctx()));
+                    sema.ctx().compiler().addEscapeFieldSummaryForwarding({caller, callee, static_cast<uint32_t>(origin), static_cast<uint32_t>(thisParam), projectedField, true, fieldWrittenBeforeCall});
                 }
                 continue;
             }
@@ -6835,6 +6846,8 @@ namespace SemaEscape
             {
                 if (!forwarding.caller || !forwarding.callee || !forwarding.field)
                     continue;
+                if (forwarding.callerFieldWrittenBeforeCall)
+                    continue;
 
                 const std::string_view fieldName        = forwarding.field->name(ctx);
                 const bool             calleeFreesField = forwarding.calleeFreesProjectedPointer ? (forwarding.callee->freesParamsMask() & (1ULL << forwarding.calleeParamIndex)) != 0 : forwarding.callee->hasFreedParamField(forwarding.calleeParamIndex, fieldName);
@@ -6843,7 +6856,7 @@ namespace SemaEscape
 
                 const size_t beforeFreed = forwarding.caller->freedParamFields().size();
                 const size_t beforeReset = forwarding.caller->resetParamFields().size();
-                forwarding.caller->addFreedParamField(forwarding.callerParamIndex, fieldName);
+                forwarding.caller->addFreedParamField(forwarding.callerParamIndex, fieldName, true);
                 if (!forwarding.calleeFreesProjectedPointer && forwarding.callee->hasResetParamField(forwarding.calleeParamIndex, fieldName) &&
                     forwarding.caller->hasFreedParamField(forwarding.callerParamIndex, fieldName))
                     forwarding.caller->addResetParamField(forwarding.callerParamIndex, fieldName);

@@ -2,6 +2,7 @@
 #global internal
 
 alias LzMatchFinder = LzBlockMatchFinder!{32, true}
+alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
 struct(PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384) LzBlockMatchFinder
 {

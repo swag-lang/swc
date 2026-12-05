@@ -1005,6 +1005,31 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         return Result::Continue;
     };
 
+    // Slot accesses are at most B256. For larger maps, only starts within the
+    // widest access before lo can overlap [lo, hi); preserve the linear walk
+    // for small maps where hashing every byte costs more than visiting slots.
+    const auto visitOverlappingSlots = [&](const uint64_t lo, const uint64_t hi, const auto& visitor) {
+        if (slots.size() <= MicroOptimizationLimits::MemToReg::K_LINEAR_OVERLAP_SCAN_SLOTS)
+        {
+            for (const auto& [offset, slot] : slots)
+            {
+                if (slot.maxAccessEnd > lo && offset < hi && !visitor(offset, slot))
+                    return false;
+            }
+            return true;
+        }
+
+        constexpr uint64_t K_MAX_ACCESS_BYTES = 32; // B256 is the widest micro memory access.
+        const uint64_t     firstOffset        = lo >= K_MAX_ACCESS_BYTES - 1 ? lo - (K_MAX_ACCESS_BYTES - 1) : 0;
+        for (uint64_t offset = firstOffset; offset < hi; ++offset)
+        {
+            const auto it = slots.find(offset);
+            if (it != slots.end() && it->second.maxAccessEnd > lo && !visitor(offset, it->second))
+                return false;
+        }
+        return true;
+    };
+
     // ---- Stores killed by a later store before anything reads them. ----
     //
     // A local is cleared where it is declared, and a program that then writes
@@ -1416,10 +1441,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     continue;
 
                 // The copy must be the only read of these bytes, and the stores their only writers.
-                for (const auto& [other, otherSlot] : slots)
-                {
-                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
-                        continue;
+                visitOverlappingSlots(lo, hi, [&](const uint64_t other, const SlotInfo& otherSlot) {
                     for (const SlotAccess& inner : otherSlot.accesses)
                     {
                         if (other + getNumBytes(inner.bits) <= lo || other >= hi || inner.ref == acc.ref)
@@ -1431,8 +1453,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         }
                     }
                     if (!usable)
-                        break;
-                }
+                        return false;
+                    return true;
+                });
                 if (!usable)
                     continue;
 
@@ -1524,14 +1547,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 const uint64_t hi     = offset + getNumBytes(MicroOpBits::B128);
                 uint64_t       usedHi = lo;
                 bool           usable = true;
-                for (const auto& [other, otherSlot] : slots)
-                {
-                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
-                        continue;
+                visitOverlappingSlots(lo, hi, [&](const uint64_t other, const SlotInfo& otherSlot) {
                     if (otherSlot.stackPointerAccess)
                     {
                         usable = false;
-                        break;
+                        return false;
                     }
                     for (const SlotAccess& inner : otherSlot.accesses)
                     {
@@ -1554,8 +1574,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         usedHi = std::max(usedHi, innerHi);
                     }
                     if (!usable)
-                        break;
-                }
+                        return false;
+                    return true;
+                });
 
                 const uint64_t used = usedHi - lo;
                 if (!usable || used > 8 || overlapsPoisonedVariable(lo, hi) || (unknownSpaceEscaped && !insideKnownVariable(lo, hi)))
@@ -1696,10 +1717,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 const uint64_t hi           = offset + getNumBytes(MicroOpBits::B128);
                 uint64_t       elementBytes = 0;
                 bool           uniform      = true;
-                for (const auto& [other, otherSlot] : slots)
-                {
-                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
-                        continue;
+                visitOverlappingSlots(lo, hi, [&](const uint64_t other, const SlotInfo& otherSlot) {
                     if (otherSlot.stackPointerAccess)
                         uniform = false;
                     for (const SlotAccess& inner : otherSlot.accesses)
@@ -1720,8 +1738,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         }
                     }
                     if (!uniform)
-                        break;
-                }
+                        return false;
+                    return true;
+                });
                 if (!uniform || !elementBytes ||
                     overlapsPoisonedVariable(lo, hi) || (unknownSpaceEscaped && !insideKnownVariable(lo, hi)))
                     continue;
@@ -2053,14 +2072,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             split.offset   = offset;
             split.writeRef = write->ref;
             bool narrow    = false;
-            for (const auto& [other, otherSlot] : slots)
-            {
-                if (otherSlot.maxAccessEnd <= offset || other >= end)
-                    continue;
+            visitOverlappingSlots(offset, end, [&](const uint64_t other, const SlotInfo& otherSlot) {
                 if (other < offset || otherSlot.maxAccessEnd > end || (other != offset && otherSlot.hasWrite) || otherSlot.stackPointerAccess)
                 {
                     usable = false;
-                    break;
+                    return false;
                 }
                 for (const SlotAccess& acc : otherSlot.accesses)
                 {
@@ -2085,8 +2101,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     split.reads.push_back(acc);
                 }
                 if (!usable)
-                    break;
-            }
+                    return false;
+                return true;
+            });
 
             // A word read whole is the plain promotion's; the shifted copies go
             // right after the store, where the flags must be dead.

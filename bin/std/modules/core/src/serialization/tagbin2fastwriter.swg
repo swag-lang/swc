@@ -66,6 +66,20 @@ private func fastIsValidText(bytes: const [..]u8)->bool
     return accumulated < 0x80 or Utf8.isValid(bytes)
 }
 
+// Returns the first element of an array field and stores its element count in `count`.
+private func fastArrayView(field: const *FastField, source: const [*]u8, count: *u64)->const [*]u8
+{
+    if field.fixedCount
+    {
+        count[] = field.fixedCount
+        return source
+    }
+
+    let array = cast(const *Array!{u8}, source)
+    count[] = array.count
+    return cast(const [*]u8?, array.buffer) orelse source
+}
+
 private func fastZigzag(value: s64)->u64
 {
     let raw = cast #wrap (u64, value)
@@ -168,9 +182,8 @@ impl FastWriter
         .bytes.count += 3 + fastPutVarint(dst + 3, value)
     }
 
-    private mtd writePackedField(field: const *FastField, array: const *Array!{u8})
+    private mtd writePackedField(field: const *FastField, buffer: const [*]u8, count: u64)
     {
-        let count = array.count
         if count > Serialization.TagBin2.MaxItems
         {
             .invalid = true
@@ -216,7 +229,7 @@ impl FastWriter
         var subtype = 1_u8
         switch field.kind
         {
-        case .PackedU16, .PackedU32, .PackedU64: subtype = 2
+        case .PackedU8, .PackedU16, .PackedU32, .PackedU64: subtype = 2
         case .PackedF32:                         subtype = 3
         case .PackedF64:                         subtype = 4
         default:                                 break
@@ -225,7 +238,7 @@ impl FastWriter
         dst[0] = subtype
         .bytes.count += 1 + fastPutVarint(dst + 1, count)
 
-        let source = unwrap cast(const [*]u8?, array.buffer)
+        let source = buffer
         dst = .cursor()
         var used = 0_u64
         switch field.kind
@@ -287,6 +300,12 @@ impl FastWriter
                 used += fastPutVarint(dst + used, fastZigzag(values[index]))
             }
 
+        case .PackedU8:
+            for index in count
+            {
+                used += fastPutVarint(dst + used, source[index])
+            }
+
         case .PackedU16:
             let values = cast(const [*]u16, source)
             for index in count
@@ -296,6 +315,18 @@ impl FastWriter
 
         case .PackedU32:
             let values = cast(const [*]u32, source)
+            if field.isRune
+            {
+                for index in count
+                {
+                    if not Utf8.isValidRune(cast(rune, values[index]))
+                    {
+                        .invalid = true
+                        return
+                    }
+                }
+            }
+
             for index in count
             {
                 used += fastPutVarint(dst + used, values[index])
@@ -328,9 +359,8 @@ impl FastWriter
     }
 
     // Writes a packed array of booleans (LSB-first bits) or of strings (length + bytes).
-    private mtd writeBoolOrTextArray(field: const *FastField, array: const *Array!{u8})
+    private mtd writeBoolOrTextArray(field: const *FastField, buffer: const [*]u8, count: u64)
     {
-        let count = array.count
         if count > Serialization.TagBin2.MaxItems
         {
             .invalid = true
@@ -360,7 +390,7 @@ impl FastWriter
         .nodes += count + 1
         var payloadBytes = (count + 7) / 8
         let strideSize   = (unwrap field.element).sizeof
-        let source       = unwrap cast(const [*]u8?, array.buffer)
+        let source       = buffer
         if field.kind == .PackedText
         {
             payloadBytes = 0
@@ -462,15 +492,15 @@ impl FastWriter
         .nodes       += 1
     }
 
-    private mtd writeBytes(field: const *FastField, array: const *Array!{u8})
+    private mtd writeBytes(field: const *FastField, buffer: const [*]u8, count: u64)
     {
-        if array.count > Serialization.TagBin2.MaxValueBytes
+        if count > Serialization.TagBin2.MaxValueBytes
         {
             .invalid = true
             return
         }
 
-        .room(array.count + 32)
+        .room(count + 32)
         if .invalid
         {
             return
@@ -478,16 +508,16 @@ impl FastWriter
 
         .writeId(field)
         var dst  = .cursor()
-        var used = fastPutVarint(dst, 1 + fastVarintWidth(array.count) + array.count)
+        var used = fastPutVarint(dst, 1 + fastVarintWidth(count) + count)
         dst[used] = 8
         used      += 1
-        used      += fastPutVarint(dst + used, array.count)
-        if array.count
+        used      += fastPutVarint(dst + used, count)
+        if count
         {
-            Memory.copy(dst + used, unwrap array.buffer, array.count)
+            Memory.copy(dst + used, buffer, count)
         }
 
-        .bytes.count += used + array.count
+        .bytes.count += used + count
         .nodes       += 1
     }
 
@@ -609,7 +639,15 @@ impl FastWriter
             case .S64: .writeSignedField(field, cast(const *s64, source)[])
             case .U8:  .writeUnsignedField(field, cast(const *u8, source)[])
             case .U16: .writeUnsignedField(field, cast(const *u16, source)[])
-            case .U32: .writeUnsignedField(field, cast(const *u32, source)[])
+            case .U32:
+                let value = cast(const *u32, source)[]
+                if field.isRune and not Utf8.isValidRune(cast(rune, value))
+                {
+                    .invalid = true
+                    return
+                }
+
+                .writeUnsignedField(field, value)
             case .U64: .writeUnsignedField(field, cast(const *u64, source)[])
 
             case .F32:
@@ -637,15 +675,47 @@ impl FastWriter
             case .Text:
                 .writeText(field, cast(const *Core.String, source).toString())
 
+            case .BorrowedText:
+                if not field.nullable
+                {
+                    .writeText(field, cast(const *string, source)[])
+                }
+                else
+                {
+                    let text = cast(const *(string?), source)[]
+                    if text
+                    {
+                        .writeText(field, text)
+                    }
+                    else
+                    {
+                        // A null string is a kind-0 node with an empty payload.
+                        .room(16)
+                        .writeId(field)
+                        var dst = .cursor()
+                        dst[0] = 2
+                        dst[1] = 0
+                        dst[2] = 0
+                        .bytes.count += 3
+                        .nodes       += 1
+                    }
+                }
+
             case .Bytes:
-                .writeBytes(field, cast(const *Array!{u8}, source))
+                var count: u64
+                let buffer = fastArrayView(field, source, &count)
+                .writeBytes(field, buffer, count)
 
             case .PackedS8, .PackedS16, .PackedS32, .PackedS64,
-                 .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
-                .writePackedField(field, cast(const *Array!{u8}, source))
+                 .PackedU8, .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
+                var count: u64
+                let buffer = fastArrayView(field, source, &count)
+                .writePackedField(field, buffer, count)
 
             case .PackedBool, .PackedText:
-                .writeBoolOrTextArray(field, cast(const *Array!{u8}, source))
+                var count: u64
+                let buffer = fastArrayView(field, source, &count)
+                .writeBoolOrTextArray(field, buffer, count)
 
             case .Record:
                 .room(32)
@@ -655,8 +725,9 @@ impl FastWriter
                 .closeLength(wireOffset, field.hintIndex)
 
             case .RecordArray:
-                let array = cast(const *Array!{u8}, source)
-                if array.count > Serialization.TagBin2.MaxItems
+                var count: u64
+                let buffer = fastArrayView(field, source, &count)
+                if count > Serialization.TagBin2.MaxItems
                 {
                     .invalid = true
                     return
@@ -671,12 +742,12 @@ impl FastWriter
                 .bytes.count += 1
                 let lengthOffset = .openLength(field.hintIndex + 1)
                 .room(16)
-                .bytes.count += fastPutVarint(.cursor(), array.count)
+                .bytes.count += fastPutVarint(.cursor(), count)
                 .nodes       += 1
                 let nested = unwrap field.record
                 let size   = (unwrap nested.structType).sizeof
-                var item = unwrap cast(const [*]u8?, array.buffer)
-                for array.count
+                var item = buffer
+                for count
                 {
                     .writeRecordNode(field.record, item, field.hintIndex + 2, depth)
                     if .invalid

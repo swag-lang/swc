@@ -134,6 +134,58 @@ struct FastOuter
 
     #[Serialization.TagBinFieldId(30)]
     bits:    FastBits
+
+    #[Serialization.TagBinFieldId(31)]
+    letter:  rune
+
+    #[Serialization.TagBinFieldId(32)]
+    letters: Array!{rune}
+
+    #[Serialization.TagBinFieldId(33)]
+    colors:  Array!{FastColor}
+
+    #[Serialization.TagBinFieldId(34)]
+    levels:  Array!{FastSigned}
+
+    #[Serialization.TagBinFieldId(35)]
+    bitList: Array!{FastBits}
+
+    #[Serialization.TagBinFieldId(36)]
+    fixedBytes:  [5] u8
+
+    #[Serialization.TagBinFieldId(37)]
+    fixedInts:   [3] s32
+
+    #[Serialization.TagBinFieldId(38)]
+    fixedReals:  [2] f64
+
+    #[Serialization.TagBinFieldId(39)]
+    fixedFlags:  [3] bool
+
+    #[Serialization.TagBinFieldId(40)]
+    fixedNames:  [2] String
+
+    #[Serialization.TagBinFieldId(41)]
+    fixedInners: [2] FastInner
+
+    #[Serialization.TagBinFieldId(42)]
+    fixedColors: [3] FastColor
+
+    #[Serialization.TagBinFieldId(43)]
+    fixedRunes:  [2] rune
+
+    #[Serialization.TagBinFieldId(44)]
+    fixedWords:  [4] u16
+}
+
+// Closed enums reject zero, so every value of the test record needs declared members.
+func fillEnums(outer: *FastOuter)
+{
+    outer.color = .Red
+    outer.level = .High
+    outer.fixedColors[0] = .Red
+    outer.fixedColors[1] = .Green
+    outer.fixedColors[2] = .Blue
 }
 
 func fillInner(inner: *FastInner, seed: s32)
@@ -186,9 +238,37 @@ func fillOuter(outer: *FastOuter, large: bool)
         outer.names.add(String.from(Format.toString("name-%\u00e9", index)))
     }
 
+    fillEnums(outer)
     outer.color = .Blue
     outer.level = .Low
     outer.bits  = FastBits.One | FastBits.Four
+    outer.letter = cast(rune, 0x1F600_u32)
+    for index in count
+    {
+        outer.letters.add(cast(rune, 0x41_u32 + cast(u32, index) * 577))
+        outer.colors.add(index % 2 ? FastColor.Green : FastColor.Blue)
+        outer.levels.add(index % 3 ? FastSigned.High : FastSigned.Low)
+        outer.bitList.add(cast(FastBits, cast(u16, index % 8)))
+    }
+
+    for index in 5
+    {
+        outer.fixedBytes[index] = cast(u8, index * 50)
+    }
+
+    outer.fixedInts[0]   = -1
+    outer.fixedInts[1]   = Swag.S32.Max
+    outer.fixedInts[2]   = 64
+    outer.fixedReals[0]  = 1.5
+    outer.fixedReals[1]  = -0.0
+    outer.fixedFlags[1]  = true
+    outer.fixedNames[0]  = String.from("first")
+    outer.fixedNames[1]  = String.from("second é")
+    outer.fixedRunes[0]  = cast(rune, 0x10FFFF_u32)
+    outer.fixedRunes[1]  = cast(rune, 0x7F_u32)
+    outer.fixedWords[3]  = 65535
+    fillInner(&outer.fixedInners[0], 7)
+    fillInner(&outer.fixedInners[1], 2)
 
     fillInner(&outer.inner, 3)
     for index in count
@@ -206,7 +286,12 @@ func encodeWith(value: const *FastOuter, fast: bool)->Array!{u8}
     Serialization.TagBin2.setFastPathEnabled(fast)
     result = catch Serialization.TagBin2.encodeTyped(value, #typeof(FastOuter)) as failure orelse Array!{u8}{}
     Serialization.TagBin2.setFastPathEnabled(true)
-    Swag.require(failure.value() == null, "encoding must succeed")
+    if failure.value() != null
+    {
+        let report = Format.toString("encoding must succeed (fast=%): %", fast, Errors.message(failure.value()))
+        Swag.require(false, report.toString())
+    }
+
     return result
 }
 
@@ -255,8 +340,7 @@ func decodeInto(destination: *FastOuter, bytes: const [..] u8, fast: bool)
     // An empty value uses the empty-array form for every array and default scalars; the closed
     // enums need a declared value because the readers reject anything else.
     var source: FastOuter
-    source.color = .Red
-    source.level = .High
+    fillEnums(&source)
     let general = encodeWith(&source, false)
     let fast    = encodeWith(&source, true)
     Swag.require(Slice.equals(general.toSlice(), fast.toSlice()), "an empty record must encode identically")
@@ -501,4 +585,184 @@ struct FastOlder
     }
 
     Swag.require(mismatches == 0, "fast and general readers and writers must agree on every corruption with a sidecar")
+}
+
+// Borrowed strings keep their text alive through owners stored in the unknown-field sidecar.
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a04")]
+struct FastBorrowed
+{
+    #[Serialization.TagBinFieldId(1)]
+    name:    string
+
+    #[Serialization.TagBinFieldId(2)]
+    nickname:   string?
+
+    #[Serialization.TagBinFieldId(3)]
+    missing: string?
+
+    #[Serialization.TagBinFieldId(4)]
+    count:   u32
+
+    #[Serialization.TagBinUnknownFields]
+    unknown: Array!{Serialization.UnknownField}
+}
+
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a05")]
+struct FastBorrowedNoOwner
+{
+    #[Serialization.TagBinFieldId(1)]
+    name:  string
+
+    #[Serialization.TagBinFieldId(2)]
+    nickname: string?
+}
+
+func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Array!{u8}
+{
+    var failure: Swag.Error
+    Serialization.TagBin2.setFastPathEnabled(fast)
+    let result = catch Serialization.TagBin2.encodeTyped(value, #typeof(FastBorrowed)) as failure orelse Array!{u8}{}
+    Serialization.TagBin2.setFastPathEnabled(true)
+    failed[] = failure.value() != null
+    return result
+}
+
+#test
+{
+    let plan = catch Serialization.TagBin2.fastPlanFor(#typeof(FastBorrowed)) orelse null
+    Swag.require(plan != null, "borrowed strings must have a fast plan")
+
+    var source = FastBorrowed{name: ""}
+    source.name  = "borrowed é中"
+    source.nickname = "alias"
+    source.count = 9
+    var failed: bool
+    let general = encodeBorrowed(&source, false, &failed)
+    Swag.require(not failed, "the general writer must encode borrowed strings")
+    let fast = encodeBorrowed(&source, true, &failed)
+    Swag.require(not failed and Slice.equals(general.toSlice(), fast.toSlice()), "borrowed strings must encode identically")
+
+    // Decoding twice into the same value replaces the owners instead of accumulating them.
+    var decoded = FastBorrowed{name: ""}
+    for 2
+    {
+        var failure: Swag.Error
+        discard catch Serialization.TagBin2.decodeTyped(fast.toSlice(), &decoded, #typeof(FastBorrowed)) as failure
+        Swag.require(failure.value() == null, "the fast reader must decode borrowed strings")
+    }
+
+    Swag.require(decoded.name == "borrowed é中" and decoded.nickname == "alias" and decoded.missing == null and decoded.count == 9,
+                 "borrowed strings must round-trip")
+    Swag.require(decoded.unknown.count == 2, "one owner per borrowed field must remain")
+    let again = encodeBorrowed(&decoded, false, &failed)
+    Swag.require(not failed and Slice.equals(again.toSlice(), general.toSlice()), "owners must not be relayed")
+
+    // A null nickname releases the owner of the previous text.
+    var cleared = source
+    cleared.nickname = null
+    let nullDocument = encodeBorrowed(&cleared, true, &failed)
+    Swag.require(not failed and Slice.equals(nullDocument.toSlice(), encodeBorrowed(&cleared, false, &failed).toSlice()),
+                 "a null string must encode identically")
+    var failure: Swag.Error
+    discard catch Serialization.TagBin2.decodeTyped(nullDocument.toSlice(), &decoded, #typeof(FastBorrowed)) as failure
+    Swag.require(failure.value() == null and decoded.nickname == null and decoded.unknown.count == 1,
+                 "a null string must release its owner")
+
+    // Without a sidecar, borrowed text encodes on both paths and fails to decode on both paths.
+    var orphan = FastBorrowedNoOwner{name: "orphan"}
+    Serialization.TagBin2.setFastPathEnabled(false)
+    let orphanGeneral = catch Serialization.TagBin2.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
+    Serialization.TagBin2.setFastPathEnabled(true)
+    let orphanFast = catch Serialization.TagBin2.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
+    Swag.require(failure.value() == null and Slice.equals(orphanFast.toSlice(), orphanGeneral.toSlice()), "an ownerless record must encode identically")
+    var orphanFastError, orphanGeneralError: Swag.Error
+    var target = FastBorrowedNoOwner{name: ""}
+    discard catch Serialization.TagBin2.decodeTyped(orphanFast.toSlice(), &target, #typeof(FastBorrowedNoOwner)) as orphanFastError
+    Serialization.TagBin2.setFastPathEnabled(false)
+    discard catch Serialization.TagBin2.decodeTyped(orphanFast.toSlice(), &target, #typeof(FastBorrowedNoOwner)) as orphanGeneralError
+    Serialization.TagBin2.setFastPathEnabled(true)
+    Swag.require(orphanFastError.value() != null and orphanGeneralError.value() != null, "borrowed text without an owner must be rejected")
+}
+
+#test
+{
+    // Both readers agree on every corruption of a borrowed-string document.
+    var source = FastBorrowed{name: ""}
+    source.name  = "name"
+    source.nickname = "x"
+    source.count = 300
+    var failed: bool
+    let document = encodeBorrowed(&source, false, &failed)
+
+    var mismatches = 0
+    let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 0x80, 0xC3, 0xFF]
+    for position in 48 until document.count
+    {
+        for replacement in replacements
+        {
+            if document[position] == replacement
+            {
+                continue
+            }
+
+            var mutated: Array!{u8}
+            mutated.add(document.toSlice())
+            mutated[position] = replacement
+            let sealed = resealed(mutated.toSlice())
+
+            var fastValue    = FastBorrowed{name: ""}
+            var generalValue = FastBorrowed{name: ""}
+            var fastError, generalError: Swag.Error
+            discard catch Serialization.TagBin2.decodeTyped(sealed.toSlice(), &fastValue, #typeof(FastBorrowed)) as fastError
+            Serialization.TagBin2.setFastPathEnabled(false)
+            discard catch Serialization.TagBin2.decodeTyped(sealed.toSlice(), &generalValue, #typeof(FastBorrowed)) as generalError
+            Serialization.TagBin2.setFastPathEnabled(true)
+
+            let fastFailed = fastError.value() != null
+            if fastFailed != (generalError.value() != null)
+            {
+                mismatches += 1
+                continue
+            }
+
+            if not fastFailed
+            {
+                var leftFailed, rightFailed: bool
+                let left  = encodeBorrowed(&fastValue, false, &leftFailed)
+                let right = encodeBorrowed(&generalValue, false, &rightFailed)
+                if leftFailed != rightFailed or not Slice.equals(left.toSlice(), right.toSlice())
+                {
+                    mismatches += 1
+                }
+            }
+        }
+    }
+
+    Swag.require(mismatches == 0, "fast and general readers must agree on every corruption of borrowed strings")
+}
+
+
+#test
+{
+    // Regression: re-decoding into the same value must keep every borrowed view on a live owner,
+    // on both paths, even when the sidecar array grows and old owners are released.
+    var source = FastBorrowed{name: "borrowed é中"}
+    source.nickname = "alias"
+    var failed: bool
+    let document = encodeBorrowed(&source, false, &failed)
+    for fast in 2
+    {
+        var decoded = FastBorrowed{name: ""}
+        Serialization.TagBin2.setFastPathEnabled(fast == 1)
+        for 4
+        {
+            var failure: Swag.Error
+            discard catch Serialization.TagBin2.decodeTyped(document.toSlice(), &decoded, #typeof(FastBorrowed)) as failure
+            Swag.require(failure.value() == null, "the document must decode")
+            Swag.require(decoded.name == "borrowed é中" and decoded.nickname == "alias", "borrowed views must stay valid across decodes")
+        }
+
+        Serialization.TagBin2.setFastPathEnabled(true)
+        Swag.require(decoded.unknown.count == 2, "each borrowed field keeps one owner")
+    }
 }

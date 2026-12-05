@@ -263,3 +263,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a Swag function on Linux that calls a C function saves no register it does not use
   itself, with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
+
+### compiler.codegen.027 — Move a struct literal passed to a `#fwd` parameter instead of copying it
+
+- Evidence: `array.add({s: #move text})` stores a copy of the literal: the element's `String` runs
+  `opPostCopy`, so a heap buffer of 17 bytes holding 13 bytes comes back as inline storage of 16,
+  and the literal is then dropped. Moving the same value from a named variable,
+  `var item = Holder{s: #move text}; array.add(#move item)`, keeps the original buffer. A borrowed
+  view taken from the stored element must then survive array growth, which the TagBin v2 readers
+  relied on: they now add their string owners from a named variable.
+- Next: reduce `Array.add(value: #fwd T)` called with a struct literal to a compiler test that
+  counts `opPostCopy` calls, then let `CodeGenMoveElision` treat a literal temporary as an owned
+  value at a forwarding parameter.
+- Done when: forwarding a struct literal runs no `opPostCopy` and the test passes on every backend.

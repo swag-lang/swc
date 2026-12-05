@@ -29,12 +29,14 @@ public enum FastKind: u8
     PackedU16
     PackedU32
     PackedU64
+    PackedU8
     PackedF32
     PackedF64
     PackedBool
     PackedText
     Record
     RecordArray
+    BorrowedText
 }
 
 // One serialized field of a fast record plan.
@@ -47,6 +49,9 @@ public struct FastField
     record:    const *FastRecord?     // Nested record plan for `Record` and `RecordArray`.
     element:   typeinfo?              // Element type of an array field, `Bytes` and `RecordArray` included.
     enumType:  typeinfo?              // Closed enum whose declared values the reader must enforce.
+    fixedCount: u64                   // Element count of a static array field; zero for a dynamic array.
+    isRune:    bool                   // Values are runes and must be Unicode scalar values.
+    nullable:  bool                   // A borrowed string field that may hold null.
     idBytes:   u64                    // Canonical varint of `id`, little-endian packed.
     idWidth:   u64                    // Width of `idBytes`.
     hintIndex: u64                    // First writer length-width hint owned by the field.
@@ -179,6 +184,147 @@ private func fastAppendVarint(output: *Array!{u8}, value: u64)
     output.add(cast(u8, current))
 }
 
+// Classifies the element type of an array field, dynamic or static.
+private func fastArrayKind(element: typeinfo, field: *FastField, hintCursor: *u64)->bool fail
+{
+    field.element = element
+    if Reflection.isEnum(element)
+    {
+        let underlying = Reflection.enumUnderlyingType(element)
+        if underlying == #typeof(u8)
+        {
+            field.kind = .PackedU8
+        }
+        else if not fastPackedKind(underlying, &field.kind) or
+                field.kind == .PackedBool or field.kind == .PackedF32 or field.kind == .PackedF64
+        {
+            return false
+        }
+
+        if not Reflection.hasAttribute(element, Serialization.EnumFlags) and
+           not Reflection.hasAttribute(element, Serialization.Incomplete)
+        {
+            field.enumType = element
+        }
+
+        return true
+    }
+
+    if element == #typeof(u8)
+    {
+        field.kind = .Bytes
+        return true
+    }
+
+    if element == #typeof(rune)
+    {
+        field.kind   = .PackedU32
+        field.isRune = true
+        return true
+    }
+
+    if element == #typeof(Core.String)
+    {
+        field.kind = .PackedText
+        return true
+    }
+
+    if fastPackedKind(element, &field.kind)
+    {
+        return true
+    }
+
+    if fastIsPlainStruct(element)
+    {
+        field.kind   = .RecordArray
+        field.record = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, element), hintCursor)
+        return field.record != null
+    }
+
+    return false
+}
+
+// Classifies the type of a record field, or returns false when it needs the general path.
+private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *u64)->bool fail
+{
+    if Reflection.isEnum(fieldType)
+    {
+        // An enum travels as its underlying integer; a closed enum rejects undeclared values.
+        let underlying = Reflection.enumUnderlyingType(fieldType)
+        if not fastScalarKind(underlying, &field.kind) or
+           field.kind == .Bool or field.kind == .F32 or field.kind == .F64
+        {
+            return false
+        }
+
+        if not Reflection.hasAttribute(fieldType, Serialization.EnumFlags) and
+           not Reflection.hasAttribute(fieldType, Serialization.Incomplete)
+        {
+            field.enumType = fieldType
+        }
+
+        return true
+    }
+
+    if Reflection.isString(fieldType)
+    {
+        // A borrowed string decodes into a view of an owner kept in the unknown-field sidecar.
+        field.kind     = .BorrowedText
+        field.nullable = fieldType.flags & .Nullable != 0
+        return true
+    }
+
+    if fieldType == #typeof(rune)
+    {
+        field.kind   = .U32
+        field.isRune = true
+        return true
+    }
+
+    if fastScalarKind(fieldType, &field.kind)
+    {
+        return true
+    }
+
+    if Reflection.isStaticArray(fieldType)
+    {
+        let arrayType = assume cast(const *Swag.TypeInfoArray, fieldType)
+        if not arrayType.count or arrayType.count > Serialization.TagBin2.MaxItems
+        {
+            return false
+        }
+
+        field.fixedCount = arrayType.count
+        return try fastArrayKind(Reflection.resolveAliases(arrayType.pointedType), field, hintCursor)
+    }
+
+    if not Reflection.isStruct(fieldType)
+    {
+        return false
+    }
+
+    if fieldType == Core.String
+    {
+        field.kind = .Text
+        return true
+    }
+
+    let elementType = Reflection.dynamicArrayElementType(fieldType)
+    if elementType
+    {
+        return try fastArrayKind(Reflection.resolveAliases(elementType), field, hintCursor)
+    }
+
+    if fastIsPlainStruct(fieldType)
+    {
+        field.kind   = .Record
+        field.record = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, fieldType), hintCursor)
+        return field.record != null
+    }
+
+    return false
+}
+
 private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastRecord, hintCursor: *u64)->bool fail
 {
     // A record that contains itself has no bounded depth; leave it to the general path.
@@ -231,77 +377,7 @@ private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastReco
         }
 
         let fieldType = Reflection.resolveAliases(planned.value.pointedType)
-
-        if Reflection.isEnum(fieldType)
-        {
-            // An enum travels as its underlying integer; a closed enum rejects undeclared values.
-            let underlying = Reflection.enumUnderlyingType(fieldType)
-            if not fastScalarKind(underlying, &field.kind) or
-               field.kind == .Bool or field.kind == .F32 or field.kind == .F64
-            {
-                return false
-            }
-
-            if not Reflection.hasAttribute(fieldType, Serialization.EnumFlags) and
-               not Reflection.hasAttribute(fieldType, Serialization.Incomplete)
-            {
-                field.enumType = fieldType
-            }
-        }
-        else if fastScalarKind(fieldType, &field.kind)
-        {
-        }
-        else if Reflection.isStruct(fieldType)
-        {
-            let elementType = Reflection.dynamicArrayElementType(fieldType)
-            if fieldType == Core.String
-            {
-                field.kind = .Text
-            }
-            else if elementType
-            {
-                let element = Reflection.resolveAliases(elementType)
-                field.element = element
-                if element == #typeof(u8)
-                {
-                    field.kind = .Bytes
-                }
-                else if element == #typeof(Core.String)
-                {
-                    field.kind = .PackedText
-                }
-                else if fastPackedKind(element, &field.kind)
-                {
-                }
-                else if fastIsPlainStruct(element)
-                {
-                    field.kind   = .RecordArray
-                    field.record = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, element), hintCursor)
-                    if not field.record
-                    {
-                        return false
-                    }
-                }
-                else
-                {
-                    return false
-                }
-            }
-            else if fastIsPlainStruct(fieldType)
-            {
-                field.kind   = .Record
-                field.record = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, fieldType), hintCursor)
-                if not field.record
-                {
-                    return false
-                }
-            }
-            else
-            {
-                return false
-            }
-        }
-        else
+        if not try fastFieldKind(fieldType, &field, hintCursor)
         {
             return false
         }

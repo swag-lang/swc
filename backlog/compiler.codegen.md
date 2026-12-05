@@ -156,19 +156,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.016 — Drop overwritten defaults in returned locals
-
-- Evidence: a defaulted local built in the caller's return storage can clear every byte before
-  the succeeding field assignments fill it. Frame dead-store elimination does not prove that
-  the same hidden return pointer stays unread. Fully specified scalar literals already skip
-  their pure zero fill when disjoint field stores cover the return slot.
-- Next: prove which ranges are overwritten before any load, call, or escape of the return
-  pointer. Preserve bytes for incomplete writes, padding, overlapped fields, and dynamic or
-  lifecycle initialization. Include the existing native Scope video test after rebuilding its
-  dependencies.
-- Done when: a local of the return type filled field by field writes each byte of its return
-  slot once, and partial and observable initialization cases preserve their behavior.
-
 ### compiler.codegen.017 — Reduce reflection metadata and absolute-pointer relocations in native images
 
 - Evidence: a Release Swag Capture image contains 132,370 distinct base-relocation sites;

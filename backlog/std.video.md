@@ -941,6 +941,13 @@ ms with a maximum per-sample difference of one level.
   against FFmpeg 7.1.5. Seven one-worker 1080p QP 25 A/B/A triplets put the
   candidate at +1.93% median encode time, slower in four of seven; median
   absolute A/A variation is 3.20%. Reject this reset-elision candidate.
+- Experiment: reusing the already measured zero-vector SAD for the first
+  H.264 motion-search candidate preserves all 21 MP4 output hashes, packet
+  CRCs and Reader Y/U/V CRCs across seven 1080p QP 25 A/B/A triplets. FFmpeg
+  7.1.5 confirms the same decoded planes on all 60 pictures. The candidate is
+  0.52% slower at the paired median, with four wins; median absolute A/A
+  variation is 1.90% and two baseline pairs drift by 12.74% and 18.93%.
+  Reject this candidate as indistinguishable from noise.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   The matched camera4K profile attributes 3.7% to `Core.Array.resize`; first evaluate reusing

@@ -4,7 +4,7 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
 //! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
-//! Separate colour planes: CAVLC IDR pictures with one complete slice per plane.
+//! Separate colour planes: CAVLC IDR and P pictures with one complete slice per plane.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
 
@@ -546,7 +546,7 @@ impl Decoder
         return .completeAccessUnit()
     }
 
-    // This subset expects one full slice for each plane of a single IDR picture.
+    // This subset expects one full CAVLC slice for each plane of a reference picture.
     private mtd prepareSeparatePlanes() fail
     {
         if .pictureSlices.count != 3
@@ -574,7 +574,7 @@ impl Decoder
     }
 
     // Each plane uses the ordinary luma prediction, residual and filtering state in turn.
-    // The picture has no inter slices and has not entered the reference pool used by readers.
+    // Separate-plane streams use one lane, so reference pictures are complete before this step.
     private mtd decodeSeparatePlanes()->*Frame fail
     {
         let frame = unwrap .current

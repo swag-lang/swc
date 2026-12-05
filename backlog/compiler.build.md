@@ -127,10 +127,16 @@ before relying on them.
   focused native runtime-setup checks passed.
 - Landed: rebuilding native function infos now inserts into the pointer map directly for the
   already-unique function list, avoiding the preliminary lookup performed by `emplace`.
+- Landed: the runtime-hook path uses the same direct insertion when it rebuilds that map from
+  the unique function-info list.
 - Landed: closure adapters now build their signature sort key without first computing the source
   location key that was immediately discarded.
 - Landed: native location-tie ordering reuses its temporary entry buffers across root lists and
   the final function list, avoiding repeated allocation when generic instances share source tokens.
+- Landed: function-info lookup now binary-searches the source-sorted prefix and retains a scan of
+  the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks. A
+  focused DebugInfo C++ case clears the direct index and verifies that the fallback returns the
+  same record.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

@@ -466,7 +466,7 @@ Result NativeArtifactBuilder::buildRuntimeHook(TaskContext& ctx) const
     for (const auto& functionInfo : builder_->functionInfos)
     {
         if (functionInfo.symbol)
-            builder_->functionBySymbol.emplace(functionInfo.symbol, &functionInfo);
+            builder_->functionBySymbol.set(functionInfo.symbol, &functionInfo);
     }
 
     return Result::Continue;

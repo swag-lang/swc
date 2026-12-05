@@ -149,6 +149,19 @@ encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4 
 `SeparateColourPlane=1`, CAVLC, luma QP 28, one IDR per picture and one slice per plane.
 JM 19.0 reconstructs all 18,432 samples identically in its encoder and decoder.
 
+The fixture `jm19-separate-planes-idr-p-cavlc.h264` and its `goldens/jm19-separate-planes-idr-p-cavlc.yuv`
+reference use the same procedural source formula and only generated samples. JM 19.0 encodes
+four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4 Predictive,
+`SeparateColourPlane=1`, CAVLC, one reference picture, QP 28, one IDR followed by three P
+pictures, and one slice per plane per picture. `HMEEnable=0` and `EPZSUseHMEPredictors=0`
+avoid the small-frame HME crash in this encoder. JM `ldecod` reproduces all 18,432 reference
+samples exactly. The source mirror is pinned to GitHub commit
+`465438ab744787403f00b27c6d17e41b9a749ceb` (`cyining/JM`, import of JM 19.0, 2015-06-19).
+The official HHI JM 19.0 tag points to `ef2362d1`; that GitLab remote was unavailable during
+fixture generation. The stream is 3,367 bytes (SHA-256
+`3387f4448d797ef9b6150a73a7021d2763f90825b8fb9c853a35c3a9e453bd51`) and the YUV reference is
+18,432 bytes (SHA-256 `ee767c04efe8c86187e8f2e2200cf7c906a22483bc50aca3e481b592574c7dc9`).
+
 For each frame `f`, plane `p` and sample `(x,y)`, form a byte from `22 + 15*p + t + 34*b + s`.
 `t = (x*(p+1) + y*(4-p) + 13*f) % 70`. `b` is the low bit of `((x+2*f)//8) XOR ((y-f)//6)`
 with floor division. `s` is 36 for `6+3*f <= x < 20+3*f` and `7 <= y < 22`, otherwise zero.

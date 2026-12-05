@@ -80,6 +80,11 @@ struct MicroPassContext
     bool keepLocalStackBase   = false;
     bool localStackBaseFolded = false;
 
+    // The displacement of the local-stack base above the stack pointer once stack adjustment
+    // normalization has merged the call frames into the entry subtract: they sit below the locals.
+    // The base definition records it while it lives; this keeps it for a frame whose base became dead.
+    uint64_t localStackBaseSpOffset = 0;
+
     // Raw displacement envelope of allocator spill accesses. Stack adjustments can make an
     // outgoing argument use a displacement in this envelope too; ownership needs the
     // entry-relative frame below. Empty (lo >= hi) when nothing spilled.

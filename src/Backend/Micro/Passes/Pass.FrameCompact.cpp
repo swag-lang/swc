@@ -123,6 +123,11 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
     if (!baseless && frameBaseDefRef.isInvalid())
         return Result::Continue;
 
+    // A dead base leaves its displacement behind: the call frames normalization merged
+    // into the entry subtract sit below the locals, at their ABI offsets.
+    if (baseless)
+        frameBaseSpOffset = context.localStackBaseSpOffset;
+
     // The region the code generator laid its locals in, above the frame base.
     const uint64_t localRegion = context.sanitizerFunction->debugStackFrameSize();
     if (!localRegion || localRegion % K_FRAME_ALIGNMENT)
@@ -163,7 +168,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
 
     // The entry subtract sits right before the base definition and covers the locals
     // and whatever the base is displaced by. Without a base it opens the function, and the
-    // base it defined was the stack pointer itself: a realigned base sat at an unknown
+    // base it defined sat at the recorded displacement: a realigned base sat at an unknown
     // displacement inside the padding the subtract adds, which keeps the frame as lowered.
     MicroInstrRef entryRef  = MicroInstrRef::invalid();
     uint64_t      frameSize = 0;

@@ -298,7 +298,7 @@ namespace
         return true;
     }
 
-    void applyOffsetRebase(const MicroPassContext& context, const AnalyzeResult& analysisResult, const CallConv& conv)
+    void applyOffsetRebase(MicroPassContext& context, const AnalyzeResult& analysisResult, const CallConv& conv)
     {
         SWC_ASSERT(context.instructions);
         SWC_ASSERT(context.operands);
@@ -325,6 +325,11 @@ namespace
                 continue;
             if (!copiedStackReg.isValid())
                 continue;
+
+            // The call frames now sit below the locals: frame compaction needs the base
+            // displacement even after the base definition is gone.
+            if (copiedStackReg == context.debugStackBaseVirtualReg)
+                context.localStackBaseSpOffset = delta;
 
             // Keep the frame base a single definition. A compensating add would
             // invalidate the sanitizer's local extents and clobber live flags.

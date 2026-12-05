@@ -43,6 +43,7 @@ namespace Runtime
         String           brandUrl;
         String           navLinks;
         String           footer;
+        String           banner;
         uint32_t         syntaxDefaultColor = 0x00222222;
         float            syntaxColorLum     = 0.5f;
         uint32_t         accentColor        = 0;

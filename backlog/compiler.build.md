@@ -119,6 +119,8 @@ before relying on them.
 - Landed: the dependency scanner also reuses one `SmallVector` while visiting functions, avoiding
   per-function buffer allocation for call lists that exceed its inline capacity. Discovery order
   is unchanged.
+- Landed: compare/select flag reuse now collapses repeated SSA use sites from the same instruction
+  by checking the preceding use, removing a growing linear search while preserving use order.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

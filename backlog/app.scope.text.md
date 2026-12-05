@@ -42,7 +42,7 @@ and [std.gui.md](std.gui.md).
   and optional column ruler can be inspected and changed; invalid or mixed tabs remain diagnosable;
   horizontal scrolling is stable with wrap off; settings persist through app.scope.viewers.003;
   and no presentation choice changes copied text or byte/line/column addressing.
-- Related: app.scope.text.002, app.scope.text.003, app.scope.text.028
+- Related: app.scope.text.003, app.scope.text.028
 
 ### app.scope.text.044 — One source view cannot pin two distant regions
 
@@ -129,8 +129,8 @@ and [std.gui.md](std.gui.md).
   prevents a reader from naming two whole-file positions and extracting the text between them.
   [File Viewer Plus 7](https://fileviewerplus.com/support/file_inspection) documents searchable
   raw text inspection on large files. Compare navigation and selection on the same inputs.
-- Next: use the encoding-aware address contract in app.scope.text.002 to select a range across
-  resident windows, then stream it to the clipboard or a new file with a size estimate.
+- Next: use the text lens's encoding-aware addresses to select a range across resident windows,
+  then stream it to the clipboard or a new file with a size estimate.
 - Done when: a non-resident range can be selected by endpoints, copied within a documented
   clipboard bound, exported without that bound, and decoded consistently across chunk boundaries.
-- Related: app.scope.text.002, app.scope.viewers.001
+- Related: app.scope.viewers.001

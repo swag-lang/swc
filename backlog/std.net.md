@@ -50,7 +50,7 @@ whole layout.
 - Done when: client and server TLS operate over the socket contract with certificate
   validation, handshake and shutdown failures, and stream ownership stated, with local-peer
   tests for accepted and rejected credentials.
-- Related: std.core.015, std.core.016, platform.portability.088
+- Related: platform.portability.088
 
 ### std.net.006 — HTTP client needs streaming and portable transports
 

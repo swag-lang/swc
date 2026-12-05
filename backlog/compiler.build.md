@@ -447,7 +447,7 @@ before relying on them.
   independent maxima. Low-volume finalizer/header/tail savings must not distract from the
   dominant objects and allocator slack.
 - Related: compiler.build.005 (budgets and compiler retention while a child application runs),
-  compiler.codegen.003 (nondeterministic publication), compiler.build.096 (safe allocator inspection),
+  compiler.build.096 (safe allocator inspection),
   compiler.build.098 (performance acceptance).
 
 ### compiler.build.098 — Close compilation-speed acceptance for memory reductions
@@ -464,9 +464,9 @@ before relying on them.
   operand lists and mapped cache publication. Check warm/incremental cache behavior as well as
   full builds, and separate resident memory from private backing. Keep the independent
   no-large-pages allocator candidate in compiler.build.097 separate from accepted defaults.
-- Preserve unresolved failures and variation: compiler.codegen.003 owns generic instance/string
-  differences and the varying `Lens.View.create` borrow mask; compiler.build.096 owns the heap
-  visitor assertion. Improve generic specialization identity in Micro listings before treating
+- Check whether current artifacts still vary in generic instances, string constants, or the
+  `Lens.View.create` return-borrow mask. compiler.build.096 owns the heap visitor assertion.
+  Improve generic specialization identity in Micro listings before treating
   reordered duplicate printed names as exact call-target equivalence. Do not normalize arbitrary
   integer constants to hide differences. Exercise manually enabled `SWC_DEBUG_MODE` when its
   inspection-only path is next changed; no additional build configuration is required.

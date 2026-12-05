@@ -1,6 +1,7 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
 //! Supported: Progressive pictures, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
-//! Not supported: SPS changes, picture order resets between IDRs, and container timestamps.
+//! Supported: MMCO 5 picture order resets with POC type 2.
+//! Not supported: SPS changes, MMCO 5 with POC types 0 and 1, and container timestamps.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -211,9 +212,16 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.264 Annex B stream suppresses earlier pictures at an IDR"}
         }
 
+        var resetsOrder = false
         for operation in .probe.mmcoOps where operation.op == 5
         {
-            fail UnsupportedFormatError{"H.264 Annex B stream resets picture order outside an IDR"}
+            let sps = unwrap .probe.sps
+            if sps.pocType != 2
+            {
+                fail UnsupportedFormatError{"H.264 Annex B stream resets picture order outside an IDR"}
+            }
+            resetsOrder = true
+            break
         }
 
         if slice.header.ppsId != .pictureSetId
@@ -225,17 +233,26 @@ impl AnnexIndex
             try .selectEarlierPictureSet(source, slice.header.ppsId)
         }
 
-        if isIdr and .frames.count
+        if (isIdr or resetsOrder) and .frames.count
         {
             .group += 1
         }
 
         .ppsPending         = false
         .probe.isRefPicture = isReference
-        let poc = .probe.computePoc(&slice.header)
+        var poc = 0_s32
+        if resetsOrder
+        {
+            // MMCO 5 resets the current POC and the frame number used by the next picture.
+            .probe.prevFrameNum       = 0
+            .probe.prevFrameNumOffset = 0
+        }
+        else
+        {
+            poc = .probe.computePoc(&slice.header)
+        }
 
-        // POC restarts at an IDR and may be negative. Each IDR group covers the
-        // complete signed range, so no POC in one group sorts into another.
+        // Each picture order group covers the complete signed POC range.
         .order       = .group * (1_s64 << 32) + cast(s64, poc)
         .firstHeader = slice.header
         .isReference = isReference

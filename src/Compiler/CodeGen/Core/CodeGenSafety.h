@@ -72,6 +72,7 @@ namespace CodeGenSafety
     Result emitBoundCheck(CodeGen& codeGen, AstNodeRef indexRef, const TypeInfo& indexedType, const CodeGenNodePayload& indexedPayload, MicroReg indexReg, bool indexSigned);
     Result emitFixedArraySliceStorageCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg indexReg, MicroReg countReg, uint64_t arrayCount);
     Result emitFixedArrayByteCountCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg byteCountReg, uint64_t availableBytes, bool rejectAll);
+    Result emitDynamicFixedArrayByteCountCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg indexReg, MicroReg byteCountReg, uint64_t arrayCount, uint64_t arrayBytes, uint64_t elementSize);
     Result emitLoopBoundCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg lowerReg, MicroReg upperReg, const TypeInfo& indexType, bool dynamicCount);
     Result normalizeAndCheckSliceBounds(CodeGen& codeGen, AstNodeRef nodeRef, const SliceBounds& bounds);
     Result emitSwitchCheck(CodeGen& codeGen, const AstNode& node, SymbolFunction* panicFunction);

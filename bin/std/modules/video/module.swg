@@ -141,6 +141,8 @@ The built-in formats cover these streams.
 - H.264 Annex B (`.h264` and `.264`) indexes progressive pictures in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
   AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
+  Memory management control operation 5 (MMCO 5) can restart picture order in POC type 2 streams.
+  IDR pictures remain the seek points.
   Each IDR may select an earlier PPS or use one PPS replacement that immediately precedes it.
   A replacement may use a new PPS identifier. Later pictures inherit the selected PPS, including on a direct seek.
   The index holds up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or

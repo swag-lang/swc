@@ -877,6 +877,37 @@ Result CodeGenSafety::emitFixedArrayByteCountCheck(CodeGen& codeGen, AstNodeRef 
     return Result::Continue;
 }
 
+Result CodeGenSafety::emitDynamicFixedArrayByteCountCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg indexReg, MicroReg byteCountReg,
+                                                          uint64_t arrayCount, uint64_t arrayBytes, uint64_t elementSize)
+{
+    MicroBuilder& builder = codeGen.builder();
+    const MicroLabelRef indexInRange = builder.createLabel();
+    builder.emitCmpRegImm(indexReg, ApInt(arrayCount, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, indexInRange);
+
+    SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
+    SWC_ASSERT(panicFunction != nullptr);
+    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), "memory operation starts beyond the end of its array"));
+    builder.placeLabel(indexInRange);
+
+    const MicroReg availableReg = codeGen.nextVirtualIntRegister();
+    builder.emitLoadRegImm(availableReg, ApInt(arrayBytes, 64), MicroOpBits::B64);
+    if (elementSize)
+    {
+        const MicroReg byteOffsetReg = codeGen.nextVirtualIntRegister();
+        builder.emitLoadRegReg(byteOffsetReg, indexReg, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(byteOffsetReg, ApInt(elementSize, 64), MicroOp::MultiplyUnsigned, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(availableReg, byteOffsetReg, MicroOp::Subtract, MicroOpBits::B64);
+    }
+
+    const MicroLabelRef countInRange = builder.createLabel();
+    builder.emitCmpRegReg(byteCountReg, availableReg, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, countInRange);
+    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), "memory operation exceeds the remaining bytes in its array"));
+    builder.placeLabel(countInRange);
+    return Result::Continue;
+}
+
 Result CodeGenSafety::emitLoopBoundCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg lowerReg, MicroReg upperReg, const TypeInfo& indexType, bool dynamicCount)
 {
     // The loop initializer passes the index type after resolving its aliases.

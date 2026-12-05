@@ -141,6 +141,29 @@ Y, Cb and Cr in display order. These fixtures use the same license as the reposi
 | `ffmpeg-h264-annexb-pps-ids.h264` | 17,907 | `6e21f86d04b934f3ffdf95865e14ff2ad5b098525d3918dc0010e58876f4c028` |
 | `ffmpeg-h264-annexb-pps-ids.sha256` | 576 | `e90f2a666c0fd146f1696a4a8306186ef3e235b78bdd3211437716631b47ccdf` |
 
+`ffmpeg-h264-annexb-mmco5-poc2.h264` contains twelve synthetic 80×50 pictures at
+24 fps. Each sample is `16 + mod(a*X + b*Y + c*N, m)`, using `(a,b,c,m)`
+values `(5,7,11,220)` for Y, `(3,9,19,224)` for Cb and `(11,5,17,224)` for Cr.
+X and Y are coordinates on the component's grid and N is the frame number.
+FFmpeg 7.1.5 with libx264 `0.164.3108+git31e19f9` encodes the sequence as
+`yuv420p` using the Baseline profile and medium preset. Use one encoding thread
+and `threads=1:slices=1:ref=1:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=0:weightp=0:repeat-headers=1:aud=1:qp=23`.
+The bitstream uses CAVLC and POC type 2. In picture ranks 2, 4 and 9 (zero-based),
+set `adaptive_ref_pic_marking_mode_flag` and insert operations `ue(5), ue(0)`.
+Set the four-bit `frame_num` fields to `0,1,2,1,2,1` and `0,1,2,3,1,2` in the
+first and second GOPs, respectively. Realign the RBSP and apply emulation
+prevention, preserving the CAVLC payload bits. The second IDR GOP begins at byte
+6,811 with an AUD followed by SPS and PPS. FFmpeg 9.1 with `-xerror -err_detect
+explode` decodes all twelve pictures identically before and after the edit, and
+decodes the same final six pictures from the independent IDR cut. The per-picture
+SHA-256 hashes cover Y, Cb and Cr in display order. These fixtures use the same
+license as the repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-annexb-mmco5-poc2.h264` | 13,077 | `35260db91183c59e1ed88bdf679e8fd0cbe42648feea514e189d09c3699209f1` |
+| `ffmpeg-h264-annexb-mmco5-poc2.sha256` | 384 | `a63e70016dbf7b46e98e0c4ebf5ada723e58a222cb9869acaf4445b23afca616` |
+
 ### H.264 transform bypass
 
 The transform-bypass streams are generated from `h264-transform-bypass.nv12`, a synthetic

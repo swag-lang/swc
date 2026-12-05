@@ -18,14 +18,16 @@ Swag decoder, and Snappy blocks were also decoded by the native comparator.
 
 | Encoder | Silesia throughput | Packed ratio |
 | --- | ---: | ---: |
-| Swag `Snappy.compressFast` | 505.6 MiB/s | 48.40% |
-| Swag `Snappy.compressFastest` | 601.0 MiB/s | 52.60% |
-| Native Snappy comparator | 721.2 MiB/s | 47.93% |
+| Swag `Snappy.compressFast` | 501.2 MiB/s | 48.40% |
+| Swag `Snappy.compressFastest` | 592.6 MiB/s | 52.60% |
+| Native Snappy comparator | 716.5 MiB/s | 47.93% |
 
-On Canterbury, `compressFastest` measured 499.1 MiB/s versus 405.2 MiB/s for `compressFast`
-(+23.2%). The packed ratio rose from 50.30% to 53.54%. Thus `Fastest` trades compression ratio
-for encoding throughput and remains slower and less compact than the native comparator on
-Silesia.
+On Canterbury, `compressFastest` measured 357.9 MiB/s versus 335.3 MiB/s for `compressFast`
+(+6.7%). The packed ratio rose from 50.30% to 53.54%. This uses 44 files, five interleaved trials,
+and at least 2 MiB of timed input per file; every block decoded byte-for-byte. The native
+comparison on that small-file corpus is omitted because per-call FFI overhead dominated its
+timings. Overall, `Fastest` trades compression ratio for encoding throughput and remains slower
+and less compact than the native comparator on Silesia.
 
 A separate synthetic check confirmed the 8 KiB fallback boundary on incompressible inputs. Seven
 interleaved trials encoded 1 GiB per implementation and size; the median rates were:
@@ -50,7 +52,7 @@ change:
 | 1 MiB | 49,486.6 MiB/s | 50,634.3 MiB/s | +2.3% |
 
 This microbenchmark isolates repeated in-memory encoding; the Silesia and Canterbury corpus
-figures above were collected before this allocation-only change.
+figures above were remeasured after this allocation-only change.
 
 Swag decoder throughput on Silesia outputs was 1,724.8 MiB/s for `Fast` blocks and 1,896.8 MiB/s
 for `Fastest` blocks. The native decoder measured 1,206.6 and 1,358.9 MiB/s on those same blocks.

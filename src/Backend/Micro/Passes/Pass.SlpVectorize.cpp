@@ -2278,15 +2278,19 @@ namespace
             return false;
 
         // Grow the trees; a group that fails simply keeps its scalar stores.
-        size_t                                           retainedGroups = 0;
-        std::unordered_set<LocationKey, LocationKeyHash> claimedLocations;
+        size_t   retainedGroups           = 0;
+        uint32_t claimedRootKey           = K_INVALID_ID;
+        uint64_t lastClaimedLaneOffset    = 0;
+        bool     hasClaimedGroupForRoot   = false;
         for (size_t groupIndex = 0; groupIndex < vectorized.size(); ++groupIndex)
         {
-            SeedGroup& group           = vectorized[groupIndex];
-            bool       overlapsClaimed = false;
-            for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                overlapsClaimed |= claimedLocations.contains(BlockScan::locationKey(group.rootKey, group.offset + lane * fn.shape.bytes));
-            if (overlapsClaimed)
+            SeedGroup& group = vectorized[groupIndex];
+            if (group.rootKey != claimedRootKey)
+            {
+                claimedRootKey         = group.rootKey;
+                hasClaimedGroupForRoot = false;
+            }
+            if (hasClaimedGroupForRoot && group.offset <= lastClaimedLaneOffset)
                 continue;
             group.planReg = builder.build(group.tuple, 0);
             if (fn.context->optimizerStats && fn.context->optimizerStats->activePass)
@@ -2297,8 +2301,8 @@ namespace
             }
             if (group.planReg != K_INVALID_ID)
             {
-                for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                    claimedLocations.insert(BlockScan::locationKey(group.rootKey, group.offset + lane * fn.shape.bytes));
+                lastClaimedLaneOffset  = group.offset + (fn.shape.count() - 1) * fn.shape.bytes;
+                hasClaimedGroupForRoot = true;
                 if (retainedGroups != groupIndex)
                     vectorized[retainedGroups] = group;
                 ++retainedGroups;

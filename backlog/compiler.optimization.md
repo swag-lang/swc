@@ -448,45 +448,54 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.112 — Specialize ordinary calls on constants and known callbacks
 
-- Evidence: separately compiled functions lose call-site constants and callback identities. Existing
-  generics and constant folding do not constitute a general intermodule residual-function pipeline.
-- Evidence: the `swag` bench `murmur` calls core `Hash.murmur3` with the length
-  `13 + (off & 31)`, where `off` steps by 64 from zero; gcc -O2 proves it is 13 and clones the
-  hash for it (36 instructions a hash, cachegrind), Swag calls the general body (65).
-  Explicit inlining is the whole measured gap: core `murmur3` marked `Inline` runs 44 a hash
-  (bench murmur best of 31: 7.3 ms against 8.1 ms, same binary size), and the Micro passes then
-  fold the length to 13 themselves: the `len & 7` switch keeps only the five-byte tail and
-  `len * m` is hoisted. A non-inlined call with the literal 13 still runs 65.
-- Evidence: neither sema-level route reaches this call. The length is not a sema constant, so
-  a constant-argument bonus or a clone keyed by constant arguments never fires on it, and the
-  callee belongs to another module: the consumer sees it through the exported API as a
-  `Foreign` declaration without a body (compiler.optimization.106), and `shouldAutoInline`
-  volunteers only same-module callees, a public one only without calls and within 128 tokens,
-  while `murmur3` has calls (`littleEndianToNative`, `memcpy`) and several hundred tokens.
-  No bench has a sema constant argument to a call the inliner refuses, so a constant bonus
-  alone has no measured case. The constant-length calls that do exist are core's own `hash64` of a plain struct,
-  `murmur3(&value, #sizeof(T), 0)`, instantiated in the consumer and so also cross-module.
-- Residual after inlining (44 against 36): the one-trip block loop stays a loop (`words` is
-  compared with `words + 8` before and after the body; neither compare folds), and the wide
-  multiplier is rematerialized three times a hash (compiler.optimization.140).
-- Next: the bench payoff needs a callee body in the consumer (compiler.optimization.106,
-  compiler.optimization.107) and a cross-module selection that admits a leaf of this size at
-  a loop call site (compiler.optimization.111); only then is a value-keyed clone measurable.
-  Then clone an ordinary function for a proven constant scalar/enum/mode argument, including a
-  value the Micro passes prove (known bits through an induction variable), simplify it, and
-  redirect eligible calls without requiring generics in source. Extend to lengths, alignment,
-  known callback targets, and profitable type/context facts.
-- Sharing: intern semantic specialization keys so callers reuse variants. Propagate through wrappers
-  and recursive components with bounded variant counts; preserve a general version where needed.
-  Never duplicate a static/TLS object along with a cloned body.
-- Policy: charge growth/work to the shared driver budgets. Profile-frequent values require a guard
-  and general fallback; proven constants do not. Avoid cloning for large or rare constant domains.
-- Elsewhere: [GCC interprocedural options](https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html)
-  describe constant propagation and cloning.
-- Done when: consumers share useful mode-specific variants with dead branches removed, known
-  comparators become direct calls, general callers remain correct, and bounded clone families show
-  measured value beyond merely removing call instructions.
-- Related: compiler.optimization.109, compiler.optimization.110, compiler.optimization.111,
+- Evidence: a call whose arguments are all constant already folds through
+  `SemaJIT::tryRunConstCall`, and value generics clone per constant (`GenericInstanceKey`); a
+  partially constant call to an ordinary function runs the general body. Inlining is the only path
+  that delivers a call-site constant to a callee, its selection (`Parser::finalizeAutoInlineCandidates`,
+  `shouldAutoInline` in [SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) never reads
+  the arguments, and there is no Micro-level inliner.
+- Evidence: the `swag` bench `murmur` calls core `Hash.murmur3` with `13 + (off & 31)`. The
+  caller's Micro passes already prove 13: the call site is `mov $0xd, %edx`. A `NoInline` local copy
+  with `len = 13` set on entry runs 34 instructions a hash against 50 for the general body
+  (cachegrind; Micro 76 to 34), 76-93% of what inlining saves. A bench iteration runs 65
+  instructions, 44 with core `murmur3` marked `Inline`, 36 under gcc -O2, which inlines its static
+  copy. The consumer sees `murmur3` as a bodyless `Foreign` declaration
+  (compiler.optimization.106), so no mechanism reaches it today.
+- Evidence: one `swag` build (core, runtime, bench; throwaway sema instrumentation) has 16,393
+  residual direct calls (not inlined, not intrinsic). 2,602 (15.9%) pass a sema constant, 108 of
+  them across modules: integers 1,148, strings 592, bools 354, slices 267, enums 160, pointers 159,
+  known callbacks 5. In the final binaries, 173 of 2,786 direct calls in `swag` pass an immediate.
+  Most of these constants are data (allocation alignment, messages, syscall numbers, serialization
+  ids) and gain nothing; the control uses are mode flags on cold paths (`addBytes(contiguous)`,
+  `compress(last)`, `seek(origin)`, `typeCmp(flags)`). Of the 19 bench kernels, only `murmur` has a
+  hot call with a constant argument.
+- Evidence: a sema clone is the wrong level. Sema never sees murmur's constant, and binding `len`
+  to 13 makes `13 * m` raise a compile-time `integer overflow` that the general body never reports.
+- Next: specialize after the caller's Micro passes, within one module. Trigger on a direct call
+  that passes an immediate or a function address in an argument register, when the callee's Micro
+  feeds that parameter into a compare, branch, loop bound, shift count or switch index. Regenerate
+  the callee's Micro, load the value on entry, and optimize it. Keep the variant
+  `(callee, position, value)` only when it saves at least 15% and 8 instructions, and redirect the
+  call to it. Prove it on a local copy of `murmur3` (76 to at most 36 Micro instructions), with no
+  variant kept for `realloc(alignment)`.
+- Then: add an opt-in export attribute whose body travels in the API like `Inline`, while expansion
+  stays optional and the canonical symbol stays exported. The consumer compiles a private copy that
+  the inliner and the cloner may use, starting with `Hash.murmur3`; target bench `murmur` at no
+  more than 50 instructions an iteration with the clone, 44 inlined. Fold the proven one-trip block
+  loop and the immediate-by-immediate `imul` that the variant still keeps.
+- Deferred: constant propagation without cloning waits for compiler.optimization.108 and for a
+  decision on whether `NoInline` also forbids it (bench kernels receive their sizes from `main`).
+  A parameter-level "constant if known" attribute waits for a case that needs a compile-time
+  algorithm choice, such as formatting with a constant format. `Macro` with `#isconstexpr` covers
+  this today: `#isconstexpr` of a parameter is true in a macro and false in an `Inline` body.
+- Policy: at most 4 variants a callee and 3% more code a module, charged to the budgets shared
+  with inlining and unrolling. Never for the JIT, below `-O2`, or for bodies with `global` or `tls`.
+  `MachineCodeCache` keys each variant by its input IR; panic-only paths do not count as gain.
+- Done when: the Micro cloner keeps only variants that measure faster, with code growth within 1%
+  and compile time within 2% on core and the benches; the opt-in export brings bench `murmur`
+  within 15% of gcc; data and cold constants produce no variant; and general callers stay correct.
+- Related: compiler.optimization.106, compiler.optimization.107, compiler.optimization.108,
+  compiler.optimization.109, compiler.optimization.111, compiler.optimization.113,
   compiler.optimization.120.
 
 ### compiler.optimization.113 — Devirtualize interfaces, callbacks, and stable context regions

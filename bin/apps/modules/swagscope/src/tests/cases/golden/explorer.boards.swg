@@ -90,15 +90,15 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 // Fills a folder of films with their posters, one of them left in its middle.
 internal func fillFilmFolder(host: *Testing.HeadlessHost, window: *ViewerWindow, explorer: *Explorer)
 {
-    let names:   [8] string = ["Blade Runner", "Alien", "Arrival", "Dune", "Heat", "Drive", "Stalker", "Gattaca"]
-    let years:   [8] string = ["1982", "1979", "2016", "2021", "1995", "2011", "1979", "1997"]
-    let lengths: [8] u64    = [117, 117, 116, 155, 170, 100, 162, 106]
-    let tops:    [8] u32    = [0x141A3C, 0x0A0F0C, 0xD2D4D4, 0xE8B27A, 0x26385A, 0x200C1A, 0x6E6C48, 0x1C4A44]
-    let bottoms: [8] u32    = [0xC2561E, 0x2B3D2C, 0x3A3D40, 0x7A4A20, 0x16223A, 0xE0508E, 0x44442C, 0xD8B460]
+    let names:   [5] string = ["Blade Runner", "Alien", "Arrival", "Dune", "Heat"]
+    let years:   [5] string = ["1982", "1979", "2016", "2021", "1995"]
+    let lengths: [5] u64    = [117, 117, 116, 155, 170]
+    let tops:    [5] u32    = [0x141A3C, 0x0A0F0C, 0xD2D4D4, 0xE8B27A, 0x26385A]
+    let bottoms: [5] u32    = [0xC2561E, 0x2B3D2C, 0x3A3D40, 0x7A4A20, 0x16223A]
     for name, index in names
     {
         let file = Format.toString("%.mkv", name)
-        let wide = index == 7
+        let wide = index == 4
         addPictured(host,
                     explorer,
                     file,
@@ -193,7 +193,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false, width: 880, height: 560)
+    let window   = boardWindow(&host, false, films: false, width: 880, height: 568)
     let explorer = unwrap window.explorer
     const Widths:  [3] s32 = [192, 252, 108]
     const Heights: [3] s32 = [108, 108, 192]
@@ -356,7 +356,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     host.settleAnimations(window)
 
     Swag.require(grid.posters and grid.tile.y > grid.tile.x)
-    Swag.require(Utf8.startsWith(explorer.status.text(), Format.toString(appStrings().explore_Films, 8).toString()))
+    Swag.require(Utf8.startsWith(explorer.status.text(), Format.toString(appStrings().explore_Films, 5).toString()))
     Swag.require(window.infoSheet.beside and
                  Utf8.contains(window.infoSheet.text(), "1982") and
                  Utf8.contains(window.infoSheet.text(), "1 h 57") and

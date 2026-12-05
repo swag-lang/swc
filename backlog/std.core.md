@@ -322,19 +322,3 @@ outcomes owned by `core` together.
   can inspect/preserve unfamiliar payload chunks, and repeatable benchmarks report size plus
   encode/decode throughput for compact, nested, large-binary, and evolving-schema corpora.
 - Related: std.core.038, app.capture, app.scope.binary
-
-### std.core.059 — Improve bulk SHA-384/512 throughput
-
-- Evidence: on a 32 MB buffer (Linux, 2.3 GHz Xeon with SHA-NI, `chrt -f 50`, min of 15 interleaved
-  runs) `Hash.Sha512.compute` takes 47.8 ms against 41.4 ms for OpenSSL 3 `SHA512` (0.87x) and 72.6
-  ms for portable C at gcc -O2. The compression loop is bound by ALU port throughput, not by its
-  dependency chain: about 9 cycles per round for about 35 ALU operations, a quarter of them the
-  two-lane `U64x2` message schedule (each 64-bit rotation costs two shifts and an `or` on AVX2).
-  Removing three register copies per round changed nothing; reordering the round sum so `Σ1(e)` is
-  added last gained 3%. OpenSSL's AVX2 kernel extends the schedule of two blocks at once in `ymm`
-  lanes, which halves that share. Long-message HMAC-SHA-384/512 inherit the gap.
-- Next: in `Sha512Core.transformBlocks`, extend the schedules of two consecutive blocks in one
-  `U64x4` per word pair when at least two blocks remain, and run the scalar rounds of both from
-  that buffer; keep the current path for a single block.
-- Done when: 32 MB SHA-512 and 4 KB HMAC-SHA-384/512 reach at least 0.95x OpenSSL, short
-  messages stay within 2% of their current time, and the focused SHA and HMAC tests pass.

@@ -313,3 +313,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a `try` test and `Swag.getContext()` on Linux save no register around a C call,
   with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
+
+### compiler.codegen.028 — Keep callee-saved registers available to a function that ends in a call
+
+- Evidence: `Sha512Core.compressBlockPair` in
+  [sha512.swg](../bin/std/modules/core/src/crypto/sha512.swg) runs 80 scalar rounds beside an
+  eight-quad `#simd [4] u64` schedule window. With a call to `.compressScheduled` as its last
+  statement, where nothing but `me` is live across the call, allocation gave the 256-bit values
+  only xmm0 to xmm5 and the integer rounds no rbx or rbp: 651 frame accesses in 3440
+  instructions, spills inside every round, and 32 MB SHA-512 at 45.1 ms. Moving that one call to
+  the caller left 47 frame accesses (prologue saves and restores only), xmm6 to xmm15 in use, and
+  41.8 ms.
+- Next: reduce a function with a hot body followed by one call into a C++ register-allocation
+  test, and find which part of `Pass.RegisterAllocation` (the `loopHasCall` 256-bit refusal of
+  persistent registers or the call-crossing budget) withholds the callee-saved pools from
+  intervals that end before the call.
+- Done when: that test allocates the body without spills, and putting the call back into
+  `compressBlockPair` keeps its frame accesses at the prologue and epilogue.

@@ -179,6 +179,9 @@ before relying on them.
   when an enum has at most four symbols, avoiding two temporary-vector allocations during payload
   initialization and relocation wiring. The DevMode build and focused native TypeInfo reflection
   check passed.
+- Landed: enum constant validation uses the four-entry inline symbol buffer while checking member
+  identity, avoiding an output-vector allocation for enums with at most four symbols. The DevMode
+  build and focused native enum-cast check passed.
 - Landed: closure value construction now uses a four-entry inline symbol buffer while retaining
   declaration order, avoiding an output-vector allocation for closures with at most four symbols.
 - Landed: quoted generic member resolution now walks the impl's existing homonym chain for the

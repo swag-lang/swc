@@ -864,6 +864,26 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(mono.rect.width > 85 and mono.rect.width < 110)
 }
 
+// A mask picture shapes the background color: the opaque part is painted, the rest stays clear.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(120, 80)
+
+    var source: String = "<style>body { margin: 0; background: #ffffff } #m { width: 40px; height: 40px; background: #ff0000;"
+    source += "-webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect x='0' y='0' width='5' height='10' fill='%23fff'/%3E%3C/svg%3E\") center/contain no-repeat }</style>"
+    source += "<div id=\"m\"></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(120, 80)
+    view.applyLayout()
+    view.rebuild()
+
+    let image = host.renderSettled(view)
+    Swag.require(image.pixelColor(10, 20).argb == 0xFFFF0000)
+    Swag.require(image.pixelColor(30, 20).argb == 0xFFFFFFFF)
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

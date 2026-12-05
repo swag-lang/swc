@@ -197,9 +197,12 @@ is the current scorecard.
   `try`, `expect`, and `assume` forms and must be distinguished from unchecked assumptions. The
   first shipped-source inventory found 1,788 `assume cast` occurrences (1,029 outside tests),
   1,051 `Swag.makeSlice` calls, 968 byte-copy calls, 183 `#nodrop` or `#relocate` uses, 71 union
-  declarations (6 outside tests), and 27 `#[Foreign]` declarations outside tests. These are
-  candidate counts, not unsafe-site counts: most casts and slices are bounded or checked by their
-  caller, while the same raw intrinsic is used by both safe wrappers and unchecked adapters.
+  declarations (6 outside tests), and 27 unqualified `#[Foreign]` declarations outside tests.
+  A current source scan finds 83 foreign declarations across 64 shipped `.swg` files outside
+  tests, help, and the reference: 27 unqualified `#[Foreign]` and 56 qualified
+  `#[Swag.Foreign]`. These are candidate counts, not unsafe-site counts: most casts and slices
+  are bounded or checked by their caller, while the same raw intrinsic is used by both safe
+  wrappers and unchecked adapters.
 - `Swag.makeSlice` and `Swag.makeString` check a direct fixed-array source at runtime, including
   dynamic and signed indices. A view cannot start at or beyond the array's end, even when its
   length is zero. `Swag.memcpy`, `Swag.memmove` and `Swag.memset` check byte counts when their
@@ -207,9 +210,9 @@ is the current scorecard.
   indices. Raw-pointer operations and pointer-derived offsets still have no compiler-visible
   extent.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
-  lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 27 foreign
-  declarations and tagged native integrations, then choose which boundary can cover the remaining
-  sites without marking checked operations unsafe.
+  lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 83 current
+  foreign declarations and tagged native integrations, then choose which boundary can cover the
+  remaining sites without marking checked operations unsafe.
 - Done when: the unsafe operation list is fixed and documented, safe code cannot reach any of
   them without a visible marker, `bin/` compiles with the boundary enforced, and the reference
   states which faults the safe subset excludes.

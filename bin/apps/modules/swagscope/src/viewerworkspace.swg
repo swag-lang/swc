@@ -872,7 +872,11 @@ impl ViewerWorkspace
             .vacancy.onlineMovies = .primary.onlineMovies
             .vacancy.onlineMusic  = .primary.onlineMusic
             .vacancy.applyFullScreenPresentation(.primary.fullScreen)
-            .vacancy.home.show(not .isTiled())
+            .vacancy.home.show()
+            if .isTiled()
+            {
+                .vacancy.home.refresh()
+            }
         }
 
         .vacantCell = cell

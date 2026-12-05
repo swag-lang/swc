@@ -837,3 +837,59 @@ using Core, Gui, Audio
     workspace.closeView(2)
     Swag.require(scene.views.count == 2 and scene.layout == .SideBySide and scene.dimensions() == {2, 1} and scene.usesSplit())
 }
+
+// A chosen hole invites with a faint sentence above its two direct actions, never a shortcut. A
+// small cell gives up the sentence first and keeps the actions stacked, inside the cell.
+#test
+{
+    func chooseHole(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, layout: SceneLayout, cell: u64)->*ViewerHome
+    {
+        workspace.openScene([scopeTestDataPath("viewer.png")], layout)
+        openViews(host, workspace)
+        let scene = unwrap workspace.scene()
+        var point = workspace.localToSurface(workspace.gridCellRect(scene, cell).center())
+        host.surface.surfaceToScreen(&point)
+        host.click(point)
+        Swag.require(workspace.vacancy and workspace.vacantCell == cell)
+        discard host.renderSettled(&host.surfaceWnd)
+        return workspace.vacancy.home
+    }
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, light: true, width: 780, height: 500)
+    defer host.shutdown()
+    let home = chooseHole(&host, workspace, .Grid2, 3)
+    Swag.require(home.isLocallyVisible() and home.isVacant() and home.rows.isEmpty() and home.places.isEmpty())
+    Swag.require(home.openButton.isVisible() and home.exploreButton.isVisible())
+    Swag.require(not home.resumeButton.isVisible() and not home.clearButton.isVisible())
+    let place = home.layout()
+    Swag.require(place.invite and place.line < home.openButton.position.y)
+    Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
+    Swag.require(home.openButton.position.x == home.exploreButton.position.x)
+
+    // Return in the hole still asks for a file.
+    host.acceptModalFileDialog(scopeTestDataPath("sample.cpp"))
+    host.keyPress(.Return)
+    openViews(&host, workspace)
+    Swag.require(not workspace.vacancy and workspace.scene()!.views.count == 2)
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, light: true, width: 780, height: 330)
+    defer host.shutdown()
+    workspace.openScene([scopeTestDataPath("viewer.png")], .Grid3)
+    openViews(&host, workspace)
+    let scene = unwrap workspace.scene()
+    var point = workspace.localToSurface(workspace.gridCellRect(scene, 8).center())
+    host.surface.surfaceToScreen(&point)
+    host.click(point)
+    Swag.require(workspace.vacancy and workspace.vacantCell == 8)
+    discard host.renderSettled(&host.surfaceWnd)
+    let home  = workspace.vacancy.home
+    let place = home.layout()
+    Swag.require(not place.invite)
+    Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
+    Swag.require(home.exploreButton.position.bottom() <= home.clientRect().bottom())
+}

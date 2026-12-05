@@ -560,10 +560,10 @@ namespace
     }
 
     bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions,
-                                   size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
+                                   size_t& nextFunctionIndex, SmallVector<SymbolFunction*>& deps,
+                                   std::vector<SymbolFunction*>* pendingFunctions = nullptr)
     {
         bool changed = false;
-        SmallVector<SymbolFunction*> deps;
         for (; nextFunctionIndex < functions.size(); ++nextFunctionIndex)
         {
             const SymbolFunction* function = functions[nextFunctionIndex];
@@ -718,6 +718,7 @@ namespace
         StampedKeySet                visitedAllocations;
         bool                         globalInitScanned = false;
         std::vector<SymbolFunction*> pendingFunctions;
+        SmallVector<SymbolFunction*> callDependencies;
         RejectedConstantFunctions    rejected;
     };
 
@@ -1954,7 +1955,8 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
         if (callGraphVersionBeforeScan != callGraphVersionWalked)
             callsWalked = 0;
         callGraphVersionWalked = callGraphVersionBeforeScan;
-        functionsNeedSort |= appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, callsWalked, &constantScan.pendingFunctions);
+        functionsNeedSort |= appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, callsWalked,
+                                                       constantScan.callDependencies, &constantScan.pendingFunctions);
         if (functionsNeedSort)
         {
             if (functionsHaveBeenSorted)
@@ -1992,7 +1994,8 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
         const uint64_t callGraphVersionBeforePostCodeGenScan = SymbolFunction::callGraphVersion();
         size_t         nextCallDependencyIndex              = 0;
         const bool     addedCallDeps = callGraphVersionBeforePostCodeGenScan != callGraphVersionWalked &&
-                                   appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex, &constantScan.pendingFunctions);
+                                   appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex,
+                                                            constantScan.callDependencies, &constantScan.pendingFunctions);
         callGraphVersionWalked = callGraphVersionBeforePostCodeGenScan;
         callsWalked = functions.size();
         const bool addedConstantDeps       = appendConstantFunctionDependencies(*this, functions, seenCodeGenFunctions, constantScan);
@@ -2003,6 +2006,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             // records and object metadata raise the preparation's retained working set.
             std::vector<uint32_t>().swap(codeGenOrder);
             std::vector<uint64_t>().swap(codeGenEstimates);
+            constantScan.callDependencies = SmallVector<SymbolFunction*>{};
 
             bool ignoredCallersDiscarded = false;
             if (discardIgnoredCallers(*this, functions))

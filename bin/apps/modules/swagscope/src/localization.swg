@@ -128,6 +128,14 @@ struct AppStrings
     explore_View:              string = "Choose view"            // Tooltip of the view choice in the window title bar.
     explore_Organization:      string = "Arrange thumbnails"     // Tooltip of the thumbnail arrangement choice.
     explore_ShowTileCaption:   string = "Show thumbnail captions"
+    explore_Columns:           string = "Columns"                     // Group of the columns the Details listing can show.
+    explore_FitColumns:        string = "Fit to Width"                // Command resizing the Details columns to fill the page.
+    explore_ResetColumns:      string = "Reset Columns"               // Command giving the Details listing its default columns back.
+    explore_Created:           string = "Created"                     // Details column: when the file was created.
+    explore_Accessed:          string = "Accessed"                    // Details column: when the file was last read.
+    explore_Attributes:        string = "Attributes"                  // Details column: the file system attributes of the file.
+    explore_Dimensions:        string = "Dimensions"                  // Details column: the width and height of a picture.
+    explore_LinesColumn:       string = "Lines"                       // Details column: the number of lines of a text or code file.
     explore_ArtworkSection:    string = "Artwork"       // View-menu label of the media illustration source choice.
     explore_FilterAll:         string = "All items"     // Explorer file-kind filter.
     explore_FilterVideos:      string = "Videos"        // Explorer file-kind filter.
@@ -407,6 +415,11 @@ struct AppStrings
     sort_Type:                string = "By type"                    // Quiet sort menu of the explored folder, ordered by type.
     sort_Size:                string = "By size"                    // Quiet sort menu of the explored folder, ordered by size.
     sort_Modified:            string = "By date"                    // Quiet sort menu of the explored folder, ordered by date.
+    sort_Created:             string = "By creation"                // Quiet sort menu of the explored folder, ordered by creation date.
+    sort_Accessed:            string = "By access"                  // Quiet sort menu of the explored folder, ordered by last access.
+    sort_Attributes:          string = "By attributes"              // Quiet sort menu of the explored folder, ordered by attributes.
+    sort_Dimensions:          string = "By dimensions"              // Quiet sort menu of the explored folder, ordered by picture size.
+    sort_Lines:               string = "By lines"                   // Quiet sort menu of the explored folder, ordered by number of lines.
 
     dlg_TitleOpen:  string = "Open a File"     // Title of the open dialog.
     dlg_ButtonOpen: string = "Open"            // Confirmation button of the open dialog.

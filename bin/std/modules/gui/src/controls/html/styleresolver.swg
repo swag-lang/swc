@@ -531,6 +531,7 @@ impl HtmlStyleResolver
         var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: &parentStyle}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .defaults.fontSize
+        context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
 
@@ -564,6 +565,7 @@ impl HtmlStyleResolver
         var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: &parentStyle}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .defaults.fontSize
+        context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
 

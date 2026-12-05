@@ -97,6 +97,10 @@ ms with a maximum per-sample difference of one level.
   stream and grows `pixel.so` text by 12,272 bytes (0.15%). Two A/B/A triplets
   give -0.49% and +1.44%, against roughly 10% A/A variation; the signal is too
   small to retain.
+- Experiment: capturing the three plane pointers once per decoded macroblock
+  preserves all 12 YUV420p frames against FFmpeg 7.1.5. Seven A/B/A triplets
+  put the paired median at +0.99% slower, with two gains and 2.66% median
+  absolute A/A variation; reject the candidate.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.
@@ -179,6 +183,11 @@ ms with a maximum per-sample difference of one level.
   four gains in seven for each; A/A variation is of the same size. A
   `run_before == 0` shortcut is also exact, but is 0.90% slower at the median
   and wins only three of seven triplets. Keep all three out of production.
+- Experiment: a direct whole-sample copy path in H.264 motion compensation
+  preserves all 120 Baseline and 120 High frames against Swag and FFmpeg 7.1.5.
+  On seven Baseline A/B/A triplets the candidate is slower in every triplet,
+  with +1.67% median and +2.67% geometric paired deltas against 2.02% median
+  absolute A/A variation. Reject it.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.
@@ -220,6 +229,11 @@ ms with a maximum per-sample difference of one level.
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four
   of seven runs improve in each case, within roughly 6% A/A variation; reject
   the candidate.
+- Experiment: reusing the HEVC coded-subblock neighbor pattern preserves all
+  32 intra and I/P/B+WPP pictures against FFmpeg 7.1.5. Seven A/B/A triplets
+  measure -6.42% median intra and -1.56% median motion changes, but A/A median
+  absolute variation is 15.35% and 6.13%; two motion candidates are +88% outliers.
+  Reject this candidate as too noisy to establish a gain.
 - Landed: signed SIMD angular prediction for 12-bit samples matches all
   298,598,400 native samples across the all-intra and I/P/B camera clips.
   In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.

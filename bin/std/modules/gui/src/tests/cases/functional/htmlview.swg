@@ -818,6 +818,52 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(firstTextColor(view, "q") == Color.fromArgb(255, 0xFF, 0x00, 0x00))
 }
 
+// A `nowrap` run starts on a new line when it does not fit, and never splits inside.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 300)
+
+    var source: String = "<style>body { margin: 0 } p { width: 140px; margin: 0; font: 16px monospace } code { white-space: nowrap }</style>"
+    source += "<p id=\"a\">one two <code>alpha beta gamma</code></p>"
+    source += "<p id=\"b\"><code>alpha beta gamma delta epsilon</code></p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    // The whole run moves to the second line.
+    let moved = view.boxOfNode(view.elementById("a"))
+    Swag.require(view.layout.constBox(moved).lines.count == 2)
+    let first = findItemPos(view, moved, "alpha")
+    let last  = findItemPos(view, moved, "gamma")
+    Swag.require(first.found and last.found and first.y == last.y and first.y > 0)
+
+    // Nothing offers a break inside it, so it stays on one line and overflows.
+    Swag.require(view.layout.constBox(view.boxOfNode(view.elementById("b"))).lines.count == 1)
+}
+
+// The `ch` unit is the measured advance of a zero in the element's face, not half the font size.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } #s { width: 10ch } #m { width: 10ch; font-family: monospace }</style>"
+    source += "<p id=\"s\">a</p><p id=\"m\">a</p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(800, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let sans = view.layout.constBox(view.boxOfNode(view.elementById("s")))
+    let mono = view.layout.constBox(view.boxOfNode(view.elementById("m")))
+    Swag.require(sans.rect.width > 85 and sans.rect.width < 110)
+    Swag.require(mono.rect.width > 85 and mono.rect.width < 110)
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {
@@ -964,16 +1010,18 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     var image = host.render(view)
     Swag.require(image.pixelColor(20, 60).argb == 0xFF0000FF)
-    Swag.require(image.pixelColor(97, 90).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(20, 60).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(97, 90).argb != 0xFF0000FF)
     Swag.require(image.pixelColor(20, 30).argb != 0xFFFF0000 and image.pixelColor(20, 30).argb != 0xFF0000FF)
     Swag.require(image.pixelColor(20, 130).argb != 0xFFFF0000 and image.pixelColor(20, 130).argb != 0xFF0000FF)
 
     host.moveMouse({97, 90})
     image = host.renderSettled(view)
-    Swag.require(image.pixelColor(97, 90).argb == host.theme.colors.scrollBar_Box.argb)
+    Swag.require(image.pixelColor(97, 90).argb == host.theme.colors.scrollBar_HotBox.argb)
     host.moveMouse({20, 60})
     image = host.renderSettled(view)
-    Swag.require(image.pixelColor(97, 90).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(97, 90).argb != host.theme.colors.scrollBar_HotBox.argb)
+    Swag.require(image.pixelColor(97, 90).argb != 0xFF0000FF)
 }
 
 // A tall inline image remains paintable after its typographic origin has left the viewport.

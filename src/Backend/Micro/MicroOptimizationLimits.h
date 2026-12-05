@@ -428,6 +428,9 @@ namespace MicroOptimizationLimits
     {
         // [analysis-budget] Bound pending-store tracking for dead-store elimination; excess stores are retained conservatively.
         inline constexpr uint32_t K_MAX_PENDING = 64;
+
+        // [storage-strategy] Keep small frame-slot tables as linear scans; larger tables use bounded offset probes.
+        inline constexpr size_t K_LINEAR_OVERLAP_SCAN_SLOTS = 64;
     }
 
     namespace PostRALoopHoist

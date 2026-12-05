@@ -195,6 +195,9 @@ struct Explorer
     cached:          Array!{u64}
     sortColumn:      u32
     descending:      bool
+    columns:         ExplorerColumns
+    shownColumns:    Array!{u32}               // The `ExplorerColumn` of each header column, in order.
+    columnWidths:    [10] f32                  // What each column was last given, kept while it is hidden.
     kindFilter:      ExplorerKindFilter
     artworkSource:   ExplorerArtworkSource = .Online
     thumbnailCrop:   Image.SmartCropMode   = .Attention
@@ -241,6 +244,9 @@ impl Explorer
     const TitleFontSize    = 36_u32
     const MinTitleFontSize = 28_u32
     const ToolHeight       = 32.0
+
+    // The least the name column keeps when "Fit to Width" squeezes the others.
+    const MinimumNameWidth = 160.0_f32
 
     func create(parent: *Wnd, window: *ViewerWindow)->*Explorer
     {
@@ -290,12 +296,6 @@ impl Explorer
                 .setSelectionMode(.Multi)
             }
 
-            .addColumn(appStrings().explore_Name, 320)
-            .addColumn(appStrings().explore_Type, 96)
-            .addColumn(appStrings().explore_Size, 88, align: .Right)
-            .addColumn(appStrings().explore_Modified, 130)
-            .addColumn(appStrings().explore_Duration, 80, align: .Right)
-            .header.itemAt(4).isClickable = false
             .sigSelectionChanged += func|result|(list)
             {
                 if list.focusIndex < result.shown.count
@@ -319,28 +319,7 @@ impl Explorer
                 line.setItem(0, entry.name, explorer.entryIcon(index))
                 if explorer.mode == .Details
                 {
-                    // The measures read in faint mono, each aligned as its column's title is.
-                    let faint = explorer.themeColors().faintText
-                    line.setItem(1, entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")).colorFg = faint
-                    with let size = line.setItem(2, entry.directory ? {} : StrConv.toDisplaySize(entry.size))
-                    {
-                        .horzAlign = .Right
-                        .colorFg   = faint
-                        .mono      = true
-                    }
-
-                    with let modified = line.setItem(3, entry.when.year ? explorerFileTime(entry.when, Time.DateTime.now(), explorer.window.language) : "")
-                    {
-                        .colorFg = faint
-                        .mono    = true
-                    }
-
-                    with let duration = line.setItem(4, entry.duration ? formatDuration(entry.duration) : "")
-                    {
-                        .horzAlign = .Right
-                        .colorFg   = faint
-                        .mono      = true
-                    }
+                    explorer.fillDetailCells(line, entry)
                 }
             }
 
@@ -380,10 +359,21 @@ impl Explorer
             return false
         }
 
-        result.list.header.sigColumnClicked += func|result|(_, column)
+        result.list.header.sigColumnClicked += func|result|(_, position)
         {
-            result.sortBy(column, result.sortColumn == column and not result.descending)
+            if position < result.shownColumns.count
+            {
+                let column = result.shownColumns[position]
+                result.sortBy(column, result.sortColumn == column and not result.descending)
+            }
         }
+
+        for column in ExplorerColumnValues
+        {
+            result.columnWidths[cast(u32, column)] = explorerColumnWidth(column)
+        }
+
+        result.buildColumns()
 
         with result.scroll = Wnd.create!{ScrollWnd}(result)
         {
@@ -748,7 +738,28 @@ impl Explorer
         }
 
         page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
+
+        if .showsColumns()
+        {
+            page.addLink(text.explore_Columns,
+                         "",
+                         func|view = me|(choices)
+                         {
+                             for id in ViewerCommands.Columns
+                             {
+                                 choices.addCommand(id, view.window)
+                             }
+
+                             choices.addCommand(ViewerCommands.ColumnsFit, view.window)
+                             choices.addCommand(ViewerCommands.ColumnsReset, view.window)
+                         },
+                         icon: .theme().icon(.Sort, size))
+        }
     }
+
+    // Reports whether the page lists files in columns the reader can choose. The listing of an
+    // archive has columns of its own.
+    mtd showsColumns()->bool => .mode == .Details and not .listing.isArchive
 
     mtd setTileCaption(show: bool)
     {
@@ -914,8 +925,13 @@ impl Explorer
     private mtd updateSortIndicators()
     {
         let direction = .descending ? HeaderSortDirection.Descending : .Ascending
-        .list.header.setSortIndicator(.sortColumn, direction)
-        if .archiveHeader.itemAt(.sortColumn).isClickable
+        .list.header.clearSortIndicator()
+        for column, position in .shownColumns where column == .sortColumn
+        {
+            .list.header.setSortIndicator(cast(u32, position), direction)
+        }
+
+        if .sortColumn < .archiveHeader.items.count and .archiveHeader.itemAt(.sortColumn).isClickable
         {
             .archiveHeader.setSortIndicator(.sortColumn, direction)
         }
@@ -953,6 +969,11 @@ impl Explorer
         case 1:  name = text.sort_Type
         case 2:  name = text.sort_Size
         case 3:  name = text.sort_Modified
+        case 5:  name = text.sort_Created
+        case 6:  name = text.sort_Accessed
+        case 7:  name = text.sort_Attributes
+        case 8:  name = text.sort_Dimensions
+        case 9:  name = text.sort_Lines
         default: name = text.sort_Name
         }
 
@@ -1307,11 +1328,11 @@ impl Explorer
         .address.breadcrumb.toolTip = text.cmd_EditLocation
         .kindMenu.setIcon(.theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
         .filter.setIcon(.theme().icon(.Search, themeRowIconSize(.themeMetrics())))
-        .list.header.itemAt(0).name   = text.explore_Name
-        .list.header.itemAt(1).name   = text.explore_Type
-        .list.header.itemAt(2).name   = text.explore_Size
-        .list.header.itemAt(3).name   = text.explore_Modified
-        .list.header.itemAt(4).name   = text.explore_Duration
+        for column, position in .shownColumns
+        {
+            .list.header.itemAt(cast(u32, position)).name = explorerColumnTitle(ExplorerColumnValues[column])
+        }
+
         .archiveHeader.itemAt(0).name = text.explore_Name
         .archiveHeader.itemAt(1).name = text.explore_Compression
         .archiveHeader.itemAt(2).name = text.explore_Size
@@ -2296,6 +2317,153 @@ impl Explorer
         .grid.refreshLayout()
         .refreshQuietMenus()
         .prioritizeVisible()
+    }
+
+    // Fills the header with the shown columns, each at the width it last had. A column that was
+    // hidden comes back as wide as it was; without `keepWidths` the widths are those of `columnWidths`.
+    private mtd buildColumns(keepWidths = true)
+    {
+        let header = .list.header
+
+        // In the list of names the name column stands for the page; its own width waits in
+        // `detailNameWidth`.
+        let fitted = .list.scrollWnd.flags.has(.DisableHorizontal)
+        if keepWidths
+        {
+            for column, position in .shownColumns where position < header.items.count
+            {
+                .columnWidths[column] = header.itemWidthAt(cast(u32, position))
+            }
+
+            if fitted
+            {
+                .columnWidths[0] = .detailNameWidth
+            }
+        }
+
+        header.clearColumns()
+        .shownColumns = .columns.shown()
+        for column in .shownColumns
+        {
+            let id   = ExplorerColumnValues[column]
+            let item = header.addColumn(explorerColumnTitle(id), .columnWidths[column],
+                                        align: explorerColumnAlignsRight(id) ? StringHorzAlignment.Right : StringHorzAlignment.Left)
+            item.isClickable = explorerColumnSortable(id)
+        }
+
+        if fitted
+        {
+            .fitNameColumn()
+        }
+
+        .list.listView.invalidate()
+    }
+
+    // Shows the columns of `columns` in the Details listing, ordered as they always are.
+    mtd setColumns(columns: ExplorerColumns, remember = true)
+    {
+        if columns.mask == .columns.mask
+        {
+            return
+        }
+
+        .columns = columns
+        .buildColumns()
+        .updateSortIndicators()
+        if remember
+        {
+            .rememberView()
+        }
+    }
+
+    // Shows or hides one column of the Details listing. The name stays.
+    mtd showColumn(column: ExplorerColumn, shown: bool)
+    {
+        var columns = .columns
+        columns.set(column, shown)
+        .setColumns(columns)
+    }
+
+    // Gives the Details listing the columns, and their widths, it starts with.
+    mtd resetColumns()
+    {
+        for column in ExplorerColumnValues
+        {
+            .columnWidths[cast(u32, column)] = explorerColumnWidth(column)
+        }
+
+        .detailNameWidth = explorerColumnWidth(.Name)
+        .columns         = {}
+        .buildColumns(keepWidths: false)
+        .updateSortIndicators()
+        .rememberView()
+    }
+
+    // Narrows or widens the shown columns so they exactly fill the page: the name takes what the
+    // others leave, and the others shrink together when they would leave it too little.
+    mtd fitColumns()
+    {
+        let header = .list.header
+        let room   = .list.listView.paddedClientRect().width
+        if room <= 0 or header.items.count == 0
+        {
+            return
+        }
+
+        var others = 0.0_f32
+        for position in 1 until header.items.count
+        {
+            others += header.itemWidthAt(cast(u32, position))
+        }
+
+        let overhead = header.contentWidth() - header.itemWidthAt(0) - others
+        if others > 0 and room - overhead - others < MinimumNameWidth
+        {
+            let scale = Math.max((room - overhead - MinimumNameWidth) / others, 0.5)
+            for position in 1 until header.items.count
+            {
+                header.setItemWidth(cast(u32, position), Math.floor(header.itemWidthAt(cast(u32, position)) * scale))
+            }
+        }
+
+        header.setItemWidth(0, Math.max(room - (header.contentWidth() - header.itemWidthAt(0)), MinimumNameWidth))
+        .rememberView()
+    }
+
+    // Writes what the Details listing shows of `entry` under each of its columns but the name.
+    private mtd fillDetailCells(line: *ListLine, entry: *ExplorerEntry)
+    {
+        // The measures read in faint mono, each aligned as its column's title is.
+        let faint = .themeColors().faintText
+        let now   = Time.DateTime.now()
+        for column, position in .shownColumns where column != 0
+        {
+            let id = ExplorerColumnValues[column]
+            var text: String
+            switch id
+            {
+            case .Type:       text = entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")
+            case .Size:       text = entry.directory ? "" : StrConv.toDisplaySize(entry.size)
+            case .Modified:   text = entry.when.year ? explorerFileTime(entry.when, now, .window.language) : ""
+            case .Created:    text = entry.createdWhen.year ? explorerFileTime(entry.createdWhen, now, .window.language) : ""
+            case .Accessed:   text = entry.accessedWhen.year ? explorerFileTime(entry.accessedWhen, now, .window.language) : ""
+            case .Duration:   text = entry.duration ? formatDuration(entry.duration) : ""
+            case .Attributes: text = entry.attributesText()
+            case .Dimensions: text = entry.width and entry.height ? Format.toString("% × %", entry.width, entry.height) : ""
+            case .Lines:      text = entry.lines ? Format.toString("%", entry.lines) : ""
+            default:          break
+            }
+
+            with let item = line.setItem(cast(u32, position), text)
+            {
+                .colorFg = faint
+                .mono    = id != .Type
+                if explorerColumnAlignsRight(id)
+                {
+                    .horzAlign = .Right
+                }
+            }
+        }
     }
 
     private mtd fitNameColumn()

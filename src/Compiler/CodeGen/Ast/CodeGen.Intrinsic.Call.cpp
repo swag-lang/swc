@@ -253,6 +253,85 @@ namespace
         return outReg;
     }
 
+    bool fixedArrayByteCountAvailable(CodeGen& codeGen, AstNodeRef pointerRef, uint64_t& outAvailableBytes, bool& outRejectAll)
+    {
+        AstNodeRef pointerSourceRef = pointerRef;
+        while (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::ParenExpr))
+            pointerSourceRef = codeGen.node(pointerSourceRef).cast<AstParenExpr>().nodeExprRef;
+
+        if (!pointerSourceRef.isValid() || !codeGen.node(pointerSourceRef).is(AstNodeId::UnaryExpr) ||
+            codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id != TokenId::SymAmpersand)
+            return false;
+
+        const AstNodeRef elementRef = codeGen.node(pointerSourceRef).cast<AstUnaryExpr>().nodeExprRef;
+        if (!elementRef.isValid() || !codeGen.node(elementRef).is(AstNodeId::IndexExpr))
+            return false;
+
+        const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
+        const SemaNodeView arrayView = codeGen.viewType(indexNode.nodeExprRef);
+        if (!arrayView.type() || !arrayView.type()->isArray())
+            return false;
+
+        const auto& dimensions = arrayView.type()->payloadArrayDims();
+        if (dimensions.empty())
+            return false;
+
+        const SemaNodeView indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
+        if (!indexView.cst() || !indexView.cst()->isInt())
+            return false;
+
+        const ApsInt& index = indexView.cst()->getInt();
+        if (!index.fits64() || index.isNegative() || static_cast<uint64_t>(index.as64()) > dimensions[0])
+        {
+            outRejectAll = true;
+            return true;
+        }
+
+        const uint64_t elementSize = codeGen.viewType(elementRef).type()->sizeOf(codeGen.ctx());
+        if (!elementSize)
+        {
+            outAvailableBytes = 0;
+            outRejectAll      = false;
+            return true;
+        }
+
+        if (static_cast<uint64_t>(index.as64()) > std::numeric_limits<uint64_t>::max() / elementSize)
+        {
+            outRejectAll = true;
+            return true;
+        }
+
+        const uint64_t byteOffset = static_cast<uint64_t>(index.as64()) * elementSize;
+        const uint64_t arraySize  = arrayView.type()->sizeOf(codeGen.ctx());
+        if (byteOffset > arraySize)
+        {
+            outRejectAll = true;
+            return true;
+        }
+
+        outAvailableBytes = arraySize - byteOffset;
+        outRejectAll      = false;
+        return true;
+    }
+
+    Result emitFixedArrayByteCountCheck(CodeGen& codeGen, AstNodeRef pointerRef, AstNodeRef sizeRef, MicroReg byteCountReg)
+    {
+        uint64_t availableBytes = 0;
+        bool     rejectAll      = false;
+        if (!fixedArrayByteCountAvailable(codeGen, pointerRef, availableBytes, rejectAll))
+            return Result::Continue;
+
+        const SemaNodeView sizeView = codeGen.viewTypeConstant(sizeRef);
+        if (!rejectAll && sizeView.cst() && sizeView.cst()->isInt())
+        {
+            const ApsInt& size = sizeView.cst()->getInt();
+            if (size.fits64() && !size.isNegative() && static_cast<uint64_t>(size.as64()) <= availableBytes)
+                return Result::Continue;
+        }
+
+        return CodeGenSafety::emitFixedArrayByteCountCheck(codeGen, codeGen.curNodeRef(), byteCountReg, availableBytes, rejectAll);
+    }
+
     TypeRef intrinsicOperandTypeRef(CodeGen& codeGen, AstNodeRef nodeRef, const CodeGenNodePayload& payload)
     {
         if (payload.typeRef.isValid())
@@ -911,6 +990,8 @@ namespace
         const MicroReg checkedDestination = materializeIntrinsicIntArgReg(codeGen, dstPayload, MicroOpBits::B64);
         const MicroReg checkedSize        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(sizeRef), MicroOpBits::B64);
         SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize));
+        SWC_RESULT(emitFixedArrayByteCountCheck(codeGen, dstRef, sizeRef, checkedSize));
+        SWC_RESULT(emitFixedArrayByteCountCheck(codeGen, srcRef, sizeRef, checkedSize));
 
         uint32_t sizeInBytes = 0;
         if (!tryGetIntrinsicMemSizeConst(codeGen, sizeRef, sizeInBytes))
@@ -939,6 +1020,7 @@ namespace
         const MicroReg checkedDestination = materializeIntrinsicIntArgReg(codeGen, dstPayload, MicroOpBits::B64);
         const MicroReg checkedSize        = materializeIntrinsicIntArgReg(codeGen, codeGen.payload(sizeRef), MicroOpBits::B64);
         SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, checkedDestination, checkedSize));
+        SWC_RESULT(emitFixedArrayByteCountCheck(codeGen, dstRef, sizeRef, checkedSize));
 
         uint32_t sizeInBytes = 0;
         if (!tryGetIntrinsicMemSizeConst(codeGen, sizeRef, sizeInBytes))
@@ -1049,7 +1131,7 @@ namespace
                         {
                             const ApsInt& index = indexView.cst()->getInt();
                             const ApsInt& count = countView.cst()->getInt();
-                            knownInBounds = index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) <= dimensions[0] &&
+                            knownInBounds = index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) < dimensions[0] &&
                                             count.fits64() && !count.isNegative() &&
                                             static_cast<uint64_t>(count.as64()) <= dimensions[0] - static_cast<uint64_t>(index.as64());
                         }

@@ -96,6 +96,7 @@ private impl Panel
         var style = HtmlStyle.theme()
         style.bodyFontSize    = cast(u32, Math.max(Math.round(16.0 * cast(f32, .zoomPercent) / 100), 1))
         style.codeFontSize    = cast(u32, Math.max(Math.round(14.0 * cast(f32, .zoomPercent) / 100), 1))
+        style.pageOwnsWidth   = true
         style.maxContentWidth = Math.round(ReadingColumn * cast(f32, .zoomPercent) / 100)
         .view.setDocumentStyle(style)
         .zoomLabel.setText(Viewer.zoomText(.zoomPercent))

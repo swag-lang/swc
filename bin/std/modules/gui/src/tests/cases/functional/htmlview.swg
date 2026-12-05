@@ -688,6 +688,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     var style = HtmlStyle.theme()
     style.maxContentWidth = 680
+    style.pageOwnsWidth   = true
 
     var authored: String = "<style>body { margin: 0 } #wide { width: min(1000px, calc(100% - 40px)); margin: 0 auto }</style>"
     authored += "<div id=\"wide\">authored layout</div>"

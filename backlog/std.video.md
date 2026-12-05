@@ -193,6 +193,11 @@ ms with a maximum per-sample difference of one level.
   On seven Baseline A/B/A triplets the candidate is slower in every triplet,
   with +1.67% median and +2.67% geometric paired deltas against 2.02% median
   absolute A/A variation. Reject it.
+- Experiment: packing range-LPS and MPS/LPS context transitions into one
+  512-entry CABAC lookup preserves all 120 High pictures against Swag and
+  FFmpeg 7.1.5. Seven one-worker triplets on Release compiler `4fc25b` put the
+  candidate at +3.66% median CPU time, slower in six of seven; median absolute
+  A/A variation is 4.39%. Reject the larger, slower table.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.

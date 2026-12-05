@@ -201,9 +201,10 @@ is the current scorecard.
   A current source scan finds 82 foreign attribute sites across 63 shipped `.swg` files outside
   tests, help, and the reference: 27 unqualified `#[Foreign]` and 55 qualified
   `#[Swag.Foreign]`. A site can annotate a foreign block with multiple functions; these are
-  candidate site counts, not function or unsafe-site counts. Most casts and slices
-  are bounded or checked by their caller, while the same raw intrinsic is used by both safe
-  wrappers and unchecked adapters. A trust-boundary example is Swag Vault's WinFsp adapter:
+  candidate site counts, not unsafe-site counts. The sites cover 1,161 directly attributed
+  `func`/`mtd` signatures, which also is not a call-site or unsafe-operation count. Most casts
+  and slices are bounded or checked by their caller, while the same raw intrinsic is used by both
+  safe wrappers and unchecked adapters. A trust-boundary example is Swag Vault's WinFsp adapter:
   `stringFromWide` and `cString` scan native zero-terminated pointers before constructing views,
   while `copySecurity` writes through a native output pointer after checking caller-provided
   capacity.
@@ -215,8 +216,9 @@ is the current scorecard.
   extent.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
   lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 82 current
-  foreign attribute sites and tagged native integrations, then choose which boundary can cover the
-  remaining sites without marking checked operations unsafe.
+  foreign attribute sites, their 1,161 attributed signatures, and tagged native integrations,
+  then choose which boundary can cover the remaining sites without marking checked operations
+  unsafe.
 - Done when: the unsafe operation list is fixed and documented, safe code cannot reach any of
   them without a visible marker, `bin/` compiles with the boundary enforced, and the reference
   states which faults the safe subset excludes.

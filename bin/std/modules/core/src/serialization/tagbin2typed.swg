@@ -58,7 +58,7 @@ private func tagBin2CheckEnum(type: typeinfo?, data: const [*] u8) fail
     }
 }
 
-private func tagBin2IsBorrowedString(type: typeinfo?)->bool
+internal func tagBin2IsBorrowedString(type: typeinfo?)->bool
 {
     if not type
     {
@@ -171,7 +171,13 @@ private func decodeTypedDirect(bytes: const [..] u8, destination: *void, type: c
     try decoder.end()
 }
 
-private func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u64)->Value fail
+// Stores the converted value through a pointer, for callers that catch the failure in place.
+internal func encodeTypedValueInto(destination: *Value, data: const [*] u8, dataType: typeinfo?, depth: u64) fail
+{
+    destination[] = try encodeTypedValue(data, dataType, depth)
+}
+
+internal func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u64)->Value fail
 {
     if not dataType or depth > TagBin2TypedMaxDepth
     {
@@ -276,7 +282,8 @@ private func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u6
         var itemData = data
         for arrayType.count
         {
-            expect result.appendMove(try encodeTypedValue(itemData, arrayType.pointedType, depth + 1))
+            var item = try encodeTypedValue(itemData, arrayType.pointedType, depth + 1)
+            try result.appendMove(#move item)
             itemData += arrayType.pointedType.sizeof
         }
 
@@ -311,7 +318,8 @@ private func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u6
                 var itemData = assume cast(const [*] u8, array.buffer)
                 for array.count
                 {
-                    expect result.appendMove(try encodeTypedValue(itemData, elementType, depth + 1))
+                    var item = try encodeTypedValue(itemData, elementType, depth + 1)
+                    try result.appendMove(#move item)
                     itemData += elementType.sizeof
                 }
             }
@@ -330,7 +338,9 @@ private func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u6
                     fail SerializationError{"TagBin v2 borrowed strings in tuples are unsupported; use Core.String"}
                 }
 
-                expect result.appendMove(try encodeTypedValue(data + field.offset, field.pointedType, depth + 1))
+                var item = try encodeTypedValue(data + field.offset, field.pointedType, depth + 1)
+
+                try result.appendMove(#move item)
             }
 
             return result
@@ -384,7 +394,7 @@ private func encodeTypedValue(data: const [*] u8, dataType: typeinfo?, depth: u6
     fail SerializationError{Errors.mkString(Format.toString("TagBin v2 does not support type [[%]]", type.name))}
 }
 
-private func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: const *Value, depth: u64) fail
+internal func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: const *Value, depth: u64) fail
 {
     if not dataType or depth > TagBin2TypedMaxDepth
     {
@@ -818,13 +828,25 @@ private func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: c
 // including nullable `string?`, are copied into the encoded value. Unsupported field types,
 // invalid schemas, and values beyond TagBin v2 limits fail with
 // [[Core.Errors.SerializationError]].
+// Writes `data` through its flat plan. Returns false, with nothing written, when a tuple field
+// could not be converted, so the caller can report the general path's precise error.
+private func encodeTypedFast(plan: const *FastRecord, data: const *void, document: *Array!{u8})->bool fail
+{
+    var writer: FastWriter
+    document[] = try writer.encode(plan, cast(const [*]u8, data))
+    return not writer.fallback
+}
+
 public func encodeTyped(data: const *void, type: const *Swag.TypeInfoStruct)->Array!{u8} fail
 {
     let fastPlan = try fastPlanFor(type)
     if fastPlan
     {
-        var writer: FastWriter
-        return try writer.encode(fastPlan, cast(const [*]u8, data))
+        var document: Array!{u8}
+        if try encodeTypedFast(fastPlan, data, &document)
+        {
+            return document
+        }
     }
 
     discard try validateTagBin2Schema(type)

@@ -85,7 +85,8 @@ ordering, UTF-8, and limit rules, including validation of unknown fields. The pl
 scalars, `rune`, enums and enum arrays, `String`, borrowed `string` and `string?` (with their
 owners in the unknown-field sidecar), byte arrays, packed numeric, boolean and string arrays,
 static arrays, nested records, and the unknown-field sidecar, which is relayed byte-identically. A
-record that holds a tuple or a custom `ISerialize` keeps the general path.
+tuple field is converted on its own through the generic `Value` code, so the rest of its record
+stays on the plan; a record with a custom `ISerialize` keeps the general path.
 `TagBin2.setFastPathEnabled(false)` selects the general path, and the differential tests in
 `tagbin2fast.swg` compare both on every single-byte corruption and every truncation.
 

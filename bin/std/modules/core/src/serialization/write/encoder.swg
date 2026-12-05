@@ -666,8 +666,9 @@ impl Encoder
         {
             // A plain record writes straight from its flat plan, with the same bytes.
             let rootType = assume cast(const *TypeInfoStruct, Swag.kindOf(value))
+            // Tuples stay unsupported here, as on the general path.
             let fastPlan = try Serialization.TagBin2.fastPlanFor(rootType)
-            if fastPlan
+            if fastPlan and not fastPlan.usesValueNodes
             {
                 var writer: Serialization.TagBin2.FastWriter
                 let document = try writer.encode(fastPlan, cast(const [*]u8, value.buffer))

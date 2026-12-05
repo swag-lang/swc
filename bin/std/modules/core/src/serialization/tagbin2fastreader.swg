@@ -824,10 +824,15 @@ impl FastReader
     private mtd readField(field: const *FastField, destination: [*]u8, pos: *u64, fieldEnd: u64, depth: u64,
                           sidecar: *Array!{Serialization.UnknownField}?) fail
     {
+        let nodeStart = pos[]
         var nodeKind: u8
         let end = try .header(pos, fieldEnd, &nodeKind)
         switch field.kind
         {
+        case .ValueNode:
+            pos[] = nodeStart
+            try .readValueNode(field, destination, pos, fieldEnd, depth)
+
         case .Bool:
             if (nodeKind != 1 and nodeKind != 2) or pos[] != end
             {
@@ -936,6 +941,16 @@ impl FastReader
             var entry = Serialization.UnknownField{id: id, value: #move value}
             sidecar.add(#move entry)
         }
+    }
+
+    // Reads a tuple field through the generic `Value` reader and its typed conversion.
+    private mtd readValueNode(field: const *FastField, destination: [*]u8, pos: *u64, fieldEnd, depth: u64) fail
+    {
+        let raw   = Swag.makeSlice(.input.buffer + pos[], fieldEnd - pos[])
+        let value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes,
+                                                                               &.allocationBytes, depth + 1)
+        pos[] = fieldEnd
+        try Serialization.TagBin2.decodeTypedValue(destination, field.element, &value, depth + 1)
     }
 
     // Reads the field count and field entries of a record body ending at `end`.

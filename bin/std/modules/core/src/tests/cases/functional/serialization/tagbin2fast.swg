@@ -192,9 +192,9 @@ func fillInner(inner: *FastInner, seed: s32)
 {
     inner.code = seed * 977 - 5000
     inner.name = String.from(Format.toString("inner-% é中", seed))
-    for index in cast(u32, seed % 5) * 40
+    for index in cast #wrap (u32, seed % 5) * 40
     {
-        inner.values.add(cast(u16, index * 211 + cast(u32, seed)))
+        inner.values.add(cast #wrap (u16, index * 211 + cast #wrap (u32, seed)))
     }
 }
 
@@ -215,19 +215,19 @@ func fillOuter(outer: *FastOuter, large: bool)
     outer.farId = 77
     for index in 300
     {
-        outer.blob.add(cast(u8, index * 7))
+        outer.blob.add(cast #wrap (u8, index * 7))
     }
 
     let count = large ? 70 : 6
     for index in count
     {
-        outer.ps8.add(cast(s8, index * 3 - 90))
-        outer.ps16.add(cast(s16, index * 701 - 20000))
-        outer.ps32.add(cast(s32, index * 123457 - 4000000))
-        outer.ps64.add(cast(s64, index) * 987654321987 - 500000000000)
-        outer.pu16.add(cast(u16, index * 997))
-        outer.pu32.add(cast(u32, index) * 65537)
-        outer.pu64.add(cast(u64, index) * 0x1_0000_0001)
+        outer.ps8.add(cast #wrap (s8, index * 3 - 90))
+        outer.ps16.add(cast #wrap (s16, index * 701 - 20000))
+        outer.ps32.add(cast #wrap (s32, index * 123457 - 4000000))
+        outer.ps64.add(cast #wrap (s64, index) * 987654321987 - 500000000000)
+        outer.pu16.add(cast #wrap (u16, index * 997))
+        outer.pu32.add(cast #wrap (u32, index) * 65537)
+        outer.pu64.add(cast #wrap (u64, index) * 0x1_0000_0001)
         outer.pf32.add(cast(f32, index) * 1.5)
         outer.pf64.add(cast(f64, index) * -2.25)
     }
@@ -242,18 +242,18 @@ func fillOuter(outer: *FastOuter, large: bool)
     outer.color = .Blue
     outer.level = .Low
     outer.bits  = FastBits.One | FastBits.Four
-    outer.letter = cast(rune, 0x1F600_u32)
+    outer.letter = cast #wrap (rune, 0x1F600_u32)
     for index in count
     {
-        outer.letters.add(cast(rune, 0x41_u32 + cast(u32, index) * 577))
+        outer.letters.add(cast #wrap (rune, 0x41_u32 + cast #wrap (u32, index) * 577))
         outer.colors.add(index % 2 ? FastColor.Green : FastColor.Blue)
         outer.levels.add(index % 3 ? FastSigned.High : FastSigned.Low)
-        outer.bitList.add(cast(FastBits, cast(u16, index % 8)))
+        outer.bitList.add(cast(FastBits, cast #wrap (u16, index % 8)))
     }
 
     for index in 5
     {
-        outer.fixedBytes[index] = cast(u8, index * 50)
+        outer.fixedBytes[index] = cast #wrap (u8, index * 50)
     }
 
     outer.fixedInts[0]   = -1
@@ -264,8 +264,8 @@ func fillOuter(outer: *FastOuter, large: bool)
     outer.fixedFlags[1]  = true
     outer.fixedNames[0]  = String.from("first")
     outer.fixedNames[1]  = String.from("second é")
-    outer.fixedRunes[0]  = cast(rune, 0x10FFFF_u32)
-    outer.fixedRunes[1]  = cast(rune, 0x7F_u32)
+    outer.fixedRunes[0]  = cast #wrap (rune, 0x10FFFF_u32)
+    outer.fixedRunes[1]  = cast #wrap (rune, 0x7F_u32)
     outer.fixedWords[3]  = 65535
     fillInner(&outer.fixedInners[0], 7)
     fillInner(&outer.fixedInners[1], 2)
@@ -274,7 +274,7 @@ func fillOuter(outer: *FastOuter, large: bool)
     for index in count
     {
         var item: FastInner
-        fillInner(&item, cast(s32, index))
+        fillInner(&item, cast #wrap (s32, index))
         outer.inners.add(#move item)
     }
 }
@@ -485,7 +485,8 @@ struct FastOlder
 
     var failure: Swag.Error
     Serialization.TagBin2.setFastPathEnabled(false)
-    let document = catch Serialization.TagBin2.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
+    var document: Array!{u8}
+    document = catch Serialization.TagBin2.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
     Serialization.TagBin2.setFastPathEnabled(true)
     Swag.require(failure.value() == null, "the newer record must encode")
 
@@ -534,7 +535,8 @@ struct FastOlder
 
     var failure: Swag.Error
     Serialization.TagBin2.setFastPathEnabled(false)
-    let document = catch Serialization.TagBin2.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
+    var document: Array!{u8}
+    document = catch Serialization.TagBin2.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
     Serialization.TagBin2.setFastPathEnabled(true)
 
     var mismatches = 0
@@ -570,10 +572,12 @@ struct FastOlder
 
             if not fastFailed
             {
-                let general = catch Serialization.TagBin2.encodeTyped(&generalOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+                var general: Array!{u8}
+                general = catch Serialization.TagBin2.encodeTyped(&generalOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
                 let generalFailed = failure.value() != null
                 Serialization.TagBin2.setFastPathEnabled(true)
-                let fast = catch Serialization.TagBin2.encodeTyped(&fastOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+                var fast: Array!{u8}
+                fast = catch Serialization.TagBin2.encodeTyped(&fastOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
                 if (failure.value() != null) != generalFailed or not Slice.equals(fast.toSlice(), general.toSlice())
                 {
                     mismatches += 1
@@ -621,7 +625,8 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
 {
     var failure: Swag.Error
     Serialization.TagBin2.setFastPathEnabled(fast)
-    let result = catch Serialization.TagBin2.encodeTyped(value, #typeof(FastBorrowed)) as failure orelse Array!{u8}{}
+    var result: Array!{u8}
+    result = catch Serialization.TagBin2.encodeTyped(value, #typeof(FastBorrowed)) as failure orelse Array!{u8}{}
     Serialization.TagBin2.setFastPathEnabled(true)
     failed[] = failure.value() != null
     return result
@@ -671,9 +676,11 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
     // Without a sidecar, borrowed text encodes on both paths and fails to decode on both paths.
     var orphan = FastBorrowedNoOwner{name: "orphan"}
     Serialization.TagBin2.setFastPathEnabled(false)
-    let orphanGeneral = catch Serialization.TagBin2.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
+    var orphanGeneral: Array!{u8}
+    orphanGeneral = catch Serialization.TagBin2.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
     Serialization.TagBin2.setFastPathEnabled(true)
-    let orphanFast = catch Serialization.TagBin2.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
+    var orphanFast: Array!{u8}
+    orphanFast = catch Serialization.TagBin2.encodeTyped(&orphan, #typeof(FastBorrowedNoOwner)) as failure orelse Array!{u8}{}
     Swag.require(failure.value() == null and Slice.equals(orphanFast.toSlice(), orphanGeneral.toSlice()), "an ownerless record must encode identically")
     var orphanFastError, orphanGeneralError: Swag.Error
     var target = FastBorrowedNoOwner{name: ""}
@@ -765,4 +772,156 @@ func encodeBorrowed(value: const *FastBorrowed, fast: bool, failed: *bool)->Arra
         Serialization.TagBin2.setFastPathEnabled(true)
         Swag.require(decoded.unknown.count == 2, "each borrowed field keeps one owner")
     }
+}
+
+// Tuples keep the generic `Value` rules for their own content; the rest of the record stays flat.
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a06")]
+struct FastTupleHolder
+{
+    #[Serialization.TagBinFieldId(1)]
+    id:    u32
+
+    #[Serialization.TagBinFieldId(2)]
+    pair:  (s32, s32)
+
+    #[Serialization.TagBinFieldId(3)]
+    mixed: (String, f64, bool)
+
+    #[Serialization.TagBinFieldId(4)]
+    names: Array!{String}
+
+    #[Serialization.TagBinFieldId(5)]
+    inner: FastInner
+}
+
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a07")]
+struct FastTupleOuter
+{
+    #[Serialization.TagBinFieldId(1)]
+    holder: FastTupleHolder
+
+    #[Serialization.TagBinFieldId(2)]
+    tail:   s64
+}
+
+func fillTupleOuter(outer: *FastTupleOuter)
+{
+    outer.holder.id          = 77
+    outer.holder.pair.item0      = -40
+    outer.holder.pair.item1      = 300
+    outer.holder.mixed.item0 = "tuple é"
+    outer.holder.mixed.item1 = 2.5
+    outer.holder.mixed.item2    = true
+    outer.holder.names.add("alpha")
+    outer.holder.names.add("beta")
+    fillInner(&outer.holder.inner, 3)
+    outer.tail = -9
+}
+
+// Encodes on one path and returns the error message, empty on success, through `failure`.
+func encodeTuple(value: const *FastTupleOuter, fast: bool, failure: *String)->Array!{u8}
+{
+    Serialization.TagBin2.setFastPathEnabled(fast)
+    var outcome: Swag.Error
+    var result:  Array!{u8}
+    result = catch Serialization.TagBin2.encodeTyped(value, #typeof(FastTupleOuter)) as outcome orelse Array!{u8}{}
+    Serialization.TagBin2.setFastPathEnabled(true)
+    failure.clear()
+    if outcome.value() != null
+    {
+        failure.append(Errors.message(outcome.value()))
+    }
+
+    return result
+}
+
+func decodeTuple(bytes: const [..] u8, destination: *FastTupleOuter, fast: bool)->bool
+{
+    var failure: Swag.Error
+    Serialization.TagBin2.setFastPathEnabled(fast)
+    discard catch Serialization.TagBin2.decodeTyped(bytes, destination, #typeof(FastTupleOuter)) as failure
+    Serialization.TagBin2.setFastPathEnabled(true)
+    return failure.value() == null
+}
+
+#test
+{
+    let plan = catch Serialization.TagBin2.fastPlanFor(#typeof(FastTupleOuter)) orelse null
+    Swag.require(plan != null and plan.usesValueNodes, "a record holding a tuple must have a fast plan that marks it")
+
+    var source: FastTupleOuter
+    fillTupleOuter(&source)
+    var failure: String
+    let general = encodeTuple(&source, false, &failure)
+    Swag.require(failure.isEmpty(), "the general writer must encode tuples")
+    let fast = encodeTuple(&source, true, &failure)
+    Swag.require(failure.isEmpty() and Slice.equals(general.toSlice(), fast.toSlice()), "tuples must encode identically")
+
+    for path in 2
+    {
+        var decoded: FastTupleOuter
+        Swag.require(decodeTuple(fast.toSlice(), &decoded, path == 1), "both readers must decode tuples")
+        Swag.require(decoded.holder.pair.item0 == -40 and decoded.holder.pair.item1 == 300 and
+                     decoded.holder.mixed.item0 == "tuple é" and decoded.holder.mixed.item1 == 2.5 and decoded.holder.mixed.item2 and
+                     decoded.tail == -9, "tuples must round-trip")
+        let again = encodeTuple(&decoded, false, &failure)
+        Swag.require(failure.isEmpty() and Slice.equals(again.toSlice(), general.toSlice()), "every field must round-trip")
+    }
+
+    // The direct encoder still rejects tuples, with or without the fast path.
+    var buffer:  ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var direct:  Swag.Error
+    discard catch encoder.writeAll(&buffer, source) as direct
+    Swag.require(direct.value() != null, "the direct encoder must keep rejecting tuples")
+}
+
+#test
+{
+    // A tuple that cannot be converted reports the same error as the general path.
+    var source: FastTupleOuter
+    fillTupleOuter(&source)
+    source.holder.mixed.item0.clear()
+    source.holder.mixed.item0.append(0x66_u8)
+    source.holder.mixed.item0.append(0xFF_u8)
+    var fastFailure, generalFailure: String
+    discard encodeTuple(&source, true, &fastFailure)
+    discard encodeTuple(&source, false, &generalFailure)
+    Swag.require(not fastFailure.isEmpty() and not generalFailure.isEmpty(), "invalid tuple text must be rejected")
+    Swag.require(fastFailure == generalFailure, "both paths must report the same error")
+}
+
+#test
+{
+    // Both readers agree on every corruption of a document holding tuples.
+    var source: FastTupleOuter
+    fillTupleOuter(&source)
+    var failure: String
+    let document = encodeTuple(&source, false, &failure)
+
+    var mismatches = 0
+    let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 14, 0x80, 0xFF]
+    for position in 48 until document.count
+    {
+        for replacement in replacements
+        {
+            if document[position] == replacement
+            {
+                continue
+            }
+
+            var corrupt = resealed(document.toSlice())
+            corrupt[position] = replacement
+            let sealed = resealed(corrupt.toSlice())
+            var fastValue, generalValue: FastTupleOuter
+            let fastOk    = decodeTuple(sealed.toSlice(), &fastValue, true)
+            let generalOk = decodeTuple(sealed.toSlice(), &generalValue, false)
+            if fastOk != generalOk
+            {
+                mismatches += 1
+            }
+        }
+    }
+
+    Swag.require(mismatches == 0, "fast and general readers must agree on every corruption of a tuple document")
 }

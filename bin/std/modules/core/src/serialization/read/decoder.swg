@@ -801,8 +801,9 @@ impl Decoder
         #static if T == Read.TagBin2
         {
             // A plain record reads through its flat plan, with the same validation.
+            // Tuples stay unsupported here, as on the general path.
             let fastPlan = try Serialization.TagBin2.fastPlanFor(assume cast(const *TypeInfoStruct, #typeof(TR)))
-            if fastPlan
+            if fastPlan and not fastPlan.usesValueNodes
             {
                 let record = Memory.new!{TR}()
                 defer #fail Memory.delete(record)

@@ -37,6 +37,7 @@ public enum FastKind: u8
     Record
     RecordArray
     BorrowedText
+    ValueNode       // A tuple, converted through the generic `Value` rules.
 }
 
 // One serialized field of a fast record plan.
@@ -47,7 +48,8 @@ public struct FastField
     offset:    u64                    // Byte offset of the field in the reflected struct.
     kind:      FastKind               // Wire shape of the field.
     record:    const *FastRecord?     // Nested record plan for `Record` and `RecordArray`.
-    element:   typeinfo?              // Element type of an array field, `Bytes` and `RecordArray` included.
+    element:   typeinfo?              // Element type of an array field, `Bytes` and `RecordArray` included;
+                                      // the tuple type of a `ValueNode` field.
     enumType:  typeinfo?              // Closed enum whose declared values the reader must enforce.
     fixedCount: u64                   // Element count of a static array field; zero for a dynamic array.
     isRune:    bool                   // Values are runes and must be Unicode scalar values.
@@ -68,6 +70,7 @@ public struct FastRecord
     header:     Array!{u8}      // Nested-record prefix: type ID, version varint, field count varint.
     sidecarOffset: u64          // Byte offset of the unknown-field sidecar when `hasSidecar` is set.
     hasSidecar:    bool         // Whether the record retains unknown fields for lossless relay.
+    usesValueNodes: bool        // Whether the record, or one below it, holds a `ValueNode` field.
     hintBase:   u64
     hintCount:  u64             // Number of hint slots in this record and below (root only).
     building:   bool
@@ -332,6 +335,24 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
         return try fastArrayKind(Reflection.resolveAliases(elementType), field, hintCursor)
     }
 
+    // A tuple keeps the generic `Value` rules for its own content; only that field takes the
+    // slower conversion, and the rest of the record stays on the flat plan.
+    if Reflection.isTuple(fieldType)
+    {
+        let tupleType = assume cast(const *Swag.TypeInfoStruct, fieldType)
+        for item in tupleType.fields
+        {
+            if tagBin2IsBorrowedString(item.pointedType)
+            {
+                return false
+            }
+        }
+
+        field.kind    = .ValueNode
+        field.element = fieldType
+        return true
+    }
+
     if fastIsPlainStruct(fieldType)
     {
         field.kind   = .Record
@@ -397,6 +418,12 @@ private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastReco
         if not try fastFieldKind(fieldType, &field, hintCursor)
         {
             return false
+        }
+
+        if field.kind == .ValueNode or
+           ((field.kind == .Record or field.kind == .RecordArray) and (unwrap field.record).usesValueNodes)
+        {
+            record.usesValueNodes = true
         }
 
         record.fields.add(field)

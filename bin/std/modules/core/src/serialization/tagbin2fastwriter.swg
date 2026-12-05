@@ -18,6 +18,7 @@ struct FastWriter
     nodes:   u64
     invalid: bool
     collides: bool    // A retained unknown field reuses a known or duplicate field ID.
+    fallback: bool    // A tuple failed its `Value` conversion; the caller reruns the general path.
 }
 
 // Writes `value` as a canonical varint at `dst` and returns its width.
@@ -545,6 +546,37 @@ impl FastWriter
         }
     }
 
+    // Writes a tuple field through the generic `Value` writer, which decides its exact node shape.
+    private mtd writeValueNode(field: const *FastField, source: const [*]u8, depth: u64)
+    {
+        var value: Value
+        catch Serialization.TagBin2.encodeTypedValueInto(&value, source, field.element, depth + 1)
+        {
+            .invalid  = true
+            .fallback = true
+            return
+        }
+
+        let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&value, &.nodes, depth)
+        if raw.isEmpty()
+        {
+            .invalid = true
+            return
+        }
+
+        .room(raw.count + 32)
+        if .invalid
+        {
+            return
+        }
+
+        .writeId(field)
+        var dst  = .cursor()
+        var used = fastPutVarint(dst, raw.count)
+        Memory.copy(dst + used, unwrap raw.buffer, raw.count)
+        .bytes.count += used + raw.count
+    }
+
     // Writes the count and the fields of one record body, merging in the retained unknown fields.
     private mtd writeFields(record: const *FastRecord, data: const [*]u8, depth: u64)
     {
@@ -606,6 +638,9 @@ impl FastWriter
             let source = data + field.offset
             switch field.kind
             {
+            case .ValueNode:
+                .writeValueNode(field, source, depth)
+
             case .Bool:
                 .room(16)
                 .writeId(field)
@@ -802,6 +837,11 @@ impl FastWriter
         header.writeLittleEndian(0_u32)
 
         .writeFields(root, data, 0)
+        if .fallback
+        {
+            return {}
+        }
+
         if .collides
         {
             fail SerializationError{"TagBin v2 unknown field ID collides with a known field"}

@@ -410,7 +410,7 @@ impl ViewerWindow
             if scene and workspace.isTiled() and not scene.compared
             {
                 let grid = scene.dimensions()
-                if grid.x == 1 or grid.y == 1
+                if scene.usesSplit()
                 {
                     scene.split = 0.5
                 }

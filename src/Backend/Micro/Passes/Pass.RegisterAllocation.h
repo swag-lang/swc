@@ -291,6 +291,7 @@ private:
     void clearState();
     void initState(MicroPassContext& context);
     void coalesceLocalCopies() const;
+    bool commuteCopiesTowardDyingOperand() const;
 
     uint32_t          denseVirtualIndex(MicroReg key) const;
     VRegState&        stateForVirtual(MicroReg key);

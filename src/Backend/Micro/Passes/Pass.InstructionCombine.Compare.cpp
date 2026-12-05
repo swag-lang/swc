@@ -906,7 +906,9 @@ namespace InstructionCombine
             if (use.isPhi() || ctx.isClaimed(use.instRef) || ctx.isRelocated(use.instRef) ||
                 ctx.ssa->reachingValueId(right, use.instRef) != rightValue.valueId)
                 return false;
-            if (std::ranges::find(uses, use.instRef) == uses.end())
+            // Direct SSA uses are appended instruction by instruction; repeated
+            // operands for the same value in one instruction are adjacent.
+            if (uses.empty() || uses.back() != use.instRef)
                 uses.push_back(use.instRef);
         }
 

@@ -314,6 +314,7 @@ struct AppStrings
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
+    home_VacantInvite:                 string = "Choose what this cell shows"                              // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_Continue:                     string = "Continue"                                                 // Section label of the home card when the last file can be taken up again.
     home_LastOpened:                   string = "Last Opened"                                              // Section label of the home card when the last file has nothing to resume.
     home_Open:                         string = "Open"                                                     // Action of the home card when the last file has nothing to resume.

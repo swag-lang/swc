@@ -85,6 +85,18 @@ internal func fillRegions(pathList: *LinePathList, contours: *Array!{u64}, regio
 // contour, as hard as the solid.
 private func regionOutward(paths: const [..] *LinePath, contours: const [..] u64, ruled: bool)->f32 => ruled and contours.count == 1 and not paths[contours[0]].polygon.isClockwise ? -1.0_f32 : 1.0_f32
 
+// Reuses the path's cached miter directions when a convex fill needs an inset vertex.
+private func offsetLinePathPoint(path: *LinePath, directions: const [..] Vector2, index: u64, offset: f32)->Vector2
+{
+    let point = path.polygon.points[index]
+    if Math.isZeroEpsilon(offset)
+    {
+        return point
+    }
+
+    return point + directions[index] * offset
+}
+
 // Records, for every vertex of a freshly tessellated region, the outward direction of the contour
 // point it came from, so the solid can be inset when it is pushed rather than when it is built.
 //
@@ -512,18 +524,26 @@ public impl Painter
                 so = polygon.isClockwise ? -aa : aa
             }
 
+            var insetDirections: const [..] Vector2 = []
+            if not Math.isZeroEpsilon(so)
+            {
+                insetDirections = path.offsetDirections()
+            }
+
             // Convex shape : 1 triangle
             if count == 3
             {
-                discard .pushTriangle(polygon.offsetPointAt(0, so), polygon.offsetPointAt(1, so), polygon.offsetPointAt(2, so), brush.color)
+                discard .pushTriangle(offsetLinePathPoint(path, insetDirections, 0, so),
+                                      offsetLinePathPoint(path, insetDirections, 1, so),
+                                      offsetLinePathPoint(path, insetDirections, 2, so), brush.color)
             }
             // Convex shape : 2 triangles
             else if count == 4
             {
-                let v0 = polygon.offsetPointAt(0, so)
-                let v1 = polygon.offsetPointAt(1, so)
-                let v2 = polygon.offsetPointAt(2, so)
-                let v3 = polygon.offsetPointAt(3, so)
+                let v0 = offsetLinePathPoint(path, insetDirections, 0, so)
+                let v1 = offsetLinePathPoint(path, insetDirections, 1, so)
+                let v2 = offsetLinePathPoint(path, insetDirections, 2, so)
+                let v3 = offsetLinePathPoint(path, insetDirections, 3, so)
                 discard .pushTriangle(v0, v1, v2, brush.color)
                 discard .pushTriangle(v0, v2, v3, brush.color)
             }
@@ -534,8 +554,8 @@ public impl Painter
                 let center = Vector2{path.minBounds.x + (path.maxBounds.x - path.minBounds.x) * 0.5, path.minBounds.y + (path.maxBounds.y - path.minBounds.y) * 0.5}
                 for i in count
                 {
-                    let v0 = polygon.offsetPointAt(i, so)
-                    let v1 = polygon.offsetPointAt((i + 1) % count, so)
+                    let v0 = offsetLinePathPoint(path, insetDirections, i, so)
+                    let v1 = offsetLinePathPoint(path, insetDirections, (i + 1) % count, so)
                     discard .pushTriangle(center, v0, v1, brush.color)
                 }
             }

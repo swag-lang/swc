@@ -12,6 +12,12 @@ func encode(input: const [..] u8, preset: string)->Array!{u8}
         return expect Snappy.compressFast(input)
     case "snappy-fastest":
         return expect Snappy.compressFastest(input)
+    case "lz4":
+        return expect Lz4.compress(input)
+    case "lz4-fast":
+        return expect Lz4.compressFast(input)
+    case "lz4-compact":
+        return expect Lz4.compressCompact(input)
     case "zstd-fast":
         return Zstd.compress(input, .Fast)
     case "zlib":
@@ -30,6 +36,8 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
     {
     case "snappy", "snappy-fast", "snappy-fastest":
         Swag.require(expect Snappy.decompressInto(output, input) == output.count)
+    case "lz4", "lz4-fast", "lz4-compact":
+        expect Lz4.decompressInto(output, input)
     case "zstd-fast":
         Swag.require(expect Zstd.decompressInto(output, input) == output.count)
     case "zlib":
@@ -40,12 +48,14 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
     }
 }
 
-func decodeOwned(input: const [..] u8, preset: string)->Array!{u8}
+func decodeOwned(input: const [..] u8, preset: string, size: u64)->Array!{u8}
 {
     switch preset
     {
     case "snappy", "snappy-fast", "snappy-fastest":
         return expect Snappy.decompress(input)
+    case "lz4", "lz4-fast", "lz4-compact":
+        return expect Lz4.decompress(input, size)
     case "zstd-fast":
         return expect Zstd.decompress(input, Swag.U64.Max)
     case "zlib":
@@ -83,12 +93,12 @@ func decodeOwned(input: const [..] u8, preset: string)->Array!{u8}
     {
         if args[1] == "decode-owned"
         {
-            result = decodeOwned(input.toSlice(), args[2])
+            result = decodeOwned(input.toSlice(), args[2], size)
             Swag.require(result.count == size)
             let start = Time.monotonicTicks()
             for rounds
             {
-                result = decodeOwned(input.toSlice(), args[2])
+                result = decodeOwned(input.toSlice(), args[2], size)
                 Swag.require(result.count == size)
             }
             elapsed = Time.monotonicTicks() - start

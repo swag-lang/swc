@@ -211,6 +211,17 @@ struct HtmlStyleDefaults
     selection:      Color
     fontSize:       f32 = 16
     monoFontSize:   f32 = 14
+    chRatios:       [4] f32     // Advance of the digit zero per font family, as a share of the font size; 0 when unmeasured.
+}
+
+impl HtmlStyleDefaults
+{
+    // Returns the `ch` unit of a family as a share of the font size.
+    mtd const chFor(kind: HtmlFontFamilyKind)->f32
+    {
+        let ratio = .chRatios[cast(u32, kind)]
+        return ratio > 0 ? ratio : 0.5
+    }
 }
 
 // Every property the engine resolves for one element.
@@ -308,6 +319,7 @@ struct HtmlComputedStyle
     // the painter can cut ordinary fills and outlines instead of dropping the decorated box.
     masked:   bool
     clipPath: u32 = HtmlNoNode
+    maskImage: u32 = HtmlNoNode     // The `url()` of a mask, whose alpha shapes the background color.
 }
 
 impl HtmlEdges
@@ -665,6 +677,33 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     }
 
     return .Unknown
+}
+
+// Returns the reference inside the first `url(...)` of a value, without quotes, or empty.
+func htmlCssUrl(value: string)->string
+{
+    let start = Utf8.indexOf(value, "url(")
+    if start == Swag.U64.Max
+    {
+        return ""
+    }
+
+    var text = Latin1.trim(value[start + 4 to])
+    if not text.count
+    {
+        return ""
+    }
+
+    let quote = text[0]
+    if quote == '"' or quote == '\''
+    {
+        text = text[1 to]
+        let end = Utf8.indexOf(text, quote)
+        return end == Swag.U64.Max ? "" : text[0 until end]
+    }
+
+    let end = Utf8.indexOf(text, ')'_rune)
+    return end == Swag.U64.Max ? "" : Latin1.trim(text[0 until end])
 }
 
 // What applying one declaration needs beyond the style it writes into.
@@ -1280,7 +1319,13 @@ impl HtmlComputedStyle
             }
 
         case .Mask, .MaskImage, .WebkitMask, .WebkitMaskImage:
-            .masked = value != "none"
+            .masked    = value != "none"
+            .maskImage = HtmlNoNode
+            let url    = htmlCssUrl(value)
+            if url.count
+            {
+                .maskImage = context.pool.addString(url)
+            }
 
         case .ClipPath:
             .clipPath = value == "none" ? HtmlNoNode : context.pool.addString(value)

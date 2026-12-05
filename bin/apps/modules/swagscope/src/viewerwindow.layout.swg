@@ -256,17 +256,12 @@ impl ViewerWindow
         .readingLine.caption = .cellCaption
     }
 
-    // Builds the sheet of readings `I` opens, and the hint teaching the door while the window is
-    // empty.
-    private mtd createSheetAndHint()
+    // Builds the sheet of readings `I` opens.
+    private mtd createSheet()
     {
         .information = ViewerInformation.create(me, me)
         .infoSheet   = InfoSheet.create(me, "scope.information", closeButton: false)
         .infoSheet.setFillHeight(true)
-        with .hintLine = HintLine.create(me, "scope.hint")
-        {
-            .addHint(Input.formatKeyShortcut(.Control, .Space), appStrings().ui_HintLens)
-        }
     }
 
     // Builds the document with its home, the faint line of readings at its foot,

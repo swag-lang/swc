@@ -211,9 +211,39 @@ impl HtmlPainter
         return result
     }
 
+    // Fills the background through the alpha of a mask picture, centered and contained in the box
+    // the way `mask: url(...) center/contain no-repeat` asks.
+    private mtd paintMaskedBackground(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32)
+    {
+        if not .images or not .renderer
+        {
+            return
+        }
+
+        let source = .layout.pool.text(style.maskImage)
+        let entry  = .images.fetch(source)
+        if not entry or entry.naturalSize.x <= 0 or entry.naturalSize.y <= 0
+        {
+            return
+        }
+
+        let scale  = Math.min(rect.width / entry.naturalSize.x, rect.height / entry.naturalSize.y)
+        var fitted = rect
+        fitted.width  = entry.naturalSize.x * scale
+        fitted.height = entry.naturalSize.y * scale
+        fitted.x      = rect.x + (rect.width - fitted.width) * 0.5
+        fitted.y      = rect.y + (rect.height - fitted.height) * 0.5
+        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(style.background, alpha))
+    }
+
     // Fills the background and strokes the borders of one box.
     private mtd paintDecorations(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32, skipBackground = false)
     {
+        if style.masked and style.maskImage != HtmlNoNode and style.background.a and not skipBackground
+        {
+            .paintMaskedBackground(rect, style, alpha)
+        }
+
         if style.clipPath != HtmlNoNode
         {
             .paintClippedDecorations(rect, style, alpha)

@@ -818,6 +818,96 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(firstTextColor(view, "q") == Color.fromArgb(255, 0xFF, 0x00, 0x00))
 }
 
+// A `nowrap` run starts on a new line when it does not fit, and never splits inside.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 300)
+
+    var source: String = "<style>body { margin: 0 } p { width: 140px; margin: 0; font: 16px monospace } code { white-space: nowrap }</style>"
+    source += "<p id=\"a\">one two <code>alpha beta gamma</code></p>"
+    source += "<p id=\"b\"><code>alpha beta gamma delta epsilon</code></p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    // The whole run moves to the second line.
+    let moved = view.boxOfNode(view.elementById("a"))
+    Swag.require(view.layout.constBox(moved).lines.count == 2)
+    let first = findItemPos(view, moved, "alpha")
+    let last  = findItemPos(view, moved, "gamma")
+    Swag.require(first.found and last.found and first.y == last.y and first.y > 0)
+
+    // Nothing offers a break inside it, so it stays on one line and overflows.
+    Swag.require(view.layout.constBox(view.boxOfNode(view.elementById("b"))).lines.count == 1)
+}
+
+// The `ch` unit is the measured advance of a zero in the element's face, not half the font size.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } #s { width: 10ch } #m { width: 10ch; font-family: monospace }</style>"
+    source += "<p id=\"s\">a</p><p id=\"m\">a</p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(800, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let sans = view.layout.constBox(view.boxOfNode(view.elementById("s")))
+    let mono = view.layout.constBox(view.boxOfNode(view.elementById("m")))
+    Swag.require(sans.rect.width > 85 and sans.rect.width < 110)
+    Swag.require(mono.rect.width > 85 and mono.rect.width < 110)
+}
+
+// A mask picture shapes the background color: the opaque part is painted, the rest stays clear.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(120, 80)
+
+    var source: String = "<style>body { margin: 0; background: #ffffff } #m { width: 40px; height: 40px; background: #ff0000;"
+    source += "-webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect x='0' y='0' width='5' height='10' fill='%23fff'/%3E%3C/svg%3E\") center/contain no-repeat }</style>"
+    source += "<div id=\"m\"></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(120, 80)
+    view.applyLayout()
+    view.rebuild()
+
+    let image = host.renderSettled(view)
+    Swag.require(image.pixelColor(10, 20).argb == 0xFFFF0000)
+    Swag.require(image.pixelColor(30, 20).argb == 0xFFFFFFFF)
+}
+
+// The margins of an inline-block count in the line: beside it and above and below it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } .b { display: inline-block; width: 50px; height: 20px; margin: 10px 8px }</style>"
+    source += "<p id=\"row\"><span id=\"a\" class=\"b\"></span><span id=\"b\" class=\"b\"></span></p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let first  = view.layout.constBox(view.boxOfNode(view.elementById("a")))
+    let second = view.layout.constBox(view.boxOfNode(view.elementById("b")))
+    Swag.require(second.rect.x - first.rect.right() == 16)
+    Swag.require(first.rect.x == 8)
+
+    let line = view.layout.constBox(view.boxOfNode(view.elementById("row"))).lines[0]
+    Swag.require(line.height >= 40)
+    Swag.require(first.rect.y >= line.top + 10)
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

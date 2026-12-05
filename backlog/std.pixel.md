@@ -167,6 +167,12 @@ ships; history lives in Git, not here.
   tests pass; 61 focused painter and CPU-render tests pass. A separate viewport-cache probe
   removed 128 of 385 viewport calls per stream but was 4.0% slower over 28 exact-output samples,
   so that change was rejected.
+- Evidence: OpenGL now skips consecutive active texture unit selections inside a painter
+  submission and invalidates the mirror at each submission boundary, so public GL state changes
+  between draws remain visible. A 256-textured-rectangle workload matched the CPU renderer
+  exactly; on 21 warm samples from three paired Release runs, the median fell from 2.795 ms to
+  2.668 ms (4.6%). The focused external-state integration test and all 34 OpenGL integrations
+  pass.
 - Next: profile the remaining triangle-routed textured and complex-shading batches against the
   direct copy and blend paths. Establish exact equivalence for the safe blend and clip-mask
   combinations, then select the cheapest correct program centrally. Include extra program

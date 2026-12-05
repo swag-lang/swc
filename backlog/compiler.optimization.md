@@ -978,3 +978,53 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `d` read once before its next write, that rewrites to `op b, a` and renames that one reader;
   or teach the allocator to prefer the dying operand's register for a commutative result.
 - Done when: the round-3 step has one copy at most, with a micro test of the rewrite.
+
+### compiler.optimization.166 — Pass and return small float structs in registers or fold them away after inlining
+
+- Evidence: kernel `particles` (20000 x 1000 updates of a `Vec3` of three f32, passed and returned by value) runs in 953 ms against 12 ms (gcc -O2), 27-28 ms (clang), 56 ms (rustc) and 68 ms (Go). Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- `#[Swag.PrintMicro]` on the `#main` loop shows `add` and `mul` inlined, but each 12-byte value goes through stack temporaries: two 4-byte stores then an 8-byte reload (`[rsp+0x54]`, `[rsp+0x58]` into `rbx`), a store-forwarding stall, and f32 lanes move through GPRs (`load_reg_reg rbx, xmm5, b32`, then `xmm3, rbx`). The non-inlined `P.add` is 11 instructions but returns through a hidden pointer.
+- Next: scalar-replace small structs of floats after inlining so lanes stay in xmm registers; keep field stores and reloads at the same width; consider a register ABI for structs of up to four f32.
+- Done when: `particles` is within 2x of clang -O2, with a micro test that the inlined loop contains no 8-byte reload of two 4-byte stores.
+- Related: compiler.optimization.144, compiler.optimization.150.
+
+### compiler.optimization.167 — Vectorize unit-stride float loops over global arrays
+
+- Evidence: `saxpy` (y[i] += a*x[i], global arrays) takes 1548 ms against 609-652 ms for rustc, clang and gcc -O2. `matmul` with a flat index takes 832 ms against 167-184 ms. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- Next: find out whether the gap is missing vectorization, missing unrolling or aliasing between the two global arrays, by comparing Micro IR with the gcc -O2 loop; then add the missing step.
+- Done when: `saxpy` is within 1.3x of gcc -O2 and `matmul` within 2x, with a micro test of the loop shape.
+- Related: compiler.optimization.149.
+
+### compiler.optimization.168 — Close the matrix-row update through slice parameters
+
+- Evidence: `matmulS` (row update where rows reach the loop as slice parameters) takes 803 ms against 152-269 ms for gcc, clang and rustc, and 549 ms for Go. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- Next: dump the Micro IR of the inner loop and check bounds-free access, loop-invariant hoisting of the slice data pointer and count, and the same vectorization as entry 167.
+- Done when: `matmulS` is within 2x of gcc -O2.
+- Related: compiler.optimization.167.
+
+### compiler.optimization.169 — Reduce the cost of a recursive call
+
+- Evidence: `fib` (naive recursion, 267914296 as result) takes 1494 ms against 501-552 ms for gcc and 948-1031 ms for rustc and clang; Go matches Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- Next: compare prologue, epilogue and spill traffic per call with gcc, which likely turns one recursive call into a loop; measure which part costs.
+- Done when: `fib` is within clang's time, or the remaining difference is explained by a named transform.
+- Related: compiler.optimization.156.
+
+### compiler.optimization.170 — Close the Collatz branch and select gap
+
+- Evidence: `collatz` (6M starts) takes 1827 ms against 1222 ms (clang -O2), 1311 ms (rustc) and 1793-1812 ms (gcc). Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- Next: compare the odd/even step as branch against conditional move or select, and check the loop-carried dependency chain in the Micro IR.
+- Done when: `collatz` is within 10% of clang -O2.
+- Related: compiler.optimization.164.
+
+### compiler.optimization.171 — Check 64-bit remainder in trial division
+
+- Evidence: `trialdiv` takes 441 ms against 266-274 ms for clang and rustc; gcc 427-432 ms and Go 446 ms match Swag. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- Hypothesis, not verified: clang and rustc test whether both operands fit in 32 bits and use the cheaper 32-bit division. Confirm in the assembly before acting.
+- Next: confirm the hypothesis, then add the operand-width check or a range-based narrowing of the division.
+- Done when: `trialdiv` is within 10% of clang -O2.
+
+### compiler.optimization.172 — Trim the scalar floating-point loops that run 13-20% behind
+
+- Evidence: `nbody` takes 541 ms against 476 ms for rustc; `matmulT` takes 890 ms against 741-780 ms for gcc -O2, clang -O2 and rustc. Swag matches gcc -O2 on `spectral`, `mandel`, `sieve`, `qsort` and `fnv`. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
+- Next: compare instruction counts per iteration with the best compiler (cachegrind) and look for extra moves, as in entry 165.
+- Done when: both kernels are within 5% of gcc -O2.
+- Related: compiler.optimization.165.

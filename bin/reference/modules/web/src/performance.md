@@ -61,17 +61,44 @@ The fastest result of each row is in bold.
 | Collatz, 6M starts | 1827 | 1812 | 1793 | **1222** | 1268 | 1311 | 1762 |
 | Mandelbrot, 2400x2400 | 690 | 737 | 783 | 727 | **673** | 725 | 755 |
 
-Swag's generated code is in the same range as gcc `-O2` on four of the five kernels and is the second
-fastest on Mandelbrot. Two kernels show a gap:
+A second set of kernels covers other shapes. The fastest result of each row is in bold.
 
-- **Matrix multiply** is 4.5 to 5 times slower than every C and Rust compiler, and level with Go. It is a
-  gap in the compiler's optimizer for this loop shape, not a property of the language.
-- **Collatz** is about 1.5 times slower than clang and rustc. gcc matches Swag.
+| Kernel | Swag | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Spectral norm | 514 | 524 | 564 | **509** | 514 | 516 | 531 |
+| Quicksort | 1255 | 1258 | 1137 | **1098** | 1226 | 1203 | 1284 |
+| FNV-1a hash | 1249 | 1262 | 1245 | 1240 | 1217 | **1084** | 1227 |
+| Matrix multiply, transposed | 890 | **741** | 777 | 756 | 1455 | 780 | 1125 |
+| Trial division | 441 | 427 | 432 | 274 | **266** | 270 | 446 |
+| Recursive Fibonacci | 1494 | 552 | **501** | 1005 | 1031 | 948 | 1495 |
+| saxpy | 1548 | 646 | 1391 | 628 | 652 | **609** | 1852 |
+| Matrix multiply, rows as slices | 803 | 269 | **152** | 186 | 175 | 179 | 549 |
+| Vector structs passed by value | 953 | **12** | 112 | 28 | 27 | 56 | 68 |
+
+Swag's generated code is level with gcc `-O2` on N-body, the sieve, spectral norm, quicksort, FNV-1a
+and Mandelbrot, and it is the second fastest on Mandelbrot and spectral norm. It is behind on the
+rest, and the gaps are large on a few shapes:
+
+- **Small structs passed by value** are the largest gap: 953 ms against 12 to 68 ms. The Micro IR shows the
+  three-float values copied through stack temporaries and f32 lanes moving through integer registers.
+- **Matrix multiply** with a flat index is 4.5 to 5 times slower than every C and Rust compiler, and level
+  with Go. With rows passed as slices it is 3 to 5 times slower, and `saxpy` is 2.4 times slower than
+  rustc. These are loop shapes the optimizer does not yet vectorize or schedule as well.
+- **Recursive Fibonacci** is 1.5 times slower than clang and 2.7 times slower than gcc. **Collatz** is
+  about 1.5 times slower than clang and rustc, and **trial division** 1.6 times slower than clang and rustc.
+- **Scalar floating-point loops** such as N-body and the transposed matrix multiply are 13 to 20 percent behind
+  the best compiler.
+
+None of these is a property of the language. Each is recorded with its evidence in the
+[optimization backlog](https://github.com/swag-lang/swc/blob/master/backlog/compiler.optimization.md),
+entries 166 to 172.
 
 ## Reproduce it
 
-The kernels and the generator for the compile-time test are plain files, and the build commands are
-the ordinary ones:
+The kernels, in C, Rust, Go and Swag, the runner that builds and times them all, and the generator for
+the compile-time test are in
+[`tools/codegen-benchmark`](https://github.com/swag-lang/swc/tree/master/tools/codegen-benchmark).
+The build commands are the ordinary ones:
 
 ```text
 swc build -w bench -m nbody -bc release

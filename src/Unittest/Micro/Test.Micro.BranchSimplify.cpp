@@ -2981,6 +2981,34 @@ SWC_TEST_BEGIN(BranchSimplify_SpeculatedClearKeepsFlags)
 }
 SWC_TEST_END()
 
+// A setcc reads the compare right above it, not the integer clear before the
+// compare: `xor` leaves ZF set, and taking it as the flag source decided
+// `setne` to 0 whatever the compared values.
+SWC_TEST_BEGIN(BranchSimplify_DecidedBooleanReadsLatestCompare)
+{
+    MicroBuilder   builder(ctx);
+    const MicroReg vZero = MicroReg::virtualIntReg(1);
+    const MicroReg vFlag = MicroReg::virtualIntReg(2);
+    const MicroReg vLhs  = MicroReg::virtualFloatReg(3);
+    const MicroReg vRhs  = MicroReg::virtualFloatReg(4);
+    builder.emitLoadRegMem(vLhs, MicroReg::intReg(1), 0, MicroOpBits::B64);
+    builder.emitLoadRegMem(vRhs, MicroReg::intReg(1), 8, MicroOpBits::B64);
+    builder.emitClearReg(vZero, MicroOpBits::B64);
+    builder.emitLoadMemReg(MicroReg::intReg(1), 16, vZero, MicroOpBits::B64);
+    builder.emitCmpRegReg(vLhs, vRhs, MicroOpBits::B64);
+    builder.emitSetCondReg(vFlag, MicroCond::NotEqual);
+    builder.emitLoadMemReg(MicroReg::intReg(1), 24, vFlag, MicroOpBits::B8);
+    builder.emitRet();
+    SWC_RESULT(runLateBranchSimplifyPass(builder));
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        if (inst.op == MicroInstrOpcode::SetCondReg)
+            return Result::Continue;
+    }
+    return Result::Error;
+}
+SWC_TEST_END()
+
 // A then arm that reads the result needs it untouched: the diamond stays.
 SWC_TEST_BEGIN(BranchSimplify_ElseArmKeptWhenThenReadsResult)
 {

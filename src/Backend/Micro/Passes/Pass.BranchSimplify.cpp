@@ -1197,8 +1197,10 @@ namespace
                 continue;
             }
 
-            const bool needsFlagOps = flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst);
-            if (inst.op != MicroInstrOpcode::SetCondReg && !needsFlagOps)
+            // Every flag writer moves the tracked definition, a compare above
+            // all: one whose flags do not depend on its operands is still the
+            // instruction a following setcc reads.
+            if (inst.op != MicroInstrOpcode::SetCondReg && !flags.has(MicroInstrFlagsE::DefinesCpuFlags))
                 continue;
 
             const MicroInstrOperand* ops = inst.ops(operands);

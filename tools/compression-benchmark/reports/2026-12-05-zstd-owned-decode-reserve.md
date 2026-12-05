@@ -1,8 +1,8 @@
 # Zstandard owned decode reservation
 
 Date: 2026-12-05. When a Zstandard frame declares its decoded size, Swag now reserves output
-capacity before decoding frames larger than one 128 KiB block and no larger than 1 MiB. The bound
-keeps eager allocation small for untrusted frame headers; larger frames keep the existing growth
+capacity before decoding frames larger than one 128 KiB block and no larger than 2 MiB. The bound
+keeps eager allocation bounded for untrusted frame headers; larger frames keep the existing growth
 path. Caller-provided output buffers already have their capacity and are unaffected.
 
 The Swag benchmark runner's `decode-owned` operation measures APIs that allocate their output.
@@ -30,3 +30,19 @@ The 64 KiB result supports skipping a reserve for single-block frames.
 The before/after encoders produced byte-identical frames for the high-entropy sample and both
 Dickens prefixes. Swag decoded the frames through both owned-output and caller-buffer APIs, and
 the decoded bytes matched the original inputs. The focused `zstd.swg` suite passed 21/21 tests.
+
+## Extending the bound to 2 MiB
+
+Five interleaved Release trials compared the previous 1 MiB ceiling with the new 2 MiB ceiling on
+2 MiB frames. Each trial decoded 1 GiB of output; both owned-output decoders produced byte-identical
+results to the source.
+
+| Input | Before | 2 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Repeated bytes | 85.95 ms | 71.14 ms | +20.8% |
+| Random bytes | 88.66 ms | 72.75 ms | +21.9% |
+| Dickens prefix | 2,091.50 ms | 2,090.92 ms | +0.03% |
+
+The reservation helps repetitive and high-entropy multi-block frames by avoiding output growth.
+It does not measurably change the slower text sequence path. The existing Zstandard suite passed
+21/21 with the 2 MiB bound.

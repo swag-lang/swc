@@ -149,6 +149,12 @@ ms with a maximum per-sample difference of one level.
 
 - Evidence: the RGB comparison measures the retained reader at 2.58 ms per textured 720p picture, against 2.80 ms
   for FFmpeg 9.1 and 2.60 ms for libjpeg-turbo 3.2.1. Swag leads both on 4:2:0 and 4:4:4.
+- Experiment: packing each JPEG quantization value with its transposed IDCT
+  destination preserves exact RGB on 4:2:2, 4:2:0 and 4:4:4 controls. Seven
+  pinned 4:2:2 A/B/A triplets give baseline/candidate reader medians of 2.555
+  and 2.602 ms per frame; the paired wall median is 0.58% faster but process
+  CPU is unchanged. Median A/A wall change is 0.31%, with -9.39% to +3.91%
+  individual drift. Reject this candidate as indistinguishable from noise.
 - Next: profile the AC coefficient loop and inverse transform on the same 4:2:2
   packets, using the same chroma sampling mode with libjpeg-turbo.
 - Done when: the measured gap shrinks with identical RGB relative to the current Swag decoder

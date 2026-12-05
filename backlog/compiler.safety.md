@@ -149,38 +149,6 @@ is the current scorecard.
   preserved.
 
 
-### compiler.safety.017 — Allocation ownership has no static leak proof
-
-- Evidence: the four allocation-loss shapes in `cwe401_memory_leak.swg` compile without a static
-  diagnostic: no release, release on one path, overwritten pointer, and an owner without `opDrop`.
-  The runtime half already exists: `Allocator.stats` counts live allocations, `printLeaks` reports
-  them at release, and `allocatorTrackAllocations` adds allocation details. DevMode enables
-  `allocatorLeaks`; Release disables it by default. `allocator_debug_modes.swg` covers live counts,
-  tracking and quarantine.
-- What the "decide first" step now answers, and it is the obstacle rather than the cost: a static
-  leak proof needs to know that a block MUST be released, and the language does not say so. Every
-  allocation reaches the same `Swag.IAllocator.alloc`, whichever allocator is behind the interface,
-  and the interface is a runtime value. `Memory.tempAlloc` in
-  [alloc.swg](../bin/std/modules/core/src/memory/alloc.swg) allocates from the context's temporary
-  allocator through that same method, and a block from an arena is legitimately never released —
-  the arena is reset whole. A rule seeded on the interface would therefore report every temporary
-  allocation as a leak, which is the false positive that decides a sanity rule's fate.
-- Inventory: `bin/std`, `bin/apps`, `bin/examples`, and `bin/runtime` contain 28 production
-  `Memory.alloc` calls and 17 test calls. The only two direct `Memory.tempAlloc` calls are tests;
-  `Memory.withTemporaryAllocator` has no call sites. Twelve production `Memory.withAllocator`
-  call sites install a general `IAllocator`. There are three non-test `IAllocator` implementations
-  in the runtime and core (the default heap, `ScratchAllocator`, and the panic-buffer allocator);
-  the rest of the checked-in implementations are test doubles. This makes a built-in distinction
-  small to implement, but does not make ownership knowable through the public runtime interface:
-  custom allocators remain possible and calls through `IAllocator` are dynamically dispatched.
-- Next: decide how a compile-time proof learns whether an allocation must be individually freed
-  when it crosses `IAllocator`. Compare a built-in allocator contract with a rule seeded only on
-  standard entry points whose contract already promises ownership; preserve custom allocator
-  implementations and the arena case in the corpus before implementing either route.
-- Done when: the compiler either diagnoses a documented set of proven leak shapes with sound
-  counterparts, or the reference explicitly limits leak detection to allocator diagnostics and
-  the corpus reflects that decision.
-
 ### compiler.safety.010 — An integer becomes an enum value that no member names
 
 - Rule: casts to ordinary enums require a compile-time value matching a declared member. Runtime
@@ -226,11 +194,16 @@ is the current scorecard.
   safety: integer-to-pointer casts, unchecked raw-memory construction and access, pointer
   arithmetic, union reinterpretation, byte-copy intrinsics, lifecycle bypasses, and foreign calls.
   Pointer casts between unrelated structs are already rejected. Checked dynamic casts have explicit
-  `try`, `expect`, and `assume` forms and must be distinguished from unchecked assumptions.
-- Next: require a visible lexical boundary around unchecked assumptions and raw operations.
-  Inventory the remaining operation families across shipped `bin/` sources and tagged native
-  integration tests. Use that inventory to choose expression-level and file-level opt-ins, then
-  define and enforce which faults the safe subset excludes.
+  `try`, `expect`, and `assume` forms and must be distinguished from unchecked assumptions. The
+  first shipped-source inventory found 1,788 `assume cast` occurrences (1,029 outside tests),
+  1,051 `Swag.makeSlice` calls, 968 byte-copy calls, 183 `#nodrop` or `#relocate` uses, 71 union
+  declarations (6 outside tests), and 27 `#[Foreign]` declarations outside tests. These are
+  candidate counts, not unsafe-site counts: most casts and slices are bounded or checked by their
+  caller, while the same raw intrinsic is used by both safe wrappers and unchecked adapters.
+- Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
+  lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 27 foreign
+  declarations and tagged native integrations, then choose which boundary can cover the remaining
+  sites without marking checked operations unsafe.
 - Done when: the unsafe operation list is fixed and documented, safe code cannot reach any of
   them without a visible marker, `bin/` compiles with the boundary enforced, and the reference
   states which faults the safe subset excludes.

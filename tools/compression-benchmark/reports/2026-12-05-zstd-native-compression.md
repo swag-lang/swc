@@ -44,3 +44,28 @@ raw block; higher Swag levels compress it but are slower than libzstd at similar
 
 This comparison identifies encoding speed and ratio as the next Zstandard optimization target.
 The external encoder remains a reference only; Swag's implementation stays entirely in Swag.
+
+## Full Silesia corpus
+
+A second aggregate covers all 12 Silesia files (210,806,959 input bytes). For each input and
+level, each encoder ran three times; rates below use total input bytes across the corpus divided
+by summed encode time. File/level order was shuffled. Swag output round-tripped through the Swag
+decoder for all 48 file/preset pairs, and every native frame was decompressed and matched its
+source.
+
+| Encoder / level | Packed ratio | Encode MiB/s |
+| --- | ---: | ---: |
+| Swag Fast | 46.94% | 414 |
+| Swag Balanced | 37.88% | 337 |
+| Swag Compact | 33.67% | 225 |
+| Swag BestCompression | 32.81% | 221 |
+| libzstd -3 | 44.78% | 729 |
+| libzstd 1 | 34.60% | 548 |
+| libzstd 3 | 31.29% | 337 |
+| libzstd 5 | 29.71% | 183 |
+
+Across the corpus, libzstd -3 and 1 are both faster and smaller than Swag Fast and Balanced.
+libzstd 3 is about 1.5x faster and 2.38 percentage points smaller than Swag Compact. Swag
+BestCompression is about 1.2x faster than libzstd 5, while its packed output is 3.10 percentage
+points larger. These measurements put the BestCompression speed/size tradeoff in context across
+Silesia rather than on three files alone.

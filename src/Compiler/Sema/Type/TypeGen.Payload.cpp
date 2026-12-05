@@ -647,7 +647,7 @@ namespace
 
         // All values share their underlying layout. Refill one temporary after each payload
         // has been materialized, preserving zero padding and omitted aggregate elements.
-        std::vector<std::byte> valueBytes;
+        SmallVector<std::byte, 16> valueBytes;
         for (uint32_t i = 0; i < values.size(); ++i)
         {
             const SymbolEnumValue* symValue = values[i];
@@ -670,7 +670,8 @@ namespace
             const ConstantValue& enumCst     = ctx.cstMgr().get(symValue->cstRef());
             const ConstantRef    rawValueRef = enumCst.isEnumValue() ? enumCst.getEnumValue() : symValue->cstRef();
 
-            valueBytes.assign(valueSize, std::byte{0});
+            valueBytes.clear();
+            valueBytes.resize(valueSize, std::byte{0});
             ConstantLower::lowerToBytes(sema, valueBytes, rawValueRef, rawType);
 
             uint32_t     valueOffset    = INVALID_REF;

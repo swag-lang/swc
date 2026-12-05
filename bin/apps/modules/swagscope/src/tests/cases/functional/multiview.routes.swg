@@ -742,3 +742,99 @@ using Core, Gui, Audio
     Swag.require(document.runCommand(SceneCommands.Equalize))
     Swag.require(scene.columnCuts.fraction(1, 3) == 1.0 / 3 and scene.rowCuts.fraction(1, 3) == 1.0 / 3)
 }
+
+// Three views share one row or one column. Each divider moves alone and the cuts survive a restart.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    let files = [scopeTestDataPath("viewer.pdf"), scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt")]
+    workspace.openScene(files, .SideBySide)
+    openViews(&host, workspace)
+
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.layout == .SideBySide and scene.supportsLayout(.Stacked))
+    Swag.require(scene.dimensions() == {3, 1} and scene.cellCount() == 3 and not scene.usesSplit())
+
+    func screen(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, point: Math.Point)->Math.Point
+    {
+        var result = workspace.localToSurface(point)
+        host.surface.surfaceToScreen(&result)
+        return result
+    }
+
+    host.paint(&host.surfaceWnd)
+    let body  = workspace.gridBody()
+    let first = workspace.gridCellRect(scene, 0)
+    let last  = workspace.gridCellRect(scene, 2)
+    Swag.require(first.x == body.x and last.right() == body.right() and first.height == body.height)
+    Swag.require(workspace.gridCellRect(scene, 1).x > first.x and last.x > workspace.gridCellRect(scene, 1).x)
+    Swag.require(workspace.dividerRect(columns: true, track: 1).width > 0 and workspace.dividerRect(columns: true, track: 2).width > 0)
+    Swag.require(workspace.dividerRect(columns: true, track: 3).width == 0 and workspace.dividerRect(columns: false, track: 1).width == 0)
+
+    // The first divider leaves the second one in place.
+    let second = workspace.gridCellRect(scene, 1)
+    var drag   = screen(&host, workspace, workspace.dividerRect(columns: true, track: 1).center())
+    host.drag(drag, drag + Math.Point{60, 0})
+    Swag.require(scene.columnCuts.fraction(1, 3) > 0.36 and scene.columnCuts.fraction(2, 3) == 2.0 / 3)
+    Swag.require(workspace.gridCellRect(scene, 2) == last and workspace.gridCellRect(scene, 1).x > second.x)
+    Swag.require(scene.split == 0.5)
+
+    drag = screen(&host, workspace, workspace.dividerRect(columns: true, track: 2).center())
+    host.drag(drag, drag + Math.Point{-40, 0})
+    Swag.require(scene.columnCuts.fraction(2, 3) < 0.66 and scene.columnCuts.fraction(1, 3) > 0.36)
+
+    // A saved scene keeps its three columns and their cuts.
+    let saved = saveViewerState(workspace.primary)
+    loadViewerState(workspace.primary, saved.toSlice())
+    let state = &workspace.restored[0]
+    Swag.require(state.layout == .SideBySide and state.views.count == 3)
+    Swag.require(state.columnCuts.fraction(1, 3) == scene.columnCuts.fraction(1, 3))
+    Swag.require(state.columnCuts.fraction(2, 3) == scene.columnCuts.fraction(2, 3))
+
+    // Maximize and restore keep the row and its views in place.
+    workspace.selectView(1)
+    workspace.toggleMaximized()
+    Swag.require(scene.maximized and scene.dimensions() == {1, 1} and scene.dimensions(useMaximized: false) == {3, 1})
+    workspace.toggleMaximized()
+    Swag.require(not scene.maximized and scene.dimensions() == {3, 1} and scene.cellOf(scene.active) == 1)
+    Swag.require(workspace.neighbourCell(.Right) == 2 and workspace.neighbourCell(.Left) == 0 and workspace.neighbourCell(.Down) == Swag.U64.Max)
+
+    // Equalize resets every track.
+    let document = workspace.activeDocument()
+    Swag.require(document.runCommand(SceneCommands.Equalize))
+    Swag.require(scene.columnCuts.fraction(1, 3) == 1.0 / 3 and scene.columnCuts.fraction(2, 3) == 2.0 / 3)
+
+    // The same three views stack in one column, where the row cuts take over.
+    Swag.require(document.runCommand(SceneCommands.Layouts[2]))
+    Swag.require(scene.layout == .Stacked and scene.dimensions() == {1, 3} and not scene.usesSplit())
+    host.paint(&host.surfaceWnd)
+    Swag.require(workspace.dividerRect(columns: false, track: 2).height > 0 and workspace.dividerRect(columns: true, track: 1).height == 0)
+    drag = screen(&host, workspace, workspace.dividerRect(columns: false, track: 1).center())
+    host.drag(drag, drag + Math.Point{0, 40})
+    Swag.require(scene.rowCuts.fraction(1, 3) > 0.34 and scene.rowCuts.fraction(2, 3) == 2.0 / 3)
+    Swag.require(scene.columnCuts.fraction(1, 3) == 1.0 / 3)
+    Swag.require(workspace.neighbourCell(.Down) == 2 and workspace.neighbourCell(.Up) == 0)
+}
+
+// A third document opened beside keeps the row or the column the reader chose.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("comprehensive.txt")], .Stacked)
+    openViews(&host, workspace)
+
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.layout == .Stacked and scene.dimensions() == {1, 2} and scene.usesSplit())
+    workspace.openBeside(scopeTestDataPath("viewer.srt"))
+    openViews(&host, workspace)
+    Swag.require(scene.views.count == 3 and scene.layout == .Stacked and scene.dimensions() == {1, 3})
+
+    Swag.require(workspace.activeDocument().runCommand(SceneCommands.Layouts[1]))
+    Swag.require(scene.layout == .SideBySide and scene.dimensions() == {3, 1})
+    workspace.closeView(2)
+    Swag.require(scene.views.count == 2 and scene.layout == .SideBySide and scene.dimensions() == {2, 1} and scene.usesSplit())
+}

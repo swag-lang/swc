@@ -127,6 +127,8 @@ before relying on them.
   focused native runtime-setup checks passed.
 - Landed: rebuilding native function infos now inserts into the pointer map directly for the
   already-unique function list, avoiding the preliminary lookup performed by `emplace`.
+- Landed: the runtime-hook path uses the same direct insertion when it rebuilds that map from
+  the unique function-info list.
 - Landed: closure adapters now build their signature sort key without first computing the source
   location key that was immediately discarded.
 - Landed: native location-tie ordering reuses its temporary entry buffers across root lists and

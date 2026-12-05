@@ -211,6 +211,17 @@ struct HtmlStyleDefaults
     selection:      Color
     fontSize:       f32 = 16
     monoFontSize:   f32 = 14
+    chRatios:       [4] f32     // Advance of the digit zero per font family, as a share of the font size; 0 when unmeasured.
+}
+
+impl HtmlStyleDefaults
+{
+    // Returns the `ch` unit of a family as a share of the font size.
+    mtd const chFor(kind: HtmlFontFamilyKind)->f32
+    {
+        let ratio = .chRatios[cast(u32, kind)]
+        return ratio > 0 ? ratio : 0.5
+    }
 }
 
 // Every property the engine resolves for one element.
@@ -308,6 +319,7 @@ struct HtmlComputedStyle
     // the painter can cut ordinary fills and outlines instead of dropping the decorated box.
     masked:   bool
     clipPath: u32 = HtmlNoNode
+    maskImage: u32 = HtmlNoNode     // The `url()` of a mask, whose alpha shapes the background color.
 }
 
 impl HtmlEdges
@@ -667,12 +679,40 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     return .Unknown
 }
 
+// Returns the reference inside the first `url(...)` of a value, without quotes, or empty.
+func htmlCssUrl(value: string)->string
+{
+    let start = Utf8.indexOf(value, "url(")
+    if start == Swag.U64.Max
+    {
+        return ""
+    }
+
+    var text = Latin1.trim(value[start + 4 to])
+    if not text.count
+    {
+        return ""
+    }
+
+    let quote = text[0]
+    if quote == '"' or quote == '\''
+    {
+        text = text[1 to]
+        let end = Utf8.indexOf(text, quote)
+        return end == Swag.U64.Max ? "" : text[0 until end]
+    }
+
+    let end = Utf8.indexOf(text, ')'_rune)
+    return end == Swag.U64.Max ? "" : Latin1.trim(text[0 until end])
+}
+
 // What applying one declaration needs beyond the style it writes into.
 struct HtmlDeclarationContext
 {
     pool:     *HtmlValuePool
     length:   HtmlLengthContext
     defaults: HtmlStyleDefaults
+    parent:   const *HtmlComputedStyle?     // The parent's style, which `inherit` copies from.
 }
 
 impl HtmlComputedStyle
@@ -690,6 +730,30 @@ impl HtmlComputedStyle
 
         target[] = parsed.current ? .color : parsed.color
         return true
+    }
+
+    // Applies a border color: a color of its own, or `currentColor`, which follows the element's
+    // final `color` once the cascade has settled (see `settleCurrentColor`).
+    private mtd readBorderColor(value: string, edge: *HtmlBorderEdge)->bool
+    {
+        let parsed = htmlParseColor(value)
+        if not parsed.matched
+        {
+            return false
+        }
+
+        edge.hasColor = not parsed.current
+        edge.color    = parsed.current ? .color : parsed.color
+        return true
+    }
+
+    // Gives every border that names no color of its own the element's final text color.
+    mtd settleCurrentColor()
+    {
+        if not .borderTop.hasColor    { .borderTop.color    = .color }
+        if not .borderRight.hasColor  { .borderRight.color  = .color }
+        if not .borderBottom.hasColor { .borderBottom.color = .color }
+        if not .borderLeft.hasColor   { .borderLeft.color   = .color }
     }
 
     // Reads the one, two, three, or four values of a box shorthand.
@@ -758,12 +822,7 @@ impl HtmlComputedStyle
                 continue
             }
 
-            var color: Color
-            if .readColor(text, &color)
-            {
-                edge.color    = color
-                edge.hasColor = true
-            }
+            discard .readBorderColor(text, edge)
         }
 
         if edge.style == .None
@@ -1135,8 +1194,60 @@ impl HtmlComputedStyle
     }
 
     // Applies one declaration, which the cascade has already ordered and resolved.
+    // Applies the CSS-wide keywords `inherit`, `unset`, and `initial` to the inherited properties
+    // that documents commonly reset, and reports whether the value was one of them.
+    //
+    // `unset` is `inherit` for these properties. `initial` gives the engine's starting value.
+    private mtd applyWideKeyword(property: HtmlProperty, value: string, context: *HtmlDeclarationContext)->bool
+    {
+        let initial = value == "initial"
+        if not initial and value != "inherit" and value != "unset"
+        {
+            return false
+        }
+
+        let parent = context.parent
+        let from   = initial or not parent ? HtmlComputedStyle.inherited({}) : parent[]
+        switch property
+        {
+        case .Color:
+            .color = initial ? context.defaults.text : from.color
+
+        case .FontWeight:
+            .fontWeight = initial ? 400 : from.fontWeight
+
+        case .FontStyle:
+            .italic = initial ? false : from.italic
+
+        case .FontFamily:
+            .fontFamily = from.fontFamily
+
+        case .LineHeight:
+            .lineHeight = from.lineHeight
+
+        case .LetterSpacing:
+            .letterSpacing = from.letterSpacing
+
+        case .WordSpacing:
+            .wordSpacing = from.wordSpacing
+
+        case .TextAlign:
+            .textAlign = from.textAlign
+
+        default:
+            return false
+        }
+
+        return true
+    }
+
     mtd applyDeclaration(property: HtmlProperty, value: string, context: *HtmlDeclarationContext)
     {
+        if .applyWideKeyword(property, value, context)
+        {
+            return
+        }
+
         switch property
         {
         case .Display:
@@ -1208,7 +1319,13 @@ impl HtmlComputedStyle
             }
 
         case .Mask, .MaskImage, .WebkitMask, .WebkitMaskImage:
-            .masked = value != "none"
+            .masked    = value != "none"
+            .maskImage = HtmlNoNode
+            let url    = htmlCssUrl(value)
+            if url.count
+            {
+                .maskImage = context.pool.addString(url)
+            }
 
         case .ClipPath:
             .clipPath = value == "none" ? HtmlNoNode : context.pool.addString(value)
@@ -1577,42 +1694,27 @@ impl HtmlComputedStyle
             }
 
         case .BorderColor:
-            var color: Color
-            if .readColor(value, &color)
+            if .readBorderColor(value, &.borderTop)
             {
-                .borderTop.color       = color
-                .borderRight.color     = color
-                .borderBottom.color    = color
-                .borderLeft.color      = color
-                .borderTop.hasColor    = true
-                .borderRight.hasColor  = true
-                .borderBottom.hasColor = true
-                .borderLeft.hasColor   = true
+                .borderRight.color     = .borderTop.color
+                .borderBottom.color    = .borderTop.color
+                .borderLeft.color      = .borderTop.color
+                .borderRight.hasColor  = .borderTop.hasColor
+                .borderBottom.hasColor = .borderTop.hasColor
+                .borderLeft.hasColor   = .borderTop.hasColor
             }
 
         case .BorderTopColor:
-            if .readColor(value, &.borderTop.color)
-            {
-                .borderTop.hasColor = true
-            }
+            discard .readBorderColor(value, &.borderTop)
 
         case .BorderRightColor:
-            if .readColor(value, &.borderRight.color)
-            {
-                .borderRight.hasColor = true
-            }
+            discard .readBorderColor(value, &.borderRight)
 
         case .BorderBottomColor:
-            if .readColor(value, &.borderBottom.color)
-            {
-                .borderBottom.hasColor = true
-            }
+            discard .readBorderColor(value, &.borderBottom)
 
         case .BorderLeftColor:
-            if .readColor(value, &.borderLeft.color)
-            {
-                .borderLeft.hasColor = true
-            }
+            discard .readBorderColor(value, &.borderLeft)
 
         case .BorderRadius:
             .borderRadius(value, context)

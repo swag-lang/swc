@@ -252,10 +252,13 @@ namespace
             SmallVector<SemaHelpers::RecordOrTupleField> rightFields;
             SemaHelpers::collectRecordOrTupleFields(sema.ctx(), leftFields, typeRef);
             SemaHelpers::collectRecordOrTupleFields(sema.ctx(), rightFields, rightTypeRef);
+            const bool sameFieldOrder = leftFields.size() >= 8 &&
+                                        std::ranges::equal(leftFields, rightFields, {}, &SemaHelpers::RecordOrTupleField::nameRef,
+                                                           &SemaHelpers::RecordOrTupleField::nameRef);
             for (size_t i = 0; i < leftFields.size(); ++i)
             {
                 size_t j = i;
-                if (leftFields[i].nameRef.isValid())
+                if (!sameFieldOrder && leftFields[i].nameRef.isValid())
                     j = std::ranges::find(rightFields, leftFields[i].nameRef, &SemaHelpers::RecordOrTupleField::nameRef) - rightFields.begin();
                 const auto& leftField  = leftFields[i];
                 const auto& rightField = rightFields[j];

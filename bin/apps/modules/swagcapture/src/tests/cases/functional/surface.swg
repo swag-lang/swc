@@ -1481,7 +1481,6 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->*ColorPopover?
     let button = unwrap libWnd.emptyCapture
     Swag.require(button.isLocallyVisible() and button.form == .Strong)
     Swag.require(button.name == appStrings().act_CaptureArea)
-    Swag.require(libWnd.hintLine.hints.count == 1)
 
     var captures: u32
     main.hookOnEvent = func|captures = &captures|(_, evt)->bool

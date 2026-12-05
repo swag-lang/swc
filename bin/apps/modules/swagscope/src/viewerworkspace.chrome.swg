@@ -881,7 +881,7 @@ impl IWnd for SceneDivider
         case .DoubleClick where hit and evt.button == .Left:
             let grid  = scene!.dimensions()
             let count = cast(u64, .columns ? grid.x : grid.y)
-            if grid.x == 1 or grid.y == 1
+            if scene.usesSplit()
             {
                 scene.split = 0.5
             }
@@ -912,7 +912,7 @@ impl IWnd for SceneDivider
             let gap   = .workspace.gridGap()
             let at    = (.columns ? point.x - area.x : point.y - area.y) - .grabOffset
             let ratio = (at - (cast(f32, .track) - 0.5) * gap) / Math.max(span - cast(f32, count - 1) * gap, 1)
-            if grid.x == 1 or grid.y == 1
+            if scene.usesSplit()
             {
                 scene.split = Math.clamp(ratio, 0.18, 0.82)
             }

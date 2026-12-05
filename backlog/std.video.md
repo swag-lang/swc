@@ -93,6 +93,14 @@ ms with a maximum per-sample difference of one level.
   produce the same 4,147,200 YUV420p bytes and per-plane hashes for all frames
   and six seeks. The 14 focused Video Release tests pass. The fixture lacks
   usable Cues, so exact pixel checks open it from memory and build the index.
+- Experiment: inlining the vertical filter is pixel-exact on the 12-frame VP8
+  stream and grows `pixel.so` text by 12,272 bytes (0.15%). Two A/B/A triplets
+  give -0.49% and +1.44%, against roughly 10% A/A variation; the signal is too
+  small to retain.
+- Experiment: capturing the three plane pointers once per decoded macroblock
+  preserves all 12 YUV420p frames against FFmpeg 7.1.5. Seven A/B/A triplets
+  put the paired median at +0.99% slower, with two gains and 2.66% median
+  absolute A/A variation; reject the candidate.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.
@@ -169,6 +177,17 @@ ms with a maximum per-sample difference of one level.
 - Experiment: an IDCT reassociation, a DC-only fast path and two deblocking
   bypasses preserve the 84-picture camera/fractal set but show no repeatable
   gain against A/A; continue with a different profiled kernel.
+- Experiment: replacing the 32-bit leading-zero loop and batching CAVLC trailing
+  signs preserve 120 Baseline and 120 High frames against FFmpeg 7.1.5. Seven
+  one-worker triplets put their paired medians at -1.89% and -2.04%, with only
+  four gains in seven for each; A/A variation is of the same size. A
+  `run_before == 0` shortcut is also exact, but is 0.90% slower at the median
+  and wins only three of seven triplets. Keep all three out of production.
+- Experiment: a direct whole-sample copy path in H.264 motion compensation
+  preserves all 120 Baseline and 120 High frames against Swag and FFmpeg 7.1.5.
+  On seven Baseline A/B/A triplets the candidate is slower in every triplet,
+  with +1.67% median and +2.67% geometric paired deltas against 2.02% median
+  absolute A/A variation. Reject it.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.
@@ -205,6 +224,16 @@ ms with a maximum per-sample difference of one level.
   Linux Release test pins one core and uses bilinear chroma interpolation in both decoders.
   Swag preserves the RGB8 checksum on all five tested stills at one and four participants.
   [iPhone 13 fixture](https://github.com/mmgreiner/heif-image)
+- Experiment: hoisting a shared significance-context base preserves decoded
+  samples against FFmpeg 7.1.5 on synthetic intra and motion streams, but seven
+  isolated triplets measure only -0.55% and -0.96% paired median changes. Four
+  of seven runs improve in each case, within roughly 6% A/A variation; reject
+  the candidate.
+- Experiment: reusing the HEVC coded-subblock neighbor pattern preserves all
+  32 intra and I/P/B+WPP pictures against FFmpeg 7.1.5. Seven A/B/A triplets
+  measure -6.42% median intra and -1.56% median motion changes, but A/A median
+  absolute variation is 15.35% and 6.13%; two motion candidates are +88% outliers.
+  Reject this candidate as too noisy to establish a gain.
 - Landed: signed SIMD angular prediction for 12-bit samples matches all
   298,598,400 native samples across the all-intra and I/P/B camera clips.
   In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.
@@ -603,6 +632,11 @@ ms with a maximum per-sample difference of one level.
   moving-tile blocks (9.35 to 4.85 ms over 102,400 calls), without changing coefficients or
   reconstructed pixels across QP 0–51. Whole-capture timings remain noisy and have not
   established an additional end-to-end gain from these two shortcuts.
+  A four-lane 4×4 SIMD SAD prototype preserves all measured sums but is 83% slower
+  than scalar on 16,384 blocks. A bounded-SAD shortcut preserves byte-identical
+  packets and FFmpeg-decoded YUV on the encode workload, but its seven paired
+  triplets are 1.20% slower at the median (the candidate-only median is 3.40%
+  slower); neither encode candidate is retained.
   In this scene QP 28 video totals 21.86 MB versus 7.75 MB at exact QP 0; a color wrap in the
   flat background makes one QP 28 P picture 1.73 MB. Fixed QP is not yet a useful bitrate
   guarantee, even on a regular screen animation.

@@ -317,7 +317,6 @@ func assertViewerPanelCorner(image: const *Image, panel: *Wnd)
 
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.OpenDefault).hidden)
     Swag.require(window.readingLine.isLocallyVisible() and not window.home.isLocallyVisible())
-    Swag.require(not window.hintLine.isLocallyVisible())
     Swag.require(window.currentView!.parent == window.documentPanel)
     Swag.require(window.currentCommands == null and not window.viewerBar.isLocallyVisible())
     Swag.require(window.searchBox.isEnabled() and not window.searchBar.isLocallyVisible())

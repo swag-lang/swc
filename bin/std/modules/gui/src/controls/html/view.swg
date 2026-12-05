@@ -331,6 +331,16 @@ internal impl HtmlView
         result.selection      = colors.edit_SelectedBk
         result.fontSize       = cast(f32, .documentStyle.bodyFontSize)
         result.monoFontSize   = cast(f32, .documentStyle.codeFontSize)
+
+        // The `ch` unit is the advance of a zero in each face; the Cjk face keeps the half-em guess.
+        let theme = .theme()
+        for kind in 0 until 3
+        {
+            let font = kind == cast(s32, HtmlFontFamilyKind.Mono) ? theme.createDefaultFontFs(64) : theme.createDefaultFont(64)
+            let zero = Painter.measureStringSnapped("0", font, Swag.U64.Max, DefaultTextTabSize, 0, 1.0)
+            result.chRatios[kind] = zero / 64
+        }
+
         return result
     }
 
@@ -1659,6 +1669,12 @@ img, video, table { max-width: 100% !important; }
         result.scrollBarExpansion = .barExpansion
         result.scrollThumbMin     = .themeMetrics().scrollBar_BoxMinSize
         result.barRegion          = .barRegion
+        result.scrollRest         = .themeMetrics().scrollBar_RestPresence
+        result.scrollBoxPadding   = .themeMetrics().scrollBar_BoxPadding
+        result.scrollHotThumb     = .themeColors().scrollBar_HotBox
+        result.scrollPressedThumb = .themeColors().scrollBar_PressedBox
+        result.barHot             = .isBarExpanded
+        result.barPressed         = .scrollDragBox != HtmlNoNode and .scrollDragBox == .barRegion
         return result
     }
 

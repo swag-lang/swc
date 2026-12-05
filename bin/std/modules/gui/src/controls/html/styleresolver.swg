@@ -499,6 +499,7 @@ impl HtmlStyleResolver
             }
         }
 
+        style.settleCurrentColor()
         return pushed
     }
 
@@ -527,9 +528,10 @@ impl HtmlStyleResolver
         var style = HtmlComputedStyle.inherited(parentStyle)
         style.display = .Inline
 
-        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults}
+        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: &parentStyle}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .defaults.fontSize
+        context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
 
@@ -560,9 +562,10 @@ impl HtmlStyleResolver
     {
         var style = HtmlComputedStyle.inherited(parentStyle)
 
-        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults}
+        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: &parentStyle}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .defaults.fontSize
+        context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
 

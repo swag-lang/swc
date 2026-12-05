@@ -225,7 +225,6 @@ struct MainWindow
         appearanceButton: *AppearanceButton
         lens:             *Lens.View
         lensLauncher:     *Lens.Launcher
-        hintLine:         *HintLine
         dropHighlight:    *FileDropHighlight
         list:             *VaultList
         createPage:       *CreatePage
@@ -548,7 +547,7 @@ impl MainWindow
     // How many locked vaults the list keeps. Mounted vaults are always on it.
     const RememberedVaults = 16_u64
 
-    // Builds the window: the pages, the lens and its hint, and the texts of the active language.
+    // Builds the window: the pages, the lens, and the texts of the active language.
     func create(parent: *Wnd)->*MainWindow
     {
         let result  = Wnd.create!{MainWindow}(parent, "vault.mainWindow")
@@ -564,7 +563,6 @@ impl MainWindow
         result.createLens()
         result.lensLauncher = Lens.Launcher.create(result, VaultCommands.Lens)
         result.lensLauncher.captionButton.hide()
-        result.createHint()
         result.dropHighlight = FileDropHighlight.create(result, appStrings().ui_DropTitle, "vault.drop.highlight")
         result.fillDriveChoice()
         result.applyLanguage()
@@ -629,12 +627,6 @@ impl MainWindow
         .idleTimeout        = .optionsPage.timeout
     }
 
-    // Creates the line teaching the door, near the bottom edge.
-    mtd createHint()
-    {
-        .hintLine = HintLine.create(me, "vault.hint")
-    }
-
     // Opens the standard About box, dated and versioned by the compilation of this executable.
     mtd showAbout()
     {
@@ -694,7 +686,6 @@ impl MainWindow
         }
 
         .applyLayout()
-        .refreshHint()
     }
 
     // Returns the window that shows `page`.
@@ -707,25 +698,6 @@ impl MainWindow
         case .Progress: return .progressPage
         case .Options:  return .optionsPage
         }
-    }
-
-    // Shows the command palette shortcut on the list and the two opening shortcuts on the empty home.
-    mtd refreshHint()
-    {
-        let texts = appStrings()
-        .hintLine.clearHints()
-        if .page == .List and .vaults.isEmpty()
-        {
-            .hintLine.addHint(Input.formatKeyShortcut(.Control, .N), texts.ui_HintNewVault)
-            .hintLine.addHint(Input.formatKeyShortcut(.Control, .O), texts.ui_HintOpenFile)
-        }
-
-        if .page == .List and .chosenPath.isEmpty()
-        {
-            .hintLine.addHint(Input.formatKeyShortcut(.Control, .Space), texts.ui_HintList)
-        }
-
-        .hintLine.show(not .hintLine.hints.isEmpty())
     }
 
     // Applies the persisted language, or the language of the account when none was picked.
@@ -881,7 +853,6 @@ impl MainWindow
         .mountedDrives.refreshSpace()
         .list.refresh()
         .refreshActions()
-        .refreshHint()
     }
 
     // The mono line the lens writes beside a vault: where its drive is and how it is open, or where
@@ -1076,7 +1047,6 @@ impl MainWindow
         .showOperation()
         .progressPage.retranslate()
         .refreshStatus()
-        .refreshHint()
         .applyLayout()
         .invalidate()
     }

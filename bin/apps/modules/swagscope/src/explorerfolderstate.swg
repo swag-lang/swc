@@ -17,6 +17,7 @@ struct ExplorerFolderState
     query:           String
     selected:        String
     scroll:          Math.Point
+    columns:         ExplorerColumns     // The Details columns; a state saved before they were chosen keeps the default set.
 }
 
 impl ExplorerFolderState
@@ -38,6 +39,7 @@ impl ExplorerFolderState
             .sortColumn      = explorer.sortColumn
             .descending      = explorer.descending
             .showTileCaption = explorer.showTileCaption
+            .columns         = explorer.columns
             .query           = explorer.filter.text()
             let scroll = explorer.isThumbnailView() ? explorer.scroll : explorer.list.scrollWnd
             .scroll = scroll.scrollPosition()
@@ -58,9 +60,10 @@ impl ExplorerFolderState
         explorer.artworkSource   = cast(u32, .artwork) < ExplorerArtworkSourceValues.count ? .artwork : .Online
         explorer.thumbnailCrop   = cast(u32, .crop) < ThumbnailCropModes.count ? .crop : .Attention
         explorer.kindFilter      = cast(u32, .kind) < ExplorerKindFilterValues.count ? .kind : .All
-        explorer.sortColumn      = Math.min(.sortColumn, 3)
+        explorer.sortColumn      = .sortColumn < ExplorerColumnValues.count and explorerColumnSortable(ExplorerColumnValues[.sortColumn]) ? .sortColumn : 0
         explorer.descending      = .descending
         explorer.showTileCaption = .showTileCaption
+        explorer.setColumns(.columns.normalized(), remember: false)
         explorer.filter.setText(.query, notify: false)
         if explorer.window.isExploring()
         {

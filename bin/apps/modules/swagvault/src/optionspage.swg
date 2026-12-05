@@ -316,7 +316,7 @@ impl OptionsPage
         }
     }
 
-    // The title and return stay visible; only the option rows scroll above the hint line.
+    // The title and return stay visible; only the option rows scroll above the foot of the window.
     mtd arrange()
     {
         if .timeout == null or .arranging

@@ -57,6 +57,10 @@ before relying on them.
   table and tuple entries in contiguous vectors. Both tables are lookup-only; full tuple equality
   still resolves hash collisions, and the sorted-tuple table keeps its first entry. This avoids
   one node allocation per tuple. The DevMode build, C++ suite and focused native SLP case passed.
+- Landed: SLP vectorized-store membership now uses a flag in the existing per-location record,
+  removing the separate four-keys-per-group hash set and its node allocations. The flag occupies
+  padding before the aligned instruction reference, so the record size is unchanged. The DevMode
+  build, C++ suite and focused native SLP case passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 

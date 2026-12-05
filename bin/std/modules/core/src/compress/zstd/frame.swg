@@ -6,7 +6,7 @@ internal const Magic           = 0xFD2FB528_u32
 internal const MaxBlock        = 128_u64 * 1024
 private const MinParallelBytes = 1024_u64 * 1024
 private const MaxBufferedBytes = 16 * MinParallelBytes
-private const MaxInitialDecodeReserve = 2048_u64 * 1024
+private const MaxInitialDecodeReserve = 8192_u64 * 1024
 
 private struct FrameHeader
 {

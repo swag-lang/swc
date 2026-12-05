@@ -1,7 +1,7 @@
 # Zstandard owned decode reservation
 
 Date: 2026-12-05. When a Zstandard frame declares its decoded size, Swag now reserves output
-capacity before decoding frames larger than one 128 KiB block and no larger than 2 MiB. The bound
+capacity before decoding frames larger than one 128 KiB block and no larger than 8 MiB. The bound
 keeps eager allocation bounded for untrusted frame headers; larger frames keep the existing growth
 path. Caller-provided output buffers already have their capacity and are unaffected.
 
@@ -11,7 +11,7 @@ benchmark runner were built in Release with the same Swag compiler. The timings 
 median of five interleaved runs; each timed run decoded 1 GiB of output except the Dickens-prefix
 check, which decoded 512 MiB. The same packed frames were used for each before/after pair.
 
-## Measurements
+## Initial 1 MiB ceiling measurements
 
 | Input | Output size | Before | Reserved | Change |
 | --- | ---: | ---: | ---: | ---: |
@@ -46,3 +46,32 @@ results to the source.
 The reservation helps repetitive and high-entropy multi-block frames by avoiding output growth.
 It does not measurably change the slower text sequence path. The existing Zstandard suite passed
 21/21 with the 2 MiB bound.
+
+## Extending the bound to 4 MiB
+
+Five interleaved Release trials compared the 2 MiB and 4 MiB ceilings on 4 MiB frames. Each timed
+trial decoded 1 GiB. Swag's owned-output decoder returned bytes identical to the source for every
+case.
+
+| Input | Before | 4 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Repeated bytes | 87.64 ms | 70.64 ms | +24.0% |
+| Random bytes | 93.87 ms | 69.23 ms | +35.6% |
+| Dickens prefix | 2,165.42 ms | 2,121.04 ms | +2.1% |
+
+The Zstandard suite passed 21/21 with the 4 MiB ceiling. The 64 KiB single-block path still skips
+the reserve; frames larger than 4 MiB use the existing growth path.
+
+## Extending the bound to 8 MiB
+
+Five interleaved Release trials compared the 4 MiB and 8 MiB ceilings on 8 MiB frames. Each timed
+trial decoded 1 GiB and the outputs matched the source.
+
+| Input | Before | 8 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Repeated bytes | 134.01 ms | 70.53 ms | +89.9% |
+| Random bytes | 119.67 ms | 93.39 ms | +28.2% |
+| Dickens prefix | 2,143.10 ms | 2,148.28 ms | -0.2% |
+
+The Zstandard suite passed 21/21 with the 8 MiB ceiling. Reserving is still bounded and occurs
+only after checking the configured output limit; frames larger than 8 MiB retain the growth path.

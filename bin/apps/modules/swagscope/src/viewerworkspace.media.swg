@@ -444,12 +444,12 @@ impl ViewerWorkspace
 
     mtd updateMedia()
     {
+        .mediaTransport.toolTip = appStrings().scene_Controls
+        .mediaTransport.show(.canSetLayout())
         if not .sceneCaptionPending
         {
             .mediaLinks.toolTip = appStrings().scene_Links
             .mediaLinks.show(.isMediaScene())
-            .mediaTransport.toolTip = appStrings().scene_Controls
-            .mediaTransport.show(.canSetLayout())
             .updateMediaTransport()
         }
 

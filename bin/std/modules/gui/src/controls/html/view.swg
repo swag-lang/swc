@@ -207,6 +207,7 @@ struct HtmlView
     {
         readerMode:           bool
         styleSheetReaderMode: bool
+        styleSheetAuthored:   bool
         readerStylesReady:    bool
 
         late
@@ -355,16 +356,19 @@ internal impl HtmlView
     {
         .pool.clear()
 
-        // A reading measure the host asked for behaves like a user stylesheet: it applies before
-        // anything the document says, so a page that sets its own width still wins.
-        if .styleSheetWidth != .documentStyle.maxContentWidth or .styleSheetReaderMode != .readerMode
+        // A reading measure the host asked for is a fallback for a document that brings no layout
+        // of its own. A page with an authored stylesheet owns its columns, centering and margins:
+        // narrowing its body would pin it to the left of a wide viewport, which a browser never does.
+        let authored = .hasAuthoredStyleSheet()
+        if .styleSheetWidth != .documentStyle.maxContentWidth or .styleSheetReaderMode != .readerMode or .styleSheetAuthored != authored
         {
             .sheet.clear()
             .parsedStyleNodes.clear()
             .styleSheetWidth      = .documentStyle.maxContentWidth
             .styleSheetReaderMode = .readerMode
+            .styleSheetAuthored   = authored
             .readerStylesReady    = false
-            if .styleSheetWidth > 0
+            if .styleSheetWidth > 0 and not authored
             {
                 .sheet.parse(Format.toString("body { max-width: %px; margin-left: auto; margin-right: auto }", .styleSheetWidth).toString())
             }
@@ -391,6 +395,27 @@ img, video, table { max-width: 100% !important; }
 """)
             .readerStylesReady = true
         }
+    }
+
+    // Reports whether the document carries a stylesheet of its own, inline or linked.
+    private mtd hasAuthoredStyleSheet()->bool
+    {
+        for index in .document.nodes.count
+        {
+            let element = cast(u32, index)
+            let node    = .document.constNode(element)
+            if node.kind != .Element
+            {
+                continue
+            }
+
+            if node.tag == .Style or (node.tag == .Link and .isStyleSheetLink(element))
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     private mtd appendStyleSheets(node: u32)

@@ -1,6 +1,6 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
-//! Supported: Progressive pictures, stable SPS and PPS, multiple slices, picture reordering, and IDR seeks.
-//! Not supported: Parameter-set changes, picture order resets between IDRs, and container timestamps.
+//! Supported: Progressive pictures, stable SPS, PPS renewal at IDR, multiple slices, picture reordering, and IDR seeks.
+//! Not supported: SPS changes, PPS identifier changes, picture order resets between IDRs, and container timestamps.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -30,16 +30,21 @@ func samePicture(a, b: SliceHeader, aIsReference, bIsReference: bool)->bool
 #[Swag.NoCopy]
 private struct AnnexIndex
 {
-    frames:      Array!{SampleEntry}
-    probe:       Decoder
-    sequence:    Array!{u8}
-    pictureSet:  Array!{u8}
-    firstHeader: SliceHeader
-    start:       u64
-    group:       s64
-    order:       s64
-    hasPicture:  bool
-    isReference: bool
+    frames:       Array!{SampleEntry}
+    probe:        Decoder
+    sequence:     Array!{u8}
+    pictureSet:   Array!{u8}
+    renewedPps:   Array!{u8}
+    ppsChanges:   Array!{AvcAnnexPictureSet}
+    firstPps:     AvcAnnexPictureSet
+    pictureSetId: u32
+    ppsPending:   bool
+    firstHeader:  SliceHeader
+    start:        u64
+    group:        s64
+    order:        s64
+    hasPicture:   bool
+    isReference:  bool
 }
 
 impl AnnexIndex
@@ -75,7 +80,7 @@ impl AnnexIndex
             {
             case 1, 5: try .readSlice(source, unit, nal)
             case 7:    try .readParameterSet(source, unit, &.sequence)
-            case 8:    try .readParameterSet(source, unit, &.pictureSet)
+            case 8:    try .readParameterSet(source, unit, .ppsChanges.count ? &.renewedPps : &.pictureSet)
             case 6, 9, 10, 11, 12: break
             case 0:    fail InvalidFormatError{"H.264 Annex B stream carries a reserved NAL header"}
             default:   fail UnsupportedFormatError{"H.264 Annex B stream carries an unsupported NAL type"}
@@ -85,6 +90,11 @@ impl AnnexIndex
         if .hasPicture
         {
             try .finishPicture(source.size())
+        }
+
+        if .ppsPending
+        {
+            fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
         }
 
         if not .frames.count
@@ -102,18 +112,50 @@ impl AnnexIndex
 
         try source.seek(unit.payload)
         let bytes = try source.peek(unit.size)
-        let nal   = bytes[until unit.size]
-        if stored.count
+        let nal      = bytes[until unit.size]
+        let isPps    = (nal[0] & 31) == 8
+        let replaces = stored.count != 0
+        if replaces
         {
-            if stored.count != nal.count or Memory.compare(stored.storage() + 1, nal.buffer + 1, nal.count - 1) != 0
+            if stored.count == nal.count and Memory.compare(stored.storage() + 1, nal.buffer + 1, nal.count - 1) == 0
+            {
+                return
+            }
+
+            if not isPps or not .frames.count or .ppsPending
             {
                 fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
             }
-
-            return
         }
 
         try .probe.readParameterSet(nal, readVuiTiming: true)
+        if isPps
+        {
+            var reader: BitReader
+            reader.init(.probe.rbsp.toSlice())
+            let id    = reader.ue()
+            let entry = AvcAnnexPictureSet{unit.payload, cast(u32, .frames.count), cast(u16, unit.size)}
+            if replaces
+            {
+                if id != .pictureSetId
+                {
+                    fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
+                }
+                if not .ppsChanges.count
+                {
+                    .ppsChanges.add(.firstPps)
+                }
+
+                .ppsChanges.add(entry)
+                .renewedPps.clear()
+                .renewedPps.add(nal)
+                .ppsPending = true
+                return
+            }
+
+            .pictureSetId = id
+            .firstPps     = entry
+        }
         stored.add(nal)
     }
 
@@ -125,6 +167,11 @@ impl AnnexIndex
         if isIdr and not isReference
         {
             fail InvalidFormatError{"H.264 IDR picture has a non-reference NAL header"}
+        }
+
+        if .ppsPending and not isIdr
+        {
+            fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
         }
 
         let size  = Math.min(unit.size - 1, MaxAnnexSliceHeader)
@@ -169,6 +216,7 @@ impl AnnexIndex
             .group += 1
         }
 
+        .ppsPending         = false
         .probe.isRefPicture = isReference
         let poc = .probe.computePoc(&slice.header)
 
@@ -229,7 +277,8 @@ impl IDecoder for AnnexBReader
         let sps    = unwrap index.probe.firstSps()
         let rate   = sps.frameRate.isValid() ? sps.frameRate : (try FrameRate.create(25, 1))
 
-        .stream.readsAnnexB = true
+        .stream.readsAnnexB    = true
+        .stream.annexPpsChanges = #move index.ppsChanges
         try .stream.open(config.toSlice(), #move index.frames)
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {

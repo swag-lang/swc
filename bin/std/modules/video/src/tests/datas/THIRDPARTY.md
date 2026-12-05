@@ -101,6 +101,27 @@ in display order, recorded as `ffmpeg-h264-annexb.yuv`.
 | `ffmpeg-h264-annexb-no-vui.h264` | 3,614 | `afc266478de75e0a101533bb33a1043dfc52c0f354fd753010c8faa4ba54b61e` |
 | `ffmpeg-h264-annexb.yuv` | 72,000 | `07c10342ee781be3aca4b55630dfcb228b56a0f3008cc629f70af3e35f045a19` |
 
+`ffmpeg-h264-annexb-renewed-pps.h264` contains 18 synthetic 80×50 pictures at 24 fps.
+Use `nullsrc=size=80x50:rate=24,format=yuv420p` and apply `geq` with
+`lum=16+mod(5*X+7*Y+11*N+phase,220)`, `cb=16+mod(3*X+9*Y+19*N+phase,224)` and
+`cr=16+mod(11*X+5*Y+17*N+phase,224)`. Encode six pictures with phase 0 and `weightp=0`,
+then 12 with phase 66 and `weightp=1`. FFmpeg 7.1.5 uses libx264 with `-threads 1`,
+`-preset medium` and `-profile:v high`, and parameters
+`threads=1:sliced-threads=0:slices=2:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:b-pyramid=none:weightb=0:repeat-headers=1:aud=1:force-cfr=1:qp=23`.
+Concatenate the streams with four-byte start codes and omit the PPS ahead of the third IDR.
+The SPS bytes stay identical, and both PPS definitions have ID zero. Only
+`weighted_pred_flag` changes. The first GOP ends at byte 6,164 and can be appended again
+at the end to restore the original PPS. FFmpeg 9.1 decodes this restoration exactly.
+It also decodes the final B picture of the first GOP unchanged when the new PPS precedes it,
+since that picture does not use weighted P prediction. The per-picture SHA-256 hashes
+cover Y, Cb and Cr in display order. Independent FFmpeg starts at IDR ranks 6 and 12 match
+continuous decode when supplied with the effective PPS. These fixtures use the same license as the repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-annexb-renewed-pps.h264` | 18,000 | `a2b4350f8631b27cd336ca3718ee799c9993be1d117fe0d9bee8350fa5a80ab0` |
+| `ffmpeg-h264-annexb-renewed-pps.sha256` | 576 | `2d059e98211c1a61bd0ead1e4c211f1ccc82a5384c2288db0014d83b6f5aabc9` |
+
 ### H.264 transform bypass
 
 The transform-bypass streams are generated from `h264-transform-bypass.nv12`, a synthetic

@@ -140,9 +140,10 @@ The built-in formats cover these streams.
 
 - H.264 Annex B (`.h264` and `.264`) indexes progressive pictures in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
-  AVC picture order and preceding IDR. The supported stream begins at an IDR, uses one
-  stable SPS and PPS, and keeps picture order across non-IDR pictures. The index holds
-  up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
+  AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
+  Each IDR may be preceded by one PPS replacement that retains the PPS identifier.
+  Later pictures inherit the most recent PPS until the next replacement, including when seeking directly.
+  The index holds up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
 
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or

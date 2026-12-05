@@ -69,6 +69,14 @@ private struct DecodedAvcSample
     rank:  u64
 }
 
+// One PPS that becomes effective at an indexed Annex B IDR.
+internal struct AvcAnnexPictureSet
+{
+    offset: u64
+    sample: u32
+    size:   u16
+}
+
 // Drives an indexed H.264 stream independently of its container.
 //
 // Up to sixteen complete decoder contexts run pictures concurrently. The owner publishes the
@@ -101,6 +109,8 @@ struct AvcStream
     reachedEnd:         bool
     skipBefore:         u64
     readsAnnexB:        bool
+    annexPpsChanges:    Array!{AvcAnnexPictureSet}
+    annexPpsEpoch:      [AvcMaxFrameThreads] u64
     annexPacket:        Array!{u8}             // Conversion scratch shared by the frame submitter.
     prefix:             Array!{u8}             // Bytes the container took off the front of every stored frame.
     decodeLimit:        u64 = Swag.U64.Max     // Exclusive decode-order ceiling during seek preroll.
@@ -124,9 +134,10 @@ impl AvcStream
             fail InvalidFormatError{"H.264 track has no decoder configuration"}
         }
 
-        for &decoder in .decoders
+        for &decoder, lane in .decoders
         {
             try decoder.configure(config)
+            .annexPpsEpoch[lane] = 0
         }
 
         .laneCount = Math.max(1_u32, Math.min(Swag.workerCount(), AvcMaxFrameThreads))
@@ -584,6 +595,39 @@ impl AvcStream
         return AvcNoLane
     }
 
+    // Reinstalls the PPS effective at a seek or on a lane that missed the replacing IDR.
+    private mtd installAnnexPictureSet(source: *ByteSource, sample: u64, lane: u32) fail
+    {
+        var first = 0_u64
+        var end   = .annexPpsChanges.count
+        while first < end
+        {
+            let middle = first + (end - first) / 2
+            if .annexPpsChanges[middle].sample <= sample
+            {
+                first = middle + 1
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        // The first entry carries the opening PPS, so seeks backward also select a source range.
+        Swag.assert(first != 0)
+        let epoch = first - 1
+        if .annexPpsEpoch[lane] == epoch
+        {
+            return
+        }
+
+        let entry = .annexPpsChanges[epoch]
+        try source.seek(entry.offset)
+        let bytes = try source.peek(entry.size)
+        try .decoders[lane].readParameterSet(bytes[until entry.size])
+        .annexPpsEpoch[lane] = epoch
+    }
+
     // Prepares and starts one complete frame thread.
     private mtd startFrame(source: *ByteSource)->bool fail
     {
@@ -605,6 +649,10 @@ impl AvcStream
         while .nextDecode < .frames.count and .nextDecode < .decodeLimit
         {
             let entry = .frames[.nextDecode]
+            if .annexPpsChanges.count
+            {
+                try .installAnnexPictureSet(source, .nextDecode, lane)
+            }
             try readStoredFrame(source, entry, .prefix.toSlice(), payload)
             if .readsAnnexB
             {

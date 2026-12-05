@@ -629,10 +629,15 @@ namespace
         const bool                                   leftRecord  = SemaHelpers::collectRecordOrTupleFields(codeGen.ctx(), leftFields, leftTypeRef);
         const bool                                   rightRecord = SemaHelpers::collectRecordOrTupleFields(codeGen.ctx(), rightFields, rightTypeRef);
         SWC_ASSERT(leftRecord && rightRecord);
+        const bool sameFieldOrder = leftFields.size() >= 8 &&
+                                    std::ranges::equal(leftFields, rightFields, {}, &SemaHelpers::RecordOrTupleField::nameRef,
+                                                       &SemaHelpers::RecordOrTupleField::nameRef);
         for (size_t i = 0; i < leftFields.size(); ++i)
         {
             const auto&              leftField  = leftFields[i];
-            const auto&              rightField = leftField.nameRef.isValid() ? *std::ranges::find(rightFields, leftField.nameRef, &SemaHelpers::RecordOrTupleField::nameRef) : rightFields[i];
+            const auto&              rightField = !sameFieldOrder && leftField.nameRef.isValid()
+                                                      ? *std::ranges::find(rightFields, leftField.nameRef, &SemaHelpers::RecordOrTupleField::nameRef)
+                                                      : rightFields[i];
             SmallVector<ComparePart> fieldParts;
             appendRecordOrTupleCompareParts(codeGen, fieldParts, leftField.typeRef, rightField.typeRef);
             ComparePart& part = out.emplace_back();

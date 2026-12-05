@@ -196,6 +196,11 @@ sort_Name Par nom
 sort_Type Par type
 sort_Size Par taille
 sort_Modified Par date
+sort_Created Par création
+sort_Accessed Par accès
+sort_Attributes Par attributs
+sort_Dimensions Par dimensions
+sort_Lines Par lignes
 cmd_Options Options…
 cmd_Play Lire
 cmd_Pause Mettre en pause
@@ -211,6 +216,7 @@ cmd_ZoomOut Zoom arrière
 cmd_ZoomReset Taille réelle
 cmd_ZoomMenu Zoom…
 home_Invite Déposez un fichier ou un dossier pour le regarder
+home_VacantInvite Choisissez ce que cette cellule affiche
 home_Continue Reprendre
 home_LastOpened Dernier ouvert
 home_Open Ouvrir
@@ -242,8 +248,6 @@ explore_Deflated Deflate
 explore_OnlineOff Infos en ligne désactivées.
 explore_TurnOn Activer
 cmd_OpenChosen Ouvrir
-hint_Open ouvrir
-hint_Parent dossier parent
 cmd_ExtractAll Extraire tout…
 cmd_Extract Extraire…
 explore_Extracted % fichiers extraits
@@ -257,6 +261,14 @@ explore_ListingOptions Options du dossier
 explore_View Vue
 explore_Organization Organiser les vignettes
 explore_ShowTileCaption Légendes des vignettes
+explore_Columns Colonnes
+explore_FitColumns Ajuster à la largeur
+explore_ResetColumns Rétablir les colonnes
+explore_Created Création
+explore_Accessed Accès
+explore_Attributes Attributs
+explore_Dimensions Dimensions
+explore_LinesColumn Lignes
 explore_FilterAll Tous les éléments
 explore_FilterVideos Vidéos
 explore_FilterImages Images
@@ -265,7 +277,6 @@ explore_FilterDocuments Documents
 explore_FilterSubtitles Sous-titres
 explore_FilterArchives Archives
 explore_FilterFolders Dossiers
-hint_Filter filtrer
 explore_Length % h %
 explore_Sources Sources
 lens_InFile Dans ce fichier
@@ -282,8 +293,6 @@ explore_Album Album
 explore_Tracks % titres
 explore_Play Lire
 explore_Shuffle Aléatoire
-hint_PlayAlbum lire l’album
-hint_Play lire
 board_Automatic Automatique
 board_Grid Grille
 board_Covers Pochettes
@@ -334,6 +343,7 @@ scene_Videos        % vidéos
 scene_Layout        Disposition
 scene_Single        Seule
 scene_SideBySide    Côte à côte
+scene_ExplorerLeft  Explorateur à gauche
 scene_Stacked       Empilées
 scene_Grid2         Grille 2 × 2
 scene_Grid3         Grille 3 × 3
@@ -404,5 +414,4 @@ scene_HintReturn    retour à la disposition
 scene_HintNavigate  vue voisine
 scene_ViewLimit    Une scène peut contenir jusqu’à 16 vues.
 scene_TabLimit     La fenêtre peut contenir jusqu’à 32 scènes.
-hint_KeyBack ⌫
 options_KeySignatureHighlight Mettre en évidence la tonalité

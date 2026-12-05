@@ -559,7 +559,8 @@ namespace
         return members;
     }
 
-    bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions, size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
+    bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions,
+                                   size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
     {
         bool changed = false;
         for (; nextFunctionIndex < functions.size(); ++nextFunctionIndex)
@@ -1917,15 +1918,19 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SWC_SCHED_PHASE(ctx_.global().jobMgr(), "codegen");
     ConstantDependencyScan constantScan;
     constantScan.pendingFunctions = functions;
-    // The functions before this index had their calls walked since the last code generation, and
-    // nothing has been lowered since: only the constant dependencies appended after them are new.
-    size_t      callsWalked             = 0;
+    // Codegen can append call edges. The global graph version lets an unchanged round skip a full rescan.
+    size_t   callsWalked                  = 0;
+    uint64_t callGraphVersionWalked = 0;
     bool        functionsNeedSort       = true;
     bool        functionsHaveBeenSorted = false;
     SourceFile* codeGenSource           = nullptr;
     bool        codeGenSourceChecked    = false;
     while (true)
     {
+        const uint64_t callGraphVersionBeforeScan = SymbolFunction::callGraphVersion();
+        if (callGraphVersionBeforeScan != callGraphVersionWalked)
+            callsWalked = 0;
+        callGraphVersionWalked = callGraphVersionBeforeScan;
         functionsNeedSort |= appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, callsWalked, &constantScan.pendingFunctions);
         if (functionsNeedSort)
         {
@@ -1955,16 +1960,18 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
         if (materialized)
         {
             // The analyzed bodies published their calls and constants: walk them before lowering.
-            callsWalked       = 0;
             functionsNeedSort = true;
             continue;
         }
 
         SWC_RESULT(scheduleCodeGen(*this, codeGenSource, functions));
 
-        size_t     nextCallDependencyIndex = 0;
-        const bool addedCallDeps           = appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex, &constantScan.pendingFunctions);
-        callsWalked                        = functions.size();
+        const uint64_t callGraphVersionBeforePostCodeGenScan = SymbolFunction::callGraphVersion();
+        size_t         nextCallDependencyIndex              = 0;
+        const bool     addedCallDeps = callGraphVersionBeforePostCodeGenScan != callGraphVersionWalked &&
+                                   appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex, &constantScan.pendingFunctions);
+        callGraphVersionWalked = callGraphVersionBeforePostCodeGenScan;
+        callsWalked = functions.size();
         const bool addedConstantDeps       = appendConstantFunctionDependencies(*this, functions, seenCodeGenFunctions, constantScan);
         functionsNeedSort                  = addedCallDeps || addedConstantDeps;
         if (!addedCallDeps && !addedConstantDeps)

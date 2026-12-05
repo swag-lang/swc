@@ -25,6 +25,7 @@ struct AppStrings
     scene_Layout:                  string = "Layout"
     scene_Single:                  string = "Single"
     scene_SideBySide:              string = "Side by Side"
+    scene_ExplorerLeft:            string = "Explorer on the Left"
     scene_Stacked:                 string = "Stacked"
     scene_Grid2:                   string = "Grid 2 × 2"
     scene_Grid3:                   string = "Grid 3 × 3"
@@ -127,6 +128,14 @@ struct AppStrings
     explore_View:              string = "Choose view"            // Tooltip of the view choice in the window title bar.
     explore_Organization:      string = "Arrange thumbnails"     // Tooltip of the thumbnail arrangement choice.
     explore_ShowTileCaption:   string = "Show thumbnail captions"
+    explore_Columns:           string = "Columns"                     // Group of the columns the Details listing can show.
+    explore_FitColumns:        string = "Fit to Width"                // Command resizing the Details columns to fill the page.
+    explore_ResetColumns:      string = "Reset Columns"               // Command giving the Details listing its default columns back.
+    explore_Created:           string = "Created"                     // Details column: when the file was created.
+    explore_Accessed:          string = "Accessed"                    // Details column: when the file was last read.
+    explore_Attributes:        string = "Attributes"                  // Details column: the file system attributes of the file.
+    explore_Dimensions:        string = "Dimensions"                  // Details column: the width and height of a picture.
+    explore_LinesColumn:       string = "Lines"                       // Details column: the number of lines of a text or code file.
     explore_ArtworkSection:    string = "Artwork"       // View-menu label of the media illustration source choice.
     explore_FilterAll:         string = "All items"     // Explorer file-kind filter.
     explore_FilterVideos:      string = "Videos"        // Explorer file-kind filter.
@@ -301,6 +310,7 @@ struct AppStrings
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
+    home_VacantInvite:                 string = "Choose what this cell shows"                              // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_Continue:                     string = "Continue"                                                 // Section label of the home card when the last file can be taken up again.
     home_LastOpened:                   string = "Last Opened"                                              // Section label of the home card when the last file has nothing to resume.
     home_Open:                         string = "Open"                                                     // Action of the home card when the last file has nothing to resume.
@@ -332,12 +342,6 @@ struct AppStrings
     ui_FailureUnreadable:              string = "The file could not be read."                              // A file the system or a decoder could not read, above the technical detail.
     ui_FailureFormat:                  string = "The file is damaged, or its format is not supported."     // A file whose content a decoder refused, above the technical detail.
     ui_AboutViewers:                   string = "Supported viewers"                                        // Heading of the compact about block listing what the application opens.
-    hint_KeyBack:                      string = "⌫"                                                        // Name of the Backspace key on a keycap.
-    hint_Open:                         string = "open"                                                     // What Enter does on the hint line of an explored folder.
-    hint_Parent:                       string = "parent folder"                                            // What Backspace does on the hint line of an explored folder.
-    hint_PlayAlbum:                    string = "play the album"                                           // What P does on the hint line of a music library.
-    hint_Play:                         string = "play"                                                     // What Enter does on the hint line of an album.
-    hint_Filter:                       string = "filter"                                                   // What the slash key does on the hint line of an explored folder.
     ui_HintLens:                       string = "everything else"                                          // What Ctrl Space opens, on the hint line of a window new to the reader.
 
     lens_File:                string = "File"               // Lens section of the commands acting on the open file.
@@ -412,6 +416,11 @@ struct AppStrings
     sort_Type:                string = "By type"                    // Quiet sort menu of the explored folder, ordered by type.
     sort_Size:                string = "By size"                    // Quiet sort menu of the explored folder, ordered by size.
     sort_Modified:            string = "By date"                    // Quiet sort menu of the explored folder, ordered by date.
+    sort_Created:             string = "By creation"                // Quiet sort menu of the explored folder, ordered by creation date.
+    sort_Accessed:            string = "By access"                  // Quiet sort menu of the explored folder, ordered by last access.
+    sort_Attributes:          string = "By attributes"              // Quiet sort menu of the explored folder, ordered by attributes.
+    sort_Dimensions:          string = "By dimensions"              // Quiet sort menu of the explored folder, ordered by picture size.
+    sort_Lines:               string = "By lines"                   // Quiet sort menu of the explored folder, ordered by number of lines.
 
     dlg_TitleOpen:  string = "Open a File"     // Title of the open dialog.
     dlg_ButtonOpen: string = "Open"            // Confirmation button of the open dialog.

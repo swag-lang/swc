@@ -161,7 +161,6 @@ impl ViewerWindow
         if not offerForgetMissing
         {
             .home.hide()
-            .hintLine.hide()
         }
 
         if .explorer
@@ -299,7 +298,6 @@ impl ViewerWindow
             if not .thumbnailMode and (classified.isDirectory or archive)
             {
                 .home.hide()
-                .hintLine.hide()
                 if archive and remember
                 {
                     .rememberRecent(classified.absoluteFileName)
@@ -418,7 +416,6 @@ impl ViewerWindow
         .home.setMessage(message == appStrings().ui_DropTitle ? "" : message)
         .home.show()
         .home.refresh()
-        .hintLine.show()
         .currentFile.clear()
         .explorer?.releasePreviews()
         .currentFileSize.clear()
@@ -440,7 +437,6 @@ impl ViewerWindow
         {
             let explorer = unwrap .explorer
             .home.hide()
-            .hintLine.hide()
             .searchBox.setText(explorer.filter.text(), notify: false)
             explorer.setShown(true)
             if not explorer.requested.isEmpty()
@@ -1173,7 +1169,6 @@ impl ViewerWindow
     private mtd openClassifiedFile(classified: #move ViewerClassifiedFile, remember: bool)
     {
         .home.hide()
-        .hintLine.hide()
 
         .fileWatch.current       = #move classified.metadata
         .fileWatch.hasCandidate  = false

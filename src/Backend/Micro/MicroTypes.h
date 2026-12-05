@@ -377,6 +377,14 @@ inline bool isScalarShiftOp(const MicroOp op)
     }
 }
 
+// True for the scalar integer operations whose result does not depend on the
+// order of their two operands (the low half of a product included).
+inline bool isCommutativeIntMicroOp(const MicroOp op)
+{
+    return op == MicroOp::Add || op == MicroOp::And || op == MicroOp::Or || op == MicroOp::Xor ||
+           op == MicroOp::MultiplySigned || op == MicroOp::MultiplyUnsigned;
+}
+
 // True for packed operations: they run on the float register
 // file, ignore the CPU flags, and keep their immediate operands verbatim (a
 // shift count, a rounding mode, a shuffle control), so scalar rewrites must

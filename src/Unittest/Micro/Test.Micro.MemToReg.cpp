@@ -376,6 +376,34 @@ SWC_TEST_BEGIN(MemToReg_RedefinedAddressRegister_BailsFunction)
 }
 SWC_TEST_END()
 
+// For many slots, promotion overlap checks probe only the bounded range of offsets that can
+// overlap. A 32-byte access beginning 31 bytes before the candidate must still block it.
+SWC_TEST_BEGIN(MemToReg_BoundedPromotionOverlapProbeFindsWideAccess)
+{
+    const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg packed = MicroReg::virtualFloatReg(1);
+    constexpr uint64_t start  = 0x100;
+    MicroBuilder       builder(ctx);
+    builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+    builder.emitLoadVecRegMem(packed, frame, start - 31, MicroOpBits::B256);
+    builder.emitLoadRegImm(value, ApInt(42, 64), MicroOpBits::B64);
+    builder.emitLoadMemReg(frame, start, value, MicroOpBits::B64);
+    const MicroInstrRef candidateStore = builder.instructions().lastInstructionRef();
+    builder.emitLoadRegMem(value, frame, start, MicroOpBits::B64);
+
+    for (uint64_t index = 0; index < 64; ++index)
+        builder.emitLoadRegMem(value, frame, 0x1000 + index * 64, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runMemToRegPass(builder));
+    if (builder.instructions().ptr(candidateStore)->op != MicroInstrOpcode::LoadMemReg)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MemToReg_UnwrittenWideAccess_BlocksOverlapButNotAdjacentSlot)
 {
     const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;

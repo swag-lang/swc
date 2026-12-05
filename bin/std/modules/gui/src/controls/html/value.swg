@@ -69,6 +69,7 @@ struct HtmlLengthContext
     viewportHeight: f32
     basis:          f32
     hasBasis:       bool
+    chRatio:        f32 = 0.5     // Advance of the digit zero in the current font, as a share of the font size.
 }
 
 // Everything a computed style points into instead of storing inline.
@@ -380,7 +381,7 @@ private func htmlAbsoluteUnit(value: f32, unit: string, context: HtmlLengthConte
     case "em":     result.pixels = value * context.fontSize
     case "rem":    result.pixels = value * context.rootFontSize
     case "ex":     result.pixels = value * context.fontSize * 0.5
-    case "ch":     result.pixels = value * context.fontSize * 0.5
+    case "ch":     result.pixels = value * context.fontSize * context.chRatio
     case "pt":     result.pixels = value * 96 / 72
     case "pc":     result.pixels = value * 16
     case "in":     result.pixels = value * 96

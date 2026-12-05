@@ -226,11 +226,12 @@ duplicating screenshots.
   A parent of scrollable content leaves a full scrollbar gutter in its trailing and bottom
   padding. When a bar appears, the child grows into that padding on the trailing axis; its
   leading edge and the available content size stay unchanged.
-- A faint hint line ("Ctrl Space — everything else") may sit 24 px above the bottom edge while the
-  reader is new to the window or the surface is empty.
+- No page carries a permanent reminder of keys at its foot: the lens (`Ctrl Space`) and the
+  application menu glyph are the discoverable entries. Only what is empty may invite, in words,
+  as the home of a vault or of Swag Scope does.
 - `Ctrl+Space` opens the lens from any focused control. The window handles it before the focused
   viewer or field, even when that control also uses `Space`.
-- Keys are named the same way everywhere — a keycap of the hint line, the foot of the lens, the
+- Keys are named the same way everywhere — a keycap, the foot of the lens, the
   end of a menu or lens row: `Space`, `Esc`, `Tab`, `↵` for Enter, and a chord as its keys
   separated by spaces (`Ctrl K`, `Ctrl ↵`, `Ctrl Shift S`), written by `Input.formatKeyShortcut`
   and the key names of `Gui.strings()`. What a key does is a few lowercase words after it
@@ -478,7 +479,7 @@ the Arc selection ground with an Arc glyph.
 ![Toasts](imgs/gui.toast.png) ![Toasts on Papier](imgs/gui.toast.paper.png)
 
 A short confirmation of something the hand just did — copied, saved, removed, mounted — or a
-failure that does not need a question. One pill, centred above the hint line: surface, corner
+failure that does not need a question. One pill, centred above the bottom edge: surface, corner
 10, floating shadow, 42 high, 18 of side padding. An optional 7 px dot in its tone (Arc for done,
 critical for a failure), the sentence in body ink, a name or a path in faint mono, and at most
 one action in Arc link ink at its end ("Undo", "Show", "Details").
@@ -807,9 +808,9 @@ the screen to its work.
   a grid of captures, rating and dates in mono. The lens at rest offers what can be done with
   the chosen captures — open, export, tags, favourite, move to a folder, delete — and their
   rating as one row of segments, then what the page shows as another; every other command of
-  the page (view, sort, folders, dates, applications, tags) is one word away. The hint line
-  teaches the keys of the page, `Ctrl Space` last: `↵` open, `Del` delete, `F2` rename, `0–5` rate,
-  `/` filter.
+  the page (view, sort, folders, dates, applications, tags) is one word away. The page keeps no
+  hint line: `↵` opens, `Del` deletes, `F2` renames, `0–5` rate and `/` filters, and the lens names
+  those keys.
 - Shape editing, per kind: arrow (curve handles, start/end glyph pickers, sizes), callout (inline
   text, tail handle, font/size/style "Aa" segments), masks (image, blur, pixelation, magnifier,
   capture as a radio list), step numbers (mini-bar with number stepper and reset), multiple
@@ -846,7 +847,7 @@ the screen to its work.
 - Every action is reachable from the lens, frequent actions have direct controls, and the lens
   names the key at the end of the row. A letter is typed when a field holds the focus, so a field keeps it; Tab walks the
   inspector down its rows and the mini-bar along its controls. The hint line teaches the keys of
-  the mode in force: the tool in hand and `Ctrl Space`; the selection (`← ↑ → ↓` nudge, `Ctrl D`, then
+  the mode in force: the tool in hand; the selection (`← ↑ → ↓` nudge, `Ctrl D`, then
   `↵` for the words of a shape that has some, `Delete` otherwise: four keys are what the room
   beside the inspector holds); or the words being typed.
 
@@ -917,7 +918,7 @@ the screen to its work.
   "New Vault" is the primary action, with "Open a File…" beside it as a secondary button.
   Under a hairline, a faint hint invites the user to drop a vault file on the window. About
   describes the algorithms that protect the vault.
-  The hint line teaches `Ctrl N` and `Ctrl O` before `Ctrl Space`.
+  The home keeps no hint line.
 - Create, progress and options are pages with a back link, not tabs: a calm form with the
   capacity in large type; the randomisation progress as a huge percentage over an Arc line;
   options as rows with a title, a help paragraph and an Arc switch.

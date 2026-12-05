@@ -688,6 +688,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     var style = HtmlStyle.theme()
     style.maxContentWidth = 680
+    style.pageOwnsWidth   = true
 
     var authored: String = "<style>body { margin: 0 } #wide { width: min(1000px, calc(100% - 40px)); margin: 0 auto }</style>"
     authored += "<div id=\"wide\">authored layout</div>"
@@ -709,6 +710,202 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     let text = plain.layout.constBox(plain.boxOfNode(plain.elementById("text")))
     Swag.require(text.rect.width == 680)
+}
+
+// Punctuation touching an inline element never wraps alone onto the next line.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 300)
+
+    var source: String = "<style>body { margin: 0 } p { width: 60px; margin: 0; font: 16px monospace }</style>"
+    source += "<p id=\"glued\"><code>wwwwwwwwwwww</code>.</p>"
+    source += "<p id=\"moved\">aa <code>wwwwwwww</code>.</p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    // Nothing earlier on the line can take the break, so the period overflows beside its element.
+    let glued = view.layout.constBox(view.boxOfNode(view.elementById("glued")))
+    Swag.require(glued.lines.count == 1)
+
+    // The break falls on the space before the element, carrying the period with it.
+    let moved = view.layout.constBox(view.boxOfNode(view.elementById("moved")))
+    Swag.require(moved.lines.count == 2)
+}
+
+// A shrink-to-fit box keeps its content on one line however many margins it carries.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 300)
+
+    var source: String = "<style>body { margin: 0 } .b { margin: 10px 6px; padding: 9px 17px 9px 16px; border: 1px solid #888 }"
+    source += ".in { display: inline-block } .fl { float: left } .abs { position: absolute; left: 0; top: 120px }</style>"
+    source += "<div id=\"inline\" class=\"b in\"><a>Get Started now</a></div>"
+    source += "<div id=\"floated\" class=\"b fl\"><a>Get Started now</a></div>"
+    source += "<div id=\"abs\" class=\"b abs\"><a>Get Started now</a></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(800, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    for name in ["inline", "floated", "abs"]
+    {
+        let box = view.layout.constBox(view.boxOfNode(view.elementById(name)))
+        Swag.require(box.lines.count == 1, name)
+    }
+}
+
+// `currentColor`, and a border naming no color, follow the final text color whatever order the rules came in.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>.b { border: 1px solid currentcolor } .n { border: 1px solid } .c { border-color: currentcolor; border-style: solid }"
+    source += ".x { border: 1px solid #102030 } .t { color: #f7f900 }</style>"
+    source += "<div id=\"a\" class=\"b t\">a</div><div id=\"n\" class=\"n t\">n</div><div id=\"c\" class=\"c t\">c</div>"
+    source += "<div id=\"x\" class=\"x t\">x</div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let yellow = Color.fromArgb(255, 0xF7, 0xF9, 0x00)
+    for name in ["a", "n", "c"]
+    {
+        let style = view.layout.constStyle(view.layout.constBox(view.boxOfNode(view.elementById(name))).style)
+        Swag.require(style.borderTop.color == yellow and style.borderLeft.color == yellow, name)
+    }
+
+    let own = view.layout.constStyle(view.layout.constBox(view.boxOfNode(view.elementById("x"))).style)
+    Swag.require(own.borderTop.color == Color.fromArgb(255, 0x10, 0x20, 0x30))
+}
+
+// CSS-wide keywords reset a property to the parent's value, over the link color of the browser.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>.p { color: #f7f900 } .p a { color: inherit } .q { color: #102030 } .q span { color: #ff0000 }"
+    source += ".q b { color: unset } .q i { color: inherit; font-weight: initial }</style>"
+    source += "<div id=\"p\" class=\"p\"><a href=\"x.html\">link</a></div>"
+    source += "<div id=\"q\" class=\"q\"><span><b>unset</b><i>both</i></span></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    func firstTextColor(view: *HtmlView, name: string)->Color
+    {
+        let box = view.layout.constBox(view.boxOfNode(view.elementById(name)))
+        for item in box.items where item.kind == .Text
+        {
+            return view.layout.constStyle(item.style).color
+        }
+
+        return {}
+    }
+
+    Swag.require(firstTextColor(view, "p") == Color.fromArgb(255, 0xF7, 0xF9, 0x00))
+    Swag.require(firstTextColor(view, "q") == Color.fromArgb(255, 0xFF, 0x00, 0x00))
+}
+
+// A `nowrap` run starts on a new line when it does not fit, and never splits inside.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 300)
+
+    var source: String = "<style>body { margin: 0 } p { width: 140px; margin: 0; font: 16px monospace } code { white-space: nowrap }</style>"
+    source += "<p id=\"a\">one two <code>alpha beta gamma</code></p>"
+    source += "<p id=\"b\"><code>alpha beta gamma delta epsilon</code></p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    // The whole run moves to the second line.
+    let moved = view.boxOfNode(view.elementById("a"))
+    Swag.require(view.layout.constBox(moved).lines.count == 2)
+    let first = findItemPos(view, moved, "alpha")
+    let last  = findItemPos(view, moved, "gamma")
+    Swag.require(first.found and last.found and first.y == last.y and first.y > 0)
+
+    // Nothing offers a break inside it, so it stays on one line and overflows.
+    Swag.require(view.layout.constBox(view.boxOfNode(view.elementById("b"))).lines.count == 1)
+}
+
+// The `ch` unit is the measured advance of a zero in the element's face, not half the font size.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } #s { width: 10ch } #m { width: 10ch; font-family: monospace }</style>"
+    source += "<p id=\"s\">a</p><p id=\"m\">a</p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(800, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let sans = view.layout.constBox(view.boxOfNode(view.elementById("s")))
+    let mono = view.layout.constBox(view.boxOfNode(view.elementById("m")))
+    Swag.require(sans.rect.width > 85 and sans.rect.width < 110)
+    Swag.require(mono.rect.width > 85 and mono.rect.width < 110)
+}
+
+// A mask picture shapes the background color: the opaque part is painted, the rest stays clear.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(120, 80)
+
+    var source: String = "<style>body { margin: 0; background: #ffffff } #m { width: 40px; height: 40px; background: #ff0000;"
+    source += "-webkit-mask: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Crect x='0' y='0' width='5' height='10' fill='%23fff'/%3E%3C/svg%3E\") center/contain no-repeat }</style>"
+    source += "<div id=\"m\"></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(120, 80)
+    view.applyLayout()
+    view.rebuild()
+
+    let image = host.renderSettled(view)
+    Swag.require(image.pixelColor(10, 20).argb == 0xFFFF0000)
+    Swag.require(image.pixelColor(30, 20).argb == 0xFFFFFFFF)
+}
+
+// The margins of an inline-block count in the line: beside it and above and below it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } .b { display: inline-block; width: 50px; height: 20px; margin: 10px 8px }</style>"
+    source += "<p id=\"row\"><span id=\"a\" class=\"b\"></span><span id=\"b\" class=\"b\"></span></p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let first  = view.layout.constBox(view.boxOfNode(view.elementById("a")))
+    let second = view.layout.constBox(view.boxOfNode(view.elementById("b")))
+    Swag.require(second.rect.x - first.rect.right() == 16)
+    Swag.require(first.rect.x == 8)
+
+    let line = view.layout.constBox(view.boxOfNode(view.elementById("row"))).lines[0]
+    Swag.require(line.height >= 40)
+    Swag.require(first.rect.y >= line.top + 10)
 }
 
 // A table sizes its columns from what their cells need.
@@ -857,16 +1054,18 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     var image = host.render(view)
     Swag.require(image.pixelColor(20, 60).argb == 0xFF0000FF)
-    Swag.require(image.pixelColor(97, 90).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(20, 60).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(97, 90).argb != 0xFF0000FF)
     Swag.require(image.pixelColor(20, 30).argb != 0xFFFF0000 and image.pixelColor(20, 30).argb != 0xFF0000FF)
     Swag.require(image.pixelColor(20, 130).argb != 0xFFFF0000 and image.pixelColor(20, 130).argb != 0xFF0000FF)
 
     host.moveMouse({97, 90})
     image = host.renderSettled(view)
-    Swag.require(image.pixelColor(97, 90).argb == host.theme.colors.scrollBar_Box.argb)
+    Swag.require(image.pixelColor(97, 90).argb == host.theme.colors.scrollBar_HotBox.argb)
     host.moveMouse({20, 60})
     image = host.renderSettled(view)
-    Swag.require(image.pixelColor(97, 90).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(97, 90).argb != host.theme.colors.scrollBar_HotBox.argb)
+    Swag.require(image.pixelColor(97, 90).argb != 0xFF0000FF)
 }
 
 // A tall inline image remains paintable after its typographic origin has left the viewport.

@@ -2666,6 +2666,116 @@ SWC_TEST_BEGIN(RegAlloc_SharedGuardedResultKeepsTransientCarrier)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // `copy = kept; copy op= dying` where `kept` is read again after the
+    // operation and `dying` is not. `gap` puts an unrelated load between the
+    // copy and the operation.
+    struct DyingOperandCase
+    {
+        MicroInstrRef binary    = MicroInstrRef::invalid();
+        MicroInstrRef keptStore = MicroInstrRef::invalid();
+    };
+
+    DyingOperandCase buildDyingOperand(MicroBuilder& b, const CallConvKind callConvKind, const MicroOp op, const MicroOpBits opBits, const bool isFloat, const bool gap)
+    {
+        const CallConv&    conv      = CallConv::get(callConvKind);
+        const MicroReg     kept      = isFloat ? MicroReg::virtualFloatReg(9500) : MicroReg::virtualIntReg(9500);
+        const MicroReg     dying     = isFloat ? MicroReg::virtualFloatReg(9501) : MicroReg::virtualIntReg(9501);
+        const MicroReg     copy      = isFloat ? MicroReg::virtualFloatReg(9502) : MicroReg::virtualIntReg(9502);
+        constexpr MicroReg unrelated = MicroReg::virtualIntReg(9503);
+        const MicroOpBits  copyBits  = isFloat ? MicroOpBits::B128 : MicroOpBits::B64;
+
+        b.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+        b.emitLoadRegMem(kept, conv.stackPointer, 16, copyBits);
+        b.emitLoadRegMem(dying, conv.stackPointer, 32, copyBits);
+        b.emitLoadRegReg(copy, kept, copyBits);
+        if (gap)
+            b.emitLoadRegMem(unrelated, conv.stackPointer, 48, MicroOpBits::B64);
+        DyingOperandCase result;
+        b.emitOpBinaryRegReg(copy, dying, op, opBits);
+        result.binary = b.instructions().lastInstructionRef();
+        b.emitLoadMemReg(conv.stackPointer, 64, copy, copyBits);
+        b.emitLoadMemReg(conv.stackPointer, 80, kept, copyBits);
+        result.keptStore = b.instructions().lastInstructionRef();
+        if (gap)
+            b.emitLoadMemReg(conv.stackPointer, 96, unrelated, MicroOpBits::B64);
+        b.emitRet();
+        return result;
+    }
+
+    // With `commutes`, the operation must read the kept value and leave no
+    // copy; without it, the copy of the kept value must stay.
+    Result runDyingOperand(TaskContext& ctx, const MicroOp op, const MicroOpBits opBits, const bool isFloat, const bool gap, const bool commutes)
+    {
+        for (const auto callConvKind : testedCallConvs())
+        {
+            MicroBuilder           builder(ctx);
+            const DyingOperandCase built = buildDyingOperand(builder, callConvKind, op, opBits, isFloat, gap);
+
+            MicroRegisterAllocationPass regAllocPass;
+            MicroPassManager            passes;
+            passes.addStartPass(regAllocPass);
+            MicroPassContext passCtx;
+            passCtx.callConvKind = callConvKind;
+            SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+            SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+            SWC_RESULT(verifyCallConvConformity(builder, CallConv::get(callConvKind)));
+            if (!passCtx.intervalAllocated)
+                return Result::Error;
+
+            const MicroInstr* binary    = builder.instructions().ptr(built.binary);
+            const MicroInstr* keptStore = builder.instructions().ptr(built.keptStore);
+            if (!binary || !keptStore)
+                return Result::Error;
+            const MicroReg keptReg = keptStore->ops(builder.operands())[1].reg;
+            const MicroReg readReg = binary->ops(builder.operands())[1].reg;
+
+            // Commuted, the operation reads the kept value and writes over the
+            // register of the dying one, which leaves no copy. Otherwise the
+            // copy of the kept value stays.
+            const uint32_t moves = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg);
+            if (commutes ? readReg != keptReg || moves != 0 : readReg == keptReg || moves != 1)
+                return Result::Error;
+        }
+
+        return Result::Continue;
+    }
+}
+
+SWC_TEST_BEGIN(RegAlloc_CommutesCopyTowardDyingOperand)
+{
+    for (const MicroOp op : {MicroOp::And, MicroOp::Or, MicroOp::Xor, MicroOp::MultiplySigned, MicroOp::MultiplyUnsigned})
+    {
+        SWC_RESULT(runDyingOperand(ctx, op, MicroOpBits::B32, false, false, true));
+        SWC_RESULT(runDyingOperand(ctx, op, MicroOpBits::B64, false, true, true));
+    }
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(RegAlloc_CommutesPackedCopyTowardDyingOperand)
+{
+    for (const MicroOp op : {MicroOp::VecAdd32, MicroOp::VecAnd, MicroOp::VecOr, MicroOp::VecXor})
+        SWC_RESULT(runDyingOperand(ctx, op, MicroOpBits::B128, true, false, true));
+    // The scalar bitwise forms are encoded packed and read every lane.
+    SWC_RESULT(runDyingOperand(ctx, MicroOp::FloatAnd, MicroOpBits::B64, true, true, true));
+    SWC_RESULT(runDyingOperand(ctx, MicroOp::FloatXor, MicroOpBits::B32, true, false, true));
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(RegAlloc_KeepsCopyBeforeOrderedOrNarrowOperation)
+{
+    // Subtraction depends on the order; an addition is left to become a
+    // three-operand `lea`; a 16-bit form keeps the upper bits of its
+    // destination, which the copy took from the kept value; a scalar float
+    // addition keeps the upper lanes of its destination the same way.
+    SWC_RESULT(runDyingOperand(ctx, MicroOp::Subtract, MicroOpBits::B64, false, false, false));
+    SWC_RESULT(runDyingOperand(ctx, MicroOp::Add, MicroOpBits::B64, false, false, false));
+    SWC_RESULT(runDyingOperand(ctx, MicroOp::Xor, MicroOpBits::B16, false, false, false));
+    SWC_RESULT(runDyingOperand(ctx, MicroOp::FloatAdd, MicroOpBits::B64, true, false, false));
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

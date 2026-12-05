@@ -203,6 +203,14 @@ struct TagBin2VarintFramingBounds
     valueLengthTwoBytes: Array!{u8}
 }
 
+func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
+{
+    var stream = ByteStream.openWrite(document)
+    stream.setPosition(36)
+    stream.writeLittleEndian(document[].count - Serialization.TagBin2.HeaderSize)
+    stream.writeLittleEndian(Hash.crc32c(document[].toSlice()[Serialization.TagBin2.HeaderSize to]))
+}
+
 #test
 {
     let source = TagBin2CursorOrder{high: 300, low: -10, middle: 20}
@@ -269,6 +277,54 @@ struct TagBin2VarintFramingBounds
     Swag.require(Slice.equals(decoded.valueLengthOneByte.toSlice(), oneBytePayload.toSlice()) and
                  Slice.equals(decoded.valueLengthTwoBytes.toSlice(), twoBytePayload.toSlice()),
                  "one- and two-byte varint framing must round trip")
+}
+
+#test
+{
+    // Keep the document checksum valid while exercising the typed backend's bounded
+    // general-varint checks at a two-byte field ID.
+    var oneBytePayload: Array!{u8}
+    var twoBytePayload: Array!{u8}
+    oneBytePayload.resize(125)
+    twoBytePayload.resize(126)
+    let source = TagBin2VarintFramingBounds{
+        valueLengthOneByte: oneBytePayload,
+        valueLengthTwoBytes: twoBytePayload}
+    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
+                                                         #typeof(TagBin2VarintFramingBounds))
+    let secondField = Serialization.TagBin2.HeaderSize + 1 + 1 + 1 + 127
+
+    var noncanonical = bytes
+    noncanonical[secondField + 1] = 0
+    updateTagBin2DocumentLengthAndChecksum(&noncanonical)
+    var noncanonicalDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var noncanonicalError:   Swag.Error
+    discard catch noncanonicalDecoder.readAll!{TagBin2VarintFramingBounds}(noncanonical.toSlice()) as noncanonicalError
+    Swag.require(noncanonicalError.value() is Errors.SerializationError and
+                 Errors.message(noncanonicalError.value()) == "TagBin v2 contains a noncanonical varint")
+
+    var truncated = bytes
+    truncated.count = secondField + 1
+    updateTagBin2DocumentLengthAndChecksum(&truncated)
+    var truncatedDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var truncatedError:   Swag.Error
+    discard catch truncatedDecoder.readAll!{TagBin2VarintFramingBounds}(truncated.toSlice()) as truncatedError
+    Swag.require(truncatedError.value() is Errors.SerializationError and
+                 Errors.message(truncatedError.value()) == "TagBin v2 varint is truncated")
+
+    var overflow = bytes
+    overflow[secondField] = 0x80
+    for 8
+    {
+        overflow.insertAt(secondField + 1, 0x80)
+    }
+    overflow[secondField + 9] = 0x02
+    updateTagBin2DocumentLengthAndChecksum(&overflow)
+    var overflowDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var overflowError:   Swag.Error
+    discard catch overflowDecoder.readAll!{TagBin2VarintFramingBounds}(overflow.toSlice()) as overflowError
+    Swag.require(overflowError.value() is Errors.SerializationError and
+                 Errors.message(overflowError.value()) == "TagBin v2 varint exceeds u64")
 }
 
 #test
@@ -543,6 +599,38 @@ struct TagBin2VarintFramingBounds
 
 #test
 {
+    var scores: Array!{s32}
+    scores.add([-64, 63, 64, -8192, 8192, -8193, 8193])
+    let source = TagBin2BulkScores{scores: scores}
+    let encoded = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    const ExpectedPayload = [
+        1_u8, 1, 19, 14, 17, 1, 7,
+        0x7F, 0x7E,
+        0x80, 0x01,
+        0xFF, 0x7F,
+        0x80, 0x80, 0x01,
+        0x81, 0x80, 0x01,
+        0x82, 0x80, 0x01]
+    Swag.require(Slice.equals(encoded.toSlice()[Serialization.TagBin2.HeaderSize to],
+                              ExpectedPayload),
+                 "packed s32 writer must encode one-, two-, and three-byte ZigZag boundaries canonically")
+
+    var directBuffer: ConcatBuffer
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    expect directEncoder.writeAll(&directBuffer, source)
+    directBuffer.makeLinear()
+    Swag.require(Slice.equals(unwrap directBuffer.toSlice(), encoded.toSlice()),
+                 "packed s32 specialized writer must preserve typed/direct bytes")
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    let decoded = expect decoder.readAll!{TagBin2BulkScores}(encoded.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(Slice.equals(decoded.scores.toSlice(), scores.toSlice()),
+                 "packed s32 width-boundary values must round trip")
+}
+
+#test
+{
     // Keep the document CRC valid while truncating the packed s32 varint at its frame
     // boundary. The bulk reader must reject it without reading into the following bytes.
     var scores: Array!{s32}
@@ -550,6 +638,26 @@ struct TagBin2VarintFramingBounds
     let source    = TagBin2BulkScores{scores: scores}
     var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
     malformed[malformed.count - 1] = 0x80
+    var header = ByteStream.openWrite(&malformed)
+    header.setPosition(44)
+    header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var error:   Swag.Error
+    discard catch decoder.readAll!{TagBin2BulkScores}(malformed.toSlice()) as error
+    Swag.require(error.value() is Errors.SerializationError)
+}
+
+#test
+{
+    // Two-byte packed s32 values use the fast path, which must still reject an
+    // overlong representation after the document checksum has been recomputed.
+    var scores: Array!{s32}
+    scores.add(64) // ZigZag value 128 is canonically encoded as 0x80, 0x01.
+    let source    = TagBin2BulkScores{scores: scores}
+    var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    Swag.require(malformed[malformed.count - 2] == 0x80 and malformed[malformed.count - 1] == 0x01)
+    malformed[malformed.count - 1] = 0
     var header = ByteStream.openWrite(&malformed)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))

@@ -173,3 +173,31 @@ using Core, Pixel
     var image = host.renderSettled(view)
     Pixel.Testing.assertImageGolden(&image, "htmlview.floats")
 }
+
+// List markers sit on the baseline of their item's first line: beside plain text, beside a line
+// made taller by a larger run and inline code, beside a block child, and in an unordered list.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(360, 250)
+
+    var source: String = "<html><head><style>body { margin: 0; background: #ffffff; color: #102030; font-size: 14px }"
+    source += "ol, ul { margin: 6px 0; padding-left: 36px } li p { margin: 0 }"
+    source += "code { font-size: 12px; background: #dbe6f1; padding: 0 4px } .big { font-size: 26px }"
+    source += "</style></head><body>"
+    source += "<ol><li>Plain item</li>"
+    source += "<li>Item with <code>inline code</code> and a <span class=\"big\">larger</span> run</li>"
+    source += "<li><p>Item holding a paragraph block</p></li>"
+    source += "<li><span class=\"big\">Large first line</span> then smaller</li></ol>"
+    source += "<ul><li>Bullet beside text</li><li>Bullet with <span class=\"big\">larger</span> run</li></ul>"
+    source += "</body></html>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(360, 250)
+    view.applyLayout()
+    view.rebuild()
+
+    var image = host.renderSettled(view)
+    Pixel.Testing.assertImageGolden(&image, "htmlview.listmarkers")
+}

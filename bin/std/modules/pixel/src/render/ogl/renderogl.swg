@@ -181,6 +181,8 @@ struct RenderOgl
         gradientTexture:         GLuint                    // Dynamically sized gradient-stop table.
         gradientTextureCapacity: u64                       // Stop slots allocated in `gradientTexture`.
         gradientUploadValid:     bool                      // Upload arrays match the stop table in the current texture.
+        boundProgram:            GLuint                    // Program bound by this submission.
+        boundProgramValid:       bool                      // Whether `boundProgram` is known for this submission.
         textureSamplers:         [6]GLuint                 // Brush filters plus bitmap/MSDF font filters.
         boundSampler0:           GLuint                    // Last unit-0 sampler bound in the current submission.
         boundSampler0Valid:      bool                      // Whether `boundSampler0` is known for unit 0.
@@ -189,6 +191,8 @@ struct RenderOgl
         gradientOffsetUpload:    Array!{Vector4}           // Reused first texture row.
         gradientColorUpload:     Array!{Vector4}           // Reused second texture row.
         blendingMode:            BlendingMode = .Alpha     // Active OpenGL blending mode.
+        blendStateMode:          BlendingMode = .Alpha     // Logical mode last written to OpenGL.
+        blendStateValid:         bool                      // Whether that mode still describes OpenGL state.
         colorMask:               ColorMask    = {true, true, true, false}     // Painter-requested channel mask.
         curRC:                   RenderContext             // Active drawable and viewport.
 
@@ -630,6 +634,15 @@ private impl RenderOgl
             glUniform1i(cast(GLint, .curShader.premultiplyBlendSource), cast(GLint, (.usesKhrAdvancedBlending() and bm.usesAdvancedBlending())))
         }
 
+        // Uniforms belong to the active program and must be refreshed even when the GL blend
+        // state is unchanged. The caller can mutate the public context between submissions, and
+        // internal passes temporarily install their own blend state, so this cache is only
+        // trusted while the renderer has exclusive control of the stream.
+        if .blendStateValid and .blendStateMode == bm
+        {
+            return
+        }
+
         switch #complete bm
         {
         case .Copy:
@@ -689,12 +702,17 @@ private impl RenderOgl
                 glEnable(GL_BLEND)
                 glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
                 glBlendEquation(GL_FUNC_ADD)
+                .blendStateMode  = bm
+                .blendStateValid = true
                 return
             }
 
             glEnable(GL_BLEND)
             glBlendEquation(advancedBlendEquation(bm))
         }
+
+        .blendStateMode  = bm
+        .blendStateValid = true
     }
 
     mtd setColorMask(mask: ColorMask)
@@ -872,7 +890,9 @@ impl RenderOgl
         .gradientUploadValid     = false
         .curShader               = null
         .planarPrevShader        = null
+        .boundProgramValid       = false
         .advancedBarrierActive   = false
+        .blendStateValid         = false
         .boundSampler0           = 0
         .boundSampler0Valid      = false
         .boundSampler1           = 0
@@ -1115,6 +1135,7 @@ impl RenderOgl
         .boundSampler0Valid = false
         .boundSampler1      = 0
         .boundSampler1Valid = false
+        .boundProgramValid  = false
         .resetTransformImpl()
     }
 
@@ -2366,6 +2387,7 @@ impl RenderOgl
                 .countScratchClear(.scissorOn ? .scissorBox : .targetRect(), unbounded)
 
                 // Fresh start on alpha. Clear all
+                .blendStateValid = false
                 glDisable(GL_BLEND)
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE)
                 glClearColor(0, 0, 0, 0)
@@ -2772,6 +2794,7 @@ impl RenderOgl
                 // wherever a clip cut a fractional edge. The layer starts without
                 // one, and the clear has to reach the whole target.
                 .clearScissor()
+                .blendStateValid = false
                 glEnable(GL_BLEND)
                 glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE)
                 glClearColor(0, 0, 0, 0)
@@ -2795,7 +2818,8 @@ impl RenderOgl
                     }
                 }
 
-                .alphaReplay = false
+                .alphaReplay     = false
+                .blendStateValid = false
                 .setColorMask(.colorMask)
             }
 
@@ -2914,10 +2938,12 @@ impl RenderOgl
     {
         // The GL context is public to callers between submissions. Forget this mirror at
         // the boundary, then elide redundant binds only while this command stream executes.
+        .blendStateValid     = false
         .boundSampler0      = 0
         .boundSampler0Valid = false
         .boundSampler1      = 0
         .boundSampler1Valid = false
+        .boundProgramValid  = false
         let previousTarget = .curRT
         let targetDepth    = .stackRT.count
         var nextCommand: u64
@@ -2944,6 +2970,7 @@ impl RenderOgl
             .clipMaskWriting = false
             .alphaReplay     = false
             .overlapMode     = false
+            .boundProgramValid = false
             .stackClipMaskOn.clear()
             .rebindCurrentTarget()
             .clearScissor()
@@ -3059,6 +3086,7 @@ impl RenderOgl
         }
 
         .finishAdvancedBlendPass()
+        .boundProgramValid = false
     }
 
     // Makes `shader` the program of the commands that follow, as a painter command asks.
@@ -3080,7 +3108,7 @@ impl RenderOgl
     mtd setShader(shader: *ShaderBase? = null)
     {
         .curShader = shader orelse &.shaderAA
-        glUseProgram(cast(GLuint, .curShader.handle))
+        .bindProgram(cast(GLuint, .curShader.handle))
         glUniformMatrix4fv(cast(GLint, .curShader.mvp), 1, GL_FALSE, &.orthoMatrix.m[0, 0])
         glUniformMatrix4fv(cast(GLint, .curShader.mdl), 1, GL_FALSE, &.modelMatrix.m[0, 0])
 
@@ -3089,6 +3117,20 @@ impl RenderOgl
         glUniform1i(cast(GLint, .curShader.copyMode), cast(GLint, (.blendingMode == .Copy)))
         glUniform1i(cast(GLint, .curShader.premultiplyBlendSource), cast(GLint, (.usesKhrAdvancedBlending() and .blendingMode.usesAdvancedBlending())))
         .uploadClipMaskState()
+    }
+
+    // The caller can change OpenGL state between painter submissions, so the active program is
+    // unknown at each stream boundary. Within a stream, consecutive shader selections often use
+    // the same program while refreshing uniforms; avoid rebinding that program without skipping
+    // the uniform updates performed by `setShader`.
+    private mtd bindProgram(program: GLuint)
+    {
+        if not .boundProgramValid or .boundProgram != program
+        {
+            glUseProgram(program)
+            .boundProgram      = program
+            .boundProgramValid = true
+        }
     }
 
     // Returns the clipping mask matching a target size, creating it the first time.
@@ -3236,6 +3278,7 @@ impl RenderOgl
     // so adding keeps the most covered of overlapping shapes and clearing keeps what they leave.
     private mtd applyClipMaskMode(mode: ClippingMode)
     {
+        .blendStateValid = false
         glEnable(GL_BLEND)
         switch #complete mode
         {

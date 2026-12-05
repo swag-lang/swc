@@ -313,6 +313,68 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(first.timeline.position.bottom() <= first.playButton.position.y)
 }
 
+// One grid action keeps a solo file open and links its folder to that same pane.
+#test
+{
+    let folder = Testing.tempFilePath("scope-explorer-left-", "")
+    let first  = Path.combine(folder, "Alpha.txt")
+    let second = Path.combine(folder, "Beta.txt")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(first, "Alpha")
+    discard expect File.writeAllText(second, "Beta")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    registerAppStrings(&host.app.resources)
+    expect host.app.setLanguage("fr")
+    defer expect host.app.setLanguage(ReferenceLanguage)
+
+    let action = SceneCommands.ExplorerLeft
+    Swag.require(workspace.primary.sendComputeCommandStateEvent(action).hidden)
+    workspace.openDocument(first)
+    openViews(&host, workspace)
+    let scene   = unwrap workspace.scene()
+    let reader  = workspace.activeDocument()
+    let content = unwrap reader.currentView
+
+    host.activateOptionRowWhenShown("Explorateur à gauche")
+    host.clickWnd(workspace.mediaTransport)
+    Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == scene)
+    Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
+    Swag.require(scene.views[scene.viewInCell(1)].document == reader and reader.currentView == content)
+    Swag.require(Path.equals(reader.currentFile, first) and reader.pendingFile.isEmpty())
+    Swag.require(scene.linked and scene.links.explorer and scene.links.explorerSingleClick)
+    let folderName  = unwrap Path.fileName(folder)
+    let openedTitle = Format.toString("% ↔ Alpha.txt", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == openedTitle and host.surfaceWnd.name == openedTitle)
+
+    let left     = unwrap scene.views[scene.viewInCell(0)].document
+    let explorer = unwrap left.explorer
+    completeExplorer(&host, explorer)
+    Swag.require(left.isExploring() and Path.equals(explorer.listing.path, folder))
+    Swag.require(left.sendComputeCommandStateEvent(action).hidden)
+    explorer.setMode(.Names)
+    var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
+    host.surface.surfaceToScreen(&point)
+    clickLinkedExplorerFile(&host, point)
+    completeQueuedViewerFile(&host, reader)
+    Swag.require(Path.equals(reader.currentFile, second) and workspace.activeDocument() == left)
+    Swag.require(scene.views[scene.viewInCell(1)].document == reader and workspace.scenes.count == 1)
+    let linkedTitle = Format.toString("% ↔ Beta.txt", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == linkedTitle and host.surfaceWnd.name == linkedTitle)
+
+    host.keyPress(.Right, .CtrlAlt)
+    Swag.require(scene.views[scene.viewInCell(0)].document == reader and scene.views[scene.viewInCell(1)].document == left)
+    let swappedTitle = Format.toString("Beta.txt ↔ %", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == swappedTitle and host.surfaceWnd.name == swappedTitle)
+
+    workspace.closeView(scene.viewInCell(0))
+    Swag.require(scene.views.count == 1 and workspace.activeDocument() == left)
+    Swag.require(left.sendComputeCommandStateEvent(action).hidden)
+}
+
 // A solo Explorer can become a grid whose content cell follows file activation.
 #test
 {
@@ -371,6 +433,123 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.views.count == 2 and
                  workspace.scenes.count == 1 and
                  workspace.activeDocument() == workspace.primary)
+}
+
+// Three cells in one row chain Explorers: a folder moves the next Explorer, a file reaches the content cell.
+#test
+{
+    let folder = Testing.tempFilePath("scope-explorer-chain-", "")
+    let nested = Path.combine(folder, "Nested")
+    let first  = Path.combine(folder, "Alpha.txt")
+    let inner  = Path.combine(nested, "Inner.txt")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+    expect Directory.create(nested)
+    discard expect File.writeAllText(first, "Alpha")
+    discard expect File.writeAllText(inner, "Inner")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    workspace.primary.openExplorer(folder)
+    let left = workspace.primary
+    completeExplorer(&host, unwrap left.explorer)
+    workspace.setLayout(.SideBySide)
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.views.count == 1 and scene.dimensions() == {2, 1})
+
+    // An Explorer beside an Explorer is already a link target, before any content opens.
+    workspace.focusVacancy(1)
+    let middle = unwrap workspace.vacancy
+    middle.openExplorer(folder)
+    Swag.require(scene.views.count == 2 and scene.viewInCell(1) != Swag.U64.Max)
+    completeExplorer(&host, unwrap middle.explorer)
+    Swag.require(workspace.canLinkExplorer())
+
+    workspace.openBeside(first)
+    let content = unwrap scene.views[scene.viewInCell(2)].document
+    completeQueuedViewerFile(&host, content)
+    Swag.require(scene.layout == .SideBySide and scene.dimensions() == {3, 1} and scene.views.count == 3)
+    Swag.require(scene.views[scene.viewInCell(0)].document == left and scene.views[scene.viewInCell(1)].document == middle)
+    workspace.setSceneLink(MediaCommands.Explorer, true)
+    workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
+    Swag.require(scene.linked and scene.links.explorer and scene.links.explorerSingleClick and workspace.canLinkExplorer())
+
+    let leftExplorer   = left.explorer
+    let middleExplorer = middle.explorer
+    leftExplorer.setMode(.Names)
+    middleExplorer.setMode(.Names)
+
+    func clickEntry(host: *Testing.HeadlessHost, explorer: *Explorer, path: string, double = false)
+    {
+        var row = Swag.U64.Max
+        for slot, index in explorer.shown where Path.equals(explorer.entries[slot].path, path)
+        {
+            row = index
+        }
+
+        Swag.require(row != Swag.U64.Max)
+        var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * (cast(f32, row) + 0.5)})
+        host.surface.surfaceToScreen(&point)
+        clickLinkedExplorerFile(host, point)
+        if double
+        {
+            host.doubleClick(point)
+        }
+    }
+
+    // A folder selected in the first Explorer takes the middle one there and leaves the content alone.
+    Swag.require(Path.equals(middleExplorer.listing.path, folder))
+    clickEntry(&host, leftExplorer, nested)
+    completeExplorer(&host, middleExplorer)
+    Swag.require(Path.equals(middleExplorer.listing.path, nested) and Path.equals(leftExplorer.listing.path, folder))
+    Swag.require(Path.equals(content.currentFile, first) and scene.views.count == 3 and workspace.activeDocument() == left)
+
+    // A file selected in the middle Explorer opens in the third cell.
+    clickEntry(&host, middleExplorer, inner)
+    completeQueuedViewerFile(&host, content)
+    Swag.require(Path.equals(content.currentFile, inner) and scene.views.count == 3)
+    Swag.require(Path.equals(middleExplorer.listing.path, nested) and workspace.activeDocument() == middle)
+
+    // A file selected in the first Explorer skips the middle one and reaches the same content.
+    clickEntry(&host, leftExplorer, first)
+    completeQueuedViewerFile(&host, content)
+    Swag.require(Path.equals(content.currentFile, first) and Path.equals(middleExplorer.listing.path, nested))
+
+    // The last Explorer has no Explorer after it, so a folder there stays in its own cell.
+    middleExplorer.navigate(folder)
+    completeExplorer(&host, middleExplorer)
+    clickEntry(&host, middleExplorer, nested)
+    Swag.require(Path.equals(middleExplorer.listing.path, folder) and Path.equals(content.currentFile, first))
+
+    // A double click enters the folder in its own cell, after the first click moved the next Explorer.
+    clickEntry(&host, leftExplorer, nested, double: true)
+    completeExplorer(&host, leftExplorer)
+    completeExplorer(&host, middleExplorer)
+    Swag.require(Path.equals(leftExplorer.listing.path, nested) and Path.equals(middleExplorer.listing.path, nested))
+    leftExplorer.navigate(folder)
+    completeExplorer(&host, leftExplorer)
+
+    // Without the single click option, only activation follows.
+    workspace.setSceneLink(MediaCommands.ExplorerSingleClick, false)
+    middleExplorer.navigate(folder)
+    completeExplorer(&host, middleExplorer)
+    clickEntry(&host, leftExplorer, nested)
+    Swag.require(Path.equals(middleExplorer.listing.path, folder))
+    workspace.setSceneLink(MediaCommands.ExplorerSingleClick, true)
+
+    // The scene keeps its links on disk.
+    let saved = saveViewerState(workspace.primary)
+    loadViewerState(workspace.primary, saved.toSlice())
+    let state = &workspace.restored[0]
+    Swag.require(state.layout == .SideBySide and state.views.count == 3)
+    Swag.require(state.linked and state.links.explorer and state.links.explorerSingleClick)
+
+    // Unlinking stops the Explorer that follows.
+    workspace.setSceneLink(MediaCommands.Explorer, false)
+    Swag.require(not scene.links.explorer)
+    clickEntry(&host, leftExplorer, nested)
+    Swag.require(Path.equals(middleExplorer.listing.path, folder))
 }
 
 // Polled pointer input sends a move with the new button state before it sends the release.

@@ -1005,6 +1005,31 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         return Result::Continue;
     };
 
+    // Slot accesses are at most B256. For larger maps, only starts within the
+    // widest access before lo can overlap [lo, hi); preserve the linear walk
+    // for small maps where hashing every byte costs more than visiting slots.
+    const auto visitOverlappingSlots = [&](const uint64_t lo, const uint64_t hi, const auto& visitor) {
+        if (slots.size() <= MicroOptimizationLimits::MemToReg::K_LINEAR_OVERLAP_SCAN_SLOTS)
+        {
+            for (const auto& [offset, slot] : slots)
+            {
+                if (slot.maxAccessEnd > lo && offset < hi && !visitor(offset, slot))
+                    return false;
+            }
+            return true;
+        }
+
+        constexpr uint64_t K_MAX_ACCESS_BYTES = 32; // B256 is the widest micro memory access.
+        const uint64_t     firstOffset        = lo >= K_MAX_ACCESS_BYTES - 1 ? lo - (K_MAX_ACCESS_BYTES - 1) : 0;
+        for (uint64_t offset = firstOffset; offset < hi; ++offset)
+        {
+            const auto it = slots.find(offset);
+            if (it != slots.end() && it->second.maxAccessEnd > lo && !visitor(offset, it->second))
+                return false;
+        }
+        return true;
+    };
+
     // ---- Stores killed by a later store before anything reads them. ----
     //
     // A local is cleared where it is declared, and a program that then writes
@@ -1416,10 +1441,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     continue;
 
                 // The copy must be the only read of these bytes, and the stores their only writers.
-                for (const auto& [other, otherSlot] : slots)
-                {
-                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
-                        continue;
+                visitOverlappingSlots(lo, hi, [&](const uint64_t other, const SlotInfo& otherSlot) {
                     for (const SlotAccess& inner : otherSlot.accesses)
                     {
                         if (other + getNumBytes(inner.bits) <= lo || other >= hi || inner.ref == acc.ref)
@@ -1431,8 +1453,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         }
                     }
                     if (!usable)
-                        break;
-                }
+                        return false;
+                    return true;
+                });
                 if (!usable)
                     continue;
 
@@ -1524,14 +1547,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 const uint64_t hi     = offset + getNumBytes(MicroOpBits::B128);
                 uint64_t       usedHi = lo;
                 bool           usable = true;
-                for (const auto& [other, otherSlot] : slots)
-                {
-                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
-                        continue;
+                visitOverlappingSlots(lo, hi, [&](const uint64_t other, const SlotInfo& otherSlot) {
                     if (otherSlot.stackPointerAccess)
                     {
                         usable = false;
-                        break;
+                        return false;
                     }
                     for (const SlotAccess& inner : otherSlot.accesses)
                     {
@@ -1554,8 +1574,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         usedHi = std::max(usedHi, innerHi);
                     }
                     if (!usable)
-                        break;
-                }
+                        return false;
+                    return true;
+                });
 
                 const uint64_t used = usedHi - lo;
                 if (!usable || used > 8 || overlapsPoisonedVariable(lo, hi) || (unknownSpaceEscaped && !insideKnownVariable(lo, hi)))
@@ -1696,10 +1717,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 const uint64_t hi           = offset + getNumBytes(MicroOpBits::B128);
                 uint64_t       elementBytes = 0;
                 bool           uniform      = true;
-                for (const auto& [other, otherSlot] : slots)
-                {
-                    if (otherSlot.maxAccessEnd <= lo || other >= hi)
-                        continue;
+                visitOverlappingSlots(lo, hi, [&](const uint64_t other, const SlotInfo& otherSlot) {
                     if (otherSlot.stackPointerAccess)
                         uniform = false;
                     for (const SlotAccess& inner : otherSlot.accesses)
@@ -1720,8 +1738,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         }
                     }
                     if (!uniform)
-                        break;
-                }
+                        return false;
+                    return true;
+                });
                 if (!uniform || !elementBytes ||
                     overlapsPoisonedVariable(lo, hi) || (unknownSpaceEscaped && !insideKnownVariable(lo, hi)))
                     continue;
@@ -1916,14 +1935,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         const uint64_t pStart  = p.offset;
         const uint64_t pEnd    = p.offset + getNumBytes(p.bits);
         bool           overlap = false;
-        for (const auto& [otherOffset, otherSlot] : slots)
-        {
-            if (otherOffset == p.offset)
-                continue;
-            // All accesses at this key share their start. The largest end
-            // answers whether any of them overlaps, including rejected slots.
-            if (otherSlot.maxAccessEnd <= pStart || pEnd <= otherOffset)
-                continue;
+        const auto inspectOverlap = [&](const uint64_t otherOffset, const SlotInfo& otherSlot) {
+            if (otherOffset == p.offset || otherSlot.maxAccessEnd <= pStart || pEnd <= otherOffset)
+                return true;
 
             // Full-vector writes can share a register with aligned lane reads.
             // Every other overlapping access, especially a partial write, must
@@ -1941,11 +1955,39 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                             read->op == MicroInstrOpcode::LoadRegMem && read->ops(operands)[0].reg.isAnyInt();
             }
             if (!laneReads)
-            {
-                overlap = true;
-                break;
-            }
+                return false;
+
             p.hasLaneReads = true;
+            return true;
+        };
+
+        if (slots.size() <= 64)
+        {
+            for (const auto& [otherOffset, otherSlot] : slots)
+            {
+                if (!inspectOverlap(otherOffset, otherSlot))
+                {
+                    overlap = true;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            // Micro accesses are at most 32 bytes (B256). A slot starting
+            // earlier than pStart - 31 cannot reach the candidate, so probe
+            // only the byte offsets whose accesses could overlap it.
+            constexpr uint64_t K_MAX_ACCESS_BYTES = 32;
+            const uint64_t     firstOffset        = pStart >= K_MAX_ACCESS_BYTES - 1 ? pStart - (K_MAX_ACCESS_BYTES - 1) : 0;
+            for (uint64_t otherOffset = firstOffset; otherOffset < pEnd; ++otherOffset)
+            {
+                const auto it = slots.find(otherOffset);
+                if (it != slots.end() && !inspectOverlap(otherOffset, it->second))
+                {
+                    overlap = true;
+                    break;
+                }
+            }
         }
         if (!overlap)
             filtered.push_back(p);
@@ -2030,14 +2072,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             split.offset   = offset;
             split.writeRef = write->ref;
             bool narrow    = false;
-            for (const auto& [other, otherSlot] : slots)
-            {
-                if (otherSlot.maxAccessEnd <= offset || other >= end)
-                    continue;
+            visitOverlappingSlots(offset, end, [&](const uint64_t other, const SlotInfo& otherSlot) {
                 if (other < offset || otherSlot.maxAccessEnd > end || (other != offset && otherSlot.hasWrite) || otherSlot.stackPointerAccess)
                 {
                     usable = false;
-                    break;
+                    return false;
                 }
                 for (const SlotAccess& acc : otherSlot.accesses)
                 {
@@ -2062,8 +2101,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     split.reads.push_back(acc);
                 }
                 if (!usable)
-                    break;
-            }
+                    return false;
+                return true;
+            });
 
             // A word read whole is the plain promotion's; the shifted copies go
             // right after the store, where the flags must be dead.
@@ -2156,9 +2196,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             bool narrowRead = wide && (slot.accesses.size() > 1 || slots.contains(offset + getNumBytes(MicroOpBits::B128)));
             if (!wide)
             {
-                for (const auto& [other, otherSlot] : slots)
+                // Accepted B32/B64 lane reads begin at four-byte offsets
+                // inside the vector, so only these three slots can qualify.
+                for (uint64_t laneOffset = 4; laneOffset < getNumBytes(MicroOpBits::B128); laneOffset += 4)
                 {
-                    if (other > offset && other < end)
+                    if (slots.contains(offset + laneOffset))
                     {
                         narrowRead = true;
                         break;
@@ -2537,11 +2579,14 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 
         if (!p.hasLaneReads)
             continue;
-        for (const auto& [otherOffset, slot] : slots)
+        // Eligibility proved that lane reads start at aligned B32/B64 offsets
+        // inside this B128 value; only +4, +8 and +12 can need rewriting.
+        for (uint64_t laneOffset = 4; laneOffset < getNumBytes(MicroOpBits::B128); laneOffset += 4)
         {
-            if (otherOffset <= p.offset || otherOffset >= p.offset + 16)
+            const auto it = slots.find(p.offset + laneOffset);
+            if (it == slots.end())
                 continue;
-            // Eligibility proved these are aligned, read-only scalar lanes.
+            const SlotInfo& slot = it->second;
             // Extract at the use, after whichever vector write reaches it.
             for (const SlotAccess& acc : slot.accesses)
                 rewriteSlotAccess(storage, operands, acc, vectorLaneSource(vreg, acc.offset - p.offset, acc.bits, acc.ref));

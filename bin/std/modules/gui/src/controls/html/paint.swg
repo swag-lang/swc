@@ -47,6 +47,12 @@ struct HtmlPainter
     scrollBarHoverSize: f32
     scrollBarExpansion: f32
     scrollThumbMin:     f32
+    scrollRest:         f32       // Presence of a bar at rest, as the GUI scroll bars keep it.
+    scrollBoxPadding:   f32
+    scrollHotThumb:     Color
+    scrollPressedThumb: Color
+    barHot:             bool      // The pointer is on the bar of `barRegion`.
+    barPressed:         bool      // The thumb of `barRegion` is being dragged.
 
     // The region whose overlay is under the pointer or fading out.
     barRegion = HtmlNoNode
@@ -205,9 +211,39 @@ impl HtmlPainter
         return result
     }
 
+    // Fills the background through the alpha of a mask picture, centered and contained in the box
+    // the way `mask: url(...) center/contain no-repeat` asks.
+    private mtd paintMaskedBackground(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32)
+    {
+        if not .images or not .renderer
+        {
+            return
+        }
+
+        let source = .layout.pool.text(style.maskImage)
+        let entry  = .images.fetch(source)
+        if not entry or entry.naturalSize.x <= 0 or entry.naturalSize.y <= 0
+        {
+            return
+        }
+
+        let scale  = Math.min(rect.width / entry.naturalSize.x, rect.height / entry.naturalSize.y)
+        var fitted = rect
+        fitted.width  = entry.naturalSize.x * scale
+        fitted.height = entry.naturalSize.y * scale
+        fitted.x      = rect.x + (rect.width - fitted.width) * 0.5
+        fitted.y      = rect.y + (rect.height - fitted.height) * 0.5
+        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(style.background, alpha))
+    }
+
     // Fills the background and strokes the borders of one box.
     private mtd paintDecorations(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32, skipBackground = false)
     {
+        if style.masked and style.maskImage != HtmlNoNode and style.background.a and not skipBackground
+        {
+            .paintMaskedBackground(rect, style, alpha)
+        }
+
         if style.clipPath != HtmlNoNode
         {
             .paintClippedDecorations(rect, style, alpha)
@@ -568,6 +604,26 @@ impl HtmlPainter
         for index in range.first until range.last
         {
             let item = &target.items[index]
+
+            // The edges of an inline element hold its padding and border: its background covers
+            // them, so the chip around a `code` run reaches past the glyphs.
+            if (item.kind == .OpenInline or item.kind == .CloseInline) and item.width > 0 and item.style != target.style
+            {
+                let edgeStyle = .layout.constStyle(item.style)
+                if edgeStyle.visible and edgeStyle.background.a
+                {
+                    let padTop    = item.ascent * 0.28
+                    let padBottom = item.descent * 0.4
+                    let edgeY     = item.y + offset.y
+                    if edgeY <= .visible.bottom() and edgeY + item.ascent + item.descent >= .visible.y
+                    {
+                        .painter.fillRect(Math.Rectangle{item.x + offset.x, edgeY - padTop, item.width, item.ascent + item.descent + padTop + padBottom}, HtmlPainter.withAlpha(edgeStyle.background, alpha))
+                    }
+                }
+
+                continue
+            }
+
             if not item.visible
             {
                 continue
@@ -840,7 +896,21 @@ impl HtmlPainter
         let content = target.content
         let font    = .layout.font(target.style)
         let left    = content.x + offset.x - target.markerWidth - font.height * 0.35
-        let top     = content.y + offset.y
+        var top     = content.y + offset.y
+
+        // The marker sits on the baseline of the item's first line, as in a browser, so a taller
+        // first line (inline code, a larger run) does not leave it riding above the text.
+        var firstLineOwner = box
+        while not .layout.constBox(firstLineOwner).lines.count and .layout.constBox(firstLineOwner).children.count
+        {
+            firstLineOwner = .layout.constBox(firstLineOwner).children[0]
+        }
+
+        let owner = .layout.constBox(firstLineOwner)
+        if owner.lines.count
+        {
+            top = owner.lines[0].baseline + offset.y - font.ascent
+        }
 
         if target.markerKind == .Text
         {
@@ -945,7 +1015,9 @@ impl HtmlPainter
             return result
         }
 
-        let hoverWidth = .scrollBarSize + .scrollBarExpansion * (.scrollBarHoverSize - .scrollBarSize)
+        // Only the region under the pointer swells; the others rest at the thin width.
+        let expansion  = box == .barRegion ? .scrollBarExpansion : 0
+        let hoverWidth = .scrollBarSize + expansion * (.scrollBarHoverSize - .scrollBarSize)
         let width      = Math.min(Math.max(hoverWidth, 2), rect.width)
         result.box         = box
         result.track       = rect
@@ -961,31 +1033,38 @@ impl HtmlPainter
         result.thumb        = result.track
         result.thumb.y      += limit > 0 ? travel * target.scrollTop / limit : 0
         result.thumb.height = thumbHeight
-        result.thumb.x      += width * 0.25
-        result.thumb.width  -= width * 0.5
         return result
     }
 
     private mtd paintRegionScrollBar(box: u32, rect: Math.Rectangle, alpha: f32)
     {
-        if box != .barRegion or .scrollBarExpansion <= 0
-        {
-            return
-        }
-
         let bar = .regionScrollBar(box, rect)
         if bar.box == HtmlNoNode
         {
             return
         }
 
-        let shown = alpha * .scrollBarExpansion
+        // Like the GUI scroll bars: a quiet bar at rest that firms up when the pointer reaches it.
+        let expansion = box == .barRegion ? .scrollBarExpansion : 0
+        let shown     = alpha * (.scrollRest + (1 - .scrollRest) * expansion)
         if .scrollTrack.a
         {
             .painter.fillRect(bar.track, HtmlPainter.withAlpha(.scrollTrack, shown))
         }
 
-        .painter.fillRect(bar.thumb, HtmlPainter.withAlpha(.scrollThumb, shown))
+        var thumbColor = .scrollThumb
+        if box == .barRegion and .barPressed
+        {
+            thumbColor = .scrollPressedThumb
+        }
+        else if box == .barRegion and .barHot
+        {
+            thumbColor = .scrollHotThumb
+        }
+
+        var thumb = bar.thumb
+        thumb.inflate(-.scrollBoxPadding)
+        .painter.fillRect(thumb, HtmlPainter.withAlpha(thumbColor, shown))
     }
 
     // Draws one box and everything under it.

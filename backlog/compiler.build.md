@@ -142,6 +142,8 @@ before relying on them.
   the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks. A
   focused DebugInfo C++ case clears the direct index and verifies that the fallback returns the
   same record.
+- Landed: native code-generation waves now reuse their function-order and cost-estimate buffers,
+  avoiding per-wave allocation as dependency discovery grows the function list.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

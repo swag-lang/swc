@@ -233,6 +233,16 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 7.1.5. The High path accounts for 2.9% of sampled time; seven long
   A/B/A triplets show a 2.25% median speedup with six wins, below 6.09% median
   absolute A/A drift. Keep it out of production.
+- Experiment: replacing the two CABAC refill byte reads with an endian-correct
+  16-bit load preserves all 120 High pictures against the baseline and FFmpeg
+  7.1.5. Seven one-worker A/B/A triplets put the candidate 0.07% slower at the
+  median with three wins; median absolute A/A drift is 5.90%. Reject the change.
+- Experiment: copying H.264 prediction rows in pairs preserves 120 Baseline and
+  120 High pictures exactly against the baseline and FFmpeg 7.1.5. The High
+  profile attributes 5.5% of samples to `copyPlane`; seven triplets put the
+  candidate 8.32% slower at the median with two wins, while median absolute
+  A/A drift is 33.62%. The larger generated loop body and noisy result do not
+  justify retaining it.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.
@@ -360,12 +370,14 @@ ms with a maximum per-sample difference of one level.
   `[5024,5830)`, `[5830,6590)`, no bits for the uncoded block, and `[6590,6597)`.
   Swag residual reconstruction differs from an FFmpeg-derived residual in all four
   blocks, reaching 39/64 changed samples in block 0 and 26/64 in block 3 (maximum
-  absolute difference 32). This does not distinguish an offset before the macroblock
-  from coefficient parsing, scan placement, dequantization or inverse transform.
+  absolute difference 32). For block 0, FFmpeg's coefficient trace matches all 64
+  dequantized Swag coefficients, and an independent 8×8 IDCT reproduces all 64
+  Swag residual samples. The trace does not expose FFmpeg's post-IDCT samples, so
+  the remaining difference may be in reference alignment or later reconstruction.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
-  and predicted streams. For the QPEL fixture, compare coefficient events with an FFmpeg
-  block trace before changing motion compensation; add a B-picture QPEL fixture. Measure
-  any more compact representation against the same sample-error bounds.
+  and predicted streams. For the QPEL fixture, capture FFmpeg's post-IDCT samples
+  before changing motion compensation; add a B-picture QPEL fixture. Measure any
+  more compact representation against the same sample-error bounds.
 - Done when: the same fixtures approach the single-threaded FFmpeg time while preserving
   the measured sample-error bounds and the MPEG-4 conformance tests.
 
@@ -564,8 +576,10 @@ ms with a maximum per-sample difference of one level.
   matches the 18,432-byte JM YUV exactly across repeated forward and random
   seeks. FFmpeg 7.1.5 rejects these separate-plane SPSs.
 - Next: add separate-plane multi-slice fixtures and make picture assembly track
-  multiple slice starts per plane, then model the per-plane motion state needed
-  for B pictures.
+  multiple slice starts per plane. Then generate a four-to-six-picture JM 19.0
+  IDR/P/B stream and use `ldecod` as the oracle, since FFmpeg rejects these SPSs.
+  Cover B reference-list modification, temporal-direct state per plane,
+  nonmonotone seeks and incomplete-plane failure before widening the slice forms.
 - Done when: fixtures match reference planes across the newly supported slice
   forms, incomplete plane sets fail safely, and common-mode pictures remain exact.
 - Related: std.video.012
@@ -995,6 +1009,11 @@ ms with a maximum per-sample difference of one level.
   MP4s also have identical FFmpeg 7.1.5 `framemd5` hashes. Seven one-worker A/B/A
   triplets put the candidate 0.23% slower at the median with two wins; median absolute
   A/A drift is 3.65%. Reject this encoder candidate as indistinguishable from noise.
+- Experiment: skipping repeated clamped motion vectors in the 24 long jumps of
+  `searchMotion` preserves identical 180-picture MP4 bytes, packet and Reader
+  plane CRCs, and FFmpeg 7.1.5 frame hashes. Seven one-worker A/B/A triplets put
+  the candidate 0.84% slower at the median with three wins; median absolute A/A
+  drift is 1.28%. Reject this candidate.
 - Next: profile the region estimator, motion search and intra scoring on the same
   mixed 1080p input. Choose a new optimization by executed work and retain it only when
   matched A/B/A measurements show a gain beyond control drift without a workload regression.
@@ -1196,7 +1215,8 @@ ms with a maximum per-sample difference of one level.
   9.1 fixture preserves ranks, direct IDR starts and nonmonotone seeks. A
   separate POC test checks the half-modulo boundary and a negative bottom delta.
   A temporal-direct B picture uses its pre-marking POC and matches FFmpeg 9.1
-  and JM 19.0 in a separate 12-picture fixture.
+  and JM 19.0 in a separate 12-picture fixture. The focused Release selection
+  passes 41/41 tests with one and two runtime workers.
 - Next: extend Annex B indexing across other parameter changes while preserving
   seek setup.
 - Done when: these access points and configuration changes preserve stable

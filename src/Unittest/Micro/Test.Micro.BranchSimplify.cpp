@@ -5,6 +5,7 @@
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
+#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroPassManager.h"
 #include "Backend/Micro/Passes/Pass.BranchSimplify.h"
 #include "Unittest/Unittest.h"
@@ -2419,6 +2420,106 @@ SWC_TEST_BEGIN(BranchSimplify_RangeChainWithStoreKept)
     SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
 
     if (countConditionalJumps(builder) == 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // `n == 3 or (n == 2 and cell[0] != 0)` as the `or` lowering leaves it, with
+    // the two tests of `n` given by `first` and `second`.
+    void emitExclusiveOr(MicroBuilder& builder, MicroCond firstCond, uint64_t firstImm, MicroCond secondCond, uint64_t secondImm)
+    {
+        const MicroReg base   = MicroReg::virtualIntReg(9);
+        const MicroReg count  = MicroReg::virtualIntReg(10);
+        const MicroReg cell   = MicroReg::virtualIntReg(11);
+        const MicroReg first  = MicroReg::virtualIntReg(20);
+        const MicroReg second = MicroReg::virtualIntReg(21);
+        const MicroReg loaded = MicroReg::virtualIntReg(22);
+        const MicroReg alive  = MicroReg::virtualIntReg(23);
+        const MicroReg result = MicroReg::virtualIntReg(30);
+        const MicroReg inner  = MicroReg::virtualIntReg(31);
+        const auto     join   = builder.createLabel();
+        const auto     end    = builder.createLabel();
+        MicroCond      failed = MicroCond::Unconditional;
+        if (!MicroPassHelpers::invertCondition(failed, secondCond))
+            return;
+
+        builder.emitLoadRegMem(count, base, 0, MicroOpBits::B8);
+        builder.emitLoadRegMem(cell, base, 8, MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(firstImm, 64), MicroOpBits::B8);
+        builder.emitSetCondReg(first, firstCond);
+        builder.emitLoadRegReg(result, first, MicroOpBits::B8);
+        builder.emitJumpToLabel(firstCond, MicroOpBits::B32, end);
+        builder.emitCmpRegImm(count, ApInt(secondImm, 64), MicroOpBits::B8);
+        builder.emitSetCondReg(second, secondCond);
+        builder.emitLoadRegReg(inner, second, MicroOpBits::B8);
+        builder.emitJumpToLabel(failed, MicroOpBits::B32, join);
+        builder.emitLoadRegMem(loaded, cell, 0, MicroOpBits::B8);
+        builder.emitCmpRegImm(loaded, ApInt(0, 64), MicroOpBits::B8);
+        builder.emitSetCondReg(alive, MicroCond::NotEqual);
+        builder.emitLoadRegReg(inner, alive, MicroOpBits::B8);
+        builder.placeLabel(join);
+        builder.emitLoadRegReg(result, inner, MicroOpBits::B8);
+        builder.placeLabel(end);
+        builder.emitLoadZeroExtendRegReg(CallConv::get(CallConvKind::Swag).intReturn, result, MicroOpBits::B64, MicroOpBits::B8);
+        builder.emitRet();
+    }
+
+    // Whether the load of the cell still comes after every conditional jump.
+    bool loadStaysGuarded(const MicroBuilder& builder)
+    {
+        bool jumpSeen = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::JumpCond && ops && ops[0].cpuCond != MicroCond::Unconditional)
+                jumpSeen = true;
+            else if (inst.op == MicroInstrOpcode::LoadRegMem && ops && ops[0].reg == MicroReg::virtualIntReg(22))
+                return jumpSeen;
+        }
+        return false;
+    }
+}
+
+// `n == 3` excludes `n == 2`: the early exit goes, the test of 2 keeps the load guarded.
+SWC_TEST_BEGIN(BranchSimplify_ExclusiveOrExitMerges)
+{
+    MicroBuilder builder(ctx);
+    emitExclusiveOr(builder, MicroCond::Equal, 3, MicroCond::Equal, 2);
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (countConditionalJumps(builder) != 1 || !loadStaysGuarded(builder))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `n < 10` excludes `n > 20`: ranges merge as values do.
+SWC_TEST_BEGIN(BranchSimplify_ExclusiveRangeOrExitMerges)
+{
+    MicroBuilder builder(ctx);
+    emitExclusiveOr(builder, MicroCond::Below, 10, MicroCond::Above, 20);
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (countConditionalJumps(builder) != 1 || !loadStaysGuarded(builder))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `n <= 5` and `n >= 5` both hold at 5, where the right side must not run: both exits stay.
+SWC_TEST_BEGIN(BranchSimplify_OverlappingOrExitKept)
+{
+    MicroBuilder builder(ctx);
+    emitExclusiveOr(builder, MicroCond::BelowOrEqual, 5, MicroCond::AboveOrEqual, 5);
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+    if (countConditionalJumps(builder) != 2 || !loadStaysGuarded(builder))
         return Result::Error;
     return Result::Continue;
 }

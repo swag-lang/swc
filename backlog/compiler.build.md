@@ -66,6 +66,9 @@ before relying on them.
   the hash from its permutation lookup when retaining the tuple, without changing first-entry
   behavior. This avoids rehashing each newly interned result; DevMode build, C++ suite and focused
   native SLP checks passed.
+- Landed: SLP tuple hashing and permutation-key sorting now cover only the active lanes. In 64-bit
+  lane mode this omits the two always-invalid tuple slots while retaining full tuple equality and
+  the same sorted active-lane classes. DevMode build, C++ suite and focused native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -161,6 +164,10 @@ before relying on them.
   and the scheduled-bit claim before enqueue, instead of re-reading completion and machine-code
   state for every function in a second pass. DevMode build, C++ suite and focused native runtime
   setup checks passed.
+- Landed: recursive sema wait waves now share the waiting-job snapshot and escape-summary callee
+  vectors, avoiding fresh allocations at each recursive drain while releasing their capacity when
+  the outer wait returns.
+  DevMode build, C++ suite and focused native runtime setup checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007
@@ -510,13 +517,16 @@ before relying on them.
   their read and reconstruction costs did not establish a whole-command gain.
   `MachineCodeCache` preserves supported compiled bodies, while imported declaration and
   type resolution remain fresh.
-- Next: measure imported API bytes, tokens, AST memory, parse time and declaration/body sema
-  work separately from consumer sources on a small consumer, a large module graph, and a
-  diamond dependency, including consumers of the core, pixel and gui API closures. Compare
-  cold and warm imports with both compiler executables. Use
-  that baseline to prototype a versioned binary interface for resolved non-generic
-  declarations; retain the source import path for unsupported declarations while expanding
-  coverage. Before widening lazy imported methods, close body materialization across cyclic
+  Measured baseline (Release, callgrind, `sema -j 1`): an empty consumer costs 0.65G instructions
+  and 57 MB alone, 4.66G and 167 MB with the core and linux APIs (25 files, 1.09 MB, 205k tokens
+  for core). Of the 4.01G difference, lexing is 0.07G, parsing about 0.28G and semantic analysis
+  3.43G: about 1G completes imported bodies the consumer never calls (methods are not delayed),
+  about 0.42G instantiates generics and about 0.5G evaluates constants through the JIT. Warm
+  Release builds spend 600-957 ms of 0.65-1.2 s in sema for an empty consumer, the `swag` bench
+  and `aoc2024`; every workspace module importing core repeats it.
+- Next: prototype a versioned binary interface for resolved non-generic declarations against that
+  baseline; retain the source import path for unsupported declarations while expanding
+  coverage. Target an empty core consumer at no more than 0.3G instructions and 80 MB. Before widening lazy imported methods, close body materialization across cyclic
   method/free-function calls, then verify both compile-time execution and native presolve.
   Account for whole-command effects before adopting per-capture closure deduplication.
 - Interface contract: preserve namespace and overload membership, exported and supporting
@@ -525,8 +535,11 @@ before relying on them.
   source provenance. Index declarations for selective materialization without hiding
   overloads or implementations from lookup. Keep generic templates and required
   inline/macro/mixin bodies in separately indexed sections; instantiate or expand them in
-  the consumer context when required. Resolved ordinary bodies can later use the typed-body
-  representation from compiler.optimization.107. Importing metadata must not replay module
+  the consumer context when required. Carry every ordinary exported body by default in an indexed
+  section (offset, size, fingerprint, cost and effect summary) using the typed-body representation
+  from compiler.optimization.107; load summaries eagerly and bodies only when the optimizer
+  selects them (compiler.optimization.106). Private helpers a body references are
+  compiler-visible entries, not source-public declarations. Importing metadata must not replay module
   setup or compile-time side effects; requested compile-time calls retain their execution
   behavior. Keep readable `.swg` export for inspection and compatibility.
 - Ownership: compiler instances own their identifier, type and constant managers, and symbols
@@ -546,7 +559,8 @@ before relying on them.
   behavior, compile-time execution and native behavior. Workspace regressions cover diamond
   dependencies, configuration and transitive API/body changes, stale/corrupt entries and
   concurrent publication under both compiler executables with real parallelism.
-- Related: compiler.build.119, compiler.build.121, compiler.query.001, compiler.build.030, compiler.optimization.107.
+- Related: compiler.build.119, compiler.build.121, compiler.query.001, compiler.build.030,
+  compiler.optimization.106, compiler.optimization.107.
 
 ### compiler.build.121 — Reuse analyzed prelude state
 

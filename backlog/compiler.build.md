@@ -179,6 +179,9 @@ before relying on them.
 - Landed: quoted generic member resolution now walks the impl's existing homonym chain for the
   requested identifier, instead of collecting, sorting and filtering every symbol in each impl.
   The DevMode build, C++ suite and focused native static-member checks passed.
+- Landed: closure capture reuse now probes only symbols sharing the captured variable's identifier,
+  avoiding a full symbol collection and sort for each capture. The DevMode build and focused native
+  generic-closure capture check passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

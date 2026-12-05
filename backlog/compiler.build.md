@@ -42,9 +42,10 @@ before relying on them.
 - Done when: each remaining map has an equivalent replacement, or code evidence shows that no
   lower-work representation preserves its traversal contract.
 - Landed: large MemToReg slot tables now probe only possible starts in a narrow overlap window
-  for vector narrowing, zero-fill splitting, record-copy checks and field splitting. Tables with
-  at most 64 slots retain their linear scan. The DevMode build and C++ suite passed; this removes
-  repeated whole-table visits without changing slot or access order in emitted rewrites.
+  for promotion conflicts, vector narrowing, zero-fill splitting, record-copy checks and field
+  splitting. Tables with at most 64 slots retain their linear scan. The DevMode build and C++ suite
+  passed; this removes repeated whole-table visits without changing slot or access order in emitted
+  rewrites.
 - Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in `FlatKeyMap` and entries in
   contiguous vectors. Both tables are lookup-only; full tuple equality still resolves hash
   collisions, and the sorted-tuple table keeps its first entry. This avoids one node allocation

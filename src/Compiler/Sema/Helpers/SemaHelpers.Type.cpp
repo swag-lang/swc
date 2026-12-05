@@ -1329,6 +1329,9 @@ Result SemaHelpers::resolveDestructuringFieldIndices(Sema& sema, SmallVector<siz
 
     const TypeInfo& sourceType = sema.typeMgr().get(sourceTypeRef);
     SWC_ASSERT(sourceType.isStructOrAggregateStruct());
+    const size_t sourceFieldCount = sourceType.isStruct() ? sourceType.payloadSymStruct().fields().size() : sourceType.payloadAggregate().types.size();
+    const bool   useSeenMask      = sourceFieldCount <= 64;
+    uint64_t     seenFields       = 0;
 
     for (const TokenRef fieldNameRef : fieldNameRefs)
     {
@@ -1349,7 +1352,17 @@ Result SemaHelpers::resolveDestructuringFieldIndices(Sema& sema, SmallVector<siz
             return Result::Error;
         }
 
-        if (std::ranges::find(outIndices, fieldIndex) != outIndices.end())
+        bool duplicate = false;
+        if (useSeenMask)
+        {
+            const uint64_t bit = 1ull << fieldIndex;
+            duplicate          = (seenFields & bit) != 0;
+            seenFields |= bit;
+        }
+        else
+            duplicate = std::ranges::find(outIndices, fieldIndex) != outIndices.end();
+
+        if (duplicate)
         {
             Diagnostic diag = SemaError::report(sema, DiagnosticId::sema_err_decomposition_duplicate_field, fieldCodeRef);
             diag.addArgument(Diagnostic::ARG_VALUE, sema.idMgr().get(fieldIdRef).name);

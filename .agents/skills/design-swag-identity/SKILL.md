@@ -1,6 +1,6 @@
 ---
 name: design-swag-identity
-description: Apply the Swag visual identity to the logo, favicons, application icon tiles, generated documentation, the website, the VSCode theme and syntax colors, and frame every GUI surface by the seven laws of the Silence charter. Use whenever adding or changing a brand asset, a stylesheet, a page layout, an editor theme, a color, or an icon anywhere in this repository; GUI details then continue in design-swag-themes, design-swag-dialogs and build-swag-standard-apps.
+description: Apply the Swag visual identity to the logo, favicons, application icon tiles, generated documentation, the website and syntax colors, and frame every GUI surface by the seven laws of the Silence charter. Use whenever adding or changing a brand asset, a stylesheet, a page layout, a color, or an icon anywhere in this repository; GUI details then continue in design-swag-themes, design-swag-dialogs and build-swag-standard-apps.
 ---
 
 # Design The Swag Identity
@@ -11,7 +11,7 @@ two tones over one ink, measured shapes, and nothing added that does not carry i
 It has two scopes:
 
 - **The brand and the page**: the mark, the favicons, the application icon tile, the generated
-  documentation, the website, the VSCode theme. This skill governs them in full.
+  documentation and the website. This skill governs them in full.
 - **The window**: every control, widget, dialog and application under `bin/`. It follows the
   **Silence** charter, [backlog/design/silence/README.md](../../../backlog/design/silence/README.md), and its
   pictures in [backlog/design/silence/imgs/](../../../backlog/design/silence/imgs/). What is still left to migrate
@@ -206,11 +206,10 @@ It writes `bin/help/imgs/swag_mark.svg`, `bin/help/imgs/swag_mark.png`, `bin/hel
 `bin/help/favicon.svg` and `bin/help/favicon.ico`. Never edit those files by hand. The favicon's
 16, 32 and 48 pixel entries are each cut at their own size.
 
-When changing the geometry, update the generator, styles and VSCode icon together.
+When changing the geometry, update the generator and styles together.
 
 1. Run the generator.
 2. Paste the new path and its `viewBox` into `--swag-mark` in `DocPage::styles()`.
-3. Copy the generated icon and syntax image into `vscode/images/`.
 
 ## Regenerate The Syntax Image
 
@@ -220,7 +219,7 @@ show syntax the compiler no longer accepts.
 1. Edit the snippet in `bin/help/tools/syntax/src/syntax.md` when the language changes.
 2. Generate the page: `swc doc --module bin/help/tools/syntax --doc-output-dir <out>`.
 3. Capture the `.code-block` element at a device scale of 2, and write the result to
-   `bin/help/imgs/syntax.png` and `vscode/images/syntax.png`.
+   `bin/help/imgs/syntax.png`.
 
 ## Place The Mark
 
@@ -320,7 +319,7 @@ alignment numerically and review complete images; isolated menu crops miss coinc
 
 ## Match Every Syntax Surface
 
-`vscode/themes/swag-dark.json`, the documentation colorizer and `RichEditLexerSwag`
+The documentation colorizer and `RichEditLexerSwag`
 ([lexerswag.swg](../../../bin/std/modules/gui/src/controls/richedit/lexerswag.swg)) use the same
 lexical colours:
 
@@ -339,7 +338,7 @@ lexical colours:
 | preprocessor, attribute | `#9A9AA6` | `SCmp`, `SAtr` |
 | invalid | `#FF6666` | `SInv` |
 
-When you change one lexical surface, change the other two in the same commit. The RichEdit lexer runs
+When you change lexical colours, update both surfaces in the same commit. The RichEdit lexer runs
 these values through `Color.ensureContrast`, so the same hues stay legible on Encre and deepen on
 Papier. When the intrinsic catalogue changes, compare both lexers against `Tokens.Def.inc`.
 
@@ -366,6 +365,6 @@ Console output, diagnostics and documentation prose follow
 3. Look at the mark at 16, 32 and 128 pixels. If the counters close up, the crop is wrong before
    the mark is.
 4. Confirm that no page gained a second script element, an external font or a second accent.
-5. When the geometry moved, confirm that the four consumers agree.
+5. When the geometry moved, confirm that the generated assets and embedded mark agree.
 6. For a GUI surface, follow the validation in
    [design-swag-themes](../design-swag-themes/SKILL.md#validation).

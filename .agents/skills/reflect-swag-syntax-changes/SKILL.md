@@ -1,19 +1,17 @@
 ---
 name: reflect-swag-syntax-changes
-description: Keep the Swag language reference and the VSCode extension in sync whenever the language's SURFACE SYNTAX changes. Use whenever a keyword, modifier, operator, intrinsic, token spelling, or literal form is added, removed, or renamed in the compiler (typically an edit to src/Compiler/Lexer/Tokens.Def.inc or the parser). A syntax change is not finished until the documentation and the editor grammar match it.
+description: Keep the Swag language reference in sync whenever the language's SURFACE SYNTAX changes. Use whenever a keyword, modifier, operator, intrinsic, token spelling, or literal form is added, removed, or renamed in the compiler (typically an edit to src/Compiler/Lexer/Tokens.Def.inc or the parser).
 ---
 
 # Reflect Swag Syntax Changes
 
-A change to what the language accepts is only half-done in the compiler. The reference
-documentation and the VSCode extension are part of the language's surface and must move
-with it, or users read wrong docs and see wrong highlighting.
+Update the reference documentation whenever the compiler changes what the language accepts.
 
 Trigger this whenever you add, remove, or rename any of: a keyword, a `#` modifier, an
 `@` intrinsic, an operator, a token spelling, or a literal form. Editing
 `src/Compiler/Lexer/Tokens.Def.inc` is the strongest signal.
 
-## 1. Update The Language Reference
+## Update The Language Reference
 
 The reference lives in `bin/reference/modules/language/src/` and is COMPILED AND TESTED
 (each `#test` block runs). So documentation drift is a test failure waiting to happen.
@@ -29,17 +27,7 @@ The reference lives in `bin/reference/modules/language/src/` and is COMPILED AND
   plus [../validate-swag-changes/SKILL.md](../validate-swag-changes/SKILL.md) for validation
   (`tools/reference.bat dm test` must stay green).
 
-## 2. Update The VSCode Extension
-
-The grammar lives in `vscode/syntaxes/swag.tmLanguage.json`.
-
-- Keyword changes: edit the error-handling / control keyword match lists.
-- `#` modifier changes: edit the `compiler-modifiers` match.
-- Keep the reference keyword catalog (`002_007_keywords.swg`) and the grammar in agreement.
-
-Keep this rule focused on updating the extension source grammar.
-
 ## Finish Cleanly
 
 A syntax change is done only when the compiler accepts the new form, `tools/reference.bat dm test`
-is green with updated docs, and the VSCode grammar matches. Report which of these you completed.
+passes with the updated documentation.

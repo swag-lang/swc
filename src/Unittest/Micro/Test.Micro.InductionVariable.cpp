@@ -403,6 +403,7 @@ SWC_TEST_BEGIN(InductionVariable_LateCarriesPointerForUnencodableScales)
         bool     twoSums      = true;
         bool     liveCounter  = true;
         bool     registerStep = false;
+        bool     copyStep     = false;
         bool     call         = false;
         bool     late         = true;
         bool     carried      = true;
@@ -413,6 +414,7 @@ SWC_TEST_BEGIN(InductionVariable_LateCarriesPointerForUnencodableScales)
         {.scale = 12},
         {.scale = 40, .step = 3},
         {.scale = 56, .twoSums = false},
+        {.scale = 104, .twoSums = false, .copyStep = true},
         {.scale = 24, .liveCounter = false},
         {.scale = 8, .carried = false},
         {.scale = 24, .registerStep = true, .carried = false},
@@ -430,6 +432,7 @@ SWC_TEST_BEGIN(InductionVariable_LateCarriesPointerForUnencodableScales)
         constexpr MicroReg current   = MicroReg::virtualIntReg(4);
         constexpr MicroReg next      = MicroReg::virtualIntReg(5);
         constexpr MicroReg stepReg   = MicroReg::virtualIntReg(6);
+        constexpr MicroReg updated   = MicroReg::virtualIntReg(7);
         const MicroReg     sp        = CallConv::get(CallConvKind::Swag).stackPointer;
         MicroBuilder       builder(ctx);
         const auto         header = builder.createLabel();
@@ -450,13 +453,18 @@ SWC_TEST_BEGIN(InductionVariable_LateCarriesPointerForUnencodableScales)
         }
         if (variant.call)
             builder.emitCallLocal(&callee, CallConvKind::Swag);
-        if (variant.registerStep)
+        if (variant.copyStep)
+        {
+            builder.emitLoadAddressRegMem(updated, induction, variant.step, MicroOpBits::B64);
+            builder.emitLoadRegReg(induction, updated, MicroOpBits::B64);
+        }
+        else if (variant.registerStep)
             builder.emitOpBinaryRegReg(induction, stepReg, MicroOp::Add, MicroOpBits::B64);
         else
             builder.emitOpBinaryRegImm(induction, ApInt(variant.step, 64), MicroOp::Add, MicroOpBits::B64);
         const auto stepRef = builder.instructions().lastInstructionRef();
         if (variant.liveCounter)
-            builder.emitCmpRegImm(induction, ApInt(64, 64), MicroOpBits::B64);
+            builder.emitCmpRegImm(variant.copyStep ? updated : induction, ApInt(64, 64), MicroOpBits::B64);
         else
         {
             builder.emitOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);

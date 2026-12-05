@@ -202,7 +202,10 @@ is the current scorecard.
   tests, help, and the reference: 27 unqualified `#[Foreign]` and 55 qualified
   `#[Swag.Foreign]`. These are candidate counts, not unsafe-site counts: most casts and slices
   are bounded or checked by their caller, while the same raw intrinsic is used by both safe
-  wrappers and unchecked adapters.
+  wrappers and unchecked adapters. A trust-boundary example is Swag Vault's WinFsp adapter:
+  `stringFromWide` and `cString` scan native zero-terminated pointers before constructing views,
+  while `copySecurity` writes through a native output pointer after checking caller-provided
+  capacity.
 - `Swag.makeSlice` and `Swag.makeString` check a direct fixed-array source at runtime, including
   dynamic and signed indices. A view cannot start at or beyond the array's end, even when its
   length is zero. `Swag.memcpy`, `Swag.memmove` and `Swag.memset` check byte counts when their

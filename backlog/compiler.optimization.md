@@ -231,7 +231,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   internal layout fixed. Ruled out as rules: keeping the loop's conditional branches in one
   64-byte line (slow and fast placements have identical line structure), any bit-6/7 relation
   between the branches (a 1-byte move fixes it), and higher address bits (period 256 holds).
-- Policy: no cheap deterministic layout rule avoids the class; without the undocumented history
+- Evidence (bench3 atoi, assembly model, same host): with the 35-byte digit loop at 16 modulo 64
+  (the earlier fitted layout) the number loop ran 113-117 ms at 6 of 8 positions 64 bytes apart
+  and 158-160 ms at 2; with the digit loop at the line start it ran 111.8-112.6 ms at all 8.
+  `startLineWithLoop` now places innermost loops of 33 to 64 bytes without calls there.
+- Policy: no general deterministic layout rule avoids the class; without the undocumented history
   hash it cannot be predicted statically, and any fixed placement only trades one collision for
   another. Treat it as measurement noise: compare benchmarks over several shifted builds per
   side, and leave layout changes to profile-guided placement that measures candidate offsets.

@@ -1890,13 +1890,17 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SymbolSort::sortAndUniqueByLocation(dropFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(mainFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(regularGlobals, *compiler_, sortKeys);
-    std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
-    std::vector<SymbolSort::Entry<SymbolVariable>> variableLocationTies;
-    for (std::vector<SymbolFunction*>* roots : {&testFunctions, &initFunctions, &preMainFunctions, &dropFunctions, &mainFunctions})
-        orderLocationTies(ctx_, *roots, functionLocationTies);
+    {
+        std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
+        for (std::vector<SymbolFunction*>* roots : {&testFunctions, &initFunctions, &preMainFunctions, &dropFunctions, &mainFunctions})
+            orderLocationTies(ctx_, *roots, functionLocationTies);
+    }
     // Release hooks in the reverse source order of initialization hooks.
     std::ranges::reverse(dropFunctions);
-    orderLocationTies(ctx_, regularGlobals, variableLocationTies);
+    {
+        std::vector<SymbolSort::Entry<SymbolVariable>> variableLocationTies;
+        orderLocationTies(ctx_, regularGlobals, variableLocationTies);
+    }
     appendGlobalFunctionInitDependencies(*this, functions, seenCodeGenFunctions, regularGlobals);
     std::vector<SymbolFunction*> executableRoots;
     // Export-only modules can still run JIT tests. Their runtime entry points are lazy and
@@ -1997,6 +2001,11 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
         functionsNeedSort                  = addedCallDeps || addedConstantDeps;
         if (!addedCallDeps && !addedConstantDeps)
         {
+            // These buffers are reused between waves, then released before the function-info
+            // records and object metadata raise the preparation's retained working set.
+            std::vector<uint32_t>().swap(codeGenOrder);
+            std::vector<uint64_t>().swap(codeGenEstimates);
+
             bool ignoredCallersDiscarded = false;
             if (discardIgnoredCallers(*this, functions))
             {
@@ -2034,6 +2043,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             // Code generation only needs symbols. Build artifact names and lookup tables
             // once the dependency set and executable reachability have stopped changing.
             SWC_SCHED_PHASE(ctx_.global().jobMgr(), "function infos");
+            std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
             orderLocationTies(ctx_, functions, functionLocationTies);
             sourceSortedFunctionInfoCount = orderClosureAdapters(ctx_, functions);
             if (preparesArtifact)

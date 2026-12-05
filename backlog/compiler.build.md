@@ -51,6 +51,8 @@ before relying on them.
   location in an unordered set.
 - Landed: SLP tuple memo insertion skips a second collision-chain walk after the caller has already
   confirmed the tuple is absent; the sorted-tuple map still keeps its first entry.
+- Landed: SLP value interning now hashes only the fields used by equality for each value kind,
+  avoiding irrelevant mixes while retaining full equality checks for collisions.
 - Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in a compact open-addressed
   table and tuple entries in contiguous vectors. Both tables are lookup-only; full tuple equality
   still resolves hash collisions, and the sorted-tuple table keeps its first entry. This avoids
@@ -136,14 +138,16 @@ before relying on them.
   the unique function-info list.
 - Landed: closure adapters now build their signature sort key without first computing the source
   location key that was immediately discarded.
-- Landed: native location-tie ordering reuses its temporary entry buffers across root lists and
-  the final function list, avoiding repeated allocation when generic instances share source tokens.
+- Landed: native location-tie ordering reuses one temporary entry buffer across the root lists,
+  avoiding repeated allocation when generic instances share source tokens, then releases it before
+  codegen begins.
 - Landed: function-info lookup now binary-searches the source-sorted prefix and retains a scan of
   the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks. A
   focused DebugInfo C++ case clears the direct index and verifies that the fallback returns the
   same record.
 - Landed: native code-generation waves now reuse their function-order and cost-estimate buffers,
-  avoiding per-wave allocation as dependency discovery grows the function list.
+  avoiding per-wave allocation as dependency discovery grows the function list. The buffers are
+  released once dependency discovery stabilizes, before function-info records are retained.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

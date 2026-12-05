@@ -192,6 +192,17 @@ struct TagBin2ScalarVarintBounds
     unsignedThreeByteLow: u64
 }
 
+#[Serialization.TagBinTypeId("54010203-0405-0607-0809-0a0b0c0d0e0f")]
+#[Serialization.Version(1)]
+struct TagBin2VarintFramingBounds
+{
+    #[Serialization.TagBinFieldId(127)]
+    valueLengthOneByte: Array!{u8}
+
+    #[Serialization.TagBinFieldId(128)]
+    valueLengthTwoBytes: Array!{u8}
+}
+
 #test
 {
     let source = TagBin2CursorOrder{high: 300, low: -10, middle: 20}
@@ -225,6 +236,39 @@ struct TagBin2ScalarVarintBounds
                  decoded.unsignedTwoByteHigh == source.unsignedTwoByteHigh and
                  decoded.unsignedThreeByteLow == source.unsignedThreeByteLow,
                  "scalar varint fast paths must round trip across width boundaries")
+}
+
+#test
+{
+    var oneBytePayload: Array!{u8}
+    var twoBytePayload: Array!{u8}
+    oneBytePayload.resize(125)
+    twoBytePayload.resize(126)
+    let source = TagBin2VarintFramingBounds{
+        valueLengthOneByte: oneBytePayload,
+        valueLengthTwoBytes: twoBytePayload}
+
+    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
+                                                         #typeof(TagBin2VarintFramingBounds))
+    let bodyStart = Serialization.TagBin2.HeaderSize
+    Swag.require(bytes[bodyStart] == 2, "varint framing fixture must contain two fields")
+
+    // The first value occupies exactly 127 bytes (kind + count + payload), while the
+    // second occupies 128. Their IDs and value lengths also cross the one-byte boundary.
+    let firstField = bodyStart + 1
+    Swag.require(bytes[firstField] == 127 and bytes[firstField + 1] == 127,
+                 "127-byte field ID and value length must use one-byte varints")
+    let secondField = firstField + 1 + 1 + 127
+    Swag.require(bytes[secondField] == 0x80 and bytes[secondField + 1] == 1 and
+                 bytes[secondField + 2] == 0x80 and bytes[secondField + 3] == 1,
+                 "128-byte field ID and value length must use canonical two-byte varints")
+
+    var decoded: TagBin2VarintFramingBounds
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded,
+                                               #typeof(TagBin2VarintFramingBounds))
+    Swag.require(Slice.equals(decoded.valueLengthOneByte.toSlice(), oneBytePayload.toSlice()) and
+                 Slice.equals(decoded.valueLengthTwoBytes.toSlice(), twoBytePayload.toSlice()),
+                 "one- and two-byte varint framing must round trip")
 }
 
 #test

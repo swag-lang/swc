@@ -635,7 +635,7 @@ void CodeGenMemoryHelpers::emitGlobalVariableAddress(CodeGen& codeGen, MicroReg 
 
     if (!symVar.isThreadLocal())
     {
-        builder.emitLoadRegDataSegmentReloc(reg, symVar.globalStorageKind(), symVar.offset(), isPrivateGlobal(codeGen, symVar));
+        builder.emitLoadRegDataSegmentReloc(reg, symVar.globalStorageKind(), symVar.offset(), isPrivateGlobal(codeGen, symVar), &symVar);
         return;
     }
 
@@ -644,7 +644,7 @@ void CodeGenMemoryHelpers::emitGlobalVariableAddress(CodeGen& codeGen, MicroReg 
     SWC_ASSERT(tlsVarPtrFn);
     if (!tlsVarPtrFn)
     {
-        builder.emitLoadRegDataSegmentReloc(reg, symVar.globalStorageKind(), symVar.offset());
+        builder.emitLoadRegDataSegmentReloc(reg, symVar.globalStorageKind(), symVar.offset(), false, &symVar);
         return;
     }
 
@@ -662,7 +662,7 @@ void CodeGenMemoryHelpers::emitGlobalVariableAddress(CodeGen& codeGen, MicroReg 
     builder.emitLoadRegImm(alignmentReg, ApInt(alignment, 32), MicroOpBits::B32);
 
     const MicroReg templateReg = codeGen.nextVirtualIntRegister();
-    builder.emitLoadRegDataSegmentReloc(templateReg, symVar.globalStorageKind(), symVar.offset());
+    builder.emitLoadRegDataSegmentReloc(templateReg, symVar.globalStorageKind(), symVar.offset(), false, &symVar);
 
     const MicroReg args[]   = {idSlotReg, sizeReg, alignmentReg, templateReg};
     const Result   callSent = CodeGenCallHelpers::emitRuntimeCallWithDirectArgsToReg(codeGen, *tlsVarPtrFn, args, reg);

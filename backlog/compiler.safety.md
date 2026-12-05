@@ -191,20 +191,23 @@ is the current scorecard.
   conservative. Consumer regressions verify a no-write API preserves release diagnostics and a
   writer of `data` does not suppress a release through `other`; a wrapper API exports both effects
   together and the consumer keeps `data` usable while diagnosing the released `other`. Replacement
-  and refill-before-release cases keep aliases to the old allocation valid. Globals and automatic
-  reset inference remain unsolved. Aggregate `into` effects deliberately omit the complete-write marker
-  when their field set cannot be proven. Linux `release-safe` validation passes the complete
+  and refill-before-release cases keep aliases to the old allocation valid. Global storage now has
+  stable summary identities for returned, freed and written globals; generated module APIs carry
+  those identities, and imported call effects distinguish stale aliases from a replacement global.
+  Guaranteed resets are a separate inferred/API effect from possible writes: straight-line pointer
+  assignments with a non-borrowed value can reset a global, while restoring a value borrowed from
+  that global cannot. Global release facts survive intervening calls and local stores until a
+  proven reset clears them. A focused static-provider workspace test covers release-and-restore,
+  release-to-null, and release-and-replace across the generated API in DevMode. Aggregate `into`
+  effects deliberately omit the complete-write marker when their field set cannot be proven. Linux
+  `release-safe` validation passes the complete
   `workspace` suite (56/56 stages), the complete `sanity` suite, the focused `use_after_free.swg`
   corpus from the preceding validation pass, and 1,699 C++ unit tests.
 - One `api_static_provider` Release-safe compile sample measured 1.42 s before and 1.52 s after
   projected-field forwarding, with peak compiler-session RSS of 261244 and 230592 KiB. This is a
   single run; repeat it before treating the small timing difference as a regression.
-- Next: add an exact global-storage identity to release/write summaries and the caller's alias
-  state, then consume it at known calls with the same before/after distinction used for fields.
-  Start with same-module functions and a retained-allocation regression proving a free marks old aliases released;
-  then add a free-and-replace case proving the new global pointee remains usable. Only after that
-  works, publish/import the effect through module APIs and infer guaranteed resets where every
-  return proves valid storage. Keep unknown targets and incomplete write summaries conservative.
+- Next: add same-module global release cases to the `sanity` corpus and review branch/error exits
+  for reset inference. Keep unknown targets and incomplete write summaries conservative.
 - Done when: caller-side releases through receiver fields and globals are diagnosed without
   rejecting a reset that restores valid storage, with both cases covered in
   `bin/unittests/sanity/use_after_free.swg`.

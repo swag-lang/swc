@@ -32,3 +32,18 @@ message StaticRow {
 message StaticCorpus {
   repeated StaticRow rows = 1;
 }
+
+// Separate profile that carries TagBin2's nested record identity and version as payload fields.
+message TaggedStaticRow {
+  bytes type_id = 1;
+  uint32 version = 2;
+  sint64 id = 3;
+  string name = 4;
+  bool active = 5;
+  repeated sint32 scores = 6 [packed = true];
+  bytes payload = 7;
+}
+
+message TaggedStaticCorpus {
+  repeated TaggedStaticRow rows = 1;
+}

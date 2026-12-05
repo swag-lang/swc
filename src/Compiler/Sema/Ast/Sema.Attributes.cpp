@@ -377,6 +377,57 @@ namespace
         return Result::Continue;
     }
 
+    Result collectBorrowSummaryGlobalKeys(Sema& sema, const ResolvedCallArgument& arg, std::vector<std::string>& keys)
+    {
+        const ConstantValue* encoded = nullptr;
+        SWC_RESULT(collectResolvedConstantValue(sema, arg, encoded));
+        SWC_ASSERT(encoded && encoded->isString());
+
+        const auto invalid = [&]() {
+            return SemaError::raise(sema, DiagnosticId::sema_err_borrow_summary_invalid_fields,
+                                    arg.argRef.isValid() ? arg.argRef : sema.curNodeRef());
+        };
+        const auto hexDigit = [](char ch) -> int {
+            if (ch >= '0' && ch <= '9')
+                return ch - '0';
+            if (ch >= 'a' && ch <= 'f')
+                return ch - 'a' + 10;
+            if (ch >= 'A' && ch <= 'F')
+                return ch - 'A' + 10;
+            return -1;
+        };
+
+        std::string_view remaining = encoded->getString();
+        while (!remaining.empty())
+        {
+            const size_t           end   = remaining.find(';');
+            const std::string_view entry = remaining.substr(0, end);
+            if (entry.empty() || entry.size() % 2)
+                return invalid();
+
+            std::string key;
+            key.reserve(entry.size() / 2);
+            for (size_t i = 0; i < entry.size(); i += 2)
+            {
+                const int high = hexDigit(entry[i]);
+                const int low  = hexDigit(entry[i + 1]);
+                if (high < 0 || low < 0)
+                    return invalid();
+                key.push_back(static_cast<char>(high * 16 + low));
+            }
+            if (key.empty() || std::ranges::find(keys, key) != keys.end())
+                return invalid();
+            keys.push_back(std::move(key));
+
+            if (end == std::string_view::npos)
+                break;
+            remaining.remove_prefix(end + 1);
+            if (remaining.empty())
+                return invalid();
+        }
+        return Result::Continue;
+    }
+
     Result collectBorrowSummaryOptions(Sema& sema, std::span<const ResolvedCallArgument> args, AttributeList& outAttributes)
     {
         SWC_ASSERT(!args.empty());
@@ -429,6 +480,14 @@ namespace
             SWC_RESULT(collectBorrowSummaryFieldOrigins(sema, args[15], outAttributes.writesParamFields));
         if (args.size() >= 17 && args[16].argRef.isValid())
             SWC_RESULT(collectResolvedBoolValue(sema, args[16], outAttributes.writesParamFieldsComplete));
+        if (args.size() >= 18 && args[17].argRef.isValid())
+            SWC_RESULT(collectBorrowSummaryGlobalKeys(sema, args[17], outAttributes.returnGlobalKeys));
+        if (args.size() >= 19 && args[18].argRef.isValid())
+            SWC_RESULT(collectBorrowSummaryGlobalKeys(sema, args[18], outAttributes.freeGlobalKeys));
+        if (args.size() >= 20 && args[19].argRef.isValid())
+            SWC_RESULT(collectBorrowSummaryGlobalKeys(sema, args[19], outAttributes.writeGlobalKeys));
+        if (args.size() >= 21 && args[20].argRef.isValid())
+            SWC_RESULT(collectBorrowSummaryGlobalKeys(sema, args[20], outAttributes.resetGlobalKeys));
 
         outAttributes.addBorrowSummary(returnsMask, storesMask, intoPairs, freesMask, reallocatesMask, returnsPayloadMask, returnsStorageMask, observesExternal, returnsIndirectMask, storesIndirectMask, intoIndirectPairs, freesIndirectMask);
         return Result::Continue;

@@ -19,12 +19,29 @@
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
 #include "Main/TaskContext.h"
+#include "Support/Math/Hash.h"
 #include "Support/Report/Diagnostic.h"
 
 SWC_BEGIN_NAMESPACE();
 
 namespace
 {
+    SanitizerLocation globalKeyLocation(std::string_view key)
+    {
+        constexpr uint64_t SEED_HIGH = 0x7d1b3a5e9c2f4608ULL;
+        constexpr uint64_t SEED_LOW  = 0xb47c2d1980e6f35aULL;
+        const uint32_t    high       = Math::hash(key, SEED_HIGH);
+        const uint32_t    low        = Math::hash(key, SEED_LOW);
+        return {.basePacked = UINT32_MAX, .slot = low, .offset = high};
+    }
+
+    bool isGlobalStorageLocation(const SanitizerLocation& location)
+    {
+        return location.basePacked == UINT32_MAX ||
+               location.basePacked == static_cast<uint32_t>(MicroRelocation::Kind::GlobalInitAddress) ||
+               location.basePacked == static_cast<uint32_t>(MicroRelocation::Kind::GlobalZeroAddress);
+    }
+
     // Sanitizer joins intersect these must-facts. An empty incoming map clears all facts without
     // a lookup for every key already stored in the destination.
     template<typename TMap>
@@ -386,10 +403,40 @@ bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroIn
     // fixpoint needs to know which calls never return.
     callTargets_ = {};
     globalAddressRelocations_.clear();
+    globalAddressLocations_.clear();
+    globalAddressLocationIdentities_.clear();
     for (const MicroRelocation& relocation : context_.builder->codeRelocations())
     {
         if (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress || relocation.kind == MicroRelocation::Kind::GlobalInitAddress)
-            globalAddressRelocations_.emplace(context_.instructions->ptr(relocation.instructionRef), (static_cast<uint64_t>(relocation.kind) << 32) | relocation.targetAddress);
+        {
+            const MicroInstr* instruction = context_.instructions->ptr(relocation.instructionRef);
+            const uint64_t identity = (static_cast<uint64_t>(relocation.kind) << 32) | relocation.targetAddress;
+            globalAddressRelocations_.emplace(instruction, identity);
+            if (const SymbolVariable* global = relocation.targetSymbol ? relocation.targetSymbol->safeCast<SymbolVariable>() : nullptr)
+            {
+                const SanitizerLocation location = globalKeyLocation(global->getFullScopedName(ctx()).view());
+                globalAddressLocations_.emplace(instruction, location);
+                globalAddressLocationIdentities_.insert_or_assign(identity, location);
+            }
+            else if (const SymbolFunction* function = context_.sanitizerFunction)
+            {
+                const auto addLocation = [&](std::span<const SymbolVariable* const> globals) {
+                    for (const SymbolVariable* global : globals)
+                        if (global && global->offset() == relocation.targetAddress &&
+                            ((relocation.kind == MicroRelocation::Kind::GlobalInitAddress) == (global->globalStorageKind() == DataSegmentKind::GlobalInit)))
+                        {
+                            const SanitizerLocation location = globalKeyLocation(global->getFullScopedName(ctx()).view());
+                            globalAddressLocations_.emplace(instruction, location);
+                            globalAddressLocationIdentities_.insert_or_assign(identity, location);
+                            return true;
+                        }
+                    return false;
+                };
+                if (!addLocation(function->freedGlobals()))
+                    if (!addLocation(function->writtenGlobals()))
+                        addLocation(function->resetGlobals());
+            }
+        }
     }
     if (hasCall_)
     {
@@ -400,7 +447,9 @@ bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroIn
             {
                 callTargets_.set(rel.instructionRef, rel.targetSymbol);
                 if (const auto* callee = rel.targetSymbol->safeCast<SymbolFunction>())
-                    needsReleaseProvenance_ |= callee->freesParamsMask() || callee->freesIndirectParamsMask() || !callee->freedParamFields().empty() || !callee->importedFreedParamFields().empty() || !callee->freedGlobals().empty();
+                    needsReleaseProvenance_ |= callee->freesParamsMask() || callee->freesIndirectParamsMask() || !callee->freedParamFields().empty() || !callee->importedFreedParamFields().empty() ||
+                                               !callee->freedGlobals().empty() || !callee->importedFreeGlobalKeys().empty() || !callee->returnGlobalKeys().empty() ||
+                                               !callee->importedReturnGlobalKeys().empty();
             }
         }
     }
@@ -851,6 +900,12 @@ bool Sanitizer::resolveAccessLocation(SanitizerLocation& outLocation, const Sani
 
     if (baseInfo && baseInfo->value.kind == SanitizerValueKind::GlobalAddr && baseInfo->value.constant)
     {
+        if (const auto stable = globalAddressLocationIdentities_.find(baseInfo->value.constant); stable != globalAddressLocationIdentities_.end())
+        {
+            outLocation = stable->second;
+            outLocation.offset += offset;
+            return true;
+        }
         outLocation.basePacked = static_cast<uint32_t>(baseInfo->value.constant >> 32);
         outLocation.slot       = static_cast<uint32_t>(baseInfo->value.constant);
         return true;
@@ -882,6 +937,12 @@ bool Sanitizer::resolveAccessLocation(SanitizerLocation& outLocation, const Sani
 
 bool Sanitizer::resolveGlobalRelocationLocation(SanitizerLocation& outLocation, const MicroInstr& inst, const int64_t offset) const
 {
+    if (const auto stable = globalAddressLocations_.find(&inst); stable != globalAddressLocations_.end())
+    {
+        outLocation        = stable->second;
+        outLocation.offset = offset;
+        return true;
+    }
     const auto global = globalAddressRelocations_.find(&inst);
     if (global == globalAddressRelocations_.end())
         return false;
@@ -1445,9 +1506,52 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 MicroPassHelpers::dereferenceBaseOperandIndex(baseIndex, inst.op, def) &&
                 (resolveAccessLocation(written, state, ops[baseIndex].reg, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64)) ||
                  resolveGlobalRelocationLocation(written, inst, static_cast<int64_t>(ops[def.memOffsetOperandIndex].valueU64))))
-                state.freedPtrLocations->erase(written);
+            {
+                bool storesReleasedPointer = false;
+                if ((inst.op == MicroInstrOpcode::LoadMemReg || inst.op == MicroInstrOpcode::StoreVolatileMemReg || inst.op == MicroInstrOpcode::StoreVecMemReg) &&
+                    inst.numOperands > 1 && def.regModes.size() > 1 && def.regModes[1] != MicroInstrRegMode::None)
+                {
+                    if (const SanitizerRegInfo* stored = findReg(state, ops[1].reg))
+                        storesReleasedPointer = stored->releasedPointer;
+                }
+
+                const SymbolFunction* currentFunction = passContext().sanitizerFunction;
+                bool                 summaryReset    = false;
+                if (currentFunction && !written.fromSlot)
+                    for (const SymbolVariable* global : currentFunction->resetGlobals())
+                        if (global)
+                        {
+                            const uint64_t relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
+                                                                ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
+                                                                : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
+                            if ((written.basePacked == static_cast<uint32_t>(relocationKind) && written.slot == global->offset()) ||
+                                written == globalKeyLocation(global->getFullScopedName(ctx()).view()))
+                            {
+                                summaryReset = true;
+                                break;
+                            }
+                        }
+
+
+                const bool restoresGlobalAlias = isGlobalStorageLocation(written) && storesReleasedPointer && !summaryReset;
+                if (!restoresGlobalAlias)
+                {
+                    state.freedPtrLocations->erase(written);
+                    if (summaryReset)
+                        for (const SymbolVariable* global : currentFunction->resetGlobals())
+                            if (global)
+                            {
+                                const std::string_view key = global->getFullScopedName(ctx()).view();
+                                state.freedPtrLocations->erase(globalKeyLocation(key));
+                            }
+                }
+            }
             else
-                state.freedPtrLocations.reset();
+            {
+                std::erase_if(*state.freedPtrLocations, [](const auto& entry) { return !isGlobalStorageLocation(entry.first); });
+                if (state.freedPtrLocations->empty())
+                    state.freedPtrLocations.reset();
+            }
         }
 
         int64_t slot = 0;
@@ -1860,7 +1964,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             else if (ops[2].microOp == MicroOp::Subtract && cur.kind == SanitizerValueKind::Constant)
                 setRegValue(state, reg, SanitizerValue::makeConstant(cur.constant - imm));
             else if (isAddSub && cur.kind == SanitizerValueKind::GlobalAddr)
-                setRegValue(state, reg, SanitizerValue::makeGlobalAddr());
+                setRegValue(state, reg, SanitizerValue::makeGlobalAddr(cur.constant));
             else
             {
                 markFrameObjectEscaped(state, cur);
@@ -2111,10 +2215,38 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 if (!global)
                     continue;
 
-                const uint64_t    relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
-                                                       ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
-                                                       : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
-                SanitizerLocation location{.basePacked = static_cast<uint32_t>(relocationKind), .slot = global->offset()};
+                const uint64_t relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
+                                                    ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
+                                                    : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
+                const SanitizerLocation storageLocation{.basePacked = static_cast<uint32_t>(relocationKind), .slot = global->offset()};
+                const SanitizerLocation summaryLocation = globalKeyLocation(global->getFullScopedName(ctx()).view());
+                state.regs.forEach([&](uint32_t packed, const SanitizerRegInfo& info) {
+                    if (info.hasOriginLocation && (info.originLocation == storageLocation || info.originLocation == summaryLocation))
+                        newlyFreedRegs.push_back(MicroReg::fromPacked(packed));
+                });
+                for (const auto& [slot, origin] : state.aliasPtrLocations)
+                    if (origin == storageLocation || origin == summaryLocation)
+                        appendAliasClass(newlyFreed, state, slot);
+
+                if (calleeFn->hasResetGlobal(global->getFullScopedName(ctx()).view()))
+                {
+                    state.aliasPtrLocations.eraseIf([&](const auto& entry) { return entry.second == storageLocation || entry.second == summaryLocation; });
+                    if (state.freedPtrLocations)
+                    {
+                        state.freedPtrLocations->erase(storageLocation);
+                        state.freedPtrLocations->erase(summaryLocation);
+                    }
+                }
+                else
+                {
+                    newlyFreedLocations.push_back(storageLocation);
+                    newlyFreedLocations.push_back(summaryLocation);
+                }
+            }
+
+            for (const std::string& key : calleeFn->importedFreeGlobalKeys())
+            {
+                const SanitizerLocation location = globalKeyLocation(key);
                 state.regs.forEach([&](uint32_t packed, const SanitizerRegInfo& info) {
                     if (info.hasOriginLocation && info.originLocation == location)
                         newlyFreedRegs.push_back(MicroReg::fromPacked(packed));
@@ -2123,8 +2255,12 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     if (origin == location)
                         appendAliasClass(newlyFreed, state, slot);
 
-                if (calleeFn->hasWrittenGlobal(*global))
+                if (calleeFn->hasResetGlobal(key))
+                {
                     state.aliasPtrLocations.eraseIf([&](const auto& entry) { return entry.second == location; });
+                    if (state.freedPtrLocations)
+                        state.freedPtrLocations->erase(location);
+                }
                 else
                     newlyFreedLocations.push_back(location);
             }
@@ -2248,6 +2384,18 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
             info.releasedOrigin  = inst.debugSourceInfo.sourceCodeRef;
             setReg(state, reg, info);
         }
+        if (calleeFn)
+        {
+            const auto returned = calleeFn->returnGlobalKeys();
+            const auto imported = calleeFn->importedReturnGlobalKeys();
+            if (returned.size() == 1 || imported.size() == 1)
+            {
+                SanitizerRegInfo info;
+                info.hasOriginLocation = true;
+                info.originLocation    = globalKeyLocation(returned.size() == 1 ? returned.front() : imported.front());
+                setReg(state, CallConv::get(callConvKind).intReturn, info);
+            }
+        }
         state.stack.clear();
         forgetReachableLifecycleFacts(state);
         state.flagsSubject = MicroReg::invalid();
@@ -2255,13 +2403,19 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
         // A callee can write through any pointer it is handed, so nothing said about an
         // object survives a call - the release below re-states what this one just did.
         if (newlyFreedLocations.empty() && !keepPendingRelease)
-            state.freedPtrLocations.reset();
-        else
         {
             if (state.freedPtrLocations)
-                state.freedPtrLocations->clear();
-            else
+            {
+                std::erase_if(*state.freedPtrLocations, [](const auto& entry) { return !isGlobalStorageLocation(entry.first); });
+                if (state.freedPtrLocations->empty())
+                    state.freedPtrLocations.reset();
+            }
+        }
+        else
+        {
+            if (!state.freedPtrLocations)
                 state.freedPtrLocations.emplace();
+            std::erase_if(*state.freedPtrLocations, [](const auto& entry) { return !isGlobalStorageLocation(entry.first); });
             for (const auto& location : newlyFreedLocations)
                 (*state.freedPtrLocations)[location] = inst.debugSourceInfo.sourceCodeRef;
             if (keepPendingRelease)

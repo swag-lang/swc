@@ -71,8 +71,11 @@ of tabs inside a scene.
 
 ![Layouts in the lens](imgs/lens.paper.png)
 
-- The layouts are Single, Side by Side, Stacked, Grid 2 × 2, Grid 3 × 3, Grid 4 × 4 and Auto,
+- The layouts are Single, Side by Side, 3 Columns, Stacked, Grid 2 × 2, Grid 3 × 3, Grid 4 × 4 and Auto,
   which picks the smallest grid that holds the scene's documents.
+- 3 Columns is always a row of three cells, whatever the number of views (one to three); a cell
+  with no document is vacant. Two **Explorer Setups** beside the layouts, Explorer and File
+  and Explorer, Explorer and File, set a layout, its cells and the Explorer links in one go.
 - They are one exclusive choice: a segmented control in the lens under a Disposition (Layout)
   section label, as the charter asks of exclusive choices. Auto and Open Files in a Grid… are
   rows beside it.
@@ -229,6 +232,7 @@ they are adopted.
 | `Ctrl Tab`, `Ctrl Shift Tab` | Next and previous scene, through the switcher |
 | `Ctrl W` | Close the active view; the scene with its last view |
 | `Ctrl \` | Side by Side |
+| `Ctrl Alt 1` | 3 Columns |
 | `Ctrl Alt 2`, `3`, `4`, `0` | Grid 2 × 2, 3 × 3, 4 × 4, Auto |
 | `Alt ←↑→↓` | Activate the neighbouring view |
 | `Ctrl Alt ←↑→↓` | Move the document to the neighbouring view |

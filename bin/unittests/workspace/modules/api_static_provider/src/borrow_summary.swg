@@ -133,6 +133,61 @@ struct DepUafNode
     public other:   *s32
 }
 
+var depUafGlobalOwned: *s32?
+
+func depUafInitializeGlobalOwned()
+{
+    var request: Swag.AllocatorRequest
+    request.size = #sizeof(s32)
+    Swag.getContext().allocator!.alloc(&request)
+    depUafGlobalOwned = cast(*s32, unwrap request.address)
+    depUafGlobalOwned![] = 9
+}
+
+func depUafBorrowGlobalOwned()->*s32
+{
+    return unwrap depUafGlobalOwned
+}
+
+func depUafReleaseGlobalOwned()
+{
+    depUafInferredReleasePointer(unwrap depUafGlobalOwned)
+    depUafGlobalOwned = null
+}
+
+func depUafReleaseAndRestoreGlobalOwned()
+{
+    let old = unwrap depUafGlobalOwned
+    depUafInferredReleasePointer(old)
+    depUafGlobalOwned = old
+}
+
+func depUafReplaceAndReleaseGlobalOwned()
+{
+    depUafInferredReleasePointer(unwrap depUafGlobalOwned)
+
+    var request: Swag.AllocatorRequest
+    request.size = #sizeof(s32)
+    Swag.getContext().allocator!.alloc(&request)
+    depUafGlobalOwned = cast(*s32, unwrap request.address)
+    depUafGlobalOwned![] = 12
+}
+
+func depUafReplaceThenReleaseGlobalOwned()
+{
+    var request: Swag.AllocatorRequest
+    request.size = #sizeof(s32)
+    Swag.getContext().allocator!.alloc(&request)
+    depUafGlobalOwned = cast(*s32, unwrap request.address)
+    depUafGlobalOwned![] = 12
+
+    request = {}
+    request.address = unwrap depUafGlobalOwned
+    request.size    = #sizeof(s32)
+    Swag.getContext().allocator!.free(&request)
+    depUafGlobalOwned = null
+}
+
 #[Swag.NoInline]
 func depUafNoWriteCarrier(node: *DepUafNode)
 {

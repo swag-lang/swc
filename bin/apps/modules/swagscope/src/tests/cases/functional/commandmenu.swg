@@ -204,6 +204,28 @@ func openCommandMenu(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, v
         Swag.require(host.openPopupSubMenu(appStrings().scene_Layout))
         let layouts = unwrap host.capturedPopupMenu()
         Swag.require(layouts.items[0]!.id == SceneCommands.Layouts[0] and layouts.items[0]!.checked)
+        // The two Explorer setups follow the generic layouts after a separator.
+        var last:  u64
+        var first: u64 = Swag.U64.Max
+        var cut:   u64 = Swag.U64.Max
+        for item, index in layouts.items where item
+        {
+            if item.separator
+            {
+                cut = index
+            }
+            else if item.id == SceneCommands.ExplorerFile and first == Swag.U64.Max
+            {
+                first = index
+            }
+            else if item.id == SceneCommands.ExplorerExplorerFile
+            {
+                last = index
+            }
+        }
+
+        Swag.require(cut != Swag.U64.Max and first == cut + 1 and last == first + 1)
+        Swag.require(layouts.items[cut - 1]!.id == SceneCommands.AutoLayout)
         Swag.require(host.dismissPopupMenu())
     })
 

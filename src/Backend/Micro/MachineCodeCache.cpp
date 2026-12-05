@@ -57,6 +57,16 @@ namespace
         }
     }
 
+    void appendGlobalKeys(ByteArray& out, std::span<const std::string> keys)
+    {
+        std::vector<std::string> ordered(keys.begin(), keys.end());
+        std::ranges::sort(ordered);
+        ordered.erase(std::unique(ordered.begin(), ordered.end()), ordered.end());
+        out.appendLe32(static_cast<uint32_t>(ordered.size()));
+        for (const std::string& key : ordered)
+            appendString(out, key);
+    }
+
     template<typename T>
     void writeIdentityField(std::byte*& cursor, T value)
     {
@@ -183,6 +193,12 @@ namespace
         out.appendLe64(function.freesIndirectParamsMask());
         appendGlobalEffects(out, function.freedGlobals());
         appendGlobalEffects(out, function.writtenGlobals());
+        appendGlobalKeys(out, function.returnGlobalKeys());
+        appendGlobalKeys(out, function.importedReturnGlobalKeys());
+        appendGlobalKeys(out, function.importedFreeGlobalKeys());
+        appendGlobalKeys(out, function.importedWriteGlobalKeys());
+        appendGlobalKeys(out, function.resetGlobalKeys());
+        appendGlobalKeys(out, function.importedResetGlobalKeys());
         // Runtime type identity deliberately ignores nullability. The static
         // sanitizer consumes it, so the emitted-code identity keeps it here.
         appendTypeQualifiers(out, ctx, function.returnTypeRef(), ABITypeNormalize::Usage::Return, function.callConvKind());

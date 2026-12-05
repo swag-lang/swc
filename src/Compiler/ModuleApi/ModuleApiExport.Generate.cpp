@@ -43,7 +43,7 @@ namespace
     using ModuleApiExport::tryGetModuleApiSnippetStartOffset;
 
     Result buildSanitizedRootSnippet(TaskContext& ctx, Utf8& outSnippet, const ModuleApiGeneratedRoot& root, std::string_view eol);
-    void   collectMissingFunctionAttributes(SmallVector<Utf8>& ioAttributes, const SymbolFunction& symbolFunction, bool hasExportedBody, const Utf8& snippet, const SymbolFunction* fwdMoveVariant = nullptr);
+    void   collectMissingFunctionAttributes(TaskContext& ctx, SmallVector<Utf8>& ioAttributes, const SymbolFunction& symbolFunction, bool hasExportedBody, const Utf8& snippet, const SymbolFunction* fwdMoveVariant = nullptr);
 
     bool isExportedBodySymbolAvailable(TaskContext& ctx, const SymbolFunction& function, const Symbol& symbol)
     {
@@ -516,7 +516,7 @@ namespace
 
         SmallVector<Utf8> attributes;
         attributes.push_back(Utf8{std::format("Foreign(function: \"{}\")", method.function->computePublicApiSymbolName(ctx))});
-        collectMissingFunctionAttributes(attributes, *method.function, false, {});
+        collectMissingFunctionAttributes(ctx, attributes, *method.function, false, {});
 
         const auto implicitAttribute = std::ranges::find(attributes, "Implicit");
         if (implicitAttribute != attributes.end())
@@ -830,7 +830,90 @@ namespace
         return encodeFieldOrigins(origins);
     }
 
-    void collectMissingFunctionAttributes(SmallVector<Utf8>& ioAttributes, const SymbolFunction& symbolFunction, const bool hasExportedBody, const Utf8& snippet, const SymbolFunction* fwdMoveVariant)
+    std::string encodeGlobalKeys(std::span<const std::string> keys)
+    {
+        static constexpr char HEX[] = "0123456789abcdef";
+        std::vector<std::string> ordered(keys.begin(), keys.end());
+        std::ranges::sort(ordered);
+        ordered.erase(std::unique(ordered.begin(), ordered.end()), ordered.end());
+
+        std::string result;
+        for (const std::string& key : ordered)
+        {
+            if (key.empty())
+                continue;
+            if (!result.empty())
+                result.push_back(';');
+            for (const unsigned char ch : key)
+            {
+                result.push_back(HEX[ch >> 4]);
+                result.push_back(HEX[ch & 0x0F]);
+            }
+        }
+        return result;
+    }
+
+    std::string encodeReturnedGlobalKeys(const SymbolFunction& function, const SymbolFunction* variant)
+    {
+        std::vector<std::string> keys;
+        const auto append = [&keys](const SymbolFunction* source) {
+            if (!source)
+                return;
+            keys.insert(keys.end(), source->returnGlobalKeys().begin(), source->returnGlobalKeys().end());
+            keys.insert(keys.end(), source->importedReturnGlobalKeys().begin(), source->importedReturnGlobalKeys().end());
+        };
+        append(&function);
+        append(variant);
+        return encodeGlobalKeys(keys);
+    }
+
+    std::string encodeFreedGlobalKeys(const TaskContext& ctx, const SymbolFunction& function, const SymbolFunction* variant)
+    {
+        std::vector<std::string> keys;
+        const auto append = [&keys, &ctx](const SymbolFunction* source) {
+            if (!source)
+                return;
+            for (const SymbolVariable* global : source->freedGlobals())
+                if (global)
+                    keys.emplace_back(global->getFullScopedName(ctx).view());
+            keys.insert(keys.end(), source->importedFreeGlobalKeys().begin(), source->importedFreeGlobalKeys().end());
+        };
+        append(&function);
+        append(variant);
+        return encodeGlobalKeys(keys);
+    }
+
+    std::string encodeWrittenGlobalKeys(const TaskContext& ctx, const SymbolFunction& function, const SymbolFunction* variant)
+    {
+        std::vector<std::string> keys;
+        const auto append = [&keys, &ctx](const SymbolFunction* source) {
+            if (!source)
+                return;
+            for (const SymbolVariable* global : source->writtenGlobals())
+                if (global)
+                    keys.emplace_back(global->getFullScopedName(ctx).view());
+            keys.insert(keys.end(), source->importedWriteGlobalKeys().begin(), source->importedWriteGlobalKeys().end());
+        };
+        append(&function);
+        append(variant);
+        return encodeGlobalKeys(keys);
+    }
+
+    std::string encodeResetGlobalKeys(const SymbolFunction& function, const SymbolFunction* variant)
+    {
+        std::vector<std::string> keys;
+        const auto append = [&keys](const SymbolFunction* source) {
+            if (!source)
+                return;
+            keys.insert(keys.end(), source->resetGlobalKeys().begin(), source->resetGlobalKeys().end());
+            keys.insert(keys.end(), source->importedResetGlobalKeys().begin(), source->importedResetGlobalKeys().end());
+        };
+        append(&function);
+        append(variant);
+        return encodeGlobalKeys(keys);
+    }
+
+    void collectMissingFunctionAttributes(TaskContext& ctx, SmallVector<Utf8>& ioAttributes, const SymbolFunction& symbolFunction, const bool hasExportedBody, const Utf8& snippet, const SymbolFunction* fwdMoveVariant)
     {
         appendMissingFunctionAttribute(ioAttributes, symbolFunction, snippet.view(), RtAttributeFlagsE::Macro, "Macro");
         appendMissingFunctionAttribute(ioAttributes, symbolFunction, snippet.view(), RtAttributeFlagsE::Mixin, "Mixin");
@@ -878,6 +961,10 @@ namespace
         const std::string freedFieldOrigins            = encodeEffectFields(symbolFunction, fwdMoveVariant, false);
         const std::string writtenFieldOrigins          = encodeEffectFields(symbolFunction, fwdMoveVariant, true);
         const std::string possibleWriteFieldOrigins    = encodePossibleWriteFields(symbolFunction, fwdMoveVariant);
+        const std::string returnedGlobalKeys           = encodeReturnedGlobalKeys(symbolFunction, fwdMoveVariant);
+        const std::string freedGlobalKeys              = encodeFreedGlobalKeys(ctx, symbolFunction, fwdMoveVariant);
+        const std::string writtenGlobalKeys            = encodeWrittenGlobalKeys(ctx, symbolFunction, fwdMoveVariant);
+        const std::string resetGlobalKeys              = encodeResetGlobalKeys(symbolFunction, fwdMoveVariant);
         const bool        completePossibleWriteSummary = symbolFunction.hasCompleteParamFieldWriteSummary() && intoPairs == 0 && storesIndirectMask == 0 &&
                                                   intoIndirectPairs == 0 &&
                                                   (!fwdMoveVariant || (fwdMoveVariant->hasCompleteParamFieldWriteSummary() && intoPairs == 0 && storesIndirectMask == 0 &&
@@ -896,6 +983,10 @@ namespace
              !returnFieldOrigins.empty() ||
              !freedFieldOrigins.empty() ||
              !writtenFieldOrigins.empty() ||
+             !returnedGlobalKeys.empty() ||
+             !freedGlobalKeys.empty() ||
+             !writtenGlobalKeys.empty() ||
+             !resetGlobalKeys.empty() ||
              completePossibleWriteSummary ||
              !observesExternal) &&
             (!hasExportedBody || !snippetSpellsAttribute(snippet.view(), "BorrowSummary")))
@@ -927,6 +1018,14 @@ namespace
                 summary += std::format(", resetsFields: \"{}\"", writtenFieldOrigins);
             if (completePossibleWriteSummary)
                 summary += std::format(", writesFields: \"{}\", writesFieldsComplete: true", possibleWriteFieldOrigins);
+            if (!returnedGlobalKeys.empty())
+                summary += std::format(", returnsGlobals: \"{}\"", returnedGlobalKeys);
+            if (!freedGlobalKeys.empty())
+                summary += std::format(", freesGlobals: \"{}\"", freedGlobalKeys);
+            if (!writtenGlobalKeys.empty())
+                summary += std::format(", writesGlobals: \"{}\"", writtenGlobalKeys);
+            if (!resetGlobalKeys.empty())
+                summary += std::format(", resetsGlobals: \"{}\"", resetGlobalKeys);
 
             summary += ")";
             ioAttributes.push_back(std::move(summary));
@@ -963,7 +1062,7 @@ namespace
     {
         SmallVector<Utf8> attributes;
         appendResolvedForeignAttribute(ctx, attributes, ioSnippet, symbolFunction);
-        collectMissingFunctionAttributes(attributes, symbolFunction, hasExportedBody, ioSnippet);
+        collectMissingFunctionAttributes(ctx, attributes, symbolFunction, hasExportedBody, ioSnippet);
 
         const Utf8 line = buildAttributeListLine(attributes.span(), eol);
         if (!line.empty())
@@ -1271,7 +1370,7 @@ namespace
 
         // Both parser variants share this declaration. Their effects must form a
         // conservative contract for either imported call.
-        collectMissingFunctionAttributes(attributes, *compiledFunction, false, prefix, compiledMoveVariant);
+        collectMissingFunctionAttributes(ctx, attributes, *compiledFunction, false, prefix, compiledMoveVariant);
 
         Utf8 result = buildAttributeListLine(attributes.span(), eol);
         result += prefix;

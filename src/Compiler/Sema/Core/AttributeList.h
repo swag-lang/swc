@@ -108,6 +108,10 @@ struct AttributeList
     std::vector<BorrowFieldOrigin> resetsParamFields;
     std::vector<BorrowFieldOrigin> writesParamFields;
     bool                           writesParamFieldsComplete = false;
+    std::vector<std::string>       returnGlobalKeys;
+    std::vector<std::string>       freeGlobalKeys;
+    std::vector<std::string>       writeGlobalKeys;
+    std::vector<std::string>       resetGlobalKeys;
 
     // Debug print options are rare, but every scope copies its attribute list.
     // Keep their string storage in vectors instead of inflating each copied list.
@@ -147,6 +151,10 @@ struct AttributeList
                resetsParamFields.empty() &&
                writesParamFields.empty() &&
                !writesParamFieldsComplete &&
+               returnGlobalKeys.empty() &&
+               freeGlobalKeys.empty() &&
+               writeGlobalKeys.empty() &&
+               resetGlobalKeys.empty() &&
                !observesExternalBorrows.has_value() &&
                returnsIndirectParamsMask == 0 &&
                storesIndirectParamsMask == 0 &&

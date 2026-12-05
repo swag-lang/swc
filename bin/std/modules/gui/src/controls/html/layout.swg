@@ -631,6 +631,17 @@ impl HtmlLayout
             let entry = .listOrdinals.findOrAdd(parent)
             entry.value += 1
             ordinal     = entry.value
+
+            // `start` renumbers an ordered list; a malformed value counts as none.
+            let start = .document.attribute(parent, "start")
+            if start.count and .document.constNode(parent).tag == .Ol
+            {
+                let number = htmlParseNumber(start)
+                if number.eat
+                {
+                    ordinal = cast(u32, cast(s32, ordinal) + cast(s32, number.value) - 1)
+                }
+            }
         }
 
         let style = &.styles[.styleIndexOf(node)]
@@ -688,7 +699,9 @@ impl HtmlLayout
             while value
             {
                 let digit = cast(u8, ((value - 1) % 26))
-                result = Format.toString("%%", cast(rune, ((kind == .LowerAlpha ? 'a'_u8 : 'A'_u8) + digit)), result)
+                var piece = Format.toString("%", cast(rune, ((kind == .LowerAlpha ? 'a'_u8 : 'A'_u8) + digit)))
+                piece += result.toString()
+                result = #move piece
                 value  = (value - 1) / 26
             }
 

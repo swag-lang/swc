@@ -346,6 +346,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and reader.currentView == content)
     Swag.require(Path.equals(reader.currentFile, first) and reader.pendingFile.isEmpty())
     Swag.require(scene.linked and scene.links.explorer and scene.links.explorerSingleClick)
+    let folderName  = unwrap Path.fileName(folder)
+    let openedTitle = Format.toString("% ↔ Alpha.txt", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == openedTitle and host.surfaceWnd.name == openedTitle)
 
     let left     = unwrap scene.views[scene.viewInCell(0)].document
     let explorer = unwrap left.explorer
@@ -359,8 +362,15 @@ func scopedAlignmentWave(path: string, delay: u32)
     completeQueuedViewerFile(&host, reader)
     Swag.require(Path.equals(reader.currentFile, second) and workspace.activeDocument() == left)
     Swag.require(scene.views[scene.viewInCell(1)].document == reader and workspace.scenes.count == 1)
+    let linkedTitle = Format.toString("% ↔ Beta.txt", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == linkedTitle and host.surfaceWnd.name == linkedTitle)
 
-    workspace.closeView(scene.viewInCell(1))
+    host.keyPress(.Right, .CtrlAlt)
+    Swag.require(scene.views[scene.viewInCell(0)].document == reader and scene.views[scene.viewInCell(1)].document == left)
+    let swappedTitle = Format.toString("Beta.txt ↔ %", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == swappedTitle and host.surfaceWnd.name == swappedTitle)
+
+    workspace.closeView(scene.viewInCell(0))
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == left)
     Swag.require(left.sendComputeCommandStateEvent(action).hidden)
 }

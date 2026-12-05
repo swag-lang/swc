@@ -390,16 +390,18 @@ impl ViewerWorkspace
             return scene.layout == .Single ? appStrings().tab_New : sceneLayoutTitle(scene.layout)
         }
 
-        let first: string = Path.fileName(scene.views[0].path) orelse scene.views[0].path
         if scene.views.count == 1
         {
-            return first
+            let path = scene.views[0].path.toString()
+            return Path.fileName(path) orelse path
         }
 
         if scene.views.count == 2
         {
-            let second: string = Path.fileName(scene.views[1].path) orelse scene.views[1].path
-            return Format.toString("% ↔ %", first, second)
+            let firstIndex = scene.cellOf(0) <= scene.cellOf(1) ? 0_u64 : 1
+            let firstPath  = scene.views[firstIndex].path.toString()
+            let secondPath = scene.views[1 - firstIndex].path.toString()
+            return Format.toString("% ↔ %", Path.fileName(firstPath) orelse firstPath, Path.fileName(secondPath) orelse secondPath)
         }
 
         for view in scene.views where .scenePlaybackKind(view) != .Film
@@ -597,6 +599,7 @@ impl ViewerWorkspace
         if not select
         {
             .layoutScene()
+            .activeDocument().refreshTitle()
         }
         else if scene.active == index and not .focusOnGrid
         {

@@ -111,6 +111,7 @@ struct HtmlStyle
         bodyFontSize:    u32 = 16     // Default body-text size, in logical pixels.
         codeFontSize:    u32 = 14     // Default size for monospaced text, in logical pixels.
         maxContentWidth: f32 = 0      // Reading measure imposed on a document that sets none; `0` follows the document.
+        pageOwnsWidth: bool = false   // Whether a document with its own stylesheet is left unconstrained by `maxContentWidth`.
         followTheme = true            // Whether default colors and the color scheme come from the GUI theme.
     }
 }
@@ -356,9 +357,10 @@ internal impl HtmlView
     {
         .pool.clear()
 
-        // A reading measure the host asked for is a fallback for a document that brings no layout
-        // of its own. A page with an authored stylesheet owns its columns, centering and margins:
-        // narrowing its body would pin it to the left of a wide viewport, which a browser never does.
+        // A reading measure the host asked for applies before anything the document says. A host
+        // showing arbitrary web pages sets `pageOwnsWidth`: a page with an authored stylesheet owns
+        // its columns, centering and margins, and narrowing its body would pin it to the left of a
+        // wide viewport, which a browser never does.
         let authored = .hasAuthoredStyleSheet()
         if .styleSheetWidth != .documentStyle.maxContentWidth or .styleSheetReaderMode != .readerMode or .styleSheetAuthored != authored
         {
@@ -368,7 +370,7 @@ internal impl HtmlView
             .styleSheetReaderMode = .readerMode
             .styleSheetAuthored   = authored
             .readerStylesReady    = false
-            if .styleSheetWidth > 0 and not authored
+            if .styleSheetWidth > 0 and not (authored and .documentStyle.pageOwnsWidth)
             {
                 .sheet.parse(Format.toString("body { max-width: %px; margin-left: auto; margin-right: auto }", .styleSheetWidth).toString())
             }

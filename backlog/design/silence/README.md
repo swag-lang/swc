@@ -672,10 +672,10 @@ the screen to its work.
   - **Music, one album**: the cover large at the left with Play and Shuffle under it; at the
     right "ALBUM · 2001", the title, the artist, the facts in mono, then the tracks as rows
     (number, title, duration in mono), the playing one on the Arc ground with ▶.
-  - **Photos**: a justified mosaic that keeps every picture's shape, grouped by day under a
-    spaced-capitals label with its count; the camera facts of the hovered one in a mono tip.
+  - **Photos**: the even grid, every picture cropped to its cell by the chosen framing, under it
+    the name and the size in mono; the one under the pointer ringed.
   The kind is read from what most of the folder holds; the View sheet can always force grid,
-  covers, posters, mosaic or details.
+  covers, posters or details.
   - **Details** is a list of rows whose columns the reader chooses under **Columns** in the
     View sheet (Type, Size, Modified, Duration, Created, Accessed, Attributes, Dimensions,
     Lines; the name always stays), with fit to the width and reset beside them.
@@ -705,6 +705,17 @@ the screen to its work.
 ![One album in Papier](imgs/scope.explorer.album.paper.png)
 
 ![Photos](imgs/scope.explorer.photos.png)
+
+The Scope pictures of this section and of the home and archive below are generated: the real window
+renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/src/tests/cases/golden/`
+(generated gradient pictures and tiny generated files, 1280 x 800, one palette per scenario), and
+`tools/charter-images.py` copies the golden images here. They show the folder as the window draws it
+(path as a breadcrumb, View button, one foot line), not a mock-up.
+
+![A chain of three cells in Papier](imgs/scope.chain.paper.png)
+
+![A vacant cell](imgs/scope.vacant.png)
+
 - Video: picture edge to edge; on hover a top veil with title, a bottom veil with the timeline
   (Arc progress, white knob, chapter ticks, hover time), time in mono, chips for subtitles,
   audio, speed.

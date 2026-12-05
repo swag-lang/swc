@@ -39,10 +39,10 @@ dialogs, then each application, then the written rules.
     `explorer.header.foot.paper`), with the View sheet per mode (`explorer.view.options.*`,
     `menus.explorer.mode*`), choosable Details columns (`explorer.columns*`), a three-column
     scene (`scene.columns.paper`), an explorer chain (`scene.chain.encre`) and the vacancy
-    invitation (`scene.vacant.paper`). The charter pictures `scope.explorer*.png` and
-    `scope.archive*.png` still show the earlier header (title, permanent filter field, sort and
-    view menus) and a hint line; they are hand-composed, are not produced by any golden or tool,
-    and have not been redrawn.
+    invitation (`scene.vacant.paper`). The charter's Scope pictures (`scope.explorer*.png`,
+    `scope.archive*.png`, `scope.home*.png`, `scope.chain.paper.png`, `scope.vacant.png`) are
+    generated from the goldens of `golden/charter.swg` (generated fixtures, 1280 x 800) by
+    `tools/charter-images.py`; they are not composed by hand.
   - Explorer boards: a mixed folder (`explorer.mixed`, `.paper`) — one even grid filling the page,
     pictures and films cropped to the tile, faint line glyphs and extensions for the rest, name
     and one mono line of facts; films (`explorer.films`) — upright posters, title then year and

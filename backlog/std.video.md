@@ -204,6 +204,12 @@ ms with a maximum per-sample difference of one level.
   A/B/A triplets give a -6.52% median candidate change, with six wins; however,
   median absolute A/A drift is 11.10% (range -17.3% to +25.9%). The apparent
   improvement is below the run noise, so reject this candidate.
+- Experiment: packing the 8×8 CABAC significance and last-context indexes
+  into one u16 per scan position preserves all 120 High pictures exactly
+  against the baseline and FFmpeg 7.1.5. On Release compiler `ec60a15a`, seven
+  one-worker A/B/A triplets put the candidate 0.28% slower at the median, with
+  three wins; median absolute A/A drift is 9.13% (range -28.0% to +22.5%).
+  Reject this candidate as indistinguishable from noise.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.

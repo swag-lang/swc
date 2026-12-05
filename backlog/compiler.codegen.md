@@ -244,24 +244,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   kernel and end-to-end benchmarks show no regression on the fallback target.
 - Related: compiler.codegen.022.
 
-### compiler.codegen.024 — Branching calls repeat stack adjustments in the loop
-
-- Evidence: 22 pinned Release round-robin runs on an AMD EPYC 9V74, with matching checksums,
-  using the compiler built from `cb20064d3351d04241b39485f92f3bccd8c3764f`, put the six-u64
-  Swag call loop at 17.94 ms versus GCC 14.2 at 14.89 ms, Rust 1.100.1 at 15.09 ms, and Go
-  1.27.4 at 15.94 ms. A second branch-heavy shape is 23.46 ms in Swag, 16.58 ms in GCC,
-  17.34 ms in Rust, and 23.65 ms in Go. GCC uses `-O3 -march=native`, Rust
-  `-C opt-level=3 -C target-cpu=native`, Go's default optimized build, and Swag Release O2 for
-  x86-64. The final Micro output hoists the simple call's stack allocation out of its loop, but
-  keeps one `sub/add rsp, 8` pair at each of the branch shape's two call sites. GCC's final
-  caller has no stack adjustment around either call. A direct argument-register ABI change
-  crashed during compilation and was reverted; preserve the current ABI while investigating.
-- Next: find a production caller with a branch-selected call and measure how its outgoing stack
-  area is built. Prototype hoisting only proven call-alignment adjustments while preserving
-  outgoing stack argument slots; cover calls that do pass stack arguments as the counterexample.
-- Done when: the call gap closes on independent source shapes without regressing the simple call,
-  stack-passed arguments or ABI tests.
-
 ### compiler.codegen.025 — Isolate DNG forward-matrix corruption under caller pressure
 
 - Evidence: `pixel`'s `image.raw.dng.linear.swg` Release test fails in the forward-matrix

@@ -315,6 +315,112 @@ SWC_TEST_BEGIN(MicroStackAdjustNormalize_SkipsCallsBelowMaxDepth)
 }
 SWC_TEST_END()
 
+// A loop body that picks between a call passing stack arguments and one whose
+// reservation is only alignment padding (System V and Swag) or shadow space and
+// padding (Windows). The padding-only call can run at the deeper frame, so the
+// whole body keeps one allocation and the stack arguments keep their slots.
+SWC_TEST_BEGIN(MicroStackAdjustNormalize_HoistsPaddingOnlyCallBesideStackArgumentCall)
+{
+    constexpr MicroReg rsp = MicroReg::intReg(4);
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg r10 = MicroReg::intReg(10);
+    constexpr MicroReg r11 = MicroReg::intReg(11);
+
+    struct Shape
+    {
+        uint64_t paddingFrame;
+        uint64_t argsFrame;
+        uint64_t firstArgOffset;
+    };
+
+    for (const Shape shape : {Shape{8, 24, 0}, Shape{40, 56, 32}})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef elseLabel = builder.createLabel();
+        const MicroLabelRef doneLabel = builder.createLabel();
+
+        builder.emitCmpRegReg(rax, rax, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, elseLabel);
+
+        builder.emitOpBinaryRegImm(rsp, ApInt(shape.argsFrame, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadMemReg(rsp, shape.firstArgOffset, r10, MicroOpBits::B64);
+        builder.emitLoadMemReg(rsp, shape.firstArgOffset + 8, r11, MicroOpBits::B64);
+        builder.emitCallReg(rax, CallConvKind::Swag);
+        builder.emitOpBinaryRegImm(rsp, ApInt(shape.argsFrame, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, doneLabel);
+
+        builder.placeLabel(elseLabel);
+        builder.emitLoadRegImm(r10, ApInt(7, 64), MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(rsp, ApInt(shape.paddingFrame, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitCallReg(rax, CallConvKind::Swag);
+        builder.emitOpBinaryRegImm(rsp, ApInt(shape.paddingFrame, 64), MicroOp::Add, MicroOpBits::B64);
+
+        builder.placeLabel(doneLabel);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroStackAdjustNormalizePass>(builder));
+
+        const MicroOperandStorage& operands    = builder.operands();
+        uint32_t                   adjustCount = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && inst.ops(operands)[0].reg == rsp)
+                ++adjustCount;
+        }
+
+        if (adjustCount != 2)
+            return Result::Error;
+
+        const auto first = builder.instructions().view().begin();
+        if (!Backend::Unittest::isStackAdjust(*first, first->ops(operands), rsp, MicroOp::Subtract, shape.argsFrame))
+            return Result::Error;
+
+        uint64_t firstArgOffset  = 0;
+        uint64_t secondArgOffset = 0;
+        if (!findStoreOffsetForSourceReg(builder, r10, firstArgOffset) || !findStoreOffsetForSourceReg(builder, r11, secondArgOffset))
+            return Result::Error;
+        if (firstArgOffset != shape.firstArgOffset || secondArgOffset != shape.firstArgOffset + 8)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
+// A call below the frame keeps its own adjustments when moving it would break
+// its alignment or when it reserved stack arguments of its own.
+SWC_TEST_BEGIN(MicroStackAdjustNormalize_KeepsCallsThatCannotMove)
+{
+    constexpr MicroReg rsp = MicroReg::intReg(4);
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg r10 = MicroReg::intReg(10);
+
+    for (const bool misaligned : {false, true})
+    {
+        MicroBuilder builder(ctx);
+
+        builder.emitOpBinaryRegImm(rsp, ApInt(misaligned ? 16 : 8, 64), MicroOp::Subtract, MicroOpBits::B64);
+        if (!misaligned)
+            builder.emitLoadMemReg(rsp, 0, r10, MicroOpBits::B64);
+        builder.emitCallReg(rax, CallConvKind::Swag);
+        builder.emitOpBinaryRegImm(rsp, ApInt(misaligned ? 16 : 8, 64), MicroOp::Add, MicroOpBits::B64);
+
+        builder.emitOpBinaryRegImm(rsp, ApInt(24, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadMemReg(rsp, 8, r10, MicroOpBits::B64);
+        builder.emitCallReg(rax, CallConvKind::Swag);
+        builder.emitOpBinaryRegImm(rsp, ApInt(24, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        const uint32_t countBefore = builder.instructions().count();
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroStackAdjustNormalizePass>(builder));
+        if (builder.instructions().count() != countBefore)
+            return Result::Error;
+
+        const auto first = builder.instructions().view().begin();
+        if (!Backend::Unittest::isStackAdjust(*first, first->ops(builder.operands()), rsp, MicroOp::Subtract, misaligned ? 16 : 8))
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MicroStackAdjustNormalize_RebasesAdjacentCopiesWithRecycledRefs)
 {
     constexpr auto rsp = MicroReg::intReg(4);

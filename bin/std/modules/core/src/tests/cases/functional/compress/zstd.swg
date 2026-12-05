@@ -105,6 +105,23 @@ func fillLetters(output: [..] u8)
 
 #test
 {
+    var input: [65536] u8
+    var random = 17_u32
+    for index in input.count
+    {
+        random ^= random << 13
+        random ^= random >> 17
+        random ^= random << 5
+        input[index] = Math.byteAt(random, 0)
+    }
+
+    let packed  = Zstd.compress(input, .Fast)
+    let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
+    Swag.require(Slice.equals(decoded.toSlice(), input))
+}
+
+#test
+{
     const DictionaryHeader: [?] u8 = [0x28, 0xB5, 0x2F, 0xFD, 0x21, 7, 0, 1, 0, 0]
     var error: Swag.Error
     discard catch Zstd.decompress(DictionaryHeader, 0) as error

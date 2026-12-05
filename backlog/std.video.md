@@ -229,6 +229,11 @@ ms with a maximum per-sample difference of one level.
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four
   of seven runs improve in each case, within roughly 6% A/A variation; reject
   the candidate.
+- Experiment: reusing the HEVC coded-subblock neighbor pattern preserves all
+  32 intra and I/P/B+WPP pictures against FFmpeg 7.1.5. Seven A/B/A triplets
+  measure -6.42% median intra and -1.56% median motion changes, but A/A median
+  absolute variation is 15.35% and 6.13%; two motion candidates are +88% outliers.
+  Reject this candidate as too noisy to establish a gain.
 - Landed: signed SIMD angular prediction for 12-bit samples matches all
   298,598,400 native samples across the all-intra and I/P/B camera clips.
   In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.

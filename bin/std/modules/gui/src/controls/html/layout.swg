@@ -203,6 +203,7 @@ impl HtmlLayout
         var result: #returntype
         result.fontSize       = .styles[styleIndex].fontSize
         result.rootFontSize   = .defaults.fontSize
+        result.chRatio        = .defaults.chFor(.styles[styleIndex].fontFamily)
         result.viewportWidth  = .viewport.x
         result.viewportHeight = .viewport.y
         result.basis          = basis

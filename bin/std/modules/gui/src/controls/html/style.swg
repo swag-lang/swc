@@ -211,6 +211,17 @@ struct HtmlStyleDefaults
     selection:      Color
     fontSize:       f32 = 16
     monoFontSize:   f32 = 14
+    chRatios:       [4] f32     // Advance of the digit zero per font family, as a share of the font size; 0 when unmeasured.
+}
+
+impl HtmlStyleDefaults
+{
+    // Returns the `ch` unit of a family as a share of the font size.
+    mtd const chFor(kind: HtmlFontFamilyKind)->f32
+    {
+        let ratio = .chRatios[cast(u32, kind)]
+        return ratio > 0 ? ratio : 0.5
+    }
 }
 
 // Every property the engine resolves for one element.

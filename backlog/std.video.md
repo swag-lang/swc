@@ -183,6 +183,11 @@ ms with a maximum per-sample difference of one level.
   four gains in seven for each; A/A variation is of the same size. A
   `run_before == 0` shortcut is also exact, but is 0.90% slower at the median
   and wins only three of seven triplets. Keep all three out of production.
+- Experiment: a direct whole-sample copy path in H.264 motion compensation
+  preserves all 120 Baseline and 120 High frames against Swag and FFmpeg 7.1.5.
+  On seven Baseline A/B/A triplets the candidate is slower in every triplet,
+  with +1.67% median and +2.67% geometric paired deltas against 2.02% median
+  absolute A/A variation. Reject it.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.

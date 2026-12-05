@@ -844,6 +844,26 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(view.layout.constBox(view.boxOfNode(view.elementById("b"))).lines.count == 1)
 }
 
+// The `ch` unit is the measured advance of a zero in the element's face, not half the font size.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } #s { width: 10ch } #m { width: 10ch; font-family: monospace }</style>"
+    source += "<p id=\"s\">a</p><p id=\"m\">a</p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(800, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let sans = view.layout.constBox(view.boxOfNode(view.elementById("s")))
+    let mono = view.layout.constBox(view.boxOfNode(view.elementById("m")))
+    Swag.require(sans.rect.width > 85 and sans.rect.width < 110)
+    Swag.require(mono.rect.width > 85 and mono.rect.width < 110)
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

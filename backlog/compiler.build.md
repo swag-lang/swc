@@ -171,6 +171,9 @@ before relying on them.
   union semantic case scans, enum switch coverage and TypeInfo enum payload collection use the same
   inline output for small enums. The DevMode build, C++ suite and focused native enum, tagged-union,
   switch-coverage and TypeInfo checks passed.
+- Landed: TypeInfo enum payload generation no longer sorts its values again by token; the symbol
+  map already returns values from the same source view in that order. The DevMode build and focused
+  native TypeInfo reflection check passed.
 - Landed: closure value construction now uses a four-entry inline symbol buffer while retaining
   declaration order, avoiding an output-vector allocation for closures with at most four symbols.
 - Landed: quoted generic member resolution now walks the impl's existing homonym chain for the

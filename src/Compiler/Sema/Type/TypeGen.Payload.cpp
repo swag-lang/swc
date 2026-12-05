@@ -16,7 +16,6 @@
 #include "Compiler/Sema/Symbol/Symbol.Interface.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
-#include "Compiler/Sema/Symbol/SymbolOrder.h"
 #include "Compiler/Sema/Type/TypeGenGenericArg.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Main/TaskContext.h"
@@ -471,6 +470,7 @@ namespace
 
     std::vector<const SymbolEnumValue*> collectEnumValues(const SymbolEnum& symEnum)
     {
+        // All enum members share one source view, and getAllSymbols already orders them by token.
         SmallVector<const Symbol*, 4> symbols;
         symEnum.getAllSymbols(symbols);
 
@@ -482,8 +482,6 @@ namespace
             if (enumValue)
                 result.push_back(enumValue);
         }
-
-        std::ranges::sort(result, SymbolOrder::beforeToken);
 
         return result;
     }

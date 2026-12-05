@@ -99,7 +99,9 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
     window.applyLayout()
     let header = explorer.header.surfaceRect()
     Swag.require(header.height == Explorer.HeaderHeight)
-    Swag.require(explorer.backButton.isVisible() and explorer.forwardButton.isVisible() and explorer.upButton.isVisible())
+    Swag.require(explorer.backButton.isVisible() and
+                 explorer.forwardButton.isVisible() and
+                 explorer.upButton.isVisible())
     Swag.require(explorer.modeMenu.isVisible() and explorer.searchButton.isVisible())
     Swag.require(header.contains(explorer.searchButton.surfaceRect()) and header.contains(explorer.modeMenu.surfaceRect()))
     Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)

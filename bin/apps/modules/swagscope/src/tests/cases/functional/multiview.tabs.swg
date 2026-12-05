@@ -350,11 +350,11 @@ using Core, Gui, Pixel
     let reader   = unwrap scene.views[1].document
     completeExplorer(&host, unwrap explorer.explorer)
 
-    let choices      = reader.viewerCaptionButton
-    let layout       = workspace.mediaTransport
-    let newTab       = workspace.newTabButton
-    let start        = layout.position.x
-    let startNewTab  = newTab.position.x
+    let choices     = reader.viewerCaptionButton
+    let layout      = workspace.mediaTransport
+    let newTab      = workspace.newTabButton
+    let start       = layout.position.x
+    let startNewTab = newTab.position.x
     Swag.require(not choices.isVisible())
     host.setReducedMotion(false)
     host.clickWnd(reader.cellCaption.title)

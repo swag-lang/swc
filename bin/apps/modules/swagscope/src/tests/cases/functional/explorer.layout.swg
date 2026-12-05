@@ -159,14 +159,20 @@ using Core, Gui, Pixel
     // At this extreme width the navigation gives up Forward and keeps Back and the parent folder;
     // the tools keep their place and the field is closed until asked.
     let header = explorer.header.surfaceRect()
-    Swag.require(explorer.upButton.isVisible() and explorer.backButton.isVisible() and not explorer.forwardButton.isVisible())
-    Swag.require(explorer.modeMenu.isVisible() and explorer.searchButton.isVisible() and not document.searchGroup.isVisible())
+    Swag.require(explorer.upButton.isVisible() and
+                 explorer.backButton.isVisible() and
+                 not explorer.forwardButton.isVisible())
+    Swag.require(explorer.modeMenu.isVisible() and
+                 explorer.searchButton.isVisible() and
+                 not document.searchGroup.isVisible())
     Swag.require(header.contains(explorer.upButton.surfaceRect()) and header.contains(explorer.searchButton.surfaceRect()))
     Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     Swag.require(document.documentHost.position.width == document.clientRect().width)
     explorer.openFilter()
-    Swag.require(document.searchGroup.isVisible() and document.searchBox.hasFocus() and document.searchBox.position.width >= 60)
+    Swag.require(document.searchGroup.isVisible() and
+                 document.searchBox.hasFocus() and
+                 document.searchBox.position.width >= 60)
     Swag.require(document.searchGroup.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     explorer.closeFilter()
     explorer.setMode(.Details)

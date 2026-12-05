@@ -2479,7 +2479,10 @@ private impl HtmlLayout
                 continue
             }
 
-            if item.kind == .Space or item.kind == .Break or item.kind == .Atomic or current.kind == .Atomic
+            if item.kind == .Space or
+               item.kind == .Break or
+               item.kind == .Atomic or
+               current.kind == .Atomic
             {
                 return true
             }
@@ -2491,7 +2494,7 @@ private impl HtmlLayout
             }
 
             // Touching runs of different elements break only where a CJK character allows it.
-            let last = .inlineText(item)
+            let last  = .inlineText(item)
             let first = .inlineText(current)
             if not last.count or not first.count
             {
@@ -2499,7 +2502,7 @@ private impl HtmlLayout
             }
 
             let {c: head, eat: _} = Utf8.decodeRune(first)
-            var tail      = last.count - 1
+            var tail = last.count - 1
             while tail > 0 and (last[tail] & 0xC0) == 0x80
             {
                 tail -= 1

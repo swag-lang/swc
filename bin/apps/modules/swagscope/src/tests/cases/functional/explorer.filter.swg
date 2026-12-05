@@ -124,7 +124,9 @@ using Core, Gui
     }
 
     showBoard(&host, window, "Documents", "Notes")
-    Swag.require(not window.searchGroup.isVisible() and not explorer.queryChip.isLocallyVisible() and not explorer.kindChip.isLocallyVisible())
+    Swag.require(not window.searchGroup.isVisible() and
+                 not explorer.queryChip.isLocallyVisible() and
+                 not explorer.kindChip.isLocallyVisible())
 
     host.clickWnd(explorer.searchButton)
     Swag.require(explorer.filterOpen and window.searchGroup.isVisible() and window.searchBox.hasFocus())

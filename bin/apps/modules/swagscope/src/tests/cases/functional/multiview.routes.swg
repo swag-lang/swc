@@ -795,10 +795,14 @@ using Core, Gui, Audio
     // Maximize and restore keep the row and its views in place.
     workspace.selectView(1)
     workspace.toggleMaximized()
-    Swag.require(scene.maximized and scene.dimensions() == {1, 1} and scene.dimensions(useMaximized: false) == {3, 1})
+    Swag.require(scene.maximized and
+                 scene.dimensions() == {1, 1} and
+                 scene.dimensions(useMaximized: false) == {3, 1})
     workspace.toggleMaximized()
     Swag.require(not scene.maximized and scene.dimensions() == {3, 1} and scene.cellOf(scene.active) == 1)
-    Swag.require(workspace.neighbourCell(.Right) == 2 and workspace.neighbourCell(.Left) == 0 and workspace.neighbourCell(.Down) == Swag.U64.Max)
+    Swag.require(workspace.neighbourCell(.Right) == 2 and
+                 workspace.neighbourCell(.Left) == 0 and
+                 workspace.neighbourCell(.Down) == Swag.U64.Max)
 
     // Equalize resets every track.
     let document = workspace.activeDocument()
@@ -835,7 +839,10 @@ using Core, Gui, Audio
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.Layouts[1]))
     Swag.require(scene.layout == .SideBySide and scene.dimensions() == {3, 1})
     workspace.closeView(2)
-    Swag.require(scene.views.count == 2 and scene.layout == .SideBySide and scene.dimensions() == {2, 1} and scene.usesSplit())
+    Swag.require(scene.views.count == 2 and
+                 scene.layout == .SideBySide and
+                 scene.dimensions() == {2, 1} and
+                 scene.usesSplit())
 }
 
 // A chosen hole invites with a faint sentence above its two direct actions, never a shortcut. A

@@ -560,26 +560,13 @@ namespace
     }
 
     bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions,
-                                   FlatKeyMap<uint32_t, uint64_t>& scannedCallGraphEpochs, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
+                                   size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
     {
         bool changed = false;
-        for (size_t functionIndex = 0; functionIndex < functions.size(); ++functionIndex)
+        for (; nextFunctionIndex < functions.size(); ++nextFunctionIndex)
         {
-            const SymbolFunction* function = functions[functionIndex];
-            if (!function)
-            {
-                SWC_ASSERT(false);
-                continue;
-            }
-
-            // Codegen can append call edges after semantic analysis. Keep the epoch
-            // observed before the locked snapshot so an edge racing that snapshot is
-            // either present in it or causes this function to be revisited next round.
-            const uint64_t key   = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(function));
-            const uint32_t epoch = function->callGraphEpoch();
-            if (const uint32_t* scannedEpoch = scannedCallGraphEpochs.find(key); scannedEpoch && *scannedEpoch == epoch)
-                continue;
-            scannedCallGraphEpochs.getOrInsert(key) = epoch;
+            const SymbolFunction* function = functions[nextFunctionIndex];
+            SWC_ASSERT(function != nullptr);
 
             SmallVector<SymbolFunction*> deps;
             function->appendCallDependencies(deps);
@@ -1931,16 +1918,20 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SWC_SCHED_PHASE(ctx_.global().jobMgr(), "codegen");
     ConstantDependencyScan constantScan;
     constantScan.pendingFunctions = functions;
-    // Codegen can append new call edges. Epochs let later rounds skip unchanged dependency lists.
-    FlatKeyMap<uint32_t, uint64_t> scannedCallGraphEpochs;
-    scannedCallGraphEpochs.reserve(functions.size());
+    // Codegen can append call edges. The global graph version lets an unchanged round skip a full rescan.
+    size_t   callsWalked                  = 0;
+    uint64_t callGraphVersionWalked = 0;
     bool        functionsNeedSort       = true;
     bool        functionsHaveBeenSorted = false;
     SourceFile* codeGenSource           = nullptr;
     bool        codeGenSourceChecked    = false;
     while (true)
     {
-        functionsNeedSort |= appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, scannedCallGraphEpochs, &constantScan.pendingFunctions);
+        const uint64_t callGraphVersionBeforeScan = SymbolFunction::callGraphVersion();
+        if (callGraphVersionBeforeScan != callGraphVersionWalked)
+            callsWalked = 0;
+        callGraphVersionWalked = callGraphVersionBeforeScan;
+        functionsNeedSort |= appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, callsWalked, &constantScan.pendingFunctions);
         if (functionsNeedSort)
         {
             if (functionsHaveBeenSorted)
@@ -1975,7 +1966,12 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
 
         SWC_RESULT(scheduleCodeGen(*this, codeGenSource, functions));
 
-        const bool addedCallDeps = appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, scannedCallGraphEpochs, &constantScan.pendingFunctions);
+        const uint64_t callGraphVersionBeforePostCodeGenScan = SymbolFunction::callGraphVersion();
+        size_t         nextCallDependencyIndex              = 0;
+        const bool     addedCallDeps = callGraphVersionBeforePostCodeGenScan != callGraphVersionWalked &&
+                                   appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex, &constantScan.pendingFunctions);
+        callGraphVersionWalked = callGraphVersionBeforePostCodeGenScan;
+        callsWalked = functions.size();
         const bool addedConstantDeps       = appendConstantFunctionDependencies(*this, functions, seenCodeGenFunctions, constantScan);
         functionsNeedSort                  = addedCallDeps || addedConstantDeps;
         if (!addedCallDeps && !addedConstantDeps)

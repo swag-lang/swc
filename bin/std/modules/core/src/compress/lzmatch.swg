@@ -3,7 +3,7 @@
 
 alias LzMatchFinder = LzBlockMatchFinder!{32, true}
 
-struct(PositionBits: u32, UnrollMatchLength: bool = true) LzBlockMatchFinder
+struct(PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384) LzBlockMatchFinder
 {
     positions: Array!{u32}
     shift:     u32
@@ -14,7 +14,7 @@ impl LzBlockMatchFinder
     mtd init(size: u64)
     {
         Swag.assert(size <= (1_u64 << PositionBits))
-        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 16384_u64)))
+        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, cast(u64, MaxSlots))))
         .positions.clear()
         let table = .positions.emplaceAddress(slots)
         Memory.set(table, Swag.U8.Max, cast(u64, slots) * #sizeof(u32))

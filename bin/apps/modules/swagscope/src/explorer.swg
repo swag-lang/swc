@@ -196,7 +196,8 @@ struct Explorer
     dragSource:      *Wnd?
     dragOrigin:      Math.Point
     dragPath:        String
-    dragFolder:      bool
+    pendingFolderSource: *Wnd?
+    pendingFolderPath:   String
     draggingFile:    bool
     previews:        Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
     generation:      u64
@@ -2398,8 +2399,9 @@ impl Explorer
     {
         let source = .dragSource
         .dragSource = null
-        .dragFolder = false
         .dragPath.clear()
+        .pendingFolderSource = null
+        .pendingFolderPath.clear()
         if source and source.mouseCapture() == source
         {
             source.releaseMouse()
@@ -2424,11 +2426,18 @@ impl Explorer
                 let entry = &.entries[.shown[row]]
                 if not entry.path.isEmpty()
                 {
-                    .dragPath   = entry.path
-                    .dragFolder = entry.directory
-                    .dragOrigin = evt.surfacePos
-                    .dragSource = source
-                    source.captureMouse()
+                    if entry.directory
+                    {
+                        .pendingFolderPath   = entry.path
+                        .pendingFolderSource = source
+                    }
+                    else
+                    {
+                        .dragPath   = entry.path
+                        .dragOrigin = evt.surfacePos
+                        .dragSource = source
+                        source.captureMouse()
+                    }
                 }
             }
 
@@ -2437,7 +2446,21 @@ impl Explorer
 
         if .dragSource != source
         {
-            return false
+            if .pendingFolderSource != source or evt.kind != .Released or evt.button != .Left
+            {
+                return false
+            }
+
+            let inside = source.surfaceRect().contains(evt.surfacePos)
+            let path = .pendingFolderPath
+            .pendingFolderSource = null
+            .pendingFolderPath.clear()
+            if inside and evt.modifiers == .None
+            {
+                discard .window.workspace?.openLinkedExplorerFolder(.window, path) orelse false
+            }
+
+            return not inside
         }
 
         if evt.kind == .Released and evt.button == .Left
@@ -2449,14 +2472,7 @@ impl Explorer
                 if row < .shown.count and .entries[.shown[row]].path == .dragPath
                 {
                     let path = .dragPath
-                    if .dragFolder
-                    {
-                        discard .window.workspace?.openLinkedExplorerFolder(.window, path) orelse false
-                    }
-                    else
-                    {
-                        discard .window.workspace?.openLinkedExplorerFile(.window, path, singleClick: true) orelse false
-                    }
+                    discard .window.workspace?.openLinkedExplorerFile(.window, path, singleClick: true) orelse false
                 }
             }
 
@@ -2479,13 +2495,6 @@ impl Explorer
         // Only the release can finish a click while this control still has capture.
         if not .app().mouse.isButtonPressed(.Left) or not source.exceedsDragThreshold(.dragOrigin, evt.surfacePos)
         {
-            return false
-        }
-
-        // A folder only reports its click; it is not dragged out.
-        if .dragFolder
-        {
-            .clearFileDrag()
             return false
         }
 

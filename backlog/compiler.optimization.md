@@ -934,28 +934,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the other bench3 cases are flat.
 - Related: compiler.optimization.149.
 
-### compiler.optimization.161 — Retire the integer load webs of `preserveRepeatedLoads`
-
-- Evidence: `preserveRepeatedLoads` in
-  [Pass.WebRename.cpp](../src/Backend/Micro/Passes/Pass.WebRename.cpp) renames a repeated
-  scalar double load into an integer register plus a copy, so value numbering can share it.
-  Disabled, it changes no function of bench, bench2 or bench3 (`--print-micro "*"`); it was
-  added for nbody, whose step is now one fully unrolled block. Value numbering could keep such
-  a load in a float register itself (a copy after the first load, through its `preservations`
-  path), but only where the repeat cannot fold into its reader: sharing every repeated load of
-  `benchVec3` adds `movaps` copies, makes `cross` save two callee-saved XMM registers, and
-  once moved the `dot` contraction off the `acc.x` recurrence (the post-RA contraction now
-  prefers the product on a recurrence, not remeasured here); each repeat there is a memory operand of
-  a commutative multiply or an FMA, which costs no more than the copy. Limited to repeats whose
-  single reader is neither `r op= loaded` nor a commutative `loaded op= r` (followed through
-  copies, ignoring dead phi inputs), the change also leaves every bench function unchanged.
-- Next: find a std or application loop that still runs the integer copies (`vmovq` pairs
-  around a reloaded double), and measure it with the pass disabled; delete the pass and its
-  tests if nothing slows down.
-- Done when: the pass is gone with no measured slowdown, or a measured case justifies it and
-  this entry records it.
-- Related: compiler.optimization.144, compiler.optimization.149.
-
 ### compiler.optimization.162 — Reclaim the stack slots of fully inlined expansions
 
 - Evidence: `blake2bRounds` in

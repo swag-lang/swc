@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.WebRename.h"
-#include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -68,35 +67,12 @@ namespace
         }
     }
 
-    // `dst op= src` with a commutative scalar double operation and another register as `src`:
-    // instruction combining reads a load into `dst` as the memory operand of `dst = src op [m]`.
-    bool foldsLoadIntoReader(const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg loaded)
+    // The renaming only ever splits float webs, so a function without a virtual float register
+    // is left as it is.
+    bool hasVirtualFloatReg(const MicroPassContext& context)
     {
-        if (inst.op != MicroInstrOpcode::OpBinaryRegReg || ops[0].reg != loaded || ops[1].reg == loaded || !ops[1].reg.isVirtualFloat())
-            return false;
-        if (ops[2].opBits != MicroOpBits::B64)
-            return false;
-        return ops[3].microOp == MicroOp::FloatAdd || ops[3].microOp == MicroOp::FloatMultiply;
-    }
-
-    // Keep repeated scalar loads out of destructive floating webs. Integer
-    // registers hold the unchanged bits without extending XMM interference;
-    // value numbering can then share the load before the scalar copies. Only
-    // a straight line without stores or address changes supplies candidates.
-    // A location whose every load feeds a commutative update stays as it is: each
-    // load becomes a memory operand, where the integer copy would cost one
-    // general-to-vector move per reader.
-    // Also tells whether the function names a virtual float register at all: the renaming that
-    // follows only ever splits float webs, so a function without one is left as it is.
-    bool preserveRepeatedLoads(MicroPassContext& context, bool& outHasVirtualFloat)
-    {
-        auto& storage  = *context.instructions;
-        auto& operands = *context.operands;
-        // Membership only, so their order is never read; keyed by the packed register.
-        FlatKeySet destructive;
-        FlatKeySet excluded;
-        outHasVirtualFloat = false;
-        for (const MicroInstr& inst : storage.view())
+        const auto& operands = *context.operands;
+        for (const MicroInstr& inst : context.instructions->view())
         {
             const auto* ops = inst.ops(operands);
             if (!ops)
@@ -104,122 +80,11 @@ namespace
             const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
             for (size_t i = 0; i < modes.size(); ++i)
             {
-                if (modes[i] == MicroInstrRegMode::None)
-                    continue;
-                const MicroReg reg = ops[i].reg;
-                if (!reg.isVirtualFloat())
-                    continue;
-                outHasVirtualFloat = true;
-                if (!hasScalarDoubleWidth(inst, ops) || context.builder->virtualRegForbiddenPhysRegs().contains(reg) ||
-                    context.builder->shouldPreserveVirtualCopy(reg))
-                    excluded.insert(reg.packed);
-                if (modes[i] == MicroInstrRegMode::UseDef)
-                    destructive.insert(reg.packed);
+                if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualFloat())
+                    return true;
             }
         }
-        if (destructive.empty())
-            return false;
-
-        // Value numbering deliberately leaves frame reads to mem-to-reg.
-        // Preserving them here would create single-use integer copies that
-        // instruction combining removes, only to recreate them next sweep.
-        struct LoadCandidate
-        {
-            MicroInstrRef ref;
-            size_t        firstOfLocation;
-            bool          repeatedLocation;
-            bool          foldsIntoReader;
-        };
-
-        std::optional<FlatKeySet>                                      frameDerived;
-        std::unordered_map<MemoryLocation, size_t, MemoryLocationHash> firstLoadByLocation;
-        std::vector<LoadCandidate>                                     loads;
-        std::vector<MicroInstrRef>                                     preserve;
-        // Loaded registers whose first reader is still ahead, with their candidate index.
-        std::vector<std::pair<MicroReg, size_t>> pendingReaders;
-        const auto                               flush = [&] {
-            for (const LoadCandidate& load : loads)
-                if (!load.foldsIntoReader)
-                    loads[load.firstOfLocation].foldsIntoReader = false;
-            for (const LoadCandidate& load : loads)
-                if (load.repeatedLocation && !loads[load.firstOfLocation].foldsIntoReader)
-                    preserve.push_back(load.ref);
-            loads.clear();
-            pendingReaders.clear();
-            firstLoadByLocation.clear();
-        };
-        for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
-        {
-            const auto& info = MicroInstr::info(it->op);
-            const auto* ops  = it->ops(operands);
-            if (it->op == MicroInstrOpcode::Label || it->op == MicroInstrOpcode::LoadVolatileRegMem || info.flags.has(MicroInstrFlagsE::WritesMemory) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
-            {
-                flush();
-                continue;
-            }
-            const auto modes = info.resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
-            {
-                if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isAnyInt())
-                {
-                    flush();
-                    break;
-                }
-            }
-            for (size_t pending = 0; pending < pendingReaders.size();)
-            {
-                const auto [loaded, index] = pendingReaders[pending];
-                bool touched               = false;
-                for (size_t i = 0; i < modes.size(); ++i)
-                    touched |= modes[i] != MicroInstrRegMode::None && ops[i].reg == loaded;
-                if (!touched)
-                {
-                    ++pending;
-                    continue;
-                }
-                loads[index].foldsIntoReader = foldsLoadIntoReader(*it, ops, loaded);
-                pendingReaders[pending]      = pendingReaders.back();
-                pendingReaders.pop_back();
-            }
-            if (it->op == MicroInstrOpcode::LoadRegMem && ops[2].opBits == MicroOpBits::B64 &&
-                ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualInt() &&
-                destructive.contains(ops[0].reg.packed) && !excluded.contains(ops[0].reg.packed))
-            {
-                if (!frameDerived)
-                    MicroPassHelpers::collectFrameDerivedRegs(frameDerived.emplace(), storage, operands, CallConv::get(context.callConvKind).stackPointer);
-                if (!frameDerived->contains(ops[1].reg.packed))
-                {
-                    const MemoryLocation location{.base = ops[1].reg, .offset = ops[3].valueU64};
-                    const auto [first, inserted] = firstLoadByLocation.try_emplace(location, loads.size());
-                    const bool repeated          = !inserted;
-                    if (repeated)
-                        loads[first->second].repeatedLocation = true;
-                    pendingReaders.emplace_back(ops[0].reg, loads.size());
-                    loads.push_back(LoadCandidate{.ref = it.current, .firstOfLocation = first->second, .repeatedLocation = repeated, .foldsIntoReader = false});
-                }
-            }
-        }
-        flush();
-        if (preserve.empty())
-            return false;
-        uint32_t nextInt = MicroPassHelpers::computeNextVirtualIntRegIndex(context);
-        if (preserve.size() >= MicroReg::K_MAX_INDEX - nextInt)
-            return false;
-        for (const auto ref : preserve)
-        {
-            auto*          ops      = storage.ptr(ref)->ops(operands);
-            const MicroReg original = ops[0].reg;
-            const MicroReg cached   = MicroReg::virtualIntReg(nextInt++);
-            ops[0].reg              = cached;
-            MicroInstrOperand copy[3];
-            copy[0].reg    = original;
-            copy[1].reg    = cached;
-            copy[2].opBits = MicroOpBits::B64;
-            storage.insertDerivedBefore(operands, storage.findNextInstructionRef(ref), MicroInstrOpcode::LoadRegReg, copy);
-        }
-        return true;
+        return false;
     }
 }
 
@@ -230,16 +95,9 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
     if (context.instructions->count() == 0)
         return Result::Continue;
 
-    bool hasVirtualFloat = false;
-    if (preserveRepeatedLoads(context, hasVirtualFloat))
-    {
-        context.passChanged = true;
-        return Result::Continue;
-    }
-
     // A candidate is the stored source of a float store, so without a virtual float register
     // there is none: the SSA state and the scan below would find nothing.
-    if (!hasVirtualFloat)
+    if (!hasVirtualFloatReg(context))
         return Result::Continue;
 
     std::optional<MicroSsaState> local;

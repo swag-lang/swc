@@ -959,3 +959,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Next: write a C++ frame-compact test of a function whose locals are all dead and which makes
   one call, confirm the bail, and keep the call area while dropping the dead locals.
 - Done when: that test compacts, and the variant's frame shrinks to its spill and save area.
+
+### compiler.optimization.164 — Let the interval walk allocate dense switch loops without losing to the local scan
+
+- Evidence: a function whose switch jump table needs edge moves at the computed jump falls back
+  to the local allocator, since one spot before the jump cannot hold per-edge moves. Nothing in
+  `std` (core with its tests, linux, audio, net, ogl, truetype), bench, bench2, bench3 or the
+  native unit tests reaches that fallback except `jump_table_edge_moves.swg`; core's only jump
+  table (`Keyboard.keyToVirtualKey`) needs no edge move, and bench2 `interp` has too few cases
+  for a table. On generated 46-case register-machine loops with 10 to 12 live `u64` values, the
+  walk with correct edge moves (at the head of a case label the jump alone reaches, else in a
+  block behind the table that the table and the jump are retargeted to) ran 5% to 45% slower
+  than the fallback (predictable opcodes, ms: 340/433/520 against 325/331/355): it splits
+  around the dispatch and reloads a spilled value at the end of every case.
+- Next: reduce one such loop (`switch code[pc]` in a `while`, 46 cases mixing add, xor, shift
+  and memory operations over N variables) and compare the walk's split placement with the local
+  scan's loop residency, before the walk is given computed jumps again.
+- Done when: the interval walk allocates a function whose computed jump needs edge moves, and
+  is no slower than the local allocator on such a loop.

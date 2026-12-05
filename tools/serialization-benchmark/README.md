@@ -24,7 +24,7 @@ Protobuf 36.2, and FlatBuffers 25.12.19.
 | --- | ---: | ---: | ---: |
 | TagBin v1 typed | 115,666 | 279 µs (277–285) | 751 µs (721–775) |
 | TagBin2 typed API, end to end | 76,759 | 277 µs (269–288) | 487 µs (481–504) |
-| TagBin2 direct Encoder/Decoder | 76,759 | 268 µs (264–278) | 477 µs (467–492) |
+| TagBin2 direct Encoder/Decoder | 76,759 | 268 µs (264–278) | 480 µs (468–500) |
 | TagBin2 generic `Value` tree, built outside timing | 76,759 | 843 µs (836–883) | 4,677 µs (4,335–5,298) |
 | Swag JSON typed | 186,158 | 651 µs (649–665) | 2,250 µs (2,188–2,315) |
 | Protobuf generated message, parse only | 60,554 | 42.093 µs (41.720–43.310) | 125.100 µs (118.516–130.407) |
@@ -57,7 +57,7 @@ and 2-byte scalar varint encoding, owned buffer transfer, per-instance schema pl
 streaming field reads for records without custom serialization. Against the pre-change
 five-process baseline, typed TagBin2 moved from 315/561 µs to
 277/487 µs for encode/decode (about 12.1% and 13.2% faster); the direct API moved from 314/558 µs
-to 268/477 µs (about 14.6% and 14.5% faster). TagBin2 typed encoding is still about 9.2 times
+to 268/480 µs (about 14.6% and 14.0% faster). TagBin2 typed encoding is still about 9.2 times
 slower than the shared FlatBuffers builder encode measurement (277/29.950 µs); `UnPack` names a
 decode profile, not a separate encoder. Against Protobuf's shared static encoder measurement
 (42.093 µs), typed TagBin2

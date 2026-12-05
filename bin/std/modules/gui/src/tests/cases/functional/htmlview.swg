@@ -760,6 +760,64 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     }
 }
 
+// `currentColor`, and a border naming no color, follow the final text color whatever order the rules came in.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>.b { border: 1px solid currentcolor } .n { border: 1px solid } .c { border-color: currentcolor; border-style: solid }"
+    source += ".x { border: 1px solid #102030 } .t { color: #f7f900 }</style>"
+    source += "<div id=\"a\" class=\"b t\">a</div><div id=\"n\" class=\"n t\">n</div><div id=\"c\" class=\"c t\">c</div>"
+    source += "<div id=\"x\" class=\"x t\">x</div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let yellow = Color.fromArgb(255, 0xF7, 0xF9, 0x00)
+    for name in ["a", "n", "c"]
+    {
+        let style = view.layout.constStyle(view.layout.constBox(view.boxOfNode(view.elementById(name))).style)
+        Swag.require(style.borderTop.color == yellow and style.borderLeft.color == yellow, name)
+    }
+
+    let own = view.layout.constStyle(view.layout.constBox(view.boxOfNode(view.elementById("x"))).style)
+    Swag.require(own.borderTop.color == Color.fromArgb(255, 0x10, 0x20, 0x30))
+}
+
+// CSS-wide keywords reset a property to the parent's value, over the link color of the browser.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>.p { color: #f7f900 } .p a { color: inherit } .q { color: #102030 } .q span { color: #ff0000 }"
+    source += ".q b { color: unset } .q i { color: inherit; font-weight: initial }</style>"
+    source += "<div id=\"p\" class=\"p\"><a href=\"x.html\">link</a></div>"
+    source += "<div id=\"q\" class=\"q\"><span><b>unset</b><i>both</i></span></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    func firstTextColor(view: *HtmlView, name: string)->Color
+    {
+        let box = view.layout.constBox(view.boxOfNode(view.elementById(name)))
+        for item in box.items where item.kind == .Text
+        {
+            return view.layout.constStyle(item.style).color
+        }
+
+        return {}
+    }
+
+    Swag.require(firstTextColor(view, "p") == Color.fromArgb(255, 0xF7, 0xF9, 0x00))
+    Swag.require(firstTextColor(view, "q") == Color.fromArgb(255, 0xFF, 0x00, 0x00))
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

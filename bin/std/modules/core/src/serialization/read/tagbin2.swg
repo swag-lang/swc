@@ -185,20 +185,21 @@ impl TagBin2
             fail SerializationError{"TagBin v2 varint is truncated"}
         }
 
-        let first = bytes.buffer[cursor[]]
-        cursor[] += 1
+        let firstPosition = cursor[]
+        let first         = bytes.buffer[firstPosition]
+        cursor[] = firstPosition + 1
         if first < 0x80
         {
             return first
         }
 
-        if cursor[] >= bytes.count
+        if firstPosition + 1 >= bytes.count
         {
             fail SerializationError{"TagBin v2 varint is truncated"}
         }
 
-        let second = bytes.buffer[cursor[]]
-        cursor[] += 1
+        let second = bytes.buffer[firstPosition + 1]
+        cursor[] = firstPosition + 2
         if second < 0x80
         {
             if second == 0

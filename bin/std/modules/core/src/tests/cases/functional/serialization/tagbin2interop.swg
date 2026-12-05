@@ -203,6 +203,14 @@ struct TagBin2VarintFramingBounds
     valueLengthTwoBytes: Array!{u8}
 }
 
+func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
+{
+    var stream = ByteStream.openWrite(document)
+    stream.setPosition(36)
+    stream.writeLittleEndian(document[].count - Serialization.TagBin2.HeaderSize)
+    stream.writeLittleEndian(Hash.crc32c(document[].toSlice()[Serialization.TagBin2.HeaderSize to]))
+}
+
 #test
 {
     let source = TagBin2CursorOrder{high: 300, low: -10, middle: 20}
@@ -269,6 +277,54 @@ struct TagBin2VarintFramingBounds
     Swag.require(Slice.equals(decoded.valueLengthOneByte.toSlice(), oneBytePayload.toSlice()) and
                  Slice.equals(decoded.valueLengthTwoBytes.toSlice(), twoBytePayload.toSlice()),
                  "one- and two-byte varint framing must round trip")
+}
+
+#test
+{
+    // Keep the document checksum valid while exercising the typed backend's bounded
+    // general-varint checks at a two-byte field ID.
+    var oneBytePayload: Array!{u8}
+    var twoBytePayload: Array!{u8}
+    oneBytePayload.resize(125)
+    twoBytePayload.resize(126)
+    let source = TagBin2VarintFramingBounds{
+        valueLengthOneByte: oneBytePayload,
+        valueLengthTwoBytes: twoBytePayload}
+    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
+                                                         #typeof(TagBin2VarintFramingBounds))
+    let secondField = Serialization.TagBin2.HeaderSize + 1 + 1 + 1 + 127
+
+    var noncanonical = bytes
+    noncanonical[secondField + 1] = 0
+    updateTagBin2DocumentLengthAndChecksum(&noncanonical)
+    var noncanonicalDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var noncanonicalError:   Swag.Error
+    discard catch noncanonicalDecoder.readAll!{TagBin2VarintFramingBounds}(noncanonical.toSlice()) as noncanonicalError
+    Swag.require(noncanonicalError.value() is Errors.SerializationError and
+                 Errors.message(noncanonicalError.value()) == "TagBin v2 contains a noncanonical varint")
+
+    var truncated = bytes
+    truncated.count = secondField + 1
+    updateTagBin2DocumentLengthAndChecksum(&truncated)
+    var truncatedDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var truncatedError:   Swag.Error
+    discard catch truncatedDecoder.readAll!{TagBin2VarintFramingBounds}(truncated.toSlice()) as truncatedError
+    Swag.require(truncatedError.value() is Errors.SerializationError and
+                 Errors.message(truncatedError.value()) == "TagBin v2 varint is truncated")
+
+    var overflow = bytes
+    overflow[secondField] = 0x80
+    for 8
+    {
+        overflow.insertAt(secondField + 1, 0x80)
+    }
+    overflow[secondField + 9] = 0x02
+    updateTagBin2DocumentLengthAndChecksum(&overflow)
+    var overflowDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var overflowError:   Swag.Error
+    discard catch overflowDecoder.readAll!{TagBin2VarintFramingBounds}(overflow.toSlice()) as overflowError
+    Swag.require(overflowError.value() is Errors.SerializationError and
+                 Errors.message(overflowError.value()) == "TagBin v2 varint exceeds u64")
 }
 
 #test

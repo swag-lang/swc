@@ -2189,7 +2189,8 @@ bool Sema::scheduleLazyBodiesUnique(TaskContext& ctx, std::span<const SymbolFunc
     return scheduleLazyBodiesImpl<true>(ctx, functions);
 }
 
-void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
+void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*>& waiting,
+                        std::vector<const SymbolFunction*>& callees)
 {
     auto&             jobMgr   = ctx.global().jobMgr();
     CompilerInstance& compiler = ctx.compiler();
@@ -2199,8 +2200,6 @@ void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
     uint32_t           pausedLazyBodyWakes       = 0;
     constexpr uint32_t maxPausedTypeInfoGenWakes = 1024;
     uint32_t           pausedTypeInfoGenWakes    = 0;
-
-    std::vector<Job*> waiting;
 
     while (true)
     {
@@ -2302,14 +2301,12 @@ void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
 
     // A judged call site reads its callee's final borrow summary. A deferred callee body that
     // no consumer completed yet is analyzed first, and the wave drains again.
+    callees.clear();
+    ctx.compiler().appendEscapeSummaryCallees(callees);
+    if (scheduleLazyBodies(ctx, callees))
     {
-        std::vector<const SymbolFunction*> callees;
-        ctx.compiler().appendEscapeSummaryCallees(callees);
-        if (scheduleLazyBodies(ctx, callees))
-        {
-            waitDone(ctx, clientId);
-            return;
-        }
+        waitDoneImpl(ctx, clientId, waiting, callees);
+        return;
     }
 
     // Every sema job of this wave is done: the per-function borrow summaries are final,
@@ -2329,6 +2326,13 @@ void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
             f->unitTest().verifyUntouchedExpected(ctx, srcView);
         }
     }
+}
+
+void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
+{
+    std::vector<Job*> waiting;
+    std::vector<const SymbolFunction*> callees;
+    waitDoneImpl(ctx, clientId, waiting, callees);
 }
 
 SWC_END_NAMESPACE();

@@ -199,6 +199,21 @@ public:
     std::span<const SymbolVariable* const> writtenGlobals() const noexcept { return writtenGlobals_; }
     bool                                   hasWrittenGlobal(const SymbolVariable& global) const noexcept;
     void                                   addWrittenGlobal(const SymbolVariable& global);
+    bool                                   hasResetGlobal(std::string_view key) const noexcept;
+    void                                   addResetGlobalCandidate(const SymbolVariable& global);
+    void                                   removeResetGlobalCandidate(const SymbolVariable& global);
+    std::span<const SymbolVariable* const> resetGlobalCandidates() const noexcept { return resetGlobalCandidates_; }
+    std::span<const SymbolVariable* const> resetGlobals() const noexcept { return resetGlobals_; }
+    void addResetGlobal(const SymbolVariable& global);
+    std::span<const std::string> resetGlobalKeys() const noexcept { return resetGlobalKeys_; }
+    void addResetGlobalKey(std::string_view key);
+    void removeResetGlobalKey(std::string_view key);
+    std::span<const std::string> returnGlobalKeys() const noexcept { return returnGlobalKeys_; }
+    void addReturnGlobalKey(std::string_view key);
+    std::span<const std::string> importedReturnGlobalKeys() const noexcept;
+    std::span<const std::string> importedFreeGlobalKeys() const noexcept;
+    std::span<const std::string> importedWriteGlobalKeys() const noexcept;
+    std::span<const std::string> importedResetGlobalKeys() const noexcept;
 
     // Version release-summary growth to avoid recomputing the same call-graph
     // fixpoint for every compile-time call.
@@ -677,6 +692,10 @@ private:
     uint64_t                           returnsStorageParamsMask_       = 0;
     bool                               observesExternalBorrows_        = false;
     bool                               borrowEffectsComputed_          = false;
+    std::vector<std::string>           returnGlobalKeys_;
+    std::vector<const SymbolVariable*> resetGlobalCandidates_;
+    std::vector<const SymbolVariable*> resetGlobals_;
+    std::vector<std::string>           resetGlobalKeys_;
 
     uint64_t storesParamsMask_     = 0;
     uint64_t storesIntoParamPairs_ = 0;

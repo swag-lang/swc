@@ -113,7 +113,7 @@ impl HtmlStyleResolver
         {
         case .Html, .Div, .Section, .Article, .Aside, .Nav, .Header,
              .Footer, .Main, .HGroup, .Address, .FieldSet, .Form, .Details,
-             .Summary, .FigCaption, .Legend, .Dt, .Dd, .Output, .Picture:
+             .Summary, .FigCaption, .Legend, .Dt, .Output, .Picture:
             style.display = .Block
 
         case .Body:
@@ -176,6 +176,51 @@ impl HtmlStyleResolver
             style.padding.left  = HtmlLength.pixels(40)
             style.listStyleType = node.tag == .Ol ? .Decimal : .Disc
 
+            // A bulleted list nested in another one changes its mark with its depth.
+            if node.tag != .Ol
+            {
+                var depth = 0
+                var up    = .document.constNode(element).parent
+                while up != HtmlNoNode
+                {
+                    let tag = .document.constNode(up).tag
+                    if tag == .Ul or tag == .Ol or tag == .Menu
+                    {
+                        depth += 1
+                    }
+
+                    up = .document.constNode(up).parent
+                }
+
+                style.listStyleType = depth == 0 ? HtmlListStyleType.Disc : (depth == 1 ? HtmlListStyleType.Circle : HtmlListStyleType.Square)
+            }
+
+            // The `type` attribute names the marker the list uses.
+            let kind = .document.attribute(element, "type")
+            if kind.count
+            {
+                if node.tag == .Ol
+                {
+                    switch kind
+                    {
+                    case "a": style.listStyleType = .LowerAlpha
+                    case "A": style.listStyleType = .UpperAlpha
+                    case "i": style.listStyleType = .LowerRoman
+                    case "I": style.listStyleType = .UpperRoman
+                    case "1": style.listStyleType = .Decimal
+                    }
+                }
+                else
+                {
+                    switch kind
+                    {
+                    case "disc":   style.listStyleType = .Disc
+                    case "circle": style.listStyleType = .Circle
+                    case "square": style.listStyleType = .Square
+                    }
+                }
+            }
+
             // A nested list sits inside its item, and browsers drop its vertical margins so the
             // outline reads as one block instead of a run of separated paragraphs.
             let owner = .document.constNode(element).parent
@@ -192,6 +237,10 @@ impl HtmlStyleResolver
             style.display       = .Block
             style.margin.top    = HtmlLength.pixels(parent)
             style.margin.bottom = HtmlLength.pixels(parent)
+
+        case .Dd:
+            style.display     = .Block
+            style.margin.left = HtmlLength.pixels(40)
 
         case .Blockquote, .Figure:
             style.display       = .Block

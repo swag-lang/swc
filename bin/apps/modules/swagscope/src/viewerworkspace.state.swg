@@ -169,7 +169,7 @@ impl ViewerWorkspace
             }
 
             var scene: ViewerScene
-            if cast(u32, record.layout) <= cast(u32, SceneLayout.Auto)
+            if cast(u32, record.layout) <= cast(u32, SceneLayout.Columns3)
             {
                 scene.layout = record.layout
             }

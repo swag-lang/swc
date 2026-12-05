@@ -347,7 +347,10 @@ scene_Videos        % vidéos
 scene_Layout        Disposition
 scene_Single        Seule
 scene_SideBySide    Côte à côte
-scene_ExplorerLeft  Explorateur à gauche
+scene_Columns3      3 colonnes
+scene_ExplorerSetups  Dispositions avec explorateur
+scene_ExplorerFile  Explorateur et fichier
+scene_ExplorerExplorerFile  Explorateur, explorateur et fichier
 scene_Stacked       Empilées
 scene_Grid2         Grille 2 × 2
 scene_Grid3         Grille 3 × 3

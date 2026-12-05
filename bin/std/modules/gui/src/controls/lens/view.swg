@@ -465,7 +465,7 @@ impl View
     // `menuFamily` and `menuGroup` place it in the optional popup; `inMenu: false` keeps it in
     // the lens alone, while `inLens: false` keeps a choice supplied by a lens source in the menu
     // alone. A missing menu family uses the lens family, and a missing group is direct.
-    // Adjacent direct commands with different `menuSection` values receive a separator.
+    // Adjacent direct commands, or adjacent commands of one group, with different `menuSection` values receive a separator.
     mtd addCommand(family: string, id: WndId, aliases: MenuLabelResolver? = null, menuFamily: MenuLabelResolver? = null, menuGroup: MenuLabelResolver? = null, menuSection: u32 = 0, inLens = true, inMenu = true)
     {
         .commands.add(Command{commandId: id, family: family, aliases: aliases,
@@ -601,6 +601,7 @@ impl View
             let branch = MenuCtrl.createPopup(menu, owner: owner)
             var groups:       Array!{String}
             var groupMenus:   Array!{*MenuCtrl}
+            var groupLast:    Array!{u32}
             var hasRow:       bool
             var lastWasGroup: bool
             var lastSection:  u32
@@ -620,10 +621,12 @@ impl View
                     continue
                 }
 
-                var group: *MenuCtrl?
+                var group:      *MenuCtrl?
+                var groupIndex: u64
                 for name, index in groups where name[] == entry.group
                 {
-                    group = groupMenus[index]
+                    group      = groupMenus[index]
+                    groupIndex = index
                     break
                 }
 
@@ -635,12 +638,20 @@ impl View
                         branch.addSeparator()
                     }
 
+                    groupIndex = groups.count
                     groups.add(entry.group)
                     groupMenus.add(group)
+                    groupLast.add(entry.section)
                     branch.addPopup(entry.group, group)
                     hasRow       = true
                     lastWasGroup = true
                     lastSection  = entry.section
+                }
+
+                if entry.section != groupLast[groupIndex]
+                {
+                    group.addSeparator()
+                    groupLast[groupIndex] = entry.section
                 }
 
                 group.addItem(entry.id)

@@ -139,4 +139,7 @@
   <g id="Captions" transform="translate(96 120) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
     <rect x="3" y="2.5" width="10" height="7.5" rx="1.2"/><path d="M3 13h10"/>
   </g>
+  <g id="ThreeColumns" transform="translate(120 120) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.5 3.5h11v9h-11zM6.17 3.5v9M9.83 3.5v9"/>
+  </g>
 </svg>

@@ -483,27 +483,24 @@ ms with a maximum per-sample difference of one level.
 
 ### std.video.014 — Extend H.264 separate colour planes beyond CAVLC IDRs
 
-- Landed: progressive High 4:4:4 Predictive 8-bit CAVLC IDR and P pictures can
-  carry one complete slice per plane. The three planes share picture identity;
-  each slice predicts and reconstructs its selected plane against the matching
-  reference plane. Incomplete IDR and P plane sets fail without publishing a
-  partial picture.
+- Landed: progressive High 4:4:4 Predictive 8-bit CAVLC and CABAC IDR/P pictures
+  can carry one complete slice per plane. The three planes share picture
+  identity; each slice predicts and reconstructs its selected plane against the
+  matching reference plane. Incomplete IDR and P plane sets fail without
+  publishing a partial picture.
 - Evidence: a procedural 48×32 Annex B fixture matches all 18,432 native samples
   against JM 19.0 over four pictures and three out-of-order seeks. FFmpeg 9.1
   rejects its SPS. On four ordinary clips, all 408 pictures match FFmpeg 9.1.
   Thirteen paired single-worker runs give changes of −5.47% to −0.45% for Swag
   CPU time, with an identical-executable control spanning −8.78% to +10.33%.
   The FFmpeg comparison returns borrowed surfaces.
-- Evidence: a second JM 19.0 48×32 stream contains one IDR followed by three
-  CAVLC P pictures with one reference and one slice per plane. Release decoding
+- Evidence: JM 19.0 CAVLC and CABAC streams each contain one IDR followed by
+  three P pictures with one reference and one slice per plane. Release decoding
   matches the 18,432-byte JM YUV exactly across repeated forward and random
-  seeks; all 4 focused tests and all 604 Video module functional tests pass.
-  FFmpeg 7.1.5 rejects this separate-plane SPS.
-- Next: use JM 19.0 to add a textured separate-plane CABAC IDR/P fixture and
-  verify every plane against `ldecod`; the CABAC parser and residual path already
-  exist. Keep one complete slice per plane. Defer multi-slice support until
-  picture assembly can track multiple slice starts per plane, then model the
-  per-plane motion state needed for B pictures.
+  seeks. FFmpeg 7.1.5 rejects these separate-plane SPSs.
+- Next: add separate-plane multi-slice fixtures and make picture assembly track
+  multiple slice starts per plane, then model the per-plane motion state needed
+  for B pictures.
 - Done when: fixtures match reference planes across the newly supported slice
   forms, incomplete plane sets fail safely, and common-mode pictures remain exact.
 - Related: std.video.012

@@ -143,7 +143,8 @@ before relying on them.
   focused DebugInfo C++ case clears the direct index and verifies that the fallback returns the
   same record.
 - Landed: native code-generation waves now reuse their function-order and cost-estimate buffers,
-  avoiding per-wave allocation as dependency discovery grows the function list.
+  avoiding per-wave allocation as dependency discovery grows the function list. The buffers are
+  released once dependency discovery stabilizes, before function-info records are retained.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

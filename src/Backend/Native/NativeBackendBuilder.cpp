@@ -1995,6 +1995,11 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
         functionsNeedSort                  = addedCallDeps || addedConstantDeps;
         if (!addedCallDeps && !addedConstantDeps)
         {
+            // These buffers are reused between waves, then released before the function-info
+            // records and object metadata raise the preparation's retained working set.
+            std::vector<uint32_t>().swap(codeGenOrder);
+            std::vector<uint64_t>().swap(codeGenEstimates);
+
             bool ignoredCallersDiscarded = false;
             if (discardIgnoredCallers(*this, functions))
             {

@@ -421,11 +421,16 @@ impl HtmlLayout
         let leftEdge  = .resolveLength(.styles[style].padding.left, style, basis) + .styles[style].borderLeft.width
         let rightEdge = .resolveLength(.styles[style].padding.right, style, basis) + .styles[style].borderRight.width
 
+        // The edges carry the face's extent so the element's background can cover its padding.
+        let face = .font(style)
+
         var open: HtmlInlineItem
-        open.kind  = .OpenInline
-        open.style = style
-        open.node  = node
-        open.width = leftEdge
+        open.kind    = .OpenInline
+        open.style   = style
+        open.node    = node
+        open.width   = leftEdge
+        open.ascent  = face.ascent
+        open.descent = -face.descent
         pending.add(#move open)
 
         .emitPseudo(parentBox, node, .Before, pending)
@@ -433,10 +438,12 @@ impl HtmlLayout
         .emitPseudo(parentBox, node, .After, pending)
 
         var close: HtmlInlineItem
-        close.kind  = .CloseInline
-        close.style = style
-        close.node  = node
-        close.width = rightEdge
+        close.kind    = .CloseInline
+        close.style   = style
+        close.node    = node
+        close.width   = rightEdge
+        close.ascent  = face.ascent
+        close.descent = -face.descent
         pending.add(#move close)
     }
 
@@ -2055,6 +2062,21 @@ impl HtmlLayout
 // Inline formatting.
 private impl HtmlLayout
 {
+    // Returns the margins of an atomic inline box, resolved against the width of the block that
+    // holds the line. An automatic margin counts as zero on an inline box.
+    mtd const atomicMargins(box: u32, child: u32)->{ left: f32, top: f32, right: f32, bottom: f32 }
+    {
+        var result: #returntype
+        let styleIndex = .boxes[child].style
+        let style      = &.styles[styleIndex]
+        let basis      = .boxes[box].content.width
+        result.left   = style.margin.left.isAuto() ? 0 : .resolveLength(style.margin.left, styleIndex, basis)
+        result.right  = style.margin.right.isAuto() ? 0 : .resolveLength(style.margin.right, styleIndex, basis)
+        result.top    = style.margin.top.isAuto() ? 0 : .resolveLength(style.margin.top, styleIndex, basis)
+        result.bottom = style.margin.bottom.isAuto() ? 0 : .resolveLength(style.margin.bottom, styleIndex, basis)
+        return result
+    }
+
     // Returns how far above and below its baseline one item reaches, leading included.
     mtd const itemExtent(box: u32, index: u64)->{ ascent: f32, descent: f32 }
     {
@@ -2063,7 +2085,8 @@ private impl HtmlLayout
         if item.kind == .Atomic and item.box != HtmlNoNode
         {
             // An atomic inline sits on the baseline by its bottom margin edge.
-            result.ascent = .boxes[item.box].rect.height
+            let margins = .atomicMargins(box, item.box)
+            result.ascent = .boxes[item.box].rect.height + margins.top + margins.bottom
             return result
         }
 
@@ -2164,7 +2187,8 @@ private impl HtmlLayout
             item.y = baseline - item.ascent
             if item.kind == .Atomic and item.box != HtmlNoNode
             {
-                item.y = baseline - .boxes[item.box].rect.height
+                let margins = .atomicMargins(box, item.box)
+                item.y = baseline - margins.bottom - .boxes[item.box].rect.height
             }
 
             let style = &.styles[item.style]
@@ -2180,8 +2204,9 @@ private impl HtmlLayout
 
             if item.kind == .Atomic and item.box != HtmlNoNode
             {
-                let target = &.boxes[item.box]
-                .translate(item.box, item.x - target.rect.x, item.y - target.rect.y)
+                let target  = &.boxes[item.box]
+                let margins = .atomicMargins(box, item.box)
+                .translate(item.box, item.x + margins.left - target.rect.x, item.y - target.rect.y)
             }
         }
 
@@ -2269,7 +2294,8 @@ private impl HtmlLayout
                 let intrinsic = .intrinsicWidths(child)
                 let target    = .styles[.boxes[child].style].width.isAuto() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
                 .layoutBlockBox(child, 0, 0, target, containing)
-                .boxes[box].items[index].width = .boxes[child].rect.width
+                let margins = .atomicMargins(box, child)
+                .boxes[box].items[index].width = .boxes[child].rect.width + margins.left + margins.right
             }
 
             var width      = .boxes[box].items[index].width

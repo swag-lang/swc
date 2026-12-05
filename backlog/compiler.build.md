@@ -45,6 +45,10 @@ before relying on them.
   for vector narrowing, zero-fill splitting, record-copy checks and field splitting. Tables with
   at most 64 slots retain their linear scan. The DevMode build and C++ suite passed; this removes
   repeated whole-table visits without changing slot or access order in emitted rewrites.
+- Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in `FlatKeyMap` and entries in
+  contiguous vectors. Both tables are lookup-only; full tuple equality still resolves hash
+  collisions, and the sorted-tuple table keeps its first entry. This avoids one node allocation
+  per tuple. The DevMode build, C++ suite and focused native SLP case passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -106,11 +110,11 @@ before relying on them.
 - Next: find what the backend does serially around code generation
   (`NativeBackendBuilder::prepare` and `rebuildFunctionInfos`) and what the semantic tail
   waits on, which is its longest job at 1.5–4 s. Each becomes its own entry once named.
-- Landed: `prepareBackend` now tracks each function's call-graph epoch, so after codegen it
-  snapshots call dependencies only for functions whose edges changed. The epoch is read before
-  the locked snapshot, ensuring a concurrent edge is either included or revisited next round.
-  The DevMode build, C++ suite and focused native runtime-setup case passed. This is structural
-  work reduction; no timing claim is made.
+- Landed: `prepareBackend` now compares the global call-graph version with the last dependency
+  scan and skips a post-codegen rescan when no call-graph change occurred. When the version changes,
+  it retains the full rescan that discovers helpers added during lowering. The DevMode build,
+  C++ suite and focused native runtime-setup case passed. This is structural work reduction; no
+  timing claim is made.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

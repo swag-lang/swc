@@ -884,6 +884,30 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(image.pixelColor(30, 20).argb == 0xFFFFFFFF)
 }
 
+// The margins of an inline-block count in the line: beside it and above and below it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 200)
+
+    var source: String = "<style>body { margin: 0 } p { margin: 0; font-size: 16px } .b { display: inline-block; width: 50px; height: 20px; margin: 10px 8px }</style>"
+    source += "<p id=\"row\"><span id=\"a\" class=\"b\"></span><span id=\"b\" class=\"b\"></span></p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    let first  = view.layout.constBox(view.boxOfNode(view.elementById("a")))
+    let second = view.layout.constBox(view.boxOfNode(view.elementById("b")))
+    Swag.require(second.rect.x - first.rect.right() == 16)
+    Swag.require(first.rect.x == 8)
+
+    let line = view.layout.constBox(view.boxOfNode(view.elementById("row"))).lines[0]
+    Swag.require(line.height >= 40)
+    Swag.require(first.rect.y >= line.top + 10)
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

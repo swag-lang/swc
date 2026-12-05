@@ -1,7 +1,7 @@
 # Zstandard owned decode reservation
 
 Date: 2026-12-05. When a Zstandard frame declares its decoded size, Swag now reserves output
-capacity before decoding frames larger than one 128 KiB block and no larger than 32 MiB. The bound
+capacity before decoding frames larger than one 128 KiB block and no larger than 128 MiB. The bound
 keeps eager allocation bounded for untrusted frame headers; larger frames keep the existing growth
 path. Caller-provided output buffers already have their capacity and are unaffected.
 
@@ -104,3 +104,33 @@ every trial.
 The bound remains finite for untrusted frame headers and is checked against the configured output
 limit before reserving. Single-block frames still skip the eager reservation; frames above 32 MiB
 retain the existing growth path. The focused `zstd.swg` suite passed 21/21 with the 32 MiB ceiling.
+
+## Extending the bound to 64 MiB
+
+Five interleaved Release trials compared the previous 32 MiB ceiling with the new 64 MiB ceiling on
+64 MiB frames. Each timed trial decoded 4 GiB. Output matched the source for every candidate trial.
+
+| Input | 32 MiB ceiling | 64 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Random bytes | 789.48 ms | 420.18 ms | +88.0% |
+| Repeated text | 1,425.50 ms | 372.10 ms | +283.1% |
+
+## Extending the bound to 128 MiB
+
+Five interleaved Release trials compared the previous 64 MiB ceiling with the new 128 MiB ceiling on
+128 MiB frames. Each timed trial decoded 8 GiB. Output matched the source for every candidate trial.
+
+| Input | 64 MiB ceiling | 128 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Random bytes | 1,408.25 ms | 859.94 ms | +63.8% |
+| Repeated text | 2,844.73 ms | 789.98 ms | +260.1% |
+
+A separate short check used 572 Swag core source files concatenated and repeated to a 128 MiB input.
+Three interleaved Release trials decoded 256 MiB each; the median fell from 691.96 ms with the
+64 MiB ceiling to 509.58 ms with the 128 MiB ceiling. Its output hash matched the source. This
+smaller trial supports the large synthetic-frame results but is not part of their main timing table.
+
+With the 128 MiB ceiling, eager reservation remains conditional on a declared multi-block frame
+size, is never larger than the declared output, and follows the configured output-limit check.
+Single-block frames still skip it; frames larger than 128 MiB use the existing growth path. The
+focused `zstd.swg` suite passed 21/21 with this ceiling.

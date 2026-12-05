@@ -24,22 +24,6 @@ namespace InstructionCombine
 {
     namespace
     {
-        bool isCommutativeIntOp(const MicroOp op)
-        {
-            switch (op)
-            {
-                case MicroOp::Add:
-                case MicroOp::And:
-                case MicroOp::MultiplySigned:
-                case MicroOp::MultiplyUnsigned:
-                case MicroOp::Or:
-                case MicroOp::Xor:
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
         // Whether `reg` reaches `atRef` from a scalar float literal, which
         // legalization lowers to a constant-pool read.
         bool isScalarFloatLiteralReg(const Context& ctx, const MicroReg reg, const MicroInstrRef atRef)
@@ -69,7 +53,7 @@ namespace InstructionCombine
         if (!dst.isVirtualInt() || !src.isVirtualInt() || dst == src)
             return false;
         const bool negate = microOp == MicroOp::Subtract;
-        if (!negate && !isCommutativeIntOp(microOp))
+        if (!negate && !isCommutativeIntMicroOp(microOp))
             return false;
 
         // The destination must arrive holding a constant this instruction is

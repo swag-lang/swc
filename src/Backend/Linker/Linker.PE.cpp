@@ -424,7 +424,10 @@ namespace
             return functionFoldHash(candidates[order[index]], objects, aliases);
         };
         const auto equal = [&](const size_t index, const size_t other) {
-            return !addressObserved[order[index]] && sameFoldableFunction(candidates[order[index]], candidates[order[other]], objects, aliases);
+            // An observed address must stay distinct from every other function, except from
+            // another artifact's copy of the same declaration: that is one function.
+            const bool mayFold = !addressObserved[order[index]] || sameFunctionAcrossArtifacts(candidates[order[index]].symbolName.view(), candidates[order[other]].symbolName.view());
+            return mayFold && sameFoldableFunction(candidates[order[index]], candidates[order[other]], objects, aliases);
         };
         const auto fold = [&](const size_t index, const size_t canonical) {
             const auto& candidate = candidates[order[index]];

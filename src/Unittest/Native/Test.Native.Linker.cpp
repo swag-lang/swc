@@ -13,6 +13,7 @@
 #include "Backend/Linker/Reader.COFF.h"
 #include "Backend/Linker/Reader.ELF.h"
 #include "Backend/Linker/SymbolTable.ELF.h"
+#include "Backend/Native/NativeNames.h"
 #include "Backend/RuntimeName.h"
 #include "Main/ExitCodes.h"
 #include "Main/FileSystem.h"
@@ -1080,6 +1081,35 @@ SWC_TEST_BEGIN(PeLinker_FunctionGraphsKeepObservedAddressesDistinct)
     if (objects.size() != 4 || aliases.size() != 1 || !aliases.contains("__swc_fn_unobserved") || aliases.contains("__swc_fn_observed_a") || aliases.contains("__swc_fn_observed_b"))
         return Result::Error;
     if (aliases.at("__swc_fn_unobserved") != "__swc_fn_observed_a" && aliases.at("__swc_fn_unobserved") != "__swc_fn_observed_b")
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PeLinker_FunctionGraphsFoldObservedCopiesOfOneDeclarationAcrossArtifacts)
+{
+    // Two artifacts compiled the same declaration; a third function of the first artifact
+    // has the same code but another declaration, so its observed address stays its own.
+    constexpr std::string_view first  = "__swc_fn_aaaaaaaa_000001_11111111";
+    constexpr std::string_view second = "__swc_fn_bbbbbbbb_000007_11111111";
+    constexpr std::string_view other  = "__swc_fn_aaaaaaaa_000002_22222222";
+    if (!sameFunctionAcrossArtifacts(first, second) || sameFunctionAcrossArtifacts(first, other) || sameFunctionAcrossArtifacts(first, first) ||
+        sameFunctionAcrossArtifacts("__swc_fn_observed_a", "__swc_fn_observed_b"))
+        return Result::Error;
+
+    std::vector<CoffObject> objects = {makeFoldableFunction(first), makeFoldableFunction(second), makeFoldableFunction(other)};
+    LinkImage               image;
+    LinkSection             data;
+    data.name = ".rdata";
+    data.bytes.resize(24);
+    data.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(first)}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(second)}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(other)}};
+    image.sections.push_back(std::move(data));
+    std::unordered_map<Utf8, Utf8> aliases;
+    PELinker::foldIdenticalFunctionsForTest(objects, aliases, image);
+    if (objects.size() != 2 || aliases.size() != 1 || aliases.contains(Utf8(other)))
+        return Result::Error;
+    const bool firstFolded  = aliases.contains(Utf8(first)) && aliases.at(Utf8(first)).view() == second;
+    const bool secondFolded = aliases.contains(Utf8(second)) && aliases.at(Utf8(second)).view() == first;
+    if (firstFolded == secondFolded)
         return Result::Error;
 }
 SWC_TEST_END()

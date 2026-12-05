@@ -156,18 +156,34 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.017 — Reduce reflection metadata and absolute-pointer relocations in native images
+### compiler.codegen.017 — Share one reflection descriptor per type across statically linked modules
 
-- Evidence: a Release Swag Capture image contains 132,370 distinct base-relocation sites;
-  110,541 are attributed to runtime reflection metadata. Live type descriptors retain their
-  complete reflection closure even where runtime code only needs identity or dispatch.
-- Next: trace reflection demand from retained code through constants and imported functions.
-  Discard undemanded metadata edges before extracting their allocation and callback closures,
-  then attribute the remaining roots before considering graph interning or a runtime ABI change.
-- Done when: only demanded reflection metadata survives across module and executable boundaries,
-  substantially reducing metadata and relocation size while preserving type identity, reflection,
-  serialization, dynamic dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
-  Measure compiler CPU time and memory as well as image size.
+- Evidence: every module compiles its own descriptor for each type it reflects, and the final link
+  only merges the copies whose whole closure is byte-identical. A Release Swag Capture on Linux
+  keeps 5,586 live descriptors for 3,535 distinct types, in 2.43 MB of type metadata out of a
+  23.2 MB image (about 116,000 pointer slots, the base-relocation sites of the Windows image).
+  Three causes block the remaining 2,051 copies:
+  - 981 groups reach a function whose `SourceCodeLocation` constant differs: the defining module
+    compiles the real source path, an importer compiles the same body from the generated module
+    interface, so the embedded file name, and the declaration key of the function, differ.
+  - 477 groups are equal but sit on a cycle that crosses a function (a descriptor names a lifecycle
+    function, which names a descriptor). `foldCyclicContentGraph` only refines classes inside type
+    metadata, and the iterative fold cannot enter a cycle.
+  - About 120 groups differ by design: an importer does not see private fields or every `impl`, so
+    `fields`, `interfaces` and anonymous-tuple `crc` values diverge.
+- Evidence: pruning by type is not available soundly. Fields connect the type graph into one
+  component: treating descriptors rooted only by an interface table as identity-only frees 37 of
+  2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
+  metadata, struct payloads 0.59 MB, pointer descriptors 0.15 MB, sealed identities 0.13 MB.
+- Next: give a body compiled from a module interface the source identity of its declaration, so its
+  location constants and its declaration key match the defining module (see compiler.build.120).
+  Then extend the cyclic fold to classes that mix functions and type metadata. On Windows, run the
+  constant and function folds to a fixed point as the ELF linker does, and split the executable's
+  own functions and read-only allocations per object when it links static dependencies.
+- Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
+  with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
+  loading and native/JIT behavior preserved. Measure link time and memory as well as image size.
+- Related: compiler.build.120, compiler.codegen.027, compiler.optimization.119.
 
 ### compiler.codegen.018 — Measure the runtime-symbol opt-out on Windows executables
 
@@ -278,3 +294,23 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a Swag function on Linux that calls a C function saves no register it does not use
   itself, with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
+
+### compiler.codegen.027 — Decide a compact layout for reflection descriptors
+
+- Evidence: in a Release Swag Capture, `TypeValue` (64 bytes) arrays hold 1.10 MB and
+  `TypeInfoStruct` (232 bytes) payloads 0.59 MB. A `TypeValue` spends 16 bytes on an `attributes`
+  slice that is empty for all but 135 arrays in the image, 4 on a `crc` no runtime code reads and
+  4 on padding. Each descriptor also owns a 24-byte sealed identity object and three relocations.
+  Self-relative 32-bit references would roughly halve the metadata and remove its base
+  relocations, at one extra add per access, but a descriptor copied by value would no longer be
+  valid, user-built descriptors need another representation, and every reader of `string`, slice
+  and pointer members in `bin/` changes.
+- Decisions: whether descriptors stay plain Swag structs with absolute pointers. If they do, which
+  members move out of the hot records (attributes to a side table keyed by member, `crc` and
+  padding dropped from `TypeValue`) and whether the sealed identity can become a self pointer.
+- Next: prototype the absolute-pointer variant first (32-byte `TypeValue`, side table for
+  attributes, identity as self pointer) and measure it on Swag Capture before considering a
+  relative encoding, which needs a language-level relative reference to stay readable.
+- Done when: the chosen layout is implemented in the compiler, the runtime and `bin/`, with image
+  size, relocation count and reflection-heavy workloads (serialization, property grid) measured.
+- Related: compiler.codegen.017.

@@ -30,6 +30,25 @@ inline std::string_view typeIdentityLayout(const std::string_view owner, const u
     return {};
 }
 
+inline constexpr std::string_view K_LOCAL_FUNCTION_SYMBOL_PREFIX = "__swc_fn_";
+
+// A local function is named '__swc_fn_<artifact>_<ordinal>_<declaration>'. Every artifact that
+// compiles a declaration (a runtime helper, an inlined or generic body of an imported module, a
+// lifecycle wrapper) emits its own copy under its own artifact scope. Two names with the same
+// declaration key and different artifacts therefore designate copies of one source function.
+inline bool sameFunctionAcrossArtifacts(const std::string_view left, const std::string_view right)
+{
+    constexpr size_t scopeSize  = 8;
+    constexpr size_t keySize    = 8;
+    constexpr size_t scopeBegin = K_LOCAL_FUNCTION_SYMBOL_PREFIX.size();
+    constexpr size_t minSize    = scopeBegin + scopeSize + 1 + 1 + 1 + keySize;
+    if (left.size() < minSize || right.size() < minSize || !left.starts_with(K_LOCAL_FUNCTION_SYMBOL_PREFIX) || !right.starts_with(K_LOCAL_FUNCTION_SYMBOL_PREFIX))
+        return false;
+    if (left[left.size() - keySize - 1] != '_' || right[right.size() - keySize - 1] != '_')
+        return false;
+    return left.substr(left.size() - keySize) == right.substr(right.size() - keySize) && left.substr(scopeBegin, scopeSize) != right.substr(scopeBegin, scopeSize);
+}
+
 Utf8 unresolvedFunctionSymbolName(const TaskContext& ctx, const SymbolFunction& function);
 
 SWC_END_NAMESPACE();

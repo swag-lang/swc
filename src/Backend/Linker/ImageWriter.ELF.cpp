@@ -816,6 +816,11 @@ namespace
             {
                 if (!(input.flags & ELF::SHF_ALLOC) || !input.size)
                     continue;
+                if (foldedSections_.contains(&input))
+                {
+                    eligible = false;
+                    break;
+                }
                 const bool readOnly = input.name == ".rdata" || input.name == ".rbss" || input.name == ".data.rel.ro";
                 if (candidate.sections[0] || !readOnly || (input.flags & (ELF::SHF_EXEC | ELF::SHF_TLS)) ||
                     ((input.flags & ELF::SHF_WRITE) && input.name != ".data.rel.ro") ||
@@ -931,6 +936,11 @@ namespace
             {
                 if (!(input.flags & ELF::SHF_ALLOC) || !input.size)
                     continue;
+                if (foldedSections_.contains(&input) || discardedSections_.contains(&input))
+                {
+                    eligible = false;
+                    break;
+                }
                 if (input.name == ".text" && !candidate.sections[0] && input.type == ELF::SHT_PROGBITS && !(input.flags & (ELF::SHF_WRITE | ELF::SHF_TLS)))
                     candidate.sections[0] = &input;
                 else if (input.name == ".eh_frame" && !candidate.sections[1] && input.type == ELF::SHT_PROGBITS && !(input.flags & (ELF::SHF_WRITE | ELF::SHF_EXEC | ELF::SHF_TLS)))
@@ -1025,7 +1035,10 @@ namespace
             return contentHash(candidates[order[index]], targetKey);
         };
         const auto equal = [&](const size_t index, const size_t other) {
-            return !observed[order[index]] && sameContent(candidates[order[index]], candidates[order[other]], targetKey);
+            // An observed address must stay distinct from every other function, except from
+            // another artifact's copy of the same declaration: that is one function.
+            const bool mayFold = !observed[order[index]] || sameFunctionAcrossArtifacts(candidates[order[index]].symbol->name, candidates[order[other]].symbol->name);
+            return mayFold && sameContent(candidates[order[index]], candidates[order[other]], targetKey);
         };
         foldIdenticalContentGraph(readers, hash, equal, [&](const size_t index, const size_t survivor) {
             canonical[index] = survivor;
@@ -1099,8 +1112,12 @@ namespace
         for (const ArrayContribution& contribution : arrays)
             if (!mergeSection(*contribution.file, *contribution.input))
                 return false;
-        for (const auto& [input, survivor] : foldedSections_)
+        for (const auto& [input, folded] : foldedSections_)
         {
+            // A survivor of one folding pass can itself be folded by a later one.
+            const ELF::Section* survivor = folded;
+            for (auto next = foldedSections_.find(const_cast<ELF::Section*>(survivor)); next != foldedSections_.end(); next = foldedSections_.find(const_cast<ELF::Section*>(survivor)))
+                survivor = next->second;
             input->output       = survivor->output;
             input->contribution = survivor->contribution;
         }
@@ -1867,8 +1884,15 @@ namespace
                 return false;
         if (!extractArchives())
             return false;
-        foldReadOnlyData();
-        foldFunctions();
+        // Constants and functions reference each other: a type descriptor names its lifecycle
+        // functions, and a function names the constants it reads. Each pass can therefore expose
+        // new duplicates to the other one, until neither finds any.
+        for (size_t folded = SIZE_MAX; folded != foldedSections_.size();)
+        {
+            folded = foldedSections_.size();
+            foldReadOnlyData();
+            foldFunctions();
+        }
         if (!mergeObjects() || !resolveTargets() || !prepareDynamic() || !layout() || !relocate() || !finishDynamic())
             return false;
         return emit(bytes);

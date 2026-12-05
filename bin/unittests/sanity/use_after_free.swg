@@ -218,7 +218,7 @@ func uafReleaseAndReplaceGlobal()
     myFree(unwrap gUafOwned, 4)
     let fresh = cast(*s32, myAlloc(4))
     gUafOwned = fresh
-    fresh[] = 12
+    fresh[]   = 12
 }
 
 #[Swag.Sanity(.Lifecycle, true), Swag.NoInline]
@@ -255,8 +255,8 @@ func uafReplaceAndReleaseGlobal()
 
     gUafOwned    = cast(*s32, myAlloc(4))
     gUafOwned![] = 9
-    uafReleaseGlobal()                   // swc-expected-note {{sanity_note_pointer_released_here}}
-    Swag.require(gUafOwned![] == 9)      // swc-expected-error {{sanity_err_use_after_free}}
+    uafReleaseGlobal()     // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(gUafOwned![] == 9)     // swc-expected-error {{sanity_err_use_after_free}}
 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -574,14 +574,14 @@ func freeAndClearCopiedHandle(n: *UafCopiedHandle)
     var first: UafNode
     first.data = cast(*s32, myAlloc(4))
     var copied = first
-    freeAndClearNodeData(&first)  // swc-expected-note {{sanity_note_pointer_released_here}}
-    freeAndClearNodeData(&copied) // swc-expected-error {{sanity_err_double_free}}
+    freeAndClearNodeData(&first)      // swc-expected-note {{sanity_note_pointer_released_here}}
+    freeAndClearNodeData(&copied)     // swc-expected-error {{sanity_err_double_free}}
 
     var handle: UafCopiedHandle
     handle.data = cast(*s32, myAlloc(4))
     var handleCopy = handle
     freeAndClearCopiedHandle(&handle)
-    freeAndClearCopiedHandle(&handleCopy) // swc-expected-error {{sanity_err_double_free}}
+    freeAndClearCopiedHandle(&handleCopy)     // swc-expected-error {{sanity_err_double_free}}
 }
 
 // Distinct receivers keep distinct field allocations; freeing one cannot taint its sibling.
@@ -593,7 +593,7 @@ func freeAndClearCopiedHandle(n: *UafCopiedHandle)
     context.allocator = &heap
     defer context.allocator = heap.base
 
-    var first: UafNode
+    var first:  UafNode
     var second: UafNode
     first.data  = cast(*s32, myAlloc(4))
     second.data = cast(*s32, myAlloc(4))

@@ -18,7 +18,7 @@ private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)
         // Vary the angular spacing while keeping every point on a circle, so the contour
         // remains convex but exercises different corner angles and both winding directions.
         let angle = cast(f32,
-            fraction * Math.ConstF64.Pi * 2.0 + Math.sin(fraction * Math.ConstF64.Pi * 2.0) * 0.12)
+                         fraction * Math.ConstF64.Pi * 2.0 + Math.sin(fraction * Math.ConstF64.Pi * 2.0) * 0.12)
         path.lineTo(64 + Math.cos(angle) * Radius, 64 + Math.sin(angle) * Radius)
     }
 
@@ -31,9 +31,9 @@ private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)
     painter.end()
 
     let polygon = &path.polygon
-    let points = polygon.points.count - 1
-    let inset = antialiased ? (polygon.isClockwise ? -0.5_f32 : 0.5_f32) : 0_f32
-    var solid = 3_u64
+    let points  = polygon.points.count - 1
+    let inset   = antialiased ? (polygon.isClockwise ? -0.5_f32 : 0.5_f32) : 0_f32
+    var solid   = 3_u64
     if points == 4
     {
         solid = 6
@@ -63,8 +63,7 @@ private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)
     {
         let center = Math.Vector2{
             polygon.minBounds.x + (polygon.maxBounds.x - polygon.minBounds.x) * 0.5,
-            polygon.minBounds.y + (polygon.maxBounds.y - polygon.minBounds.y) * 0.5
-        }
+            polygon.minBounds.y + (polygon.maxBounds.y - polygon.minBounds.y) * 0.5}
         for i in points
         {
             assertSameInsetVertex(painter.vertexBuffer[i * 3].pos, center)

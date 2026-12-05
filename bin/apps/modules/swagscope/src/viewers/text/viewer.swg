@@ -1832,7 +1832,10 @@ impl Panel
             .marginLeft  = Viewer.ColumnInset
             .marginRight = Viewer.ColumnInset
             .style.setFont(me.theme().createDefaultFont(Viewer.ProseFontSize), .Regular)
-            .sigScrollPositionChanged += func|view = me|(_, oldPosition, newPosition) { view.followScroll(oldPosition, newPosition) }
+            .sigScrollPositionChanged += func|view = me|(_, oldPosition, newPosition)
+            {
+                view.followScroll(oldPosition, newPosition)
+            }
 
             // The column follows the width the editor really has: the panel is told of its own
             // resize before it places the editor, and would centre the text on the previous width.

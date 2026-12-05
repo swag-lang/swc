@@ -16,8 +16,7 @@ func createSolidActiveTexture(renderer: IRenderer, r, g, b: u8)->Texture
     return renderer.addImage(image)
 }
 
-func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget,
-                                red, blue: Texture, second: bool)
+func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget, red, blue: Texture, second: bool)
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -44,8 +43,10 @@ func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget,
         {
             gradient.addGradientStop(cast(f32, index + 1) / 13, Argb.Magenta)
         }
+
         painter.fillRect({32, 0, 16, 16}, gradient)
     }
+
     painter.unbindRenderTarget()
     painter.end()
     expect renderer.draw(&painter)
@@ -54,7 +55,7 @@ func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget,
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu: RenderCpu
+    var cpu:       RenderCpu
     let reference: IRenderer = &cpu
     reference.init()
     var cpuRed = createSolidActiveTexture(reference, 255, 0, 0)
@@ -65,14 +66,13 @@ func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget,
     defer reference.deleteRenderTarget(&cpuTarget)
     drawActiveTextureStatePass(reference, &cpuTarget, cpuRed, cpuBlue, false)
     drawActiveTextureStatePass(reference, &cpuTarget, cpuRed, cpuBlue, true)
-    let expected = reference.readRenderTarget(&cpuTarget, 0, 0,
-                                              ActiveTextureStateWidth, ActiveTextureStateHeight)
+    let expected = reference.readRenderTarget(&cpuTarget, 0, 0, ActiveTextureStateWidth, ActiveTextureStateHeight)
     Swag.require(expected.isValid())
 
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = &ogl
-    var context = expect gpu.createContext(null, ActiveTextureStateWidth, ActiveTextureStateHeight)
+    var context        = expect gpu.createContext(null, ActiveTextureStateWidth, ActiveTextureStateHeight)
     defer gpu.deleteContext(&context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -90,8 +90,7 @@ func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget,
     glBindTexture(GL_TEXTURE_2D, cast(GLuint, gpuRed.handle))
     drawActiveTextureStatePass(gpu, &gpuTarget, gpuRed, gpuBlue, true)
 
-    let actual = gpu.readRenderTarget(&gpuTarget, 0, 0,
-                                      ActiveTextureStateWidth, ActiveTextureStateHeight)
+    let actual = gpu.readRenderTarget(&gpuTarget, 0, 0, ActiveTextureStateWidth, ActiveTextureStateHeight)
     Testing.assertImagesNear(&expected, &actual, "active.texture.state.external", {maxChannelDelta: 0})
     Swag.require(actual.pixelColor(4, 4) == Color.fromArgb(Argb.Red) and
                  actual.pixelColor(20, 4) == Color.fromArgb(Argb.Blue) and

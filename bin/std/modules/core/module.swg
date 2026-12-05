@@ -197,7 +197,7 @@ let preview = try reader.readChunk(previewId)
     cfg.repoPath        = "https://github.com/swag-lang/swc/blob/master/bin/std/modules/core"
 
     cfg.genDoc.kind         = .Api
-    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
+    cfg.genDoc.banner       = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName   = "std.core"
     cfg.genDoc.icon         = "favicon.svg"
     cfg.genDoc.titleContent = "Swag Std.Core"

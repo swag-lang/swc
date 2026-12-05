@@ -502,8 +502,7 @@ impl Encoder
                         scope
                         {
                             defer #nofail .serializer.endValue()
-                            handled = try .serializer.writePlannedField(field.id, field.writeKind,
-                                                                       unwrap fieldData)
+                            handled = try .serializer.writePlannedField(field.id, field.writeKind, unwrap fieldData)
                         }
 
                         if handled

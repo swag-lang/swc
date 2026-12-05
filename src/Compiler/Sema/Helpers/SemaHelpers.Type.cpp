@@ -1288,7 +1288,7 @@ bool SemaHelpers::collectRecordOrTupleFields(TaskContext& ctx, SmallVector<Recor
 
     const auto& aggregate = type.payloadAggregate();
     out.reserve(out.size() + aggregate.types.size());
-    uint64_t    offset    = 0;
+    uint64_t offset = 0;
     for (size_t i = 0; i < aggregate.types.size(); ++i)
     {
         const TypeInfo& field = ctx.typeMgr().get(aggregate.types[i]);

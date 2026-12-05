@@ -262,7 +262,7 @@ namespace
 // The shorter body fits in the first window without its header padding.
 SWC_TEST_BEGIN(MicroEmit_CompilerSegmentRelocationDropsRuntimeSymbol)
 {
-    auto* variable = Symbol::make<SymbolVariable>(ctx, nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifier("compilerGlobal"), SymbolFlagsE::Typed);
+    auto*        variable = Symbol::make<SymbolVariable>(ctx, nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifier("compilerGlobal"), SymbolFlagsE::Typed);
     MicroBuilder builder(ctx);
     builder.emitLoadRegDataSegmentReloc(MicroReg::virtualIntReg(0), DataSegmentKind::Compiler, 16, false, variable);
 

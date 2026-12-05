@@ -140,7 +140,7 @@ func depUafInitializeGlobalOwned()
     var request: Swag.AllocatorRequest
     request.size = #sizeof(s32)
     Swag.getContext().allocator!.alloc(&request)
-    depUafGlobalOwned = cast(*s32, unwrap request.address)
+    depUafGlobalOwned    = cast(*s32, unwrap request.address)
     depUafGlobalOwned![] = 9
 }
 
@@ -205,7 +205,7 @@ func depUafReplaceAndReleaseGlobalOwned()
     var request: Swag.AllocatorRequest
     request.size = #sizeof(s32)
     Swag.getContext().allocator!.alloc(&request)
-    depUafGlobalOwned = cast(*s32, unwrap request.address)
+    depUafGlobalOwned    = cast(*s32, unwrap request.address)
     depUafGlobalOwned![] = 12
 }
 
@@ -214,10 +214,10 @@ func depUafReplaceThenReleaseGlobalOwned()
     var request: Swag.AllocatorRequest
     request.size = #sizeof(s32)
     Swag.getContext().allocator!.alloc(&request)
-    depUafGlobalOwned = cast(*s32, unwrap request.address)
+    depUafGlobalOwned    = cast(*s32, unwrap request.address)
     depUafGlobalOwned![] = 12
 
-    request = {}
+    request         = {}
     request.address = unwrap depUafGlobalOwned
     request.size    = #sizeof(s32)
     Swag.getContext().allocator!.free(&request)

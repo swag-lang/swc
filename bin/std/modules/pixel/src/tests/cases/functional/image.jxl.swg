@@ -114,17 +114,17 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    var image = Image.create(3, 5, .RGBA8)
+    var image  = Image.create(3, 5, .RGBA8)
     let packet = expect image.encodeToBytes("image.jxl")
     let {bytes: container} = createMetadataContainer(packet.toSlice())
-    let info = expect Image.decode("image.jxl", container.toSlice(), {decodePixels: false, decodeMetadata: false})
+    let info   = expect Image.decode("image.jxl", container.toSlice(), {decodePixels: false, decodeMetadata: false})
     Swag.require(info.width == 3 and info.height == 5 and not info.pixels.count and not info.metadata.count)
 }
 
 #test
 {
-    var image = Image.create(3, 5, .RGBA8)
-    let packet = expect image.encodeToBytes("image.jxl")
+    var image   = Image.create(3, 5, .RGBA8)
+    let packet  = expect image.encodeToBytes("image.jxl")
     let {bytes: container} = createMetadataContainer(packet.toSlice())
     var reader  = expect ImageReader.decode("image.jxl", container.toSlice())
     let indexed = expect reader.read(0)
@@ -133,8 +133,8 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    var image = Image.create(3, 5, .RGBA8)
-    let packet = expect image.encodeToBytes("image.jxl")
+    var image     = Image.create(3, 5, .RGBA8)
+    let packet    = expect image.encodeToBytes("image.jxl")
     var container = createMetadataContainer(packet.toSlice())
     var error: Swag.Error
     discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxPixels: 14}) as error
@@ -150,9 +150,9 @@ func createMetadataContainer(packet: const [..] u8)->{bytes: Array!{u8}, secondP
 
 #test
 {
-    var image = Image.create(3, 5, .RGBA8)
+    var image  = Image.create(3, 5, .RGBA8)
     let packet = expect image.encodeToBytes("image.jxl")
-    let info = expect Image.decode("image.jxl", packet.toSlice(), {decodePixels: false, decodeMetadata: false})
+    let info   = expect Image.decode("image.jxl", packet.toSlice(), {decodePixels: false, decodeMetadata: false})
     Swag.require(info.width == 3 and info.height == 5 and not info.pixels.count)
 }
 

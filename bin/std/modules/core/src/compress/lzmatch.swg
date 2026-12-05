@@ -1,7 +1,7 @@
 #global namespace Compress
 #global internal
 
-alias LzMatchFinder = LzBlockMatchFinder!{32, true}
+alias LzMatchFinder      = LzBlockMatchFinder!{32, true}
 alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
 func hasRepeatedWordSample(buffer: const [..] u8)->bool
@@ -56,18 +56,18 @@ func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
     Memory.clear(&seen[0], #sizeof(seen))
     for sample in SampleCount
     {
-        let region        = sample / SampleWordsPerRegion
-        let wordInRegion  = sample % SampleWordsPerRegion
-        let at            = cast(u64, region) * regionStride + cast(u64, wordInRegion) * 4
-        let word          = cast(const [*] u32, buffer.buffer + at)[0]
-        var slot          = (word * 0x9E3779B1_u32) >> (32 - 8)
+        let region       = sample / SampleWordsPerRegion
+        let wordInRegion = sample % SampleWordsPerRegion
+        let at           = cast(u64, region) * regionStride + cast(u64, wordInRegion) * 4
+        let word         = cast(const [*] u32, buffer.buffer + at)[0]
+        var slot         = (word * 0x9E3779B1_u32) >> (32 - 8)
         while seen[slot]
         {
             let previous             = seen[slot] - 1
             let previousRegion       = previous / SampleWordsPerRegion
             let previousWordInRegion = previous % SampleWordsPerRegion
             let previousAt           = cast(u64, previousRegion) * regionStride +
-                                      cast(u64, previousWordInRegion) * 4
+                                       cast(u64, previousWordInRegion) * 4
             if cast(const [*] u32, buffer.buffer + previousAt)[0] == word
             {
                 return true

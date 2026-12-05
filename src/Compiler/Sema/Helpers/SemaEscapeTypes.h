@@ -222,12 +222,12 @@ struct SemaEscapeGlobalSummaryForwarding
 
 struct SemaEscapeFieldSummaryForwarding
 {
-    SymbolFunction*       caller                      = nullptr;
-    const SymbolFunction* callee                      = nullptr;
-    uint32_t              callerParamIndex            = 0;
-    uint32_t              calleeParamIndex            = 0;
-    const SymbolVariable* field                       = nullptr;
-    bool                  calleeFreesProjectedPointer = false;
+    SymbolFunction*       caller                       = nullptr;
+    const SymbolFunction* callee                       = nullptr;
+    uint32_t              callerParamIndex             = 0;
+    uint32_t              calleeParamIndex             = 0;
+    const SymbolVariable* field                        = nullptr;
+    bool                  calleeFreesProjectedPointer  = false;
     bool                  callerFieldWrittenBeforeCall = false;
 
     // Pointer calls do not require a complete pointee. Read its final fields only

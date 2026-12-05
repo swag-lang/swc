@@ -350,8 +350,10 @@ func renderMarkdown(document: const *Document)->String
         {
             let source = boundedText(joinLines(cell.source).toString())
             let count  = cell.executionCount.isEmpty() or cell.executionCount == "null" ? " " : cell.executionCount.toString()
-            result += Format.toString("## % · %\n\n%\n\n", Format.toString(labels.ui_CodeCell, number),
-                                      Format.toString(labels.ui_In, count), fenced(source.toString()))
+            result += Format.toString("## % · %\n\n%\n\n",
+                                      Format.toString(labels.ui_CodeCell, number),
+                                      Format.toString(labels.ui_In, count),
+                                      fenced(source.toString()))
             for output in cell.outputs
             {
                 var plainText = joinLines(output.text)
@@ -381,7 +383,8 @@ func renderMarkdown(document: const *Document)->String
                     result += Format.toString("**% · %**\n\n%\n\n", labels.ui_Error, output.errorName, fenced(error.toString()))
                 }
 
-                if output.outputType == "display_data" or output.outputType == "execute_result" or
+                if output.outputType == "display_data" or
+                   output.outputType == "execute_result" or
                    (not plain.count and not trace.count and not output.errorName.count and not output.errorValue.count)
                 {
                     result += Format.toString("**%** · %\n\n", labels.ui_RichOmitted, labels.ui_RichOmittedDetail)
@@ -444,9 +447,9 @@ private func pluginProbe(content: Viewer.ProbeContent)->bool
 // reopening the file. The outline always addresses the current rendered source.
 struct Panel
 {
-    using wnd: Wnd
-    document:  Document
-    services:  Viewer.HostServices
+    using wnd:     Wnd
+    document:      Document
+    services:      Viewer.HostServices
     late markdown: *Markdown.View
     late outline:  *DocumentOutline
 }
@@ -479,8 +482,8 @@ private impl Panel
         let rendered = renderMarkdown(&.document)
         with .markdown = Markdown.View.createText(me, rendered, Markdown.Style.theme())
         {
-            .dockStyle = .Center
-            .padding   = padding
+            .dockStyle   = .Center
+            .padding     = padding
             .sigScrolled += func|panel = me|(_) { panel.outline.followOpenReading() }
         }
 
@@ -565,13 +568,13 @@ func createViewer(host: Viewer.Host)
     with let panel = Wnd.create!{Panel}(host.contentParent(), "scope.notebook")
     {
         .backgroundStyle = .View
-        .services = host.services()
-        .document = #move document
+        .services        = host.services()
+        .document        = #move document
     }
 
     host.attachView(panel)
-    panel.outline = DocumentOutline.create(host)
-    panel.outline.follow = func|panel|() { panel.outline.markReading(panel.markdown.readingOffset(), atEnd: panel.markdown.readingProgress() >= 1) }
+    panel.outline             = DocumentOutline.create(host)
+    panel.outline.follow      = func|panel|() { panel.outline.markReading(panel.markdown.readingOffset(), atEnd: panel.markdown.readingProgress() >= 1) }
     panel.outline.sigSelected += func|panel|(_, offset) { discard panel.markdown.revealHeading(offset) }
     panel.refreshReading()
     host.setDetails(panel.countText())

@@ -30,8 +30,8 @@ namespace
     {
         constexpr uint64_t SEED_HIGH = 0x7d1b3a5e9c2f4608ULL;
         constexpr uint64_t SEED_LOW  = 0xb47c2d1980e6f35aULL;
-        const uint32_t    high       = Math::hash(key, SEED_HIGH);
-        const uint32_t    low        = Math::hash(key, SEED_LOW);
+        const uint32_t     high      = Math::hash(key, SEED_HIGH);
+        const uint32_t     low       = Math::hash(key, SEED_LOW);
         return {.basePacked = UINT32_MAX, .slot = low, .offset = high};
     }
 
@@ -410,7 +410,7 @@ bool Sanitizer::run(std::span<SanitizerCheck* const> checks, SmallVector<MicroIn
         if (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress || relocation.kind == MicroRelocation::Kind::GlobalInitAddress)
         {
             const MicroInstr* instruction = context_.instructions->ptr(relocation.instructionRef);
-            const uint64_t identity = (static_cast<uint64_t>(relocation.kind) << 32) | relocation.targetAddress;
+            const uint64_t    identity    = (static_cast<uint64_t>(relocation.kind) << 32) | relocation.targetAddress;
             globalAddressRelocations_.emplace(instruction, identity);
             if (const SymbolVariable* global = relocation.targetSymbol ? relocation.targetSymbol->safeCast<SymbolVariable>() : nullptr)
             {
@@ -1554,7 +1554,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 }
 
                 const SymbolFunction* currentFunction = passContext().sanitizerFunction;
-                bool                 summaryReset    = false;
+                bool                  summaryReset    = false;
                 if (currentFunction && !written.fromSlot)
                     for (const SymbolVariable* global : currentFunction->resetGlobals())
                         if (global)
@@ -1569,7 +1569,6 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                                 break;
                             }
                         }
-
 
                 const bool restoresGlobalAlias = isGlobalStorageLocation(written) && storesReleasedPointer && !summaryReset;
                 if (!restoresGlobalAlias)
@@ -2194,10 +2193,10 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     const TypeInfo& payloadType = ctx().typeMgr().unwrapAliasEnumTypeOrSelf(ctx(), paramType.payloadTypeRef());
                     if (!payloadType.isStruct())
                         continue;
-                    const SymbolStruct&   payloadStruct = payloadType.payloadSymStruct();
+                    const SymbolStruct& payloadStruct = payloadType.payloadSymStruct();
                     if (payloadStruct.opDrop() || payloadStruct.hasDynamicStorage())
                         continue;
-                    const SymbolVariable* field         = nullptr;
+                    const SymbolVariable* field = nullptr;
                     for (const SymbolVariable* candidate : payloadStruct.fields())
                     {
                         if (candidate && candidate->name(ctx()) == effect.fieldName)
@@ -2270,9 +2269,9 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                 if (!global)
                     continue;
 
-                const uint64_t relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
-                                                    ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
-                                                    : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
+                const uint64_t          relocationKind = global->globalStorageKind() == DataSegmentKind::GlobalInit
+                                                             ? static_cast<uint64_t>(MicroRelocation::Kind::GlobalInitAddress)
+                                                             : static_cast<uint64_t>(MicroRelocation::Kind::GlobalZeroAddress);
                 const SanitizerLocation storageLocation{.basePacked = static_cast<uint32_t>(relocationKind), .slot = global->offset()};
                 const SanitizerLocation summaryLocation = globalKeyLocation(global->getFullScopedName(ctx()).view());
                 state.regs.forEach([&](uint32_t packed, const SanitizerRegInfo& info) {

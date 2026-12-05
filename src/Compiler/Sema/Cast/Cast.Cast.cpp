@@ -1393,7 +1393,7 @@ Result Cast::castToEnum(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef
         if (!castRequest.probing && !castIsAttributeArgument && !dstType.isEnumFlags() &&
             !dstType.payloadSymEnum().isIncomplete())
         {
-            const ConstantValue&       castValue = sema.cstMgr().get(underlyingRequest.constantFoldingResult());
+            const ConstantValue&          castValue = sema.cstMgr().get(underlyingRequest.constantFoldingResult());
             SmallVector<const Symbol*, 4> enumMembers;
             dstType.payloadSymEnum().getAllSymbols(enumMembers);
 

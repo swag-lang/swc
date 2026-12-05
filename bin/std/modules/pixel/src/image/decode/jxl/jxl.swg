@@ -365,8 +365,8 @@ func readGroups(work: const *GroupReadWork) fail
 
 func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
 {
-    var input       = BitInput{source: bytes}
-    let shape       = try readImageHeader(&input)
+    var input = BitInput{source: bytes}
+    let shape = try readImageHeader(&input)
     if not shape.width or not shape.height
     {
         fail InvalidFormatError{"JPEG XL image dimensions must be positive"}
@@ -424,8 +424,8 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
         fail InvalidFormatError{"JPEG XL table of contents does not match the codestream size"}
     }
 
-    let w     = cast(s32, width)
-    let h     = cast(s32, height)
+    let w = cast(s32, width)
+    let h = cast(s32, height)
     if w <= 0 or h <= 0
     {
         fail InvalidFormatError{"JPEG XL dimensions exceed image limits"}
@@ -444,6 +444,7 @@ func decodeImage(bytes, exif: const [..] u8, options: DecodeOptions)->Image fail
     {
         image = Image.describe(w, h, shape.format, shape.mode)
     }
+
     if profile.count
     {
         var entry: ImageMetadata

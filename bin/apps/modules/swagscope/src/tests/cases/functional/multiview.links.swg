@@ -613,11 +613,16 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     openViews(&host, workspace)
     let columns = SceneCommands.Layouts[2]
     var state   = CommandStateEvent{id: columns}
-    Swag.require(workspace.primary.computeSceneCommand(&state) and not state.hidden and not state.disabled and not state.checked)
+    Swag.require(workspace.primary.computeSceneCommand(&state) and
+                 not state.hidden and
+                 not state.disabled and
+                 not state.checked)
     Swag.require(workspace.primary.runCommand(columns))
     let scene = unwrap workspace.scene()
     Swag.require(scene.layout == .Columns3 and scene.dimensions() == {3, 1} and scene.views.count == 1)
-    Swag.require(scene.viewInCell(0) == 0 and scene.viewInCell(1) == Swag.U64.Max and scene.viewInCell(2) == Swag.U64.Max)
+    Swag.require(scene.viewInCell(0) == 0 and
+                 scene.viewInCell(1) == Swag.U64.Max and
+                 scene.viewInCell(2) == Swag.U64.Max)
     state = CommandStateEvent{id: columns}
     Swag.require(workspace.primary.computeSceneCommand(&state) and state.checked)
     Swag.require(workspace.viewRect(scene, 0).width < workspace.clientRect().width / 2)

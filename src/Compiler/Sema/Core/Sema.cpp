@@ -2145,10 +2145,10 @@ namespace
     template<bool functionsAreUnique>
     bool scheduleLazyBodiesImpl(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
     {
-        CompilerInstance&          compiler = ctx.compiler();
-        JobManager&                jobMgr   = ctx.global().jobMgr();
+        CompilerInstance&                                                                      compiler = ctx.compiler();
+        JobManager&                                                                            jobMgr   = ctx.global().jobMgr();
         std::conditional_t<functionsAreUnique, NoScheduledBodySet, PointerSet<SymbolFunction>> scheduled;
-        bool                       any = false;
+        bool                                                                                   any = false;
         for (const SymbolFunction* function : functions)
         {
             if (!function || function->isSemaCompleted() || function->isIgnored())
@@ -2189,8 +2189,7 @@ bool Sema::scheduleLazyBodiesUnique(TaskContext& ctx, std::span<const SymbolFunc
     return scheduleLazyBodiesImpl<true>(ctx, functions);
 }
 
-void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*>& waiting,
-                        std::vector<const SymbolFunction*>& callees)
+void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*>& waiting, std::vector<const SymbolFunction*>& callees)
 {
     auto&             jobMgr   = ctx.global().jobMgr();
     CompilerInstance& compiler = ctx.compiler();
@@ -2330,7 +2329,7 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
 
 void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
 {
-    std::vector<Job*> waiting;
+    std::vector<Job*>                  waiting;
     std::vector<const SymbolFunction*> callees;
     waitDoneImpl(ctx, clientId, waiting, callees);
 }

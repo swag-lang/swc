@@ -171,7 +171,10 @@ func shownNames(explorer: *Explorer)->Array!{String}
     completeExplorer(&host, explorer)
     Swag.require(explorer.sortColumn == cast(u32, ExplorerColumn.Lines) and not explorer.descending)
     var names = shownNames(explorer)
-    Swag.require(names.count == 3 and names[0] == "one.txt" and names[1] == "three.txt" and names[2] == "five.txt")
+    Swag.require(names.count == 3 and
+                 names[0] == "one.txt" and
+                 names[1] == "three.txt" and
+                 names[2] == "five.txt")
     Swag.require(header.sortColumn == position(explorer, .Lines) and header.sortDirection == .Ascending)
 
     header.sigColumnClicked.call(cast(*Wnd, header), position(explorer, .Lines))
@@ -197,7 +200,10 @@ func shownNames(explorer: *Explorer)->Array!{String}
     completeExplorer(&host, explorer)
     names = shownNames(explorer)
     Swag.require(explorer.sortColumn == 2 and not explorer.descending)
-    Swag.require(names.count == 3 and names[0] == "one.txt" and names[1] == "five.txt" and names[2] == "three.txt")
+    Swag.require(names.count == 3 and
+                 names[0] == "one.txt" and
+                 names[1] == "five.txt" and
+                 names[2] == "three.txt")
     Swag.require(not header.itemAt(position(explorer, .Duration)).isClickable)
 }
 

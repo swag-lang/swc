@@ -93,7 +93,7 @@ impl TagBin2
             return .cachedPlan
         }
 
-        let plan       = try Serialization.tagBin2PlanFor(type)
+        let plan = try Serialization.tagBin2PlanFor(type)
         .cachedPlanType = type
         .cachedPlan     = plan
         return plan
@@ -293,8 +293,7 @@ impl TagBin2
         return null
     }
 
-    private mtd openRecord(typeId: Guid128, version: u32, end: u64,
-                           plan: const *Serialization.TagBin2Plan)->TagBin2RecordFrame fail
+    private mtd openRecord(typeId: Guid128, version: u32, end: u64, plan: const *Serialization.TagBin2Plan)->TagBin2RecordFrame fail
     {
         let count = try .readBoundedVarint(end)
 
@@ -309,9 +308,9 @@ impl TagBin2
         }
 
         var record: TagBin2RecordFrame
-        record.typeId      = typeId
-        record.version     = version
-        record.end         = end
+        record.typeId            = typeId
+        record.version           = version
+        record.end               = end
         record.rangeStart        = .fieldRanges.count
         record.rangeCount        = count
         record.fieldCursor       = 0
@@ -320,11 +319,11 @@ impl TagBin2
         record.streamRemaining   = count
         record.streamPrevious    = 0
         record.streamProcessedId = 0
-        record.lastRequestedId  = 0
-        record.hasPendingField  = false
-        record.hasRequestedId   = false
-        record.streaming        = not plan.hasISerialize
-        record.plan             = plan
+        record.lastRequestedId   = 0
+        record.hasPendingField   = false
+        record.hasRequestedId    = false
+        record.streaming         = not plan.hasISerialize
+        record.plan              = plan
         if .fieldNodeCount > Serialization.TagBin2.MaxNodes or
            count > Serialization.TagBin2.MaxNodes - .fieldNodeCount
         {
@@ -390,10 +389,10 @@ impl TagBin2
             fail SerializationError{"TagBin v2 record field framing is invalid"}
         }
 
-        record.streamPrevious = id
+        record.streamPrevious  = id
         record.streamRemaining -= 1
-        record.pendingField = {id: cast(u32, id), start: .stream.position(),
-                               end: .stream.position() + length}
+        record.pendingField    = {id: cast(u32, id), start: .stream.position(),
+                                  end: .stream.position() + length}
         record.hasPendingField = true
         return true
     }
@@ -404,9 +403,9 @@ impl TagBin2
         let source = unwrap .input
         let raw    = source[field.start until field.end]
         var value  = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw,
-                                                                               &.valueNodes,
-                                                                               &.allocationBytes,
-                                                                               .records.count)
+                                                                                &.valueNodes,
+                                                                                &.allocationBytes,
+                                                                                .records.count)
         if record.sidecar
         {
             try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
@@ -455,7 +454,7 @@ impl TagBin2
 
         .stream.setPosition(savedPosition)
         record.streaming   = false
-        record.rangeCount = record.fieldCount
+        record.rangeCount  = record.fieldCount
         record.fieldCursor = 0
     }
 
@@ -479,14 +478,13 @@ impl TagBin2
 
             .stream.setPosition(field.end)
             record.streamProcessedId = field.id
-            record.hasPendingField = false
+            record.hasPendingField   = false
         }
 
         if .stream.position() != record.end
         {
             fail SerializationError{"TagBin v2 record payload contains trailing bytes"}
         }
-
     }
 
     // Exposes the current frame to the generic native reader implementation.
@@ -698,7 +696,7 @@ impl TagBin2
             let record = .records.popBack()
             .stream.setPosition(record.end)
             .fieldRanges.count = record.rangeStart
-            .fieldNodeCount -= record.fieldCount
+            .fieldNodeCount    -= record.fieldCount
         }
     }
 
@@ -760,7 +758,7 @@ impl TagBin2
                 let field = record.pendingField
                 if field.id == id
                 {
-                    record.hasPendingField = false
+                    record.hasPendingField   = false
                     record.streamProcessedId = field.id
                     .stream.setPosition(field.start)
                     .selectedFields.add({id: id, end: field.end, found: true})
@@ -779,14 +777,14 @@ impl TagBin2
 
                 .stream.setPosition(field.end)
                 record.streamProcessedId = field.id
-                record.hasPendingField = false
+                record.hasPendingField   = false
             }
 
             .selectedFields.add({id: id, end: 0, found: false})
             return false
         }
 
-        let field  = .findField(record, id)
+        let field = .findField(record, id)
         if not field
         {
             .selectedFields.add({id: id, end: 0, found: false})

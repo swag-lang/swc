@@ -69,7 +69,7 @@ public struct LinePath
         // one the tessellator introduced. A fill insets its solid along these so its edge can be
         // placed by the antialiasing band rather than by the triangulation, and they are cached
         // beside the triangulation because they describe exactly its vertices.
-        triangleOffsets: Array!{Vector2}
+        triangleOffsets:       Array!{Vector2}
         triangleInsetVertices: Array!{Vector2}
         triangleInsetScale:    f32 = -1
 

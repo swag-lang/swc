@@ -793,7 +793,7 @@ impl Painter
             let uv4 = Math.Vector2{refr.uv.x + refr.uv.width, refr.uv.y + refr.uv.height}
 
             let batch = .pushTriangleBatch()
-            batch.fullCoverageRect = false
+            batch.fullCoverageRect    = false
             batch.fullCoverageTexture = false
             batch.count += 6
             expandBounds(batch, p1)

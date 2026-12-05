@@ -88,7 +88,7 @@ guide below covers the motion and presentation contract.
     cfg.repoPath          = "https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui"
 
     cfg.genDoc.kind         = .Api
-    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
+    cfg.genDoc.banner       = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName   = "std.gui"
     cfg.genDoc.titleContent = "GUI"
     cfg.genDoc.titleToc     = "GUI documentation"

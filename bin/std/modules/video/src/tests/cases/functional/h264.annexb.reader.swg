@@ -62,7 +62,9 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: cons
 func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, rank: u64)
 {
     Swag.require(picture.width == Width and picture.height == Height)
-    Swag.require(picture.luma.count == Luma and picture.chromaB.count == Chroma and picture.chromaR.count == Chroma)
+    Swag.require(picture.luma.count == Luma and
+                 picture.chromaB.count == Chroma and
+                 picture.chromaR.count == Chroma)
     Swag.require(rank < hashes.count / 32)
     var hash: Hash.Sha256
     hash.reset()
@@ -93,6 +95,7 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
         expect reader.decodeFramePlanesInto(&picture, rank)
         requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
+
     for rank in [16_u64, 1, 7, 0, 13, 5]
     {
         expect reader.decodeFramePlanesInto(&picture, rank)
@@ -107,7 +110,7 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.sha256"))
     for start in [6_u64, 12]
     {
-        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  H264.AnnexBReader
         let decoder: IDecoder       = &reader
         let planar:  IPlanarDecoder = &reader
@@ -152,7 +155,7 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
         var reader:  H264.AnnexBReader
         let decoder: IDecoder       = &reader
         let planar:  IPlanarDecoder = &reader
-        let info = expect decoder.open(&source)
+        let info                    = expect decoder.open(&source)
         Swag.require(info.frameCount == 18)
         expect decoder.seekFrame(&source, start)
         Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
@@ -192,6 +195,7 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
             expect reader.decodeFramePlanesInto(&picture, rank)
             requireAvcAnnexDigest(&picture, hashes.toSlice(), rank % 18)
         }
+
         for rank in [18_u64, 23, 12, 4, 20, 6, 0]
         {
             expect reader.decodeFramePlanesInto(&picture, rank)
@@ -206,8 +210,10 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.h264"))
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.sha256"))
     Swag.require(reader.frameCount() == 12 and reader.frameRate() == expect FrameRate.create(24, 1))
-    Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(2) == 6 and
-                 reader.syncFrameAt(4) == 6 and reader.syncFrameAt(9) == 12)
+    Swag.require(reader.syncFrameAt(0) == 0 and
+                 reader.syncFrameAt(2) == 6 and
+                 reader.syncFrameAt(4) == 6 and
+                 reader.syncFrameAt(9) == 12)
     Swag.require(hashes.count == 12 * 32)
 
     var picture: PlanarFrame
@@ -216,6 +222,7 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
         expect reader.decodeFramePlanesInto(&picture, rank)
         requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
+
     for rank in [9_u64, 1, 3, 7, 5, 11, 2, 10, 0]
     {
         expect reader.decodeFramePlanesInto(&picture, rank)
@@ -231,7 +238,7 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     var picture: PlanarFrame
     for start in [3_u64, 5, 9]
     {
-        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var source = ByteSource.openMemory(bytes.toSlice())
         var reader:  H264.AnnexBReader
         let decoder: IDecoder       = &reader
         let planar:  IPlanarDecoder = &reader
@@ -263,8 +270,10 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     var reader = expect Reader.open(path)
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.sha256"))
     Swag.require(reader.frameCount() == 12 and reader.frameRate() == expect FrameRate.create(24, 1))
-    Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(2) == 6 and
-                 reader.syncFrameAt(4) == 6 and reader.syncFrameAt(9) == 12)
+    Swag.require(reader.syncFrameAt(0) == 0 and
+                 reader.syncFrameAt(2) == 6 and
+                 reader.syncFrameAt(4) == 6 and
+                 reader.syncFrameAt(9) == 12)
 
     var picture: PlanarFrame
     for rank in reader.frameCount()
@@ -272,6 +281,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
         expect reader.decodeFramePlanesInto(&picture, rank)
         requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
+
     for rank in [9_u64, 2, 10, 4, 5, 11, 3, 0, 6]
     {
         expect reader.decodeFramePlanesInto(&picture, rank)
@@ -281,10 +291,10 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     let bytes = expect File.readAllBytes(path)
     for start in [2_u64, 3, 4, 5, 9, 10]
     {
-        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var source = ByteSource.openMemory(bytes.toSlice())
         var seekReader: H264.AnnexBReader
-        let decoder: IDecoder       = &seekReader
-        let planar:  IPlanarDecoder = &seekReader
+        let decoder:    IDecoder       = &seekReader
+        let planar:     IPlanarDecoder = &seekReader
         discard expect decoder.open(&source)
         expect decoder.seekFrame(&source, start)
         let sync = start < 6 ? 0_u64 : 6_u64
@@ -315,13 +325,13 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
 // The B picture at rank 5 uses its POC before marking for temporal direct prediction.
 #test
 {
-    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-temporal.h264"))
-    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-temporal.sha256"))
-    var source = ByteSource.openMemory(bytes.toSlice())
-    var reader: H264.AnnexBReader
+    let bytes                   = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-temporal.h264"))
+    let hashes                  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-temporal.sha256"))
+    var source                  = ByteSource.openMemory(bytes.toSlice())
+    var reader:  H264.AnnexBReader
     let decoder: IDecoder       = &reader
     let planar:  IPlanarDecoder = &reader
-    let info = expect decoder.open(&source)
+    let info                    = expect decoder.open(&source)
     Swag.require(info.frameCount == 12 and decoder.syncFrameAt(5) == 6)
 
     var picture: PlanarFrame
@@ -330,6 +340,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
         expect planar.decodeFramePlanes(&source, &picture)
         requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
+
     Swag.require(reader.stream.threadedHighWater == reader.stream.laneCount)
     for rank in [5_u64, 4, 8, 2, 5]
     {
@@ -344,7 +355,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
 {
     let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.h264"))
     const LastFirstGopPicture = 5486_u64
-    const FirstGopEnd = 6164_u64
+    const FirstGopEnd         = 6164_u64
     var midGop: Array!{u8}
     midGop.add(bytes.toSlice()[until LastFirstGopPicture])
     midGop.add(bytes.toSlice()[6199 until 6209])

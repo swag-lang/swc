@@ -546,7 +546,7 @@ namespace
             }
 
             SmallVector<MicroLabelRef> successorLabels;
-            std::optional<FlatKeySet> successorLabelSet;
+            std::optional<FlatKeySet>  successorLabelSet;
             for (const MicroLabelRef label : tableTargets)
             {
                 if (successorLabelSet)
@@ -647,8 +647,8 @@ namespace
     {
         for (const AstNodeRef caseRef : caseRefs)
         {
-            const auto&         caseNode  = codeGen.node(caseRef).cast<AstSwitchCaseStmt>();
-            const MicroLabelRef bodyLabel = switchCaseBodyLabel(switchState, caseRef);
+            const auto&                caseNode  = codeGen.node(caseRef).cast<AstSwitchCaseStmt>();
+            const MicroLabelRef        bodyLabel = switchCaseBodyLabel(switchState, caseRef);
             const PagedStore::SpanView caseExprs = codeGen.ast().nodeSpan(caseNode.spanExprRef);
             for (auto chunk = caseExprs.chunksBegin(); chunk != caseExprs.chunksEnd(); ++chunk)
             {
@@ -816,7 +816,7 @@ namespace
     {
         MicroBuilder& builder = codeGen.builder();
 
-        constexpr size_t K_LENGTH_WORD_COUNT = K_MAX_DISPATCH_STRING_LENGTH / 64 + 1;
+        constexpr size_t                          K_LENGTH_WORD_COUNT = K_MAX_DISPATCH_STRING_LENGTH / 64 + 1;
         std::array<uint64_t, K_LENGTH_WORD_COUNT> seenLengths{};
         for (const SwitchStringCase& stringCase : cases)
         {
@@ -1152,10 +1152,10 @@ namespace
         if (switchState.dynamicStructSwitch)
             return emitDynamicStructSwitchCaseTests(codeGen, switchState, caseRef, matchLabel, failLabel);
 
-        MicroBuilder&                builder     = codeGen.builder();
-        const PagedStore::SpanView caseExprs = codeGen.ast().nodeSpan(caseNode.spanExprRef);
-        const size_t                caseExprCount = caseExprs.size();
-        size_t                      index = 0;
+        MicroBuilder&              builder       = codeGen.builder();
+        const PagedStore::SpanView caseExprs     = codeGen.ast().nodeSpan(caseNode.spanExprRef);
+        const size_t               caseExprCount = caseExprs.size();
+        size_t                     index         = 0;
         for (auto chunk = caseExprs.chunksBegin(); chunk != caseExprs.chunksEnd(); ++chunk)
         {
             const auto* caseExprRefs = static_cast<const AstNodeRef*>(chunk->ptr);

@@ -743,8 +743,7 @@ public:
     static bool scheduleLazyBodiesUnique(TaskContext& ctx, std::span<const SymbolFunction* const> functions);
 
 private:
-    static void waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*>& waiting,
-                             std::vector<const SymbolFunction*>& callees);
+    static void waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*>& waiting, std::vector<const SymbolFunction*>& callees);
 
     friend struct SemaNodeView;
     friend void SemaGeneric::prepareGenericInstantiationContext(Sema& sema, SymbolMap* startSymMap, const SymbolImpl* impl, const SymbolInterface* itf, const AttributeList& attrs);

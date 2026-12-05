@@ -71,8 +71,8 @@ namespace
         symEnum.getAllSymbols(symbols);
 
         const auto enumValuesEnd = std::ranges::remove_if(symbols, [](const Symbol* symbol) {
-            return !symbol || !symbol->isEnumValue();
-        }).begin();
+                                       return !symbol || !symbol->isEnumValue();
+                                   }).begin();
         symbols.resize(static_cast<size_t>(enumValuesEnd - symbols.begin()));
 
         const TypeRef underlyingTypeRef = symEnum.underlyingType(sema.ctx()).unwrap(sema.ctx(), symEnum.underlyingTypeRef(), TypeExpandE::Alias);

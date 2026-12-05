@@ -33,7 +33,7 @@ using Core, Gui, Pixel
                      sheet.page.rows[divider + 1].label == appStrings().scene_ExplorerFile)
         Swag.require(sheet.page.rows[divider + 2].kind == .Action and
                      sheet.page.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
-        image[] = host.renderSettled(&host.surfaceWnd)
+        image[]    = host.renderSettled(&host.surfaceWnd)
         captured[] = true
         sheet.close()
     }

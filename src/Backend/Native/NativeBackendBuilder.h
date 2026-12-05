@@ -231,7 +231,7 @@ public:
 
     std::vector<NativeFunctionInfo>                      functionInfos;
     PointerMap<SymbolFunction, const NativeFunctionInfo> functionBySymbol;
-    size_t                                                sourceSortedFunctionInfoCount = 0;
+    size_t                                               sourceSortedFunctionInfoCount = 0;
     std::vector<std::unique_ptr<MachineCode>>            generatedMachineCodes;
     std::unique_ptr<NativeStartupInfo>                   startup;
 

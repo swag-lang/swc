@@ -1425,7 +1425,7 @@ bool CodeGenCallHelpers::isReturnedTryWithPlainFailure(CodeGen& codeGen, const S
     if (hasNotNullRuntimeSafety(codeGen, tryRef))
         return false;
 
-    const SymbolFunction& function       = codeGen.function();
+    const SymbolFunction& function        = codeGen.function();
     const AstNodeRef      functionDeclRef = codeGen.resolvedNodeRef(function.declNodeRef());
     if (!functionDeclRef.isValid())
         return false;

@@ -68,7 +68,7 @@ using Swag, Core, Ogl
 
     var wasEligible: [4]bool
     var drawIndex = 0
-    var commands = painter.commandBuffer.storage()
+    var commands  = painter.commandBuffer.storage()
     for commandIndex in painter.commandBuffer.count
     {
         var command = commands + commandIndex
@@ -79,6 +79,7 @@ using Swag, Core, Ogl
             drawIndex += 1
         }
     }
+
     Swag.require(drawIndex == totalDrawBatches,
                  "draw batch count changed while preparing the reference render")
 
@@ -104,5 +105,6 @@ using Swag, Core, Ogl
         Swag.require(optimized.pixels[index] == reference.pixels[index],
                      Format.toString("the simple-shader rectangle changed readback byte %", index))
     }
+
     gpu.end()
 }

@@ -16,7 +16,7 @@ struct ExplorerEntry
     accessed:      String
     createdWhen:   Time.DateTime     // The same moments in local time; zero when unknown.
     accessedWhen:  Time.DateTime
-    attributes:    u64               // The `File.FileAttributes` the file system reports, as bits.
+    attributes:    u64     // The `File.FileAttributes` the file system reports, as bits.
     directory:     bool
     albumTrack:    String     // First direct audio file when this folder is an album.
     archiveIndex:  u64 = Swag.U64.Max
@@ -101,17 +101,31 @@ impl ExplorerEntry
         var order: s32
         switch column
         {
-        case 1: order = Text.compareNames(Path.extension(.name) orelse "", Path.extension(other.name) orelse "")
-        case 2: order = .size == other.size ? 0 : (.size < other.size ? -1 : 1)
-        case 3: order = Latin1.compareNatural(.modified, other.modified)
-        case 5: order = Latin1.compareNatural(.created, other.created)
-        case 6: order = Latin1.compareNatural(.accessed, other.accessed)
-        case 7: order = .attributes == other.attributes ? 0 : (.attributes < other.attributes ? -1 : 1)
+        case 1:
+            order = Text.compareNames(Path.extension(.name) orelse "", Path.extension(other.name) orelse "")
+
+        case 2:
+            order = .size == other.size ? 0 : (.size < other.size ? -1 : 1)
+
+        case 3:
+            order = Latin1.compareNatural(.modified, other.modified)
+
+        case 5:
+            order = Latin1.compareNatural(.created, other.created)
+
+        case 6:
+            order = Latin1.compareNatural(.accessed, other.accessed)
+
+        case 7:
+            order = .attributes == other.attributes ? 0 : (.attributes < other.attributes ? -1 : 1)
+
         case 8:
             let area      = cast(u64, .width) * cast(u64, .height)
             let otherArea = cast(u64, other.width) * cast(u64, other.height)
             order = area == otherArea ? 0 : (area < otherArea ? -1 : 1)
-        case 9: order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
+
+        case 9:
+            order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
         }
 
         if order == 0

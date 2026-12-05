@@ -106,8 +106,8 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
 #test
 {
     const Input = "jm19-separate-planes-idr-p-cavlc.h264"
-    let bytes   = expect File.readAllBytes(videoFixturePath(Input))
-    var source  = ByteSource.openMemory(bytes.toSlice())
+    let bytes  = expect File.readAllBytes(videoFixturePath(Input))
+    var source = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
     expect scanner.open(&source)
 
@@ -196,8 +196,8 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
 #test
 {
     const Input = "jm19-separate-planes-idr-p-multislice-cavlc.h264"
-    let bytes   = expect File.readAllBytes(videoFixturePath(Input))
-    var source  = ByteSource.openMemory(bytes.toSlice())
+    let bytes  = expect File.readAllBytes(videoFixturePath(Input))
+    var source = ByteSource.openMemory(bytes.toSlice())
     var scanner: AnnexBScanner
     expect scanner.open(&source)
 

@@ -34,13 +34,13 @@ func triangleBatchCount(painter: *Painter)->u64
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    const ImageWidth = 64
+    const ImageWidth  = 64
     const ImageHeight = 48
 
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = &ogl
-    var context = expect gpu.createContext(null, ImageWidth, ImageHeight)
+    var context        = expect gpu.createContext(null, ImageWidth, ImageHeight)
     defer gpu.deleteContext(&context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -68,6 +68,7 @@ func triangleBatchCount(painter: *Painter)->u64
                      "an identical transform emitted a redundant command")
         painter.fillRect({cast(f32, x * 4), 0, 2, 2}, Argb.Red)
     }
+
     Swag.require(triangleBatchCount(&painter) == 1,
                  "identical transforms split a contiguous triangle batch")
 
@@ -120,7 +121,7 @@ func triangleBatchCount(painter: *Painter)->u64
     painter.end()
     expect gpu.draw(&painter)
 
-    let actual = gpu.readRenderTarget(&target, 0, 0, ImageWidth, ImageHeight)
+    let actual     = gpu.readRenderTarget(&target, 0, 0, ImageWidth, ImageHeight)
     let layerImage = gpu.readRenderTarget(&layer, 0, 0, ImageWidth, ImageHeight)
     Swag.require(actual.pixelColor(0, 0) == Color.fromArgb(Argb.Red) and
                  actual.pixelColor(8, 0) == Color.fromArgb(Argb.Red),

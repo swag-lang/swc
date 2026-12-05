@@ -1526,7 +1526,7 @@ namespace
 
     void emitAggregateFieldsCast(CodeGen& codeGen, MicroReg destination, MicroReg source, const TypeInfo& srcType, const TypeInfo& dstType)
     {
-        const size_t dstFieldCount = CodeGenStructHelpers::structLikeFieldCount(dstType);
+        const size_t dstFieldCount  = CodeGenStructHelpers::structLikeFieldCount(dstType);
         bool         sameFieldOrder = dstFieldCount >= 8 && CodeGenStructHelpers::structLikeFieldCount(srcType) == dstFieldCount &&
                               !dstType.isPositionalTuple();
         if (sameFieldOrder)

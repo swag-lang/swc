@@ -235,8 +235,8 @@ struct TriangleBatch
 
     internal
     {
-        fullCoverageRect: bool = false      // Every triangle is an aligned solid-color fillRectRaw interior.
-        fullCoverageTexture: bool = false   // Every triangle uses the same full-coverage texture binding.
+        fullCoverageRect:    bool = false     // Every triangle is an aligned solid-color fillRectRaw interior.
+        fullCoverageTexture: bool = false     // Every triangle uses the same full-coverage texture binding.
     }
 }
 
@@ -426,14 +426,14 @@ struct Painter
         curTextureFont:      *Font?       // Font owning the currently bound glyph atlas.
         curTextureFontAtlas: s32 = -1     // Zero-based bound atlas index, or `-1`.
 
-        drawingBegin:      bool            // Whether a `begin`/`end` recording scope is active.
-        submissionPending: bool            // Whether the ended command stream has not been submitted.
-        layoutOnly:        bool            // Whether text layout skips rendering commands.
-        overlapMode:       bool            // Whether overlap-safe alpha rendering is active.
-        canSetTexture0:    bool = true     // Whether drawing operations may change the brush texture.
-        curState:          PaintState      // Current mutable drawing state.
-        lastTransformCommand: Transform2   // Last transform recorded in this stream.
-        lastTransformValid:  bool          // Whether that command state is known.
+        drawingBegin:         bool            // Whether a `begin`/`end` recording scope is active.
+        submissionPending:    bool            // Whether the ended command stream has not been submitted.
+        layoutOnly:           bool            // Whether text layout skips rendering commands.
+        overlapMode:          bool            // Whether overlap-safe alpha rendering is active.
+        canSetTexture0:       bool = true     // Whether drawing operations may change the brush texture.
+        curState:             PaintState      // Current mutable drawing state.
+        lastTransformCommand: Transform2      // Last transform recorded in this stream.
+        lastTransformValid:   bool            // Whether that command state is known.
 
         // Physical device pixels per painter path-space unit. The renderer multiplies
         // every recorded coordinate by it at draw time, so the whole stream stays in
@@ -889,7 +889,7 @@ impl Painter
     private mtd pushTriangle(p1, p2, p3: Vector2, uv1, uv2, uv3: Vector2, color: Color)->u64
     {
         let batch = .pushTriangleBatch()
-        batch.fullCoverageRect = false
+        batch.fullCoverageRect    = false
         batch.fullCoverageTexture = false
         batch.count += 3
         expandBounds(batch, p1)
@@ -920,12 +920,12 @@ impl Painter
         let batch = .pushTriangleBatch()
         if batch.count == 0
         {
-            batch.fullCoverageRect = fullCoverageRect
+            batch.fullCoverageRect    = fullCoverageRect
             batch.fullCoverageTexture = fullCoverageTexture
         }
         else
         {
-            batch.fullCoverageRect = batch.fullCoverageRect and fullCoverageRect
+            batch.fullCoverageRect    = batch.fullCoverageRect and fullCoverageRect
             batch.fullCoverageTexture = batch.fullCoverageTexture and fullCoverageTexture
         }
 
@@ -964,7 +964,7 @@ impl Painter
     private mtd pushFringeQuad(innerA, outerA, innerB, outerB: Vector2, color: u32)
     {
         let batch = .pushTriangleBatch()
-        batch.fullCoverageRect = false
+        batch.fullCoverageRect    = false
         batch.fullCoverageTexture = false
         batch.count += 6
         expandBounds(batch, innerA)
@@ -1019,7 +1019,7 @@ impl Painter
         let w3 = p0 + extent
 
         let batch = .pushTriangleBatch()
-        batch.fullCoverageRect = false
+        batch.fullCoverageRect    = false
         batch.fullCoverageTexture = false
         batch.count += 6
         expandBounds(batch, w0)
@@ -1279,18 +1279,18 @@ impl Painter
         .transientTargets.clear()
         .updatedFontCaches.clear()
 
-        .drawingBegin      = true
-        .submissionPending = false
+        .drawingBegin       = true
+        .submissionPending  = false
         .lastTransformValid = false
-        .layoutOnly        = layoutOnly
-        .canSetTexture0    = true
-        .overlapMode       = false
-        .hasFontEffect     = false
-        .texture0Dirty     = true
-        .curTextProgram    = 0
-        .usesDefaultShader = true
-        .curRT             = null
-        .curPaintAlpha     = false
+        .layoutOnly         = layoutOnly
+        .canSetTexture0     = true
+        .overlapMode        = false
+        .hasFontEffect      = false
+        .texture0Dirty      = true
+        .curTextProgram     = 0
+        .usesDefaultShader  = true
+        .curRT              = null
+        .curPaintAlpha      = false
         .stackRT.clear()
         .stackPaintAlpha.clear()
 
@@ -1570,15 +1570,18 @@ impl Painter
     {
         let tr = .curState.transform
         if .lastTransformValid and
-           .lastTransformCommand.m11 == tr.m11 and .lastTransformCommand.m12 == tr.m12 and
-           .lastTransformCommand.m21 == tr.m21 and .lastTransformCommand.m22 == tr.m22 and
-           .lastTransformCommand.tx == tr.tx and .lastTransformCommand.ty == tr.ty
+           .lastTransformCommand.m11 == tr.m11 and
+           .lastTransformCommand.m12 == tr.m12 and
+           .lastTransformCommand.m21 == tr.m21 and
+           .lastTransformCommand.m22 == tr.m22 and
+           .lastTransformCommand.tx == tr.tx and
+           .lastTransformCommand.ty == tr.ty
         {
             return
         }
 
         .lastTransformCommand = tr
-        .lastTransformValid = true
+        .lastTransformValid   = true
         .newCommand(.Transform, true).op = .Transform{tr}
     }
 

@@ -42,6 +42,7 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
         {
             painter.setBlendingMode(.Alpha)
         }
+
         painter.fillRect({8, 8, 24, 24}, Color.fromArgb(128_u8, 0, 255, 0))
     }
 
@@ -53,7 +54,7 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    var cpu: RenderCpu
+    var cpu:       RenderCpu
     let reference: IRenderer = &cpu
     reference.init()
     var cpuTarget = reference.createRenderTarget(BlendStateWidth, BlendStateHeight)
@@ -65,7 +66,7 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = &ogl
-    var context = expect gpu.createContext(null, BlendStateWidth, BlendStateHeight)
+    var context        = expect gpu.createContext(null, BlendStateWidth, BlendStateHeight)
     defer gpu.deleteContext(&context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -84,7 +85,8 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
     gpu.end()
 
     Testing.assertImagesNear(&expected, &actual, "blend.state.ogl", {maxChannelDelta: 3})
-    Swag.require(actual.pixelColor(16, 16).r > 55 and actual.pixelColor(16, 16).r < 75 and
+    Swag.require(actual.pixelColor(16, 16).r > 55 and
+                 actual.pixelColor(16, 16).r < 75 and
                  actual.pixelColor(16, 16).g > 120,
                  "repeated alpha blend mode did not restore GL blending")
     Swag.require(actual.pixelColor(40, 16) == Color.fromArgb(Argb.Black),

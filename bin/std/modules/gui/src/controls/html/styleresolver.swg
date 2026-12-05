@@ -356,6 +356,7 @@ impl HtmlStyleResolver
             .applyControlFace(style, element, node.tag == .TextArea)
 
         case .Option:
+
             // A closed list shows its chosen entry only: the one marked `selected`, or the first.
             let list = .document.constNode(element).parent
             if list != HtmlNoNode and .document.constNode(list).tag == .Select
@@ -393,7 +394,12 @@ impl HtmlStyleResolver
                 .applyControlFace(style, element, false)
                 style.textAlign = .Center
             }
-            else if kind != "checkbox" and kind != "radio" and kind != "image" and kind != "range" and kind != "color" and kind != "file"
+            else if kind != "checkbox" and
+                    kind != "radio" and
+                    kind != "image" and
+                    kind != "range" and
+                    kind != "color" and
+                    kind != "file"
             {
                 .applyControlFace(style, element, false)
                 let size = htmlParseNumber(.document.attribute(element, "size"))
@@ -663,11 +669,11 @@ impl HtmlStyleResolver
     // hairline ring and air around the text.
     private mtd applyControlFace(style: *HtmlComputedStyle, element: u32, multiline: bool)
     {
-        style.fontSize  = 13.3333
-        style.italic    = false
-        style.fontWeight = 400
-        style.color     = .document.hasAttribute(element, "disabled") ? .defaults.faintText : .defaults.text
-        style.background = .defaults.codeBackground
+        style.fontSize       = 13.3333
+        style.italic         = false
+        style.fontWeight     = 400
+        style.color          = .document.hasAttribute(element, "disabled") ? .defaults.faintText : .defaults.text
+        style.background     = .defaults.codeBackground
         style.padding.top    = HtmlLength.pixels(1)
         style.padding.bottom = HtmlLength.pixels(1)
         style.padding.left   = HtmlLength.pixels(6)
@@ -675,19 +681,19 @@ impl HtmlStyleResolver
         style.margin.left    = HtmlLength.pixels(2)
         style.margin.right   = HtmlLength.pixels(2)
         var ring: HtmlBorderEdge
-        ring.width    = 1
-        ring.style    = .Solid
-        ring.color    = .defaults.border
-        ring.hasColor = true
-        style.borderTop    = ring
-        style.borderRight  = ring
-        style.borderBottom = ring
-        style.borderLeft   = ring
+        ring.width              = 1
+        ring.style              = .Solid
+        ring.color              = .defaults.border
+        ring.hasColor           = true
+        style.borderTop         = ring
+        style.borderRight       = ring
+        style.borderBottom      = ring
+        style.borderLeft        = ring
         style.radiusTopLeft     = 3
         style.radiusTopRight    = 3
         style.radiusBottomRight = 3
         style.radiusBottomLeft  = 3
-        style.textAlign = .Left
+        style.textAlign         = .Left
         if multiline
         {
             style.whiteSpace = .PreWrap

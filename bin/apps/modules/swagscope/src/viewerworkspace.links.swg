@@ -19,7 +19,9 @@ impl ViewerWorkspace
             return null
         }
 
-        if document.isExploring() or document.currentFile.isEmpty() or not document.pendingFile.isEmpty()
+        if document.isExploring() or
+           document.currentFile.isEmpty() or
+           not document.pendingFile.isEmpty()
         {
             return null
         }
@@ -67,10 +69,10 @@ impl ViewerWorkspace
 
         .dismissVacancy()
         .stopDividerDrags()
-        scene.layout                    = explorers == 1 ? .SideBySide : .Columns3
-        scene.maximized                 = false
-        scene.linked                    = true
-        scene.links.explorer            = true
+        scene.layout         = explorers == 1 ? .SideBySide : .Columns3
+        scene.maximized      = false
+        scene.linked         = true
+        scene.links.explorer = true
         scene.links.explorerSingleClick = true
 
         if scene.views.isEmpty()

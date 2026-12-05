@@ -37,7 +37,7 @@ private struct AnnexIndex
     pictureSet:   Array!{u8}
     renewedPps:   Array!{u8}
     ppsChanges:   Array!{AvcAnnexPictureSet}
-    ppsSources:   Array!{AvcAnnexPictureSet} // Last observed definition of each PPS ID once definitions vary.
+    ppsSources:   Array!{AvcAnnexPictureSet}     // Last observed definition of each PPS ID once definitions vary.
     firstPps:     AvcAnnexPictureSet
     pictureSetId: u32
     ppsPending:   bool
@@ -113,7 +113,7 @@ impl AnnexIndex
         }
 
         try source.seek(unit.payload)
-        let bytes = try source.peek(unit.size)
+        let bytes    = try source.peek(unit.size)
         let nal      = bytes[until unit.size]
         let isPps    = (nal[0] & 31) == 8
         let replaces = stored.count != 0
@@ -162,6 +162,7 @@ impl AnnexIndex
             .pictureSetId = id
             .firstPps     = entry
         }
+
         stored.add(nal)
     }
 
@@ -225,6 +226,7 @@ impl AnnexIndex
             {
                 fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
             }
+
             try .selectEarlierPictureSet(source, slice.header.ppsId)
         }
 
@@ -257,7 +259,7 @@ impl AnnexIndex
     private mtd selectEarlierPictureSet(source: *ByteSource, id: u32) fail
     {
         Swag.assert(id < .ppsSources.count and .ppsSources[id].size)
-        var entry    = .ppsSources[id]
+        var entry = .ppsSources[id]
         entry.sample = cast(u32, .frames.count)
         try source.seek(entry.offset)
         let bytes = try source.peek(entry.size)
@@ -316,7 +318,7 @@ impl IDecoder for AnnexBReader
         let sps    = unwrap index.probe.firstSps()
         let rate   = sps.frameRate.isValid() ? sps.frameRate : (try FrameRate.create(25, 1))
 
-        .stream.readsAnnexB    = true
+        .stream.readsAnnexB     = true
         .stream.annexPpsChanges = #move index.ppsChanges
         try .stream.open(config.toSlice(), #move index.frames)
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)

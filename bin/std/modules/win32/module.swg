@@ -16,8 +16,12 @@ boundaries for callers that need a particular surface.
     cfg.backendKind     = .Export
     cfg.repoPath        = "https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32"
 
-    cfg.genDoc.kind       = .Api
-    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
+    if #os == Swag.TargetOs.Windows
+    {
+        cfg.genDoc.kind = .Api
+    }
+
+    cfg.genDoc.banner     = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName = "std.win32"
     cfg.genDoc.icon       = "favicon.svg"
     cfg.genDoc.css        = "css/style.css"

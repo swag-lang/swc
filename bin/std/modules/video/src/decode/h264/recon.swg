@@ -943,6 +943,7 @@ impl Slice
         let x   = mb.mbX * 16 + job.x + (mvX >> 2)
         let y   = mb.mbY * 16 + job.y + (mvY >> 2)
         let dec = unwrap .dec
+
         // Separate-plane slices use luma interpolation on their matching reference plane.
         let referencePlane = dec.sps!.separateColourPlanes ? cast(u32, .header.colourPlaneId) : plane
         mcLuma(dst, dstStride, reference, referencePlane, x, y, mvX & 3, mvY & 3, job.width, job.height)

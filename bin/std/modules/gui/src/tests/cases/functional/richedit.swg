@@ -86,7 +86,8 @@ using Swag, Core
         }
 
         let word = fields[1]
-        if not Utf8.contains(fields[2], "::Keyword") and not Utf8.contains(fields[2], "::Type") and
+        if not Utf8.contains(fields[2], "::Keyword") and
+           not Utf8.contains(fields[2], "::Type") and
            not Utf8.startsWith(word, "Swag.") and
            not (word.count > 1 and word[0] == '#' and Latin1.isLetter(word[1]))
         {

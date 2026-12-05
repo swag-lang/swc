@@ -2716,6 +2716,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     const Source = """<ol type="a" start="5"><li id="a">x<ul><li id="b">y<ol type="I"><li id="c">z</li></ol></li></ul></li><li id="d">w</li></ol>
 <ul><li id="e">p<ul><li id="f">q<ul><li id="g">r</li></ul></li></ul></li></ul>"""
     let view = HtmlView.createText(&host.root, Source)
+
     func marker(view: *HtmlView, id: string)->String
     {
         return view.layout.constBox(view.boxOfNode(view.elementById(id))).marker
@@ -2776,7 +2777,7 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     view.applyLayout()
     view.rebuild()
 
-    let image = host.renderSettled(view)
+    let image     = host.renderSettled(view)
     var brightest = 0_u32
     for y in 60
     {

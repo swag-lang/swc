@@ -832,7 +832,7 @@ namespace
 
     std::string encodeGlobalKeys(std::span<const std::string> keys)
     {
-        static constexpr char HEX[] = "0123456789abcdef";
+        static constexpr char    HEX[] = "0123456789abcdef";
         std::vector<std::string> ordered(keys.begin(), keys.end());
         std::ranges::sort(ordered);
         ordered.erase(std::unique(ordered.begin(), ordered.end()), ordered.end());
@@ -856,7 +856,7 @@ namespace
     std::string encodeReturnedGlobalKeys(const SymbolFunction& function, const SymbolFunction* variant)
     {
         std::vector<std::string> keys;
-        const auto append = [&keys](const SymbolFunction* source) {
+        const auto               append = [&keys](const SymbolFunction* source) {
             if (!source)
                 return;
             keys.insert(keys.end(), source->returnGlobalKeys().begin(), source->returnGlobalKeys().end());
@@ -870,7 +870,7 @@ namespace
     std::string encodeFreedGlobalKeys(const TaskContext& ctx, const SymbolFunction& function, const SymbolFunction* variant)
     {
         std::vector<std::string> keys;
-        const auto append = [&keys, &ctx](const SymbolFunction* source) {
+        const auto               append = [&keys, &ctx](const SymbolFunction* source) {
             if (!source)
                 return;
             for (const SymbolVariable* global : source->freedGlobals())
@@ -886,7 +886,7 @@ namespace
     std::string encodeWrittenGlobalKeys(const TaskContext& ctx, const SymbolFunction& function, const SymbolFunction* variant)
     {
         std::vector<std::string> keys;
-        const auto append = [&keys, &ctx](const SymbolFunction* source) {
+        const auto               append = [&keys, &ctx](const SymbolFunction* source) {
             if (!source)
                 return;
             for (const SymbolVariable* global : source->writtenGlobals())
@@ -902,7 +902,7 @@ namespace
     std::string encodeResetGlobalKeys(const SymbolFunction& function, const SymbolFunction* variant)
     {
         std::vector<std::string> keys;
-        const auto append = [&keys](const SymbolFunction* source) {
+        const auto               append = [&keys](const SymbolFunction* source) {
             if (!source)
                 return;
             keys.insert(keys.end(), source->resetGlobalKeys().begin(), source->resetGlobalKeys().end());

@@ -248,7 +248,7 @@ impl SceneTabs
         // Keep the new-tab action with the strip and center the complete group in the caption room.
         let groupWidth = width + Gap + addSize
         let left       = Math.clamp(caption.clientRect().horzCenter() - groupWidth * 0.5, room.x, Math.max(room.x, room.right() - groupWidth))
-        let top         = room.vertCenter() - ViewerWorkspace.ViewTitleHeight * 0.5
+        let top        = room.vertCenter() - ViewerWorkspace.ViewTitleHeight * 0.5
         .setPosition({Math.round(left), Math.round(top), width, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
         .workspace.newTabButton.setPosition({Math.round(left + width + Gap), Math.round(top), addSize, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
         if .hovered >= .items.count

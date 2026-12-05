@@ -60,7 +60,7 @@ func skipSpaces(line: *RichEditLine, first: u64)->u64
 }
 
 func isNameStart(c: rune)->bool => Unicode.isLetter(c) or c == '_' or c == '$' or c == '@' or c == '\\'
-func isNameRune(c: rune)->bool => isNameStart(c) or Unicode.isNumber(c)
+func isNameRune(c: rune)->bool  => isNameStart(c) or Unicode.isNumber(c)
 
 // Returns the first rune after a run of `character`, including an empty run.
 func runEnd(line: *RichEditLine, from: u64, character: rune)->u64
@@ -92,8 +92,11 @@ private impl GenericLexer
     {
         switch .language
         {
-        case .C, .Cpp, .CSharp, .Java, .JavaScript, .TypeScript, .Go, .Rust, .Php, .Json, .Kotlin, .Swift,
-             .Dart, .Shader, .Zig, .Scala, .Groovy, .Gradle, .Pascal, .D, .ObjectiveC, .Protobuf: return true
+        case .C, .Cpp, .CSharp, .Java, .JavaScript, .TypeScript, .Go,
+             .Rust, .Php, .Json, .Kotlin, .Swift, .Dart, .Shader, .Zig,
+             .Scala, .Groovy, .Gradle, .Pascal, .D, .ObjectiveC, .Protobuf:
+            return true
+
         default: return false
         }
     }
@@ -114,8 +117,8 @@ private impl GenericLexer
         case .PowerShell: return {"<#", "#>"}
         case .Matlab:     return {"%{", "%}"}
         case .Sql, .Rust, .Swift, .Kotlin, .Scala: return {"/*", "*/", true}
-        case .Css, .Nix: return {"/*", "*/"}
-        default: break
+        case .Css, .Nix:  return {"/*", "*/"}
+        default:          break
         }
 
         return .slashComment() and .language != .Zig ? CommentSyntax{"/*", "*/"} : CommentSyntax{}
@@ -126,7 +129,9 @@ private impl GenericLexer
         switch .language
         {
         case .Python, .Ruby, .Shell, .PowerShell, .Perl, .R, .Php, .Yaml, .Toml, .Config, .CMake,
-             .Nim, .Elixir, .Julia, .Tcl, .Awk, .GraphQl, .Makefile, .Dockerfile, .Nix, .Vim: return true
+             .Nim, .Elixir, .Julia, .Tcl, .Awk, .GraphQl, .Makefile, .Dockerfile, .Nix, .Vim:
+            return true
+
         default: return false
         }
     }
@@ -138,7 +143,9 @@ private impl GenericLexer
         {
             switch .language
             {
-            case .Php: return runeAt(line, at + 1) != '['
+            case .Php:
+                return runeAt(line, at + 1) != '['
+
             case .Tcl:
                 var previous = at
                 while previous > 0 and Unicode.isSpace(line.runeAt(previous - 1))
@@ -149,26 +156,29 @@ private impl GenericLexer
                 return previous == 0 or line.runeAt(previous - 1) == ';'
 
             case .Shell, .Yaml, .Vim:
-                return at == first or Unicode.isSpace(line.runeAt(at - 1)) or
+                return at == first or
+                       Unicode.isSpace(line.runeAt(at - 1)) or
                        (.language == .Shell and Utf8.contains(";|&()", line.runeAt(at - 1)))
-            default: return true
+
+            default:
+                return true
             }
         }
 
         if .language == .Batch
         {
             let command = runeAt(line, first) == '@' ? first + 1 : first
-            return at == command and (matches(line, at, "::") or
-                   (Unicode.toLower(runeAt(line, at)) == 'r' and Unicode.toLower(runeAt(line, at + 1)) == 'e' and
-                    Unicode.toLower(runeAt(line, at + 2)) == 'm' and
-                    (at + 3 == line.length() or Unicode.isSpace(runeAt(line, at + 3)))))
+            return at == command and
+                   (matches(line, at, "::") or
+                    (Unicode.toLower(runeAt(line, at)) == 'r' and Unicode.toLower(runeAt(line, at + 1)) == 'e' and Unicode.toLower(runeAt(line, at + 2)) == 'm' and (at + 3 == line.length() or Unicode.isSpace(runeAt(line, at + 3)))))
         }
 
         return (value == '/' and .slashComment() and matches(line, at, "//")) or
                (value == '-' and (.language == .Sql or .language == .Lua or .language == .Haskell) and matches(line, at, "--")) or
                (value == ';' and (.language == .Assembly or .language == .Clojure or (.language == .Config and at == first))) or
                (value == '%' and (.language == .Erlang or .language == .Matlab or .language == .Latex)) or
-               (value == '!' and .language == .Fortran) or (value == '\'' and .language == .VisualBasic) or
+               (value == '!' and .language == .Fortran) or
+               (value == '\'' and .language == .VisualBasic) or
                (value == '"' and .language == .Vim and at == first)
     }
 
@@ -176,14 +186,20 @@ private impl GenericLexer
     {
         switch .language
         {
-        case .Sql, .VisualBasic, .Batch, .Assembly, .Fortran, .Pascal, .Dockerfile, .PowerShell, .CMake, .Yaml, .Css:
+        case .Sql, .VisualBasic, .Batch, .Assembly, .Fortran,
+             .Pascal, .Dockerfile, .PowerShell, .CMake, .Yaml, .Css:
             return true
+
         default: return false
         }
     }
 
-    mtd hasDataKeys()->bool => .language == .Json or .language == .Yaml or .language == .Toml or
-                              .language == .Config or .language == .Css or .language == .GraphQl
+    mtd hasDataKeys()->bool => .language == .Json or
+                               .language == .Yaml or
+                               .language == .Toml or
+                               .language == .Config or
+                               .language == .Css or
+                               .language == .GraphQl
 
     mtd nameRune(value: rune)->bool
     {
@@ -196,9 +212,9 @@ private impl GenericLexer
         {
         case .Css, .PowerShell: return value == '-'
         case .Haskell: return value == '\''
-        case .Nix: return value == '-' or value == '\''
+        case .Nix:     return value == '-' or value == '\''
         case .Clojure: return value == '-' or value == '?' or value == '!' or value == '*' or value == '+' or value == '/'
-        default: return false
+        default:       return false
         }
     }
 
@@ -246,7 +262,7 @@ private impl GenericLexer
             {
             case .MarkupComment, .MarkupCdata:
                 let comment = state.kind == .MarkupComment
-                let close = comment ? "-->" : "]]>"
+                let close   = comment ? "-->" : "]]>"
                 while seek < line.length() and not matches(line, seek, close)
                 {
                     seek += 1
@@ -254,7 +270,7 @@ private impl GenericLexer
 
                 if seek < line.length()
                 {
-                    seek += close.count
+                    seek       += close.count
                     state.kind = .Default
                 }
 
@@ -285,7 +301,7 @@ private impl GenericLexer
 
                 if seek < line.length()
                 {
-                    seek += 1
+                    seek       += 1
                     state.kind = .MarkupTag
                 }
 
@@ -295,13 +311,13 @@ private impl GenericLexer
                 let next = runeAt(line, seek + 1)
                 if value == '<' and matches(line, seek, "<!--")
                 {
-                    seek += 4
+                    seek       += 4
                     state.kind = .MarkupComment
                     paint(line, first, seek, .Comment)
                 }
                 else if value == '<' and matches(line, seek, "<![CDATA[")
                 {
-                    seek += 9
+                    seek       += 9
                     state.kind = .MarkupCdata
                     paint(line, first, seek, .String)
                 }
@@ -343,7 +359,7 @@ private impl GenericLexer
             {
                 if matches(line, seek, syntax.close)
                 {
-                    seek += syntax.close.count
+                    seek        += syntax.close.count
                     state.count -= 1
                     if state.count == 0
                     {
@@ -353,7 +369,7 @@ private impl GenericLexer
                 }
                 else if syntax.nested and matches(line, seek, syntax.open)
                 {
-                    seek += syntax.open.count
+                    seek        += syntax.open.count
                     state.count += 1
                 }
                 else
@@ -371,7 +387,7 @@ private impl GenericLexer
                 {
                     if line.runeAt(seek) == '"' and runEnd(line, seek + 1, '#') - seek - 1 >= state.count
                     {
-                        seek += 1 + state.count
+                        seek       += 1 + state.count
                         state.kind = .Default
                         break
                     }
@@ -381,7 +397,7 @@ private impl GenericLexer
                     let end = longBracketEnd(line, seek, ']')
                     if end > seek and end - seek - 2 == state.count
                     {
-                        seek = end
+                        seek       = end
                         state.kind = .Default
                         break
                     }
@@ -400,7 +416,7 @@ private impl GenericLexer
 
             if seek < line.length()
             {
-                seek += 2
+                seek       += 2
                 state.kind = .Default
             }
 
@@ -438,7 +454,7 @@ private impl GenericLexer
             if first == 0 and matches(line, first, marker)
             {
                 state.kind = .Default
-                seek = 2
+                seek       = 2
             }
             else
             {
@@ -448,9 +464,13 @@ private impl GenericLexer
             paint(line, first, seek, .String)
 
         default:
-            let quote  = close == .BacktickString ? '`' : close == .TripleSingleQuote ? '\'' : '"'
-            let raw    = .language == .Go or .language == .CSharp or .language == .Kotlin or .language == .Scala or
-                         .language == .Nim or (.language == .Toml and quote == '\'')
+            let quote = close == .BacktickString ? '`' : close == .TripleSingleQuote ? '\'' : '"'
+            let raw   = .language == .Go or
+                        .language == .CSharp or
+                        .language == .Kotlin or
+                        .language == .Scala or
+                        .language == .Nim or
+                        (.language == .Toml and quote == '\'')
             while seek < line.length()
             {
                 if line.runeAt(seek) == '\\' and not raw
@@ -462,7 +482,7 @@ private impl GenericLexer
                 let end = runEnd(line, seek, quote)
                 if end - seek >= state.count
                 {
-                    seek += state.count
+                    seek       += state.count
                     state.kind = .Default
                     break
                 }
@@ -478,9 +498,14 @@ private impl GenericLexer
 
     mtd quotedEnd(line: *RichEditLine, first: u64, quote: rune)->u64
     {
-        let doubled = .language == .Sql or .language == .Pascal or .language == .VisualBasic or .language == .PowerShell
-        let escape  = .language == .PowerShell ? (quote == '"' ? '`' : 0) :
-                      (.language == .Pascal or .language == .VisualBasic or (.language == .Toml and quote == '\'')) ? 0 : '\\'
+        let doubled = .language == .Sql or
+                      .language == .Pascal or
+                      .language == .VisualBasic or
+                      .language == .PowerShell
+        let escape = .language == .PowerShell ? (quote == '"' ? '`' : 0) :
+                     (.language == .Pascal or
+                      .language == .VisualBasic or
+                      (.language == .Toml and quote == '\'')) ? 0 : '\\'
         var seek = first + 1
         while seek < line.length()
         {
@@ -520,7 +545,7 @@ private impl GenericLexer
         }
 
         // A lifetime has an identifier after the apostrophe and no terminating apostrophe.
-        var seek = from + 1
+        var seek    = from + 1
         let rawName = (value == '\'' or value == 'r') and matches(line, seek, value == '\'' ? "r#" : "#")
         if rawName
         {
@@ -549,7 +574,7 @@ private impl GenericLexer
         let firstCode = skipSpaces(line, 0)
         let block     = .blockSyntax()
         let alternate = .language == .D or .language == .Pascal ? .blockSyntax(true) : CommentSyntax{}
-        var seek = 0_u64
+        var seek      = 0_u64
         while seek < length
         {
             if state.kind != .Default
@@ -566,13 +591,18 @@ private impl GenericLexer
                 continue
             }
 
-            let next  = runeAt(line, seek + 1)
-            let nativeBlock = block.open.count and value == block.open[0] and matches(line, seek, block.open) and
+            let next        = runeAt(line, seek + 1)
+            let nativeBlock = block.open.count and
+                              value == block.open[0] and
+                              matches(line, seek, block.open) and
                               (.language != .Matlab or (seek == firstCode and skipSpaces(line, seek + block.open.count) == length))
-            if nativeBlock or (alternate.open.count and value == alternate.open[0] and matches(line, seek, alternate.open))
+            if nativeBlock or
+               (alternate.open.count and
+                value == alternate.open[0] and
+                matches(line, seek, alternate.open))
             {
                 state[] = {nativeBlock ? .BlockComment : .AlternateBlockComment, 1}
-                seek += nativeBlock ? block.open.count : alternate.open.count
+                seek    += nativeBlock ? block.open.count : alternate.open.count
                 paint(line, first, seek, .Comment)
                 continue
             }
@@ -612,31 +642,37 @@ private impl GenericLexer
                 }
             }
 
-            if (value == '\'' or value == '"') and next == value and runeAt(line, seek + 2) == value and .tripleQuote(value)
+            if (value == '\'' or value == '"') and
+               next == value and
+               runeAt(line, seek + 2) == value and
+               .tripleQuote(value)
             {
-                seek = .language == .CSharp ? runEnd(line, seek, value) : seek + 3
+                seek    = .language == .CSharp ? runEnd(line, seek, value) : seek + 3
                 state[] = {value == '"' ? .TripleDoubleQuote : .TripleSingleQuote, cast(u32, seek - first)}
                 paint(line, first, seek, .String)
             }
             else if value == '`' and .backtickString()
             {
                 state[] = {.BacktickString, 1}
-                seek += 1
+                seek    += 1
                 paint(line, first, seek, .String)
             }
             else if value == 'R' and .language == .Cpp and matches(line, seek, "R\"(")
             {
                 state.kind = .CppRawString
-                seek += 3
+                seek       += 3
                 paint(line, first, seek, .String)
             }
             else if value == '\'' and next == '\'' and .language == .Nix
             {
                 state.kind = .NixIndentedString
-                seek += 2
+                seek       += 2
                 paint(line, first, seek, .String)
             }
-            else if value == '@' and .language == .PowerShell and (next == '\'' or next == '"') and skipSpaces(line, seek + 2) == length
+            else if value == '@' and
+                    .language == .PowerShell and
+                    (next == '\'' or next == '"') and
+                    skipSpaces(line, seek + 2) == length
             {
                 state.kind = next == '\'' ? .PowerShellHereSingle : .PowerShellHereDouble
                 paint(line, seek, length, .String)
@@ -659,8 +695,9 @@ private impl GenericLexer
                         break
                     }
 
-                    let prior = line.runeAt(seek - 1)
-                    let exponentSign = (c == '+' or c == '-') and (prior == 'e' or prior == 'E') and
+                    let prior        = line.runeAt(seek - 1)
+                    let exponentSign = (c == '+' or c == '-') and
+                                       (prior == 'e' or prior == 'E') and
                                        Unicode.isNumber(runeAt(line, seek + 1))
                     if not (Unicode.isLetterOrDigit(c) or c == '.' or c == '_' or exponentSign)
                     {
@@ -672,7 +709,8 @@ private impl GenericLexer
 
                 paint(line, first, seek, .Number)
             }
-            else if value == '#' and seek == firstCode and
+            else if value == '#' and
+                    seek == firstCode and
                     (.language == .C or .language == .Cpp or .language == .CSharp or .language == .Shader or .language == .ObjectiveC)
             {
                 paint(line, seek, length, .Preprocessor)
@@ -701,13 +739,13 @@ internal impl GenericLexer
     mtd computeLine(line: *RichEditLine, previous: s32)->s32
     {
         paint(line, 0, line.length(), .Default)
-        let bits = cast(u32, previous)
+        let bits  = cast(u32, previous)
         var state = LineState{cast(State, cast(s32, bits & 0xFF)), bits >> 8}
         switch .language
         {
-        case .PlainText: return 0
+        case .PlainText:  return 0
         case .Html, .Xml: .computeMarkup(line, &state)
-        default: .computeCode(line, &state)
+        default:          .computeCode(line, &state)
         }
 
         return state.kind == .Default ? 0 : cast(s32, state.count << 8) | cast(s32, state.kind)

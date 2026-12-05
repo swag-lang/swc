@@ -28,7 +28,7 @@ using Audio, Core, Gui
     workspace.newTab()
     let folderTab = workspace.activeDocument()
     folderTab.openExplorer(folder)
-    let explorer = unwrap folderTab.explorer
+    let explorer      = unwrap folderTab.explorer
     let explorerReady = func|workspace, folder = &folder|()->bool
     {
         let document = workspace.activeDocument()
@@ -36,6 +36,7 @@ using Audio, Core, Gui
                not document.explorer!.load.started and
                Path.equals(document.explorer!.listing.path, folder[])
     }
+
     journey.waitFor("Explorer loaded the mounted film folder", explorerReady)
     Swag.require(explorer.entries.count == films.count)
 

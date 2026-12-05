@@ -64,13 +64,17 @@ using Core, Gui, Pixel
     let divider = SceneCommands.LayoutValues.count
     Swag.require(layouts.rows.count == divider + 3 and
                  layouts.rows[divider].kind == .Heading and
-                 layouts.rows[divider + 1].kind == .Action and not layouts.rows[divider + 1].disabled and
-                 layouts.rows[divider + 2].kind == .Action and not layouts.rows[divider + 2].disabled)
+                 layouts.rows[divider + 1].kind == .Action and
+                 not layouts.rows[divider + 1].disabled and
+                 layouts.rows[divider + 2].kind == .Action and
+                 not layouts.rows[divider + 2].disabled)
 
     let folderFile = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerFile)
     let twoFolders = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerExplorerFile)
-    Swag.require(not folderFile.hidden and not folderFile.disabled and
-                 not twoFolders.hidden and not twoFolders.disabled)
+    Swag.require(not folderFile.hidden and
+                 not folderFile.disabled and
+                 not twoFolders.hidden and
+                 not twoFolders.disabled)
     host.acceptModalFileDialog(folder)
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerFile))
     openViews(&host, workspace)

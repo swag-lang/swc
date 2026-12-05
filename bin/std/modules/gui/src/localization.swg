@@ -545,8 +545,7 @@ private func resetTable(table: *StringTable)
 // starting with `#` is a comment; there are no inline comments, since prose owns the
 // rest of the line. With a pool, decoded values are copied there and the table fields
 // are pointed at them; without one, the content is only validated.
-private func parseStringsContent(type: typeinfo, content: string, data: [*] u8? = null, pool: *Array!{*String}? = null,
-                                 seen: *Array!{string}? = null) fail
+private func parseStringsContent(type: typeinfo, content: string, data: [*] u8? = null, pool: *Array!{*String}? = null, seen: *Array!{string}? = null) fail
 {
     let lines = Tokenize.splitLines(content)
     for oneit, idx in lines

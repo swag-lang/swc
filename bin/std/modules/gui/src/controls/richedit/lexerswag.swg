@@ -34,37 +34,37 @@ struct RichEditLexerSwag
     #[Swag.Incomplete]
     enum State: s32
     {
-        Default               // Text with no more specific lexical state.
-        LineComment           // Text in a line comment.
-        Comment               // Text in a block comment.
-        Keyword               // A language keyword outside the control-flow group.
-        Declaration           // A declaration keyword such as `struct`, `func`, or `let`.
-        Control               // A control-flow keyword or operator such as `if`, `return`, or `and`.
-        Intrinsic             // A compiler intrinsic or special operator function.
-        Namespace             // Built-in `Swag` namespace.
-        Builtin               // Compiler builtin function.
-        Compiler              // A compiler constant such as `#os` or `#file`.
-        CompilerFunction      // A compiler-provided function.
-        CompilerGlobal        // A compiler-provided global value.
-        CompilerStatement     // A compiler directive or statement.
-        Modifier              // A declaration modifier such as `#test`.
-        FunctionCall          // The name of a function call.
-        FunctionSpecOp        // The name of a special operator function.
-        Type                  // A built-in type name.
-        StorageModifier       // An access or storage keyword such as `public` or `readonly`.
-        UserType              // The name of a user-defined type.
-        Constant              // A built-in constant such as `true`, `false`, or `null`.
-        String                // A quoted string literal.
-        RawString             // A raw string literal.
-        Character             // A character literal.
-        Numeric               // A decimal integer literal.
-        NumericHex            // A hexadecimal integer literal.
-        NumericBin            // A binary integer literal.
-        NumericFrac           // A fractional numeric literal.
-        Attribute             // An attribute name.
-        Error                 // A token the lexer marks as invalid.
-        MultilineString       // An escaped triple-quoted string.
-        MultilineRawString    // A raw triple-quoted string.
+        Default                // Text with no more specific lexical state.
+        LineComment            // Text in a line comment.
+        Comment                // Text in a block comment.
+        Keyword                // A language keyword outside the control-flow group.
+        Declaration            // A declaration keyword such as `struct`, `func`, or `let`.
+        Control                // A control-flow keyword or operator such as `if`, `return`, or `and`.
+        Intrinsic              // A compiler intrinsic or special operator function.
+        Namespace              // Built-in `Swag` namespace.
+        Builtin                // Compiler builtin function.
+        Compiler               // A compiler constant such as `#os` or `#file`.
+        CompilerFunction       // A compiler-provided function.
+        CompilerGlobal         // A compiler-provided global value.
+        CompilerStatement      // A compiler directive or statement.
+        Modifier               // A declaration modifier such as `#test`.
+        FunctionCall           // The name of a function call.
+        FunctionSpecOp         // The name of a special operator function.
+        Type                   // A built-in type name.
+        StorageModifier        // An access or storage keyword such as `public` or `readonly`.
+        UserType               // The name of a user-defined type.
+        Constant               // A built-in constant such as `true`, `false`, or `null`.
+        String                 // A quoted string literal.
+        RawString              // A raw string literal.
+        Character              // A character literal.
+        Numeric                // A decimal integer literal.
+        NumericHex             // A hexadecimal integer literal.
+        NumericBin             // A binary integer literal.
+        NumericFrac            // A fractional numeric literal.
+        Attribute              // An attribute name.
+        Error                  // A token the lexer marks as invalid.
+        MultilineString        // An escaped triple-quoted string.
+        MultilineRawString     // A raw triple-quoted string.
     }
 
     mapStyles: [State] Style
@@ -77,89 +77,77 @@ impl IRichEditLexer for RichEditLexerSwag
     mtd impl setup(_: *RichEditCtrl)
     {
         using RichEditLexerSwag.Style
-        .mapStyles[State.LineComment]       = Comment
-        .mapStyles[State.Comment]           = Comment
-        .mapStyles[State.Keyword]           = Keyword
-        .mapStyles[State.Control]           = Control
-        .mapStyles[State.Declaration]       = Keyword
-        .mapStyles[State.Intrinsic]         = Intrinsic
-        .mapStyles[State.Namespace]         = Namespace
-        .mapStyles[State.Builtin]           = Builtin
-        .mapStyles[State.CompilerFunction]  = Function
-        .mapStyles[State.CompilerGlobal]    = Preprocessor
-        .mapStyles[State.CompilerStatement] = Preprocessor
-        .mapStyles[State.Compiler]          = CharEscape
-        .mapStyles[State.Modifier]          = Keyword
-        .mapStyles[State.FunctionSpecOp]    = Intrinsic
-        .mapStyles[State.Type]              = Type
-        .mapStyles[State.StorageModifier]   = Keyword
-        .mapStyles[State.UserType]          = Class
-        .mapStyles[State.FunctionCall]      = Function
-        .mapStyles[State.Constant]          = Keyword
-        .mapStyles[State.String]            = String
-        .mapStyles[State.RawString]         = String
-        .mapStyles[State.MultilineString]   = String
+        .mapStyles[State.LineComment]        = Comment
+        .mapStyles[State.Comment]            = Comment
+        .mapStyles[State.Keyword]            = Keyword
+        .mapStyles[State.Control]            = Control
+        .mapStyles[State.Declaration]        = Keyword
+        .mapStyles[State.Intrinsic]          = Intrinsic
+        .mapStyles[State.Namespace]          = Namespace
+        .mapStyles[State.Builtin]            = Builtin
+        .mapStyles[State.CompilerFunction]   = Function
+        .mapStyles[State.CompilerGlobal]     = Preprocessor
+        .mapStyles[State.CompilerStatement]  = Preprocessor
+        .mapStyles[State.Compiler]           = CharEscape
+        .mapStyles[State.Modifier]           = Keyword
+        .mapStyles[State.FunctionSpecOp]     = Intrinsic
+        .mapStyles[State.Type]               = Type
+        .mapStyles[State.StorageModifier]    = Keyword
+        .mapStyles[State.UserType]           = Class
+        .mapStyles[State.FunctionCall]       = Function
+        .mapStyles[State.Constant]           = Keyword
+        .mapStyles[State.String]             = String
+        .mapStyles[State.RawString]          = String
+        .mapStyles[State.MultilineString]    = String
         .mapStyles[State.MultilineRawString] = String
-        .mapStyles[State.Character]         = Character
-        .mapStyles[State.Numeric]           = Numeric
-        .mapStyles[State.NumericFrac]       = Numeric
-        .mapStyles[State.NumericHex]        = Numeric
-        .mapStyles[State.NumericBin]        = Numeric
-        .mapStyles[State.Attribute]         = Preprocessor
-        .mapStyles[State.Error]             = Error
+        .mapStyles[State.Character]          = Character
+        .mapStyles[State.Numeric]            = Numeric
+        .mapStyles[State.NumericFrac]        = Numeric
+        .mapStyles[State.NumericHex]         = Numeric
+        .mapStyles[State.NumericBin]         = Numeric
+        .mapStyles[State.Attribute]          = Preprocessor
+        .mapStyles[State.Error]              = Error
 
         // Keep compiler spellings aligned with src/Compiler/Lexer/Tokens.Def.inc.
         .addWords(.Control, [
             "if", "else", "for", "while", "parallel", "switch", "defer", "scope", "where", "break",
             "fallthrough", "unreachable", "return", "case", "continue", "default", "and", "or", "orelse",
-            "not", "to", "until", "in", "as", "is", "do"
-        ])
+            "not", "to", "until", "in", "as", "is", "do"])
 
         .addWords(.Keyword, [
             "using", "with", "cast", "assume", "try", "catch", "expect", "unwrap", "fail", "discard",
-            "late", "tls", "global", "export", "generated", "location", "link", "version"
-        ])
+            "late", "tls", "global", "export", "generated", "location", "link", "version"])
 
         .addWords(.Declaration, [
             "enum", "struct", "union", "impl", "interface", "func", "mtd", "namespace", "alias", "attr",
-            "var", "let", "const"
-        ])
+            "var", "let", "const"])
 
         .addWords(.StorageModifier, [
-            "public", "private", "internal", "readonly"
-        ])
+            "public", "private", "internal", "readonly"])
 
         .addWords(.Constant, [
-            "true", "false", "null"
-        ])
+            "true", "false", "null"])
 
         .addWords(.Type, [
             "me", "_", "any", "void", "rune", "f32", "f64", "s8", "s16", "s32", "s64", "u8", "u16", "u32",
-            "u64", "bool", "string", "cstring", "typeinfo"
-        ])
+            "u64", "bool", "string", "cstring", "typeinfo"])
 
         .addWords(.Modifier, [
             "#prom", "#wrap", "#nodrop", "#copy", "#move", "#relocate", "#fwd", "#complete", "#fail",
-            "#nofail", "#bit", "#unconst", "#raw", "#simd"
-        ])
+            "#nofail", "#bit", "#unconst", "#raw", "#simd"])
 
         .addWords(.CompilerFunction, [
-            "#run", "#ast", "#test", "#init", "#drop", "#main", "#premain", "#message"
-        ])
+            "#run", "#ast", "#test", "#init", "#drop", "#main", "#premain", "#message"])
 
-        .addWords(.CompilerGlobal, [
-            "#global"
-        ])
+        .addWords(.CompilerGlobal, ["#global"])
 
         .addWords(.CompilerStatement, [
             "#load", "#assert", "#print", "#error", "#warning", "#foreignlib", "#import", "#inject",
-            "#static"
-        ])
+            "#static"])
 
         .addWords(.Compiler, [
             "#cfg", "#command", "#os", "#arch", "#cpu", "#module", "#file", "#line", "#scopename",
-            "#curlocation", "#callerlocation", "#swcversion", "#swcrevision", "#swcbuildnum", "#swagos"
-        ])
+            "#curlocation", "#callerlocation", "#swcversion", "#swcrevision", "#swcbuildnum", "#swagos"])
 
         .addWords(.Intrinsic, [
             "#include", "#code", "#type", "#uniq0", "#uniq1", "#uniq2", "#uniq3", "#uniq4", "#uniq5",
@@ -171,8 +159,7 @@ impl IRichEditLexer for RichEditLexerSwag
             "Swag.require", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
             "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
             "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.args", "Swag.jit",
-            "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules", "Swag.globalsToDrop"
-        ])
+            "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules", "Swag.globalsToDrop"])
 
         .addWords(.Builtin, [
             "Swag.byteSwap", "Swag.countOnes", "Swag.trailingZeros", "Swag.leadingZeros", "Swag.rol",
@@ -196,14 +183,12 @@ impl IRichEditLexer for RichEditLexerSwag
             "Swag.vecReduceMax", "Swag.vecReduceAnd", "Swag.vecReduceOr", "Swag.vecReduceXor",
             "Swag.vecTruncToS32", "Swag.vecGather", "Swag.vecPermute", "Swag.vecShuffle",
             "Swag.vecShuffle2", "Swag.vecAlign", "Swag.vecSelect", "Swag.vecMask", "Swag.vecAny",
-            "Swag.vecAll", "Swag.vecRotateRight"
-        ])
+            "Swag.vecAll", "Swag.vecRotateRight"])
 
         .addWords(.FunctionSpecOp, [
             "opSlice", "opBinary", "opBinaryRight", "opUnary", "opAssign", "opIndexAssign", "opIndexSet",
             "opCast", "opCount", "opData", "opVisit", "opInit", "opEquals", "opCompare", "opPostCopy",
-            "opPostMove", "opDrop", "opSet", "opSetLiteral", "opIndex", "opIndexPtr"
-        ])
+            "opPostMove", "opDrop", "opSet", "opSetLiteral", "opIndex", "opIndexPtr"])
     }
 
     // Contrast every syntax color is guaranteed to reach against the editor's ground, which
@@ -377,7 +362,7 @@ impl IRichEditLexer for RichEditLexerSwag
                 {
                     depth = 1
                     state = .Comment
-                    seek += 2
+                    seek  += 2
                     .paint(line, first, seek, .Comment)
                     continue
                 }
@@ -388,7 +373,7 @@ impl IRichEditLexer for RichEditLexerSwag
                 {
                     state = .Attribute
                     depth = 1
-                    seek += 2
+                    seek  += 2
                     .paint(line, first, seek, state)
                 }
                 else if c == '"' or c == '\''
@@ -457,7 +442,7 @@ impl IRichEditLexer for RichEditLexerSwag
 private impl RichEditLexerSwag
 {
     const RawNextFlag = 1_s32 << 8
-    const StateMask = RawNextFlag - 1
+    const StateMask   = RawNextFlag - 1
 
     mtd addWords(state: State, words: const [..] string)
     {
@@ -498,8 +483,11 @@ private func isDecimalDigit(value: rune)->bool => value >= '0' and value <= '9'
 
 private func matchesSwagNamespace(line: *RichEditLine, at: u64)->bool
 {
-    return sourceRune(line, at) == 'S' and sourceRune(line, at + 1) == 'w' and
-           sourceRune(line, at + 2) == 'a' and sourceRune(line, at + 3) == 'g' and sourceRune(line, at + 4) == '.'
+    return sourceRune(line, at) == 'S' and
+           sourceRune(line, at + 1) == 'w' and
+           sourceRune(line, at + 2) == 'a' and
+           sourceRune(line, at + 3) == 'g' and
+           sourceRune(line, at + 4) == '.'
 }
 
 // Scans a quoted run including its closing delimiter, if it appears on this line.
@@ -528,7 +516,7 @@ private func quotedEnd(line: *RichEditLine, start: u64, quote: rune, triple = fa
 
 private func numberEnd(line: *RichEditLine, first: u64)->u64
 {
-    var seek = first + 1
+    var seek   = first + 1
     let prefix = Unicode.toLower(sourceRune(line, seek))
     if line.runeAt(first) == '0' and (prefix == 'x' or prefix == 'b')
     {

@@ -91,6 +91,10 @@ func checkRoundTrip(input: const [..] u8)
     let snappyPacked  = expect Snappy.compress(input)
     let snappyDecoded = expect Snappy.decompress(snappyPacked.toSlice(), input.count)
     Swag.require(Slice.equals(snappyDecoded.toSlice(), input))
+
+    let snappyFastPacked  = expect Snappy.compressFast(input)
+    let snappyFastDecoded = expect Snappy.decompress(snappyFastPacked.toSlice(), input.count)
+    Swag.require(Slice.equals(snappyFastDecoded.toSlice(), input))
 }
 
 #test

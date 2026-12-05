@@ -313,6 +313,68 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(first.timeline.position.bottom() <= first.playButton.position.y)
 }
 
+// One grid action keeps a solo file open and links its folder to that same pane.
+#test
+{
+    let folder = Testing.tempFilePath("scope-explorer-left-", "")
+    let first  = Path.combine(folder, "Alpha.txt")
+    let second = Path.combine(folder, "Beta.txt")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(first, "Alpha")
+    discard expect File.writeAllText(second, "Beta")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    registerAppStrings(&host.app.resources)
+    expect host.app.setLanguage("fr")
+    defer expect host.app.setLanguage(ReferenceLanguage)
+
+    let action = SceneCommands.ExplorerLeft
+    Swag.require(workspace.primary.sendComputeCommandStateEvent(action).hidden)
+    workspace.openDocument(first)
+    openViews(&host, workspace)
+    let scene   = unwrap workspace.scene()
+    let reader  = workspace.activeDocument()
+    let content = unwrap reader.currentView
+
+    host.activateOptionRowWhenShown("Explorateur à gauche")
+    host.clickWnd(workspace.mediaTransport)
+    Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == scene)
+    Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
+    Swag.require(scene.views[scene.viewInCell(1)].document == reader and reader.currentView == content)
+    Swag.require(Path.equals(reader.currentFile, first) and reader.pendingFile.isEmpty())
+    Swag.require(scene.linked and scene.links.explorer and scene.links.explorerSingleClick)
+    let folderName  = unwrap Path.fileName(folder)
+    let openedTitle = Format.toString("% ↔ Alpha.txt", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == openedTitle and host.surfaceWnd.name == openedTitle)
+
+    let left     = unwrap scene.views[scene.viewInCell(0)].document
+    let explorer = unwrap left.explorer
+    completeExplorer(&host, explorer)
+    Swag.require(left.isExploring() and Path.equals(explorer.listing.path, folder))
+    Swag.require(left.sendComputeCommandStateEvent(action).hidden)
+    explorer.setMode(.Names)
+    var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
+    host.surface.surfaceToScreen(&point)
+    clickLinkedExplorerFile(&host, point)
+    completeQueuedViewerFile(&host, reader)
+    Swag.require(Path.equals(reader.currentFile, second) and workspace.activeDocument() == left)
+    Swag.require(scene.views[scene.viewInCell(1)].document == reader and workspace.scenes.count == 1)
+    let linkedTitle = Format.toString("% ↔ Beta.txt", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == linkedTitle and host.surfaceWnd.name == linkedTitle)
+
+    host.keyPress(.Right, .CtrlAlt)
+    Swag.require(scene.views[scene.viewInCell(0)].document == reader and scene.views[scene.viewInCell(1)].document == left)
+    let swappedTitle = Format.toString("Beta.txt ↔ %", folderName)
+    Swag.require(workspace.tabs.label(workspace.active) == swappedTitle and host.surfaceWnd.name == swappedTitle)
+
+    workspace.closeView(scene.viewInCell(0))
+    Swag.require(scene.views.count == 1 and workspace.activeDocument() == left)
+    Swag.require(left.sendComputeCommandStateEvent(action).hidden)
+}
+
 // A solo Explorer can become a grid whose content cell follows file activation.
 #test
 {

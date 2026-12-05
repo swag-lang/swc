@@ -345,6 +345,16 @@ impl HtmlLayout
             return
         }
 
+        if child.tag == .Wbr
+        {
+            if pending.count
+            {
+                pending.backPtr().breakAfter = true
+            }
+
+            return
+        }
+
         if style.isOutOfFlow()
         {
             // A positioned box leaves the flow entirely; it is still a child of this box so the
@@ -1069,6 +1079,30 @@ impl HtmlLayout
         result += .resolveLength(style.padding.left, .boxes[box].style, containingWidth)
         result += .resolveLength(style.padding.right, .boxes[box].style, containingWidth)
         return result
+    }
+
+    // Returns the shrink-to-fit width a box asks of its container: its content width plus
+    // borders, padding and margins, kept within `available`.
+    //
+    // Intrinsic widths are border-box measures, while `layoutBlockBox` takes the width of the
+    // container and takes the margins out of it. Without the margins here, a box that has some
+    // ends up narrower than its content and wraps text that fits.
+    private mtd const shrinkToFit(box: u32, intrinsicMax, available: f32)->f32
+    {
+        let styleIndex = .boxes[box].style
+        let style      = &.styles[styleIndex]
+        var margins    = 0.0_f32
+        if not style.margin.left.isAuto()
+        {
+            margins += .resolveLength(style.margin.left, styleIndex, available)
+        }
+
+        if not style.margin.right.isAuto()
+        {
+            margins += .resolveLength(style.margin.right, styleIndex, available)
+        }
+
+        return Math.clamp(intrinsicMax + margins, 0, available)
     }
 
     private mtd const verticalExtra(box: u32, containingWidth: f32)->f32
@@ -1893,7 +1927,7 @@ impl HtmlLayout
         if style.width.isAuto() or style.width.isNone()
         {
             let intrinsic = .intrinsicWidths(box)
-            available = Math.clamp(intrinsic.max, 0, frame.width)
+            available = .shrinkToFit(box, intrinsic.max, frame.width)
         }
 
         .layoutBlockBox(box, x, y, available, inner)
@@ -1974,7 +2008,7 @@ impl HtmlLayout
         let style      = &.styles[styleIndex]
 
         let intrinsic = .intrinsicWidths(child)
-        let target    = style.width.isAuto() or style.width.isNone() ? Math.clamp(intrinsic.max, 0, contentWidth) : contentWidth
+        let target    = style.width.isAuto() or style.width.isNone() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
         .layoutBlockBox(child, 0, 0, target, containing)
 
         // The band is the margin box: what it occupies is what nothing else may use.
@@ -2232,7 +2266,7 @@ private impl HtmlLayout
             {
                 let child     = .boxes[box].items[index].box
                 let intrinsic = .intrinsicWidths(child)
-                let target    = .styles[.boxes[child].style].width.isAuto() ? Math.clamp(intrinsic.max, 0, contentWidth) : contentWidth
+                let target    = .styles[.boxes[child].style].width.isAuto() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
                 .layoutBlockBox(child, 0, 0, target, containing)
                 .boxes[box].items[index].width = .boxes[child].rect.width
             }
@@ -2268,18 +2302,32 @@ private impl HtmlLayout
 
             if breakable and kind != .Space and not atLineHead and pen + width > band.right + 0.5
             {
-                // A break taken at a soft hyphen is where its hyphen becomes visible.
-                if index > lineStart and
-                   .boxes[box].items[index - 1].kind == .Text and
-                   .boxes[box].items[index - 1].softHyphen
+                // Text glued to what precedes it, like the period after a `code` run, has no
+                // break between them: the line breaks at the last opportunity before it. With
+                // none on the line, the content overflows rather than splitting a word.
+                var breakAt = index
+                while breakAt > lineStart and not .canBreakBefore(box, breakAt)
                 {
-                    .boxes[box].items[index - 1].hyphenAtBreak = true
+                    breakAt -= 1
                 }
 
-                y         += .finishLine(box, lineStart, index, y, band.left, band.right - band.left)
-                lineStart = index
-                band      = .lineBand(contentX, contentWidth, y)
-                pen       = band.left
+                if breakAt > lineStart
+                {
+                    // A break taken at a soft hyphen is where its hyphen becomes visible.
+                    index = breakAt
+                    if index > lineStart and
+                       .boxes[box].items[index - 1].kind == .Text and
+                       .boxes[box].items[index - 1].softHyphen
+                    {
+                        .boxes[box].items[index - 1].hyphenAtBreak = true
+                    }
+
+                    y         += .finishLine(box, lineStart, index, y, band.left, band.right - band.left)
+                    lineStart = index
+                    band      = .lineBand(contentX, contentWidth, y)
+                    pen       = band.left
+                    continue
+                }
             }
 
             // A line head that cannot fit beside the floats narrowing it slides below them; a
@@ -2327,6 +2375,87 @@ private impl HtmlLayout
         }
 
         return Math.max(y - contentY, 0)
+    }
+
+    // Reports whether a line may break just before inline item `index`.
+    //
+    // A break needs an opportunity: after a space, around an atomic box, inside a word where a
+    // soft hyphen or a CJK character offers one. Two runs of different elements that touch, such
+    // as a `code` run followed by a period, stay on one line.
+    mtd canBreakBefore(box: u32, index: u64)->bool
+    {
+        // An element boundary is not content: the break opportunity is the one of what follows it.
+        var next = index
+        while next < .boxes[box].items.count and
+              (.boxes[box].items[next].kind == .OpenInline or .boxes[box].items[next].kind == .CloseInline)
+        {
+            next += 1
+        }
+
+        if next >= .boxes[box].items.count
+        {
+            return false
+        }
+
+        let current = &.boxes[box].items[next]
+        if current.kind == .Space or current.kind == .Break
+        {
+            return false
+        }
+
+        let currentStyle = &.styles[current.style]
+        if currentStyle.whiteSpace == .NoWrap or currentStyle.whiteSpace == .Pre
+        {
+            return false
+        }
+
+        var previous = index
+        while previous > 0
+        {
+            previous -= 1
+            let item = &.boxes[box].items[previous]
+            if item.breakAfter
+            {
+                return true
+            }
+
+            if item.kind == .OpenInline or item.kind == .CloseInline
+            {
+                continue
+            }
+
+            if item.kind == .Space or item.kind == .Break or item.kind == .Atomic or current.kind == .Atomic
+            {
+                return true
+            }
+
+            // Two text runs of one element are the fragments of a split word.
+            if item.node == current.node
+            {
+                return true
+            }
+
+            // Touching runs of different elements break only where a CJK character allows it.
+            let last = .inlineText(item)
+            let first = .inlineText(current)
+            if not last.count or not first.count
+            {
+                return true
+            }
+
+            let {c: head, eat: _} = Utf8.decodeRune(first)
+            var tail      = last.count - 1
+            while tail > 0 and (last[tail] & 0xC0) == 0x80
+            {
+                tail -= 1
+            }
+
+            let {c: rear, eat: _} = Utf8.decodeRune(last[tail to])
+            return HtmlLayout.isCjkBreakable(head) or HtmlLayout.isCjkBreakable(rear)
+        }
+
+        // Only element boundaries precede it: breaking here would leave an empty line.
+        return false
     }
 
     // Re-joins the fragments a previous, narrower layout split, so every layout of this box
@@ -2745,7 +2874,7 @@ private impl HtmlLayout
             var width = contentWidth
             if align != .Stretch and (childStyle.width.isAuto() or childStyle.width.isNone())
             {
-                width = Math.clamp(.intrinsicWidths(child).max, 0, contentWidth)
+                width = .shrinkToFit(child, .intrinsicWidths(child).max, contentWidth)
             }
 
             .layoutBlockBox(child, contentX, y, width, containing)

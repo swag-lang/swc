@@ -361,6 +361,11 @@ namespace InstructionCombine
     bool tryFoldBooleanSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryReuseCompareOperandForSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryDropFloatOrderedGuard(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryAddSelectedBoolean(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst);
+    bool tryAccumulateFloatCompareMask(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool trySelectOnFloatCompareFlags(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst);
+    bool tryForwardMergedBooleanRetest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst);
+    bool tryDropBooleanZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldConstantLhs(Context& ctx, MicroInstrRef binRef, const MicroInstr& binInst);
 
     //===-- Whole-IR scans --------------------------------------------------===//

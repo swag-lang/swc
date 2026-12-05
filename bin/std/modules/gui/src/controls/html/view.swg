@@ -111,6 +111,7 @@ struct HtmlStyle
         bodyFontSize:    u32 = 16     // Default body-text size, in logical pixels.
         codeFontSize:    u32 = 14     // Default size for monospaced text, in logical pixels.
         maxContentWidth: f32 = 0      // Reading measure imposed on a document that sets none; `0` follows the document.
+        pageOwnsWidth: bool = false   // Whether a document with its own stylesheet is left unconstrained by `maxContentWidth`.
         followTheme = true            // Whether default colors and the color scheme come from the GUI theme.
     }
 }
@@ -207,6 +208,7 @@ struct HtmlView
     {
         readerMode:           bool
         styleSheetReaderMode: bool
+        styleSheetAuthored:   bool
         readerStylesReady:    bool
 
         late
@@ -355,16 +357,20 @@ internal impl HtmlView
     {
         .pool.clear()
 
-        // A reading measure the host asked for behaves like a user stylesheet: it applies before
-        // anything the document says, so a page that sets its own width still wins.
-        if .styleSheetWidth != .documentStyle.maxContentWidth or .styleSheetReaderMode != .readerMode
+        // A reading measure the host asked for applies before anything the document says. A host
+        // showing arbitrary web pages sets `pageOwnsWidth`: a page with an authored stylesheet owns
+        // its columns, centering and margins, and narrowing its body would pin it to the left of a
+        // wide viewport, which a browser never does.
+        let authored = .hasAuthoredStyleSheet()
+        if .styleSheetWidth != .documentStyle.maxContentWidth or .styleSheetReaderMode != .readerMode or .styleSheetAuthored != authored
         {
             .sheet.clear()
             .parsedStyleNodes.clear()
             .styleSheetWidth      = .documentStyle.maxContentWidth
             .styleSheetReaderMode = .readerMode
+            .styleSheetAuthored   = authored
             .readerStylesReady    = false
-            if .styleSheetWidth > 0
+            if .styleSheetWidth > 0 and not (authored and .documentStyle.pageOwnsWidth)
             {
                 .sheet.parse(Format.toString("body { max-width: %px; margin-left: auto; margin-right: auto }", .styleSheetWidth).toString())
             }
@@ -391,6 +397,27 @@ img, video, table { max-width: 100% !important; }
 """)
             .readerStylesReady = true
         }
+    }
+
+    // Reports whether the document carries a stylesheet of its own, inline or linked.
+    private mtd hasAuthoredStyleSheet()->bool
+    {
+        for index in .document.nodes.count
+        {
+            let element = cast(u32, index)
+            let node    = .document.constNode(element)
+            if node.kind != .Element
+            {
+                continue
+            }
+
+            if node.tag == .Style or (node.tag == .Link and .isStyleSheetLink(element))
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     private mtd appendStyleSheets(node: u32)

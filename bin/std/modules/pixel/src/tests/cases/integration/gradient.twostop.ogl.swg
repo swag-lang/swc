@@ -1,0 +1,57 @@
+#global if #command == Swag.CompilerCommand.Test and (#os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux)
+#global private
+
+using Swag, Core
+
+const TwoStopGradientWidth  = 192
+const TwoStopGradientHeight = 96
+
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    func renderScene(renderer: IRenderer)->Image
+    {
+        var target = renderer.createRenderTarget(TwoStopGradientWidth, TwoStopGradientHeight)
+        defer renderer.deleteRenderTarget(&target)
+
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.bindRenderTarget(&target)
+        painter.setColorMaskFull()
+        painter.setBlendingMode(.Copy)
+        painter.clear(Color.fromArgb(255_u8, 24, 28, 36))
+
+        var linear = Brush.createLinearGradient(-8, 0, 72, 0, Argb.OrangeRed, Argb.DodgerBlue)
+        linear.gradientStops[0].offset = 0.25
+        linear.gradientStops[1].offset = 0.75
+        painter.fillRect({0, 0, 64, 32}, linear)
+
+        let radial = Brush.createRadialGradient(96, 16, 24, Argb.Gold, Argb.DarkViolet)
+        painter.fillCircle(96, 16, 24, radial)
+
+        let sweep = Brush.createSweepGradient(160, 48, Argb.LimeGreen, Argb.Crimson, .Mirror)
+        painter.fillCircle(160, 48, 36, sweep)
+
+        painter.unbindRenderTarget()
+        painter.end()
+        expect renderer.draw(&painter)
+        return renderer.readRenderTarget(&target, 0, 0, TwoStopGradientWidth, TwoStopGradientHeight)
+    }
+
+    var cpu:       RenderCpu
+    let reference: IRenderer = &cpu
+    reference.init()
+    let expected = renderScene(reference)
+
+    var ogl: RenderOgl
+    ogl.setOffscreen()
+    let gpu: IRenderer = &ogl
+    var context        = expect gpu.createContext(null, TwoStopGradientWidth, TwoStopGradientHeight)
+    defer gpu.deleteContext(&context)
+    gpu.setCurrentContext(context)
+    gpu.init()
+
+    let actual = renderScene(gpu)
+    gpu.end()
+    Testing.assertImagesNear(&expected, &actual, "gradient.twostop.ogl", {maxChannelDelta: 3})
+}

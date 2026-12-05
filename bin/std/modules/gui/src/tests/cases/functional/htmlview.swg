@@ -680,6 +680,86 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(block.rect.width == 840)
 }
 
+// The host reading measure is a fallback: a page with its own stylesheet keeps the width it asks for.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1200, 400)
+
+    var style = HtmlStyle.theme()
+    style.maxContentWidth = 680
+    style.pageOwnsWidth   = true
+
+    var authored: String = "<style>body { margin: 0 } #wide { width: min(1000px, calc(100% - 40px)); margin: 0 auto }</style>"
+    authored += "<div id=\"wide\">authored layout</div>"
+    let styled = HtmlView.createText(&host.root, authored.toString())
+    styled.setDocumentStyle(style)
+    styled.resize(1200, 400)
+    styled.applyLayout()
+    styled.rebuild()
+
+    let wide = styled.layout.constBox(styled.boxOfNode(styled.elementById("wide")))
+    Swag.require(wide.rect.width == 1000)
+    Swag.require(wide.rect.x == 100)
+
+    let plain = HtmlView.createText(&host.root, "<div id=\"text\">no stylesheet at all</div>")
+    plain.setDocumentStyle(style)
+    plain.resize(1200, 400)
+    plain.applyLayout()
+    plain.rebuild()
+
+    let text = plain.layout.constBox(plain.boxOfNode(plain.elementById("text")))
+    Swag.require(text.rect.width == 680)
+}
+
+// Punctuation touching an inline element never wraps alone onto the next line.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 300)
+
+    var source: String = "<style>body { margin: 0 } p { width: 60px; margin: 0; font: 16px monospace }</style>"
+    source += "<p id=\"glued\"><code>wwwwwwwwwwww</code>.</p>"
+    source += "<p id=\"moved\">aa <code>wwwwwwww</code>.</p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    // Nothing earlier on the line can take the break, so the period overflows beside its element.
+    let glued = view.layout.constBox(view.boxOfNode(view.elementById("glued")))
+    Swag.require(glued.lines.count == 1)
+
+    // The break falls on the space before the element, carrying the period with it.
+    let moved = view.layout.constBox(view.boxOfNode(view.elementById("moved")))
+    Swag.require(moved.lines.count == 2)
+}
+
+// A shrink-to-fit box keeps its content on one line however many margins it carries.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 300)
+
+    var source: String = "<style>body { margin: 0 } .b { margin: 10px 6px; padding: 9px 17px 9px 16px; border: 1px solid #888 }"
+    source += ".in { display: inline-block } .fl { float: left } .abs { position: absolute; left: 0; top: 120px }</style>"
+    source += "<div id=\"inline\" class=\"b in\"><a>Get Started now</a></div>"
+    source += "<div id=\"floated\" class=\"b fl\"><a>Get Started now</a></div>"
+    source += "<div id=\"abs\" class=\"b abs\"><a>Get Started now</a></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(800, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    for name in ["inline", "floated", "abs"]
+    {
+        let box = view.layout.constBox(view.boxOfNode(view.elementById(name)))
+        Swag.require(box.lines.count == 1, name)
+    }
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

@@ -444,12 +444,12 @@ impl ViewerWorkspace
 
     mtd updateMedia()
     {
+        .mediaTransport.toolTip = appStrings().scene_Controls
+        .mediaTransport.show(.canSetLayout())
         if not .sceneCaptionPending
         {
             .mediaLinks.toolTip = appStrings().scene_Links
             .mediaLinks.show(.isMediaScene())
-            .mediaTransport.toolTip = appStrings().scene_Controls
-            .mediaTransport.show(.canSetLayout())
             .updateMediaTransport()
         }
 
@@ -685,6 +685,7 @@ impl ViewerWorkspace
                          }
                      },
                      icon: .activeDocument().sceneLayoutGlyph(layout))
+        page.addCommand(SceneCommands.ExplorerLeft, .activeDocument())
         if scene and scene.views.count > 1
         {
             page.addAction(scene.maximized ? text.scene_RestoreLayout : text.scene_Maximize,

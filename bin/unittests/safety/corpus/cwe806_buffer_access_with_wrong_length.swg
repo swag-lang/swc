@@ -11,8 +11,8 @@ using Corpus
 //
 // Swag: a slice pairs storage with a count, and every access is checked against THAT count.
 // So the class survives in exactly one form - when the pair itself is a lie. Building the
-// pair is 'Swag.makeSlice', which takes the count on trust; from that point on the bound
-// check faithfully enforces the wrong bound.
+// pair is 'Swag.makeSlice' or 'Swag.makeString', which takes the count on trust; from that point
+// on the bound check faithfully enforces the wrong bound.
 // -----------------------------------------------------------------------------
 
 // --- Faults ---
@@ -91,6 +91,25 @@ func emptyViewFromOnePast()->u64
     return view.count
 }
 
+func stringWithSourceCount()->u64
+{
+    var source:      [16] u8
+    var destination: [4] u8
+    return Swag.makeString(&destination[0], source.count).count     // swc-expected-error {{safety_err_runtime}}
+}
+
+func stringFromDynamicElement(index: u64)->u64
+{
+    var destination: [4] u8
+    return Swag.makeString(&destination[index], 2).count     // swc-expected-error {{safety_err_runtime}}
+}
+
+func stringFromInteriorElement(index: u64)->u64
+{
+    var destination: [4] u8
+    return Swag.makeString(&destination[index], 4 - index).count
+}
+
 #test
 {
     Swag.require(viewFromSizedValue() == 4)
@@ -120,4 +139,19 @@ func emptyViewFromOnePast()->u64
 #test
 {
     Swag.require(emptyViewFromOnePast() == 0)
+}
+
+#test
+{
+    #run stringWithSourceCount()
+}
+
+#test
+{
+    #run stringFromDynamicElement(opaqueU64(3))
+}
+
+#test
+{
+    Swag.require(stringFromInteriorElement(opaqueU64(1)) == 3)
 }

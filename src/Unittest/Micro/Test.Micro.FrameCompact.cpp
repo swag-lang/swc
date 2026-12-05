@@ -6,7 +6,9 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
+#include "Backend/Micro/Passes/Pass.DeadCodeElimination.h"
 #include "Backend/Micro/Passes/Pass.FrameCompact.h"
+#include "Backend/Micro/Passes/Pass.StackAdjustNormalize.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Type/TypeManager.h"
@@ -408,6 +410,88 @@ SWC_TEST_BEGIN(FrameCompact_BaselessFrameKeptForDebugRecordsAndRealignment)
         SWC_RESULT(runFrameCompactPass(builder, function, debugRecords));
         const SmallVector<uint64_t> adjustments = stackAdjustments(builder);
         if (adjustments.size() != 2 || adjustments[0] != allocation || adjustments[1] != allocation)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Normalization merges a call frame into the entry subtract below the locals, and the base
+// it rebased above that frame goes dead once its locals become registers. The dead locals
+// still leave: the outgoing area keeps the bottom of the frame and its argument offsets
+// under the Windows x64 shadow space and under System V, a live local follows its object,
+// and the call keeps its stack alignment.
+SWC_TEST_BEGIN(FrameCompact_DeadBaseAboveCallFrame)
+{
+    for (const CallConvKind kind : {CallConvKind::WindowsX64, CallConvKind::SystemVAMD64})
+    {
+        const bool                windows   = kind == CallConvKind::WindowsX64;
+        const uint64_t            callFrame = windows ? 0x28 : 0x18;
+        const uint64_t            argument  = windows ? 0x20 : 0x0;
+        SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        std::array<FrameLocal, 3> locals = {FrameLocal{.offset = 0x0, .size = 8}, FrameLocal{.offset = 0x10, .size = 8}, FrameLocal{.offset = 0x20, .size = 32}};
+        declareLocals(ctx, function, locals, 0x40);
+
+        const MicroReg     sp     = CallConv::get(kind).stackPointer;
+        constexpr MicroReg value  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg loaded = MicroReg::virtualIntReg(3);
+        constexpr MicroReg target = MicroReg::virtualIntReg(4);
+        constexpr MicroReg callee = MicroReg::virtualIntReg(5);
+        MicroBuilder       builder(ctx);
+
+        // The lowered shape: the locals' frame, a base nothing reads, a local addressed
+        // through the stack pointer, then one call frame with a stack argument.
+        builder.emitOpBinaryRegImm(sp, ApInt(0x40, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadRegReg(K_FRAME, sp, MicroOpBits::B64);
+        builder.emitLoadRegImm(value, ApInt(1, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(target, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(callee, ApInt(0x2000, 64), MicroOpBits::B64);
+        builder.emitLoadMemReg(sp, 0x10, value, MicroOpBits::B64);
+        builder.emitLoadRegMem(loaded, sp, 0x10, MicroOpBits::B64);
+        builder.emitLoadMemReg(target, 0, loaded, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(sp, ApInt(callFrame, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadMemReg(sp, argument, value, MicroOpBits::B64);
+        const MicroInstrRef argumentRef = builder.instructions().lastInstructionRef();
+        builder.emitCallReg(callee, kind, 0, 0);
+        builder.emitOpBinaryRegImm(sp, ApInt(callFrame, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(sp, ApInt(0x40, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroStackAdjustNormalizePass normalize;
+        MicroDeadCodeEliminationPass  deadCode;
+        MicroFrameCompactPass         compact;
+        MicroPassManager              passManager;
+        passManager.addStartPass(normalize);
+        passManager.addStartPass(deadCode);
+        passManager.addStartPass(compact);
+
+        MicroPassContext passContext;
+        passContext.callConvKind             = kind;
+        passContext.sanitizerFunction        = &function;
+        passContext.debugStackBaseVirtualReg = K_FRAME;
+        SWC_RESULT(builder.runPasses(passManager, nullptr, passContext));
+        if (passContext.localStackBaseSpOffset != callFrame)
+            return Result::Error;
+
+        // Only the live local stays: 0x10 bytes of locals above the call frame.
+        const SmallVector<uint64_t> adjustments = stackAdjustments(builder);
+        if (adjustments.size() != 2 || adjustments[0] != callFrame + 0x10 || adjustments[1] != callFrame + 0x10)
+            return Result::Error;
+        if (displacementOf(builder, argumentRef) != argument)
+            return Result::Error;
+
+        uint32_t localAccesses = 0;
+        for (auto it = builder.instructions().view().begin(), end = builder.instructions().view().end(); it != end; ++it)
+        {
+            const MicroInstrDef&     info = MicroInstr::info(it->op);
+            const MicroInstrOperand* ops  = it->ops(builder.operands());
+            if (it.current == argumentRef || !info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) || ops[info.memBaseOperandIndex].reg != sp)
+                continue;
+            if (ops[info.memOffsetOperandIndex].valueU64 != callFrame)
+                return Result::Error;
+            ++localAccesses;
+        }
+        if (localAccesses != 2)
             return Result::Error;
     }
     return Result::Continue;

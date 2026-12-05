@@ -948,18 +948,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `life` is within noise of gcc -O2 over shifted builds per side, with that test.
 - Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
 
-### compiler.optimization.163 — Compact a frame that also reserves an outgoing call area
-
-- Evidence: a `Sha512Core.compressBlockPair` variant in
-  [sha512.swg](../bin/std/modules/core/src/crypto/sha512.swg) that ends with the call to
-  `.compressScheduled` keeps a 0x8FD8-byte frame (36 KB, ten stack-probe loads per call) although
-  before `frame-compact` its body no longer addresses the frame: every local became a register.
-  The same body without the call compacts to 0xE0. `MicroFrameCompactPass::run` requires
-  `frameSize == frameBaseSpOffset + localRegion`, which the call's outgoing area likely breaks.
-- Next: write a C++ frame-compact test of a function whose locals are all dead and which makes
-  one call, confirm the bail, and keep the call area while dropping the dead locals.
-- Done when: that test compacts, and the variant's frame shrinks to its spill and save area.
-
 ### compiler.optimization.164 — Let the interval walk allocate dense switch loops without losing to the local scan
 
 - Evidence: a function whose switch jump table needs edge moves at the computed jump falls back

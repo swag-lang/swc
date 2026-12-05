@@ -978,7 +978,8 @@ namespace
             builder.functionInfos.push_back(std::move(info));
             // The complete capacity was reserved above, so these addresses stay
             // stable while the remaining function records are constructed.
-            builder.functionBySymbol.emplace(symbol, &builder.functionInfos.back());
+            // The prepared function list is unique, so set avoids emplace's redundant lookup.
+            builder.functionBySymbol.set(symbol, &builder.functionInfos.back());
         }
         return Result::Continue;
     }

@@ -125,6 +125,8 @@ before relying on them.
   through a path that skips redundant membership insertions. The general sema helper retains
   duplicate protection for callers that do not guarantee uniqueness. DevMode build, C++ suite and
   focused native runtime-setup checks passed.
+- Landed: rebuilding native function infos now inserts into the pointer map directly for the
+  already-unique function list, avoiding the preliminary lookup performed by `emplace`.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

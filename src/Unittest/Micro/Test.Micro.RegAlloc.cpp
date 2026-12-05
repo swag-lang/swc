@@ -2427,6 +2427,23 @@ SWC_TEST_BEGIN(RegAlloc_LiveIntervalRangeStartSearchBoundaries)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(RegAlloc_LiveIntervalCoverageBoundaries)
+{
+    MicroRegisterAllocationPass::LiveInterval interval;
+    if (interval.covers(0))
+        return Result::Error;
+
+    interval.ranges = {{2, 4}};
+    if (!interval.covers(2) || !interval.covers(3) || interval.covers(1) || interval.covers(4))
+        return Result::Error;
+
+    interval.ranges = {{2, 4}, {8, 10}};
+    if (!interval.covers(2) || !interval.covers(3) || interval.covers(4) || interval.covers(7) || !interval.covers(8) || !interval.covers(9) || interval.covers(10))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_PackedInputsKeepScalarSpillSlots)
 {
     struct Case

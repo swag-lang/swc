@@ -31,11 +31,14 @@ impl ViewerWindow
     }
 
     // Reports whether the selected viewer asks for the host's line of readings at the document foot.
+    //
+    // A folder cell never does: its own foot is its one line, and the readings of the document
+    // it hides are not shown under it.
     mtd canShowReadingLine()->bool
     {
         if .isExploring()
         {
-            return true
+            return false
         }
 
         if .activeChoiceIndex >= .choices.count

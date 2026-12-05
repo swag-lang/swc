@@ -163,6 +163,35 @@ struct TagBin2CursorOrder
     middle: s32
 }
 
+#[Serialization.TagBinTypeId("53010203-0405-0607-0809-0a0b0c0d0e0f")]
+#[Serialization.Version(1)]
+struct TagBin2ScalarVarintBounds
+{
+    #[Serialization.TagBinFieldId(1)]
+    signedOneByteLow: s64
+
+    #[Serialization.TagBinFieldId(2)]
+    signedOneByteHigh: s64
+
+    #[Serialization.TagBinFieldId(3)]
+    signedTwoByteLow: s64
+
+    #[Serialization.TagBinFieldId(4)]
+    signedTwoByteHigh: s64
+
+    #[Serialization.TagBinFieldId(5)]
+    unsignedOneByteHigh: u64
+
+    #[Serialization.TagBinFieldId(6)]
+    unsignedTwoByteLow: u64
+
+    #[Serialization.TagBinFieldId(7)]
+    unsignedTwoByteHigh: u64
+
+    #[Serialization.TagBinFieldId(8)]
+    unsignedThreeByteLow: u64
+}
+
 #test
 {
     let source = TagBin2CursorOrder{high: 300, low: -10, middle: 20}
@@ -173,6 +202,29 @@ struct TagBin2CursorOrder
                  decoded.low == source.low and
                  decoded.middle == source.middle,
                  "direct field cursor must follow sorted IDs despite declaration order")
+}
+
+#test
+{
+    let source = TagBin2ScalarVarintBounds{
+        signedOneByteLow: -64, signedOneByteHigh: 63,
+        signedTwoByteLow: 64, signedTwoByteHigh: -8192,
+        unsignedOneByteHigh: 127, unsignedTwoByteLow: 128,
+        unsignedTwoByteHigh: 0x3FFF, unsignedThreeByteLow: 0x4000}
+    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
+                                                         #typeof(TagBin2ScalarVarintBounds))
+    var decoded: TagBin2ScalarVarintBounds
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded,
+                                              #typeof(TagBin2ScalarVarintBounds))
+    Swag.require(decoded.signedOneByteLow == source.signedOneByteLow and
+                 decoded.signedOneByteHigh == source.signedOneByteHigh and
+                 decoded.signedTwoByteLow == source.signedTwoByteLow and
+                 decoded.signedTwoByteHigh == source.signedTwoByteHigh and
+                 decoded.unsignedOneByteHigh == source.unsignedOneByteHigh and
+                 decoded.unsignedTwoByteLow == source.unsignedTwoByteLow and
+                 decoded.unsignedTwoByteHigh == source.unsignedTwoByteHigh and
+                 decoded.unsignedThreeByteLow == source.unsignedThreeByteLow,
+                 "scalar varint fast paths must round trip across width boundaries")
 }
 
 #test

@@ -233,6 +233,23 @@ impl TagBin2
             return
         }
 
+        if zigzag < 0x4000
+        {
+            .appendByte(3)
+            if zigzag < 0x80
+            {
+                .appendByte(1)
+                .appendByte(cast(u8, zigzag))
+            }
+            else
+            {
+                .appendByte(2)
+                .appendByte(cast(u8, (zigzag & 0x7F) | 0x80))
+                .appendByte(cast(u8, zigzag >> 7))
+            }
+            return
+        }
+
         .appendByte(3)
         .appendVarint(.varintWidth(zigzag))
         .appendVarint(zigzag)
@@ -252,6 +269,23 @@ impl TagBin2
 
             .appendVarint(value)
             frame.packedIndex += 1
+            return
+        }
+
+        if value < 0x4000
+        {
+            .appendByte(4)
+            if value < 0x80
+            {
+                .appendByte(1)
+                .appendByte(cast(u8, value))
+            }
+            else
+            {
+                .appendByte(2)
+                .appendByte(cast(u8, (value & 0x7F) | 0x80))
+                .appendByte(cast(u8, value >> 7))
+            }
             return
         }
 

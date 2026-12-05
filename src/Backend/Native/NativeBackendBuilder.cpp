@@ -937,10 +937,11 @@ namespace
         NativeFunctionInfo info;
         info.symbol               = &symbol;
         info.machineCode          = &symbol.loweredCode();
-        info.sortKey              = options.sortKeys ? options.sortKeys->key(symbol) : SymbolSort::locationKey(builder.compiler(), symbol);
         const bool closureAdapter = isClosureAdapter(builder.ctx(), symbol);
         if (closureAdapter)
             info.sortKey = closureAdapterName(builder.ctx(), symbol);
+        else
+            info.sortKey = options.sortKeys ? options.sortKeys->key(symbol) : SymbolSort::locationKey(builder.compiler(), symbol);
         info.compilerFn               = isCompilerFunction(symbol);
         const bool exportPublicSymbol = isExportedLibraryFunction(builder, symbol, options.supportsExportedFunctions);
         if (exportPublicSymbol)

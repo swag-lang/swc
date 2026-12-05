@@ -1598,6 +1598,294 @@ namespace
     {
         MicroPeephole::runPerInstructionPatterns(ctx, registry(), [&ctx] { ++ctx.instructionIndex; });
     }
+
+    // A clear that leaves the whole register zero. The float form is a VEX
+    // xor, which zeroes every lane; a byte or word integer xor keeps the bits
+    // above it.
+    bool clearsWholeRegister(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        if (inst.op != MicroInstrOpcode::ClearReg || !ops)
+            return false;
+        if (ops[0].reg.isFloat())
+            return true;
+        return ops[0].reg.isInt() && (ops[1].opBits == MicroOpBits::B32 || ops[1].opBits == MicroOpBits::B64);
+    }
+
+    // A zero kept in its register stays there: a clear of a register that
+    // holds zero on every path to it does nothing.
+    //
+    //     xorps xmm0, xmm0 ; ucomiss xmm1, xmm0 ; ... ; xorps xmm0, xmm0 ; ucomiss xmm2, xmm0
+    //
+    // Register allocation gives the zero of each unrolled arm, or of each
+    // branch, the same register when nothing else wants it there, and the
+    // later clears rebuild what is still in it. The register's lifetime does
+    // not grow: it was already reserved between the clears.
+    //
+    // A forward must-analysis over the instruction graph: a whole-register
+    // clear makes its register known zero, and any other definition, a call's
+    // clobbers included, forgets it. An integer clear also writes the flags,
+    // so it goes only where nothing reads them; one per run, because a second
+    // proof could have relied on the first clear's flag write.
+    bool eraseClearsOfKnownZero(MicroPassContext& context)
+    {
+        if (!context.builder)
+            return false;
+
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+
+        // Only a register cleared twice can be cleared needlessly.
+        uint64_t clearedOnce  = 0;
+        uint64_t clearedTwice = 0;
+        for (const MicroInstr& inst : storage.view())
+        {
+            if (inst.op != MicroInstrOpcode::ClearReg)
+                continue;
+            const MicroInstrOperand* ops = inst.ops(operands);
+            const uint64_t           bit = ops ? MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg) : 0;
+            clearedTwice |= clearedOnce & bit;
+            clearedOnce |= bit;
+        }
+        if (!clearedTwice)
+            return false;
+
+        const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+            return false;
+        const auto     refs  = cfg.instructionRefs();
+        const uint32_t count = cfg.instructionCount();
+        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
+        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
+            return false;
+
+        // What each instruction writes, and the zero a whole-register clear
+        // leaves. Only registers cleared twice are worth tracking.
+        std::vector<uint64_t> kills(count);
+        std::vector<uint64_t> gens(count);
+        for (uint32_t index = 0; index < count; ++index)
+        {
+            const MicroInstr* inst = storage.ptr(refs[index]);
+            if (!inst)
+                return false;
+            const MicroInstrOperand* ops  = inst->ops(operands);
+            const MicroInstrDef&     info = MicroInstr::info(inst->op);
+            uint64_t                 defs = 0;
+            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || (context.encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
+            {
+                const MicroInstrUseDef useDef = inst->collectUseDef(operands, context.encoder);
+                for (const MicroReg reg : useDef.defs)
+                    defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(reg);
+            }
+            else if (ops)
+            {
+                const auto modes = info.resolvedRegModes(ops);
+                for (size_t operand = 0; operand < modes.size(); ++operand)
+                {
+                    if (modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef)
+                        defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(ops[operand].reg);
+                }
+            }
+            kills[index] = defs & clearedTwice;
+            gens[index]  = clearsWholeRegister(*inst, ops) ? MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg) & clearedTwice : 0;
+        }
+        const auto transfer = [&](const uint32_t index, const uint64_t before) {
+            return (before & ~kills[index]) | gens[index];
+        };
+
+        // Control can arrive at an address-taken label with anything in the
+        // registers, as it does at the entry.
+        std::vector<uint8_t> unknownEntry(count, 0);
+        unknownEntry[entry] = 1;
+        for (const uint32_t label : cfg.addressTakenLabelIndices())
+        {
+            if (label < count)
+                unknownEntry[label] = 1;
+        }
+
+        std::vector<uint64_t> in(count, ~uint64_t{0});
+        std::vector<uint64_t> out(count, ~uint64_t{0});
+        std::vector<uint8_t>  queued(count, 1);
+        SmallVector<uint32_t> worklist;
+        for (uint32_t i = count; i > 0; --i)
+            worklist.push_back(i - 1);
+        while (!worklist.empty())
+        {
+            const uint32_t index = worklist.back();
+            worklist.pop_back();
+            queued[index] = 0;
+
+            uint64_t state = unknownEntry[index] ? 0 : ~uint64_t{0};
+            for (const uint32_t pred : cfg.predecessors(index))
+                state &= out[pred];
+            in[index]            = state;
+            const uint64_t after = transfer(index, state);
+            if (after == out[index])
+                continue;
+            out[index] = after;
+            for (const uint32_t succ : cfg.successors(index))
+            {
+                if (!queued[succ])
+                {
+                    queued[succ] = 1;
+                    worklist.push_back(succ);
+                }
+            }
+        }
+
+        bool changed          = false;
+        bool erasedIntegerOne = false;
+        for (uint32_t index = 0; index < count; ++index)
+        {
+            const MicroInstr* inst = storage.ptr(refs[index]);
+            if (!inst || inst->op != MicroInstrOpcode::ClearReg)
+                continue;
+            const MicroInstrOperand* ops = inst->ops(operands);
+            if (!ops || (cfg.predecessors(index).empty() && !unknownEntry[index]))
+                continue;
+            const uint64_t bit = MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg);
+            if (!bit || !(in[index] & bit))
+                continue;
+            if (!ops[0].reg.isFloat())
+            {
+                if (erasedIntegerOne || !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(cfg, storage, operands, index))
+                    continue;
+                erasedIntegerOne = true;
+            }
+            storage.erase(refs[index]);
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    // A zero rebuilt in every iteration of a loop that leaves its register
+    // to it is built once before the loop instead:
+    //
+    //     loop: xorps xmm0, xmm0 ; ucomiss xmm1, xmm0 ; ... ; jb loop
+    //
+    // The register holds nothing else in the loop: every definition of it
+    // there, a call's clobbers included, is such a clear, and nothing reads
+    // it on entry to the loop. One clear moves onto the loop's only entry edge,
+    // where the register is free, and the others in the body go: the register
+    // enters the loop zero and keeps it. One clear in the body must run on
+    // every iteration, so the moved clear never costs more than one per loop
+    // entry. An integer clear writes the flags and stays where it is.
+    bool hoistLoopFloatZero(MicroPassContext& context)
+    {
+        if (!context.builder)
+            return false;
+
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+
+        bool hasFloatClear = false;
+        for (const MicroInstr& inst : storage.view())
+        {
+            if (inst.op == MicroInstrOpcode::ClearReg)
+            {
+                const MicroInstrOperand* ops = inst.ops(operands);
+                hasFloatClear |= ops && ops[0].reg.isFloat();
+            }
+        }
+        if (!hasFloatClear)
+            return false;
+
+        const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+            return false;
+        const uint32_t n     = cfg.instructionCount();
+        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
+        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
+            return false;
+        const auto dom           = MicroPassHelpers::computeInstructionDominators(cfg, entry);
+        const auto loopsByHeader = MicroPassHelpers::findNaturalLoops(cfg, dom);
+        if (loopsByHeader.empty())
+            return false;
+
+        MicroPassHelpers::MicroPhysLiveness liveness;
+        MicroPassHelpers::computePhysicalLiveness(liveness, context);
+        if (!liveness.valid)
+            return false;
+        const auto refs = cfg.instructionRefs();
+
+        for (const auto& loop : loopsByHeader | std::views::values)
+        {
+            // The entry edge is the fallthrough into the header, so a clear
+            // placed right before the header runs on it and on nothing else.
+            const uint32_t header = loop.header;
+            if (!header || loop.inBody[header - 1] || std::ranges::find(cfg.addressTakenLabelIndices(), header) != cfg.addressTakenLabelIndices().end())
+                continue;
+            uint32_t externalPredCount    = 0;
+            bool     hasOtherExternalPred = false;
+            for (const uint32_t pred : cfg.predecessors(header))
+            {
+                if (pred < n && !loop.inBody[pred])
+                {
+                    ++externalPredCount;
+                    hasOtherExternalPred |= pred != header - 1;
+                }
+            }
+            if (externalPredCount != 1 || hasOtherExternalPred)
+                continue;
+
+            // Registers defined in the body by anything but a float clear,
+            // and those a clear of the body defines on every iteration.
+            uint64_t otherDefs   = 0;
+            uint64_t everyRound  = 0;
+            uint64_t clearedRegs = 0;
+            for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd; ++i)
+            {
+                if (!loop.inBody[i])
+                    continue;
+                const MicroInstr*        inst = storage.ptr(refs[i]);
+                const MicroInstrOperand* ops  = inst ? inst->ops(operands) : nullptr;
+                if (!inst)
+                    return false;
+                if (inst->op != MicroInstrOpcode::ClearReg || !ops || !ops[0].reg.isFloat())
+                {
+                    otherDefs |= liveness.useDefs[i].defs;
+                    continue;
+                }
+
+                const uint64_t bit = MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg);
+                clearedRegs |= bit;
+                const bool runsEveryIteration = std::ranges::all_of(loop.tails, [&](const uint32_t tail) { return dom.dominates(i, tail); });
+                if (runsEveryIteration)
+                    everyRound |= bit;
+            }
+
+            const uint64_t candidates = clearedRegs & everyRound & ~otherDefs & ~liveness.liveIn[header];
+            if (!candidates)
+                continue;
+
+            // The register enters the loop zero and keeps it there, so every
+            // clear of it in the body goes.
+            uint64_t hoisted = 0;
+            for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd; ++i)
+            {
+                if (!loop.inBody[i])
+                    continue;
+                const MicroInstr* inst = storage.ptr(refs[i]);
+                if (inst->op != MicroInstrOpcode::ClearReg)
+                    continue;
+                const MicroInstrOperand* ops = inst->ops(operands);
+                const uint64_t           bit = MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg);
+                if (!(candidates & bit))
+                    continue;
+
+                if (!(hoisted & bit))
+                {
+                    const std::array<MicroInstrOperand, 2> clearOps{ops[0], ops[1]};
+                    storage.insertDerivedBefore(operands, refs[header], MicroInstrOpcode::ClearReg, clearOps);
+                    hoisted |= bit;
+                }
+                storage.erase(refs[i]);
+            }
+            return true;
+        }
+
+        return false;
+    }
 }
 
 Result MicroPostRaPeepholePass::run(MicroPassContext& context)
@@ -1608,7 +1896,7 @@ Result MicroPostRaPeepholePass::run(MicroPassContext& context)
         return Result::Continue;
 
     if (reuseIndexedResultFlags(context) || forwardGuardedStore(context) || forwardConditionalSwap(context) || reuseGuardedAdjacentValue(context) || reuseLocalStoresForSpillReloads(context) || eraseGuardedReload(context) || sinkFrameReloadToNeededEdges(context) || sinkFrameStoreIntoBranchTarget(context) || sinkRipLoadIntoBranchTarget(context) ||
-        eraseDeadSpillStore(context))
+        eraseDeadSpillStore(context) || eraseClearsOfKnownZero(context) || hoistLoopFloatZero(context))
     {
         context.passChanged = true;
         return Result::Continue;

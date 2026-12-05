@@ -456,7 +456,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">1551</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">1552</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Gui_AboutDlg_addSection">AboutDlg.addSection</a></li>
@@ -819,6 +819,7 @@
 <li><a href="#Gui_themeRowIconSize">Gui.themeRowIconSize</a></li>
 <li><a href="#Gui_validateStrings">Gui.validateStrings</a></li>
 <li><a href="#Gui_Header_addColumn">Header.addColumn</a></li>
+<li><a href="#Gui_Header_clearColumns">Header.clearColumns</a></li>
 <li><a href="#Gui_Header_clearSortIndicator">Header.clearSortIndicator</a></li>
 <li><a href="#Gui_Header_contentWidth">Header.contentWidth</a></li>
 <li><a href="#Gui_Header_create">Header.create</a></li>
@@ -3966,6 +3967,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <tr><td class="code-type"><a href="#Gui_validateStrings">Gui.validateStrings</a></td><td><p>Decodes <span class="code-inline">content</span> against the string table type <span class="code-inline">T</span> without touching any live table.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Header_addColumn">Header.addColumn</a></td><td><p>Appends a column whose logical identifier is its creation index, and returns it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Header_clearColumns">Header.clearColumns</a></td><td><p>Removes every column, the sort marker and the hover state, so the header can be filled again</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Header_clearSortIndicator">Header.clearSortIndicator</a></td><td><p>Removes the current sort marker.</p>
 </td></tr>
@@ -8066,6 +8069,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td id="Gui_BreadcrumbCtrl_maxVisibleItems" class="code-type">maxVisibleItems</td><td class="code-type">u32</td><td><p>Maximum trailing levels with <a href="#Gui_BreadcrumbCtrl_fitToWidth">Gui.BreadcrumbCtrl.fitToWidth</a>; zero leaves the count unlimited.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_BreadcrumbCtrl_overflowAlways">overflowAlways</a></td><td class="code-type">bool</td><td><p>Keeps the overflow button standing even when every level fits.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_BreadcrumbCtrl_overflowCommand">overflowCommand</a></td><td class="code-type">string?</td><td><p>With fit-to-width layout, keeps the menu button visible and adds this command after</p>
 </td></tr>
 <tr><td id="Gui_BreadcrumbCtrl_overflowIcon" class="code-type">overflowIcon</td><td class="code-type"><a href="#Gui_ThemeIcons">Gui.ThemeIcons</a></td><td><p>Glyph for the menu that gathers hidden levels.</p>
@@ -8088,6 +8093,10 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </table>
 <h3 id="Gui_BreadcrumbCtrl_member-details">Field details</h3>
 <div class="api-member-details">
+<section class="api-member-detail"><h4 id="Gui_BreadcrumbCtrl_overflowAlways"><span class="api-member-name">overflowAlways</span><a class="api-member-permalink" href="#Gui_BreadcrumbCtrl_overflowAlways" aria-label="Permalink">#</a></h4>
+<p>Keeps the overflow button standing even when every level fits.</p>
+<p>It applies while <a href="#Gui_BreadcrumbCtrl_overflowCommand">Gui.BreadcrumbCtrl.overflowCommand</a> is set and the path fits to its width. Clear it to show the button only once a level is gathered into the menu.</p>
+</section>
 <section class="api-member-detail"><h4 id="Gui_BreadcrumbCtrl_overflowCommand"><span class="api-member-name">overflowCommand</span><a class="api-member-permalink" href="#Gui_BreadcrumbCtrl_overflowCommand" aria-label="Permalink">#</a></h4>
 <p>With fit-to-width layout, keeps the menu button visible and adds this command after the hidden levels. The command uses the usual menu command routing.</p>
 </section>
@@ -9869,6 +9878,8 @@ form.<span class="SFct">computeLayout</span>()</span></div>
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Gui_Header_addColumn">addColumn</a></td><td><p>Appends a column whose logical identifier is its creation index, and returns it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Header_clearColumns">clearColumns</a></td><td><p>Removes every column, the sort marker and the hover state, so the header can be filled again</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Header_clearSortIndicator">clearSortIndicator</a></td><td><p>Removes the current sort marker.</p>
 </td></tr>
@@ -23543,6 +23554,12 @@ sheet.<span class="SFct">doModal</span>(button, autoDestroy: <span class="SKwd">
 <span class="SKwd">mtd</span> <span class="SFct">addColumn</span>(name: <span class="STpe">string</span>, width = <span class="SNum">100_</span><span class="STpe">f32</span>, icon: <span class="SCst"><a href="#Gui_Icon">Icon</a></span> = {}, align = <span class="SCst"><a href="std.pixel.html#Pixel_StringHorzAlignment">StringHorzAlignment</a></span>.<span class="SCst">Left</span>)-&gt;*<span class="SCst"><a href="#Gui_HeaderItem">HeaderItem</a></span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Header_clearColumns" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Header.clearColumns</span> <a class="api-item-permalink" href="#Gui_Header_clearColumns" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/header.swg#L492">src</a></div>
+<p>Removes every column, the sort marker and the hover state, so the header can be filled again with another set of columns.</p>
+<p>Logical column identifiers restart at zero with the next <a href="#Gui_Header_addColumn">Gui.Header.addColumn</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clearColumns</span>()</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Header_clearSortIndicator" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Header.clearSortIndicator</span> <a class="api-item-permalink" href="#Gui_Header_clearSortIndicator" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/gui/src/controls/widgets/header.swg#L440">src</a></div>
 <p>Removes the current sort marker.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clearSortIndicator</span>()</span></div>
@@ -30868,6 +30885,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "v|Gui.BreadcrumbCtrl.iconSize|Gui_BreadcrumbCtrl_iconSize|Square size used for every level icon; zero uses each descriptor's own size.",
 "v|Gui.BreadcrumbCtrl.items|Gui_BreadcrumbCtrl_items|Ordered path levels.",
 "v|Gui.BreadcrumbCtrl.maxVisibleItems|Gui_BreadcrumbCtrl_maxVisibleItems|Maximum trailing levels with Gui.BreadcrumbCtrl.fitToWidth; zero leaves the count unlimited.",
+"v|Gui.BreadcrumbCtrl.overflowAlways|Gui_BreadcrumbCtrl_overflowAlways|Keeps the overflow button standing even when every level fits.",
 "v|Gui.BreadcrumbCtrl.overflowCommand|Gui_BreadcrumbCtrl_overflowCommand|With fit-to-width layout, keeps the menu button visible and adds this command after",
 "v|Gui.BreadcrumbCtrl.overflowIcon|Gui_BreadcrumbCtrl_overflowIcon|Glyph for the menu that gathers hidden levels.",
 "v|Gui.BreadcrumbCtrl.padX|Gui_BreadcrumbCtrl_padX|Horizontal padding inside each level body.",
@@ -34730,6 +34748,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.FileDropHighlight.setPrompt|Gui_FileDropHighlight_setPrompt|Replaces the invitation after a language switch.",
 "f|Gui.FileDropHighlight.showTarget|Gui_FileDropHighlight_showTarget|Reveals the target, with its prompt only when the underlying content needs an invitation.",
 "f|Gui.Header.addColumn|Gui_Header_addColumn|Appends a column whose logical identifier is its creation index, and returns it.",
+"f|Gui.Header.clearColumns|Gui_Header_clearColumns|Removes every column, the sort marker and the hover state, so the header can be filled again",
 "f|Gui.Header.clearSortIndicator|Gui_Header_clearSortIndicator|Removes the current sort marker.",
 "f|Gui.Header.contentWidth|Gui_Header_contentWidth|Returns the complete width occupied by columns, separators, and leading padding.",
 "f|Gui.Header.create|Gui_Header_create|Creates an empty header using the current theme height by default.",

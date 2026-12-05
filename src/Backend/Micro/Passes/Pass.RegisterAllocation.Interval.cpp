@@ -432,6 +432,8 @@ namespace
         std::vector<uint32_t>                                   inactive;
         const std::vector<uint32_t>*                            loopDepth  = nullptr;
         const SmallVector<LoopRange, 8>*                        loops      = nullptr;
+        SmallVector<const LoopRange*, 8>                        electionLoops;
+        bool                                                    electionLoopsPrepared = false;
         uint32_t                                                splitCount = 0;
         uint32_t                                                spillCount = 0;
         bool                                                    failed     = false;
@@ -477,6 +479,31 @@ namespace
         };
         walk.unhandled.push_back(nodeIndex);
         std::push_heap(walk.unhandled.begin(), walk.unhandled.end(), compare);
+    }
+
+    void prepareElectionLoops(WalkState& walk, const uint32_t from)
+    {
+        if (walk.electionLoopsPrepared)
+            return;
+
+        walk.electionLoopsPrepared = true;
+        walk.electionLoops.clear();
+        if (!walk.loops || walk.loops->empty() || !walk.loopDepth)
+            return;
+
+        const size_t instructionIndex = from / 2;
+        if (instructionIndex >= walk.loopDepth->size() || !(*walk.loopDepth)[instructionIndex])
+            return;
+
+        for (const LoopRange& loop : *walk.loops)
+        {
+            const uint32_t headPos = loop.head * 2;
+            const uint32_t tailPos = loop.tail * 2;
+            if (from < headPos)
+                break;
+            if (from <= tailPos + 1)
+                walk.electionLoops.push_back(&loop);
+        }
     }
 
     // Split `nodeIndex` at even position `pos` (strictly inside it): the node
@@ -602,7 +629,7 @@ namespace
     // it directly: a node live across the back-edge of a loop enclosing the
     // point, with an access earlier in that iteration, is needed again at
     // the back-edge.
-    uint32_t nextAccessForElection(const WalkState& walk, const MicroRegisterAllocationPass::LiveInterval& node, const uint32_t from)
+    uint32_t nextAccessForElection(WalkState& walk, const MicroRegisterAllocationPass::LiveInterval& node, const uint32_t from)
     {
         SWC_ASSERT((from & 1u) == 0);
         uint32_t next = node.firstUseAfter(from);
@@ -612,16 +639,16 @@ namespace
         if (next == from || !walk.loops || walk.loops->empty() || !walk.loopDepth ||
             instructionIndex >= walk.loopDepth->size() || !(*walk.loopDepth)[instructionIndex])
             return next;
+        prepareElectionLoops(walk, from);
+        if (walk.electionLoops.empty())
+            return next;
         uint32_t lastAccess = K_IV_INVALID;
-        for (const LoopRange& loop : *walk.loops)
+        for (const LoopRange* loopPtr : walk.electionLoops)
         {
+            const LoopRange& loop    = *loopPtr;
             const uint32_t headPos = loop.head * 2;
             const uint32_t tailPos = loop.tail * 2;
-            // Loop ranges are collected by ascending header index. Once a
-            // header is past this position, no later range can enclose it.
-            if (from < headPos)
-                break;
-            if (from > tailPos + 1 || tailPos >= next)
+            if (tailPos >= next)
                 continue;
             if (!node.covers(headPos) || !node.covers(tailPos))
                 continue;
@@ -1057,6 +1084,8 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
         // free boundary in bestFreeUntil even when a candidate is disqualified.
         auto&          nextUsePos   = electionPositions;
         const uint32_t electionFrom = position & ~1u;
+        walk.electionLoops.clear();
+        walk.electionLoopsPrepared = false;
         for (size_t i = 0; i < poolCount; ++i)
             nextUsePos[i] = poolRegs[i].isAnyFloat() == isFloat && !forbiddenForCurrent(i) ? std::numeric_limits<uint32_t>::max() : 0;
         for (const uint32_t activeIndex : walk.active)

@@ -1162,7 +1162,10 @@ ms with a maximum per-sample difference of one level.
   BLA_W_LP, 14/12 for BLA_W_RADL and 12/10 for BLA_N_LP. Seeks and direct starts at each
   BLA match the reference pictures. The tests derive these variants from the existing
   elementary streams and keep their original picture digests.
-- Next: extend indexing across other parameter changes and AVC picture-order resets
-  while preserving seek setup.
+- Landed: MMCO 5 restarts AVC picture order for progressive POC type 2. The
+  reset picture still decodes from its preceding IDR. A 12-picture FFmpeg 9.1
+  oracle covers three resets, nonmonotone seeks and an independent second IDR.
+- Next: extend indexing across other parameter changes and AVC POC type 0 or 1
+  resets while preserving seek setup.
 - Done when: these access points and configuration changes preserve stable
   display numbering and decode and seek against bounded reference fixtures.

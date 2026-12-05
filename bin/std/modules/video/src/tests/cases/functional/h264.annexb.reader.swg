@@ -59,7 +59,7 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: cons
     Swag.require(rejected.value() is BadParameterError)
 }
 
-func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8, rank: u64)
+func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, rank: u64)
 {
     Swag.require(picture.width == Width and picture.height == Height)
     Swag.require(picture.luma.count == Luma and picture.chromaB.count == Chroma and picture.chromaR.count == Chroma)
@@ -91,12 +91,12 @@ func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8,
     for rank in reader.frameCount()
     {
         expect reader.decodeFramePlanesInto(&picture, rank)
-        requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
     for rank in [16_u64, 1, 7, 0, 13, 5]
     {
         expect reader.decodeFramePlanesInto(&picture, rank)
-        requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
 }
 
@@ -119,7 +119,7 @@ func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8,
         for rank in start until start + 6
         {
             expect planar.decodeFramePlanes(&source, &picture)
-            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
         }
     }
 }
@@ -137,7 +137,7 @@ func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8,
     for rank in [18_u64, 22, 8, 1, 15, 23]
     {
         expect reader.decodeFramePlanesInto(&picture, rank)
-        requireRenewedPpsDigest(&picture, hashes.toSlice(), rank % 18)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank % 18)
     }
 }
 
@@ -161,7 +161,7 @@ func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8,
         for rank in start until start + 6
         {
             expect planar.decodeFramePlanes(&source, &picture)
-            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
         }
     }
 }
@@ -190,13 +190,69 @@ func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8,
         for rank in reader.frameCount()
         {
             expect reader.decodeFramePlanesInto(&picture, rank)
-            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank % 18)
+            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank % 18)
         }
         for rank in [18_u64, 23, 12, 4, 20, 6, 0]
         {
             expect reader.decodeFramePlanesInto(&picture, rank)
-            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank % 18)
+            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank % 18)
         }
+    }
+}
+
+// Three P pictures reset POC type 2 at ranks 2, 4 and 9. The underlying IDRs are at 0 and 6.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.sha256"))
+    Swag.require(reader.frameCount() == 12 and reader.frameRate() == expect FrameRate.create(24, 1))
+    Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(2) == 6 and
+                 reader.syncFrameAt(4) == 6 and reader.syncFrameAt(9) == 12)
+    Swag.require(hashes.count == 12 * 32)
+
+    var picture: PlanarFrame
+    for rank in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+    }
+    for rank in [9_u64, 1, 3, 7, 5, 11, 2, 10, 0]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+    }
+}
+
+// A fresh seek replays the preceding IDR even when the target follows an MMCO 5 reset.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.sha256"))
+    var picture: PlanarFrame
+    for start in [3_u64, 5, 9]
+    {
+        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var reader:  H264.AnnexBReader
+        let decoder: IDecoder       = &reader
+        let planar:  IPlanarDecoder = &reader
+        discard expect decoder.open(&source)
+        expect decoder.seekFrame(&source, start)
+        let sync = start < 6 ? 0_u64 : 6_u64
+        Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[sync])
+        for rank in start until start + 2
+        {
+            expect planar.decodeFramePlanes(&source, &picture)
+            requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+        }
+    }
+
+    const SecondGopStart = 6811_u64
+    var cut = expect Reader.openMemory("second-idr.h264", bytes.toSlice()[SecondGopStart until bytes.count])
+    Swag.require(cut.frameCount() == 6)
+    for rank in cut.frameCount()
+    {
+        expect cut.decodeFramePlanesInto(&picture, rank)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank + 6)
     }
 }
 

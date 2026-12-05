@@ -20,6 +20,7 @@ namespace SceneCommands
     const Beside           = "scope.scene.beside"
     const CompareWith      = "scope.scene.compareWith"
     const OpenGrid         = "scope.scene.openGrid"
+    const ExplorerLeft     = "scope.scene.explorerLeft"
     const Compare          = "scope.scene.compare"
     const Maximize         = "scope.scene.maximize"
     const Equalize         = "scope.scene.equalize"
@@ -66,6 +67,7 @@ impl ViewerWindow
         .lens.addCommands(tabsLabel, [TabCommands.Close, TabCommands.CloseOthers, TabCommands.CloseAll], menuSection: 1)
         .lens.addCommands(layoutLabel, SceneCommands.Layouts[0 until 6], menuFamily: tabsLabel, menuGroup: layoutLabel, inLens: false)
         .lens.addCommand(tabsLabel, SceneCommands.Layouts[6], menuGroup: layoutLabel)
+        .lens.addCommand(layoutLabel, SceneCommands.ExplorerLeft, menuFamily: tabsLabel, menuGroup: layoutLabel)
         .lens.addCommand(tabsLabel, SceneCommands.OpenGrid, menuSection: 2)
         .lens.addCommands(func()->string => appStrings().lens_File,
                           [SceneCommands.Beside, SceneCommands.CompareWith, SceneCommands.CompareSelection],
@@ -233,6 +235,11 @@ impl ViewerWindow
             icon = .theme().icon(.Grid, size)
             name = text.scene_OpenGrid
 
+        case SceneCommands.ExplorerLeft:
+            icon   = .theme().icon(.ExploreFolder, size)
+            name   = text.scene_ExplorerLeft
+            hidden = workspace.leftExplorerFolder() == null
+
         case SceneCommands.Compare:
             icon      = .scopeIcon(.Compare)
             name      = text.scene_Compare
@@ -388,6 +395,9 @@ impl ViewerWindow
 
         case SceneCommands.CompareSelection:
             .explorer?.openSelection(compare: true)
+
+        case SceneCommands.ExplorerLeft:
+            return workspace.openExplorerOnLeft()
 
         case SceneCommands.Compare:
             workspace.toggleComparison()

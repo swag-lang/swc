@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.LoopLoadForward.h"
+#include "Backend/ABI/CallConv.h"
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
@@ -32,11 +33,17 @@ namespace
         uint32_t      pos   = 0;
     };
 
-    // One memory access through `[base + index * scale + disp]`.
+    // One memory access through `[base + index * scale + disp]`. An index
+    // that is itself an address of one register, defined once in the body
+    // before the access, is described through that register: the doubled
+    // index `&[r + r + 2]` of a 16-byte element at `r + 1` is `r * 16 + 16`.
     struct Access
     {
-        uint32_t    pos     = 0;
-        bool        isStore = false;
+        uint32_t pos = 0;
+        // Where the index register is read: the access, or the definition
+        // of the derived index it goes through.
+        uint32_t    indexPos = 0;
+        bool        isStore  = false;
         MicroReg    base;
         MicroReg    index;
         uint64_t    scale = 0;
@@ -128,6 +135,7 @@ namespace
     {
         out                           = {};
         out.pos                       = pos;
+        out.indexPos                  = pos;
         const MicroInstr&        inst = *loop.insts[pos];
         const MicroInstrOperand* ops  = loop.ops[pos];
         switch (inst.op)
@@ -168,13 +176,14 @@ namespace
                 // [0] dst, [1] base, [2] index, [3] dst bits, [4] value bits, [5] scale, [6] disp
                 if (addrOps[3].opBits != MicroOpBits::B64 || addrOps[4].opBits != MicroOpBits::B64)
                     return false;
-                out.isStore = isStore;
-                out.base    = addrOps[1].reg;
-                out.index   = addrOps[2].reg;
-                out.scale   = addrOps[5].valueU64;
-                out.disp    = addrOps[6].valueU64 + ops[3].valueU64;
-                out.bits    = ops[2].opBits;
-                out.value   = isStore ? ops[1].reg : ops[0].reg;
+                out.isStore  = isStore;
+                out.indexPos = *addrPos;
+                out.base     = addrOps[1].reg;
+                out.index    = addrOps[2].reg;
+                out.scale    = addrOps[5].valueU64;
+                out.disp     = addrOps[6].valueU64 + ops[3].valueU64;
+                out.bits     = ops[2].opBits;
+                out.value    = isStore ? ops[1].reg : ops[0].reg;
                 break;
             }
             default:
@@ -184,7 +193,27 @@ namespace
         if (out.bits != MicroOpBits::B8 && out.bits != MicroOpBits::B16 && out.bits != MicroOpBits::B32 && out.bits != MicroOpBits::B64)
             return false;
         out.width = getNumBytes(out.bits);
-        return (out.scale == 1 || out.scale == 2 || out.scale == 4 || out.scale == 8) && out.base.isValid() && out.index.isValid() && !out.base.isInstructionPointer();
+        if (!out.scale || !out.base.isValid() || !out.index.isValid() || out.base.isInstructionPointer())
+            return false;
+
+        // A derived index `&[r + r * k + c]` is `r * (k + 1) + c`; `&[r * k + c]` is `r * k + c`.
+        const uint32_t* indexDefPos = addrDefs.find(out.index.packed);
+        if (indexDefPos && *indexDefPos < out.indexPos)
+        {
+            const MicroInstrOperand* indexOps = loop.ops[*indexDefPos];
+            const MicroReg           root     = indexOps[2].reg;
+            const bool               doubled  = indexOps[1].reg == root;
+            if (indexOps[3].opBits == MicroOpBits::B64 && indexOps[4].opBits == MicroOpBits::B64 && root.isValid() && root != out.index &&
+                (doubled || !indexOps[1].reg.isValid()))
+            {
+                const uint64_t factor = indexOps[5].valueU64 + (doubled ? 1 : 0);
+                out.disp += indexOps[6].valueU64 * out.scale;
+                out.scale *= factor;
+                out.index    = root;
+                out.indexPos = *indexDefPos;
+            }
+        }
+        return true;
     }
 
     bool rangesDisjoint(uint64_t startA, uint32_t widthA, uint64_t startB, uint32_t widthB)
@@ -194,10 +223,26 @@ namespace
         return startB - startA >= widthA && startA - startB >= widthB;
     }
 
+    // No instruction of the body in `[first, last)` reads or writes `reg`.
+    bool isUntouchedBetween(const Loop& loop, MicroReg reg, uint32_t first, uint32_t last)
+    {
+        for (uint32_t i = first; i < last; ++i)
+        {
+            const MicroInstrUseDef& useDef = loop.useDefs[i];
+            if (std::ranges::find(useDef.uses, reg) != useDef.uses.end() || std::ranges::find(useDef.defs, reg) != useDef.defs.end())
+                return false;
+        }
+        return true;
+    }
+
     struct Forward
     {
-        uint32_t consumer = K_INVALID;
+        // The consumer's access, with the address the preheader loads.
+        Access   consumer;
         uint32_t producer = K_INVALID;
+        // The producer runs first in the body: the consumer's copy moves
+        // before it, while the carried register still holds the previous trip.
+        bool beforeProducer = false;
     };
 
     // Finds loads whose value the previous trip already read or stored.
@@ -284,24 +329,35 @@ namespace
 
             // One access after the step rejects the candidate; later accesses
             // cannot restore the required ordering.
-            if (std::ranges::any_of(accesses, [&](const Access& access) { return access.index == consumer.index && access.pos > stepPos; }) ||
+            if (std::ranges::any_of(accesses, [&](const Access& access) { return access.index == consumer.index && access.indexPos > stepPos; }) ||
                 std::ranges::any_of(addrDefPositions, [&](const uint32_t pos) { return loop.ops[pos][2].reg == consumer.index && pos > stepPos; }))
                 continue;
 
-            // The producer: a later access of the previous trip to the same
-            // element, through the same base and index.
+            // The producer: an access of the previous trip to the same element,
+            // through the same base and index. A later one is preferred; an
+            // earlier one needs the consumer's copy to move before it, so
+            // nothing from the producer to the consumer may read or write the
+            // consumer's register: every reader of the load still sees it.
             const Access* producer = nullptr;
             for (const Access& candidate : accesses)
             {
-                if (candidate.pos <= consumer.pos || candidate.base != consumer.base || candidate.index != consumer.index ||
+                if (candidate.pos == consumer.pos || candidate.base != consumer.base || candidate.index != consumer.index ||
                     candidate.scale != consumer.scale || candidate.bits != consumer.bits || candidate.disp != consumer.disp + stride)
                     continue;
                 if (candidate.value.isAnyFloat() != consumer.value.isAnyFloat())
                     continue;
-                producer = &candidate;
-                break;
+                if (candidate.pos > consumer.pos)
+                {
+                    producer = &candidate;
+                    break;
+                }
+                if (!producer)
+                    producer = &candidate;
             }
             if (!producer)
+                continue;
+            const bool beforeProducer = producer->pos < consumer.pos;
+            if (beforeProducer && !isUntouchedBetween(loop, consumer.value, producer->pos, consumer.pos))
                 continue;
 
             // Every other store of the body runs between the producer of the
@@ -347,18 +403,29 @@ namespace
             if (!disjoint)
                 continue;
 
-            out.push_back({.consumer = consumer.pos, .producer = producer->pos});
+            out.push_back({.consumer = consumer, .producer = producer->pos, .beforeProducer = beforeProducer});
         }
     }
 
+    struct ConsumerCopy
+    {
+        MicroInstrRef consumerRef = MicroInstrRef::invalid();
+        // The copy goes before this instruction: the consumer or the producer.
+        MicroInstrRef insertRef = MicroInstrRef::invalid();
+        MicroReg      dst;
+    };
+
+    // One carried register per producer, shared by every load it supplies.
     struct ForwardPlan
     {
-        MicroInstrOperand preload[8]  = {};
-        MicroInstrRef     producerRef = MicroInstrRef::invalid();
-        MicroInstrRef     consumerRef = MicroInstrRef::invalid();
-        MicroReg          producerValue;
-        MicroReg          consumerDst;
-        MicroOpBits       bits = MicroOpBits::Zero;
+        MicroInstrRef             producerRef = MicroInstrRef::invalid();
+        MicroReg                  producerValue;
+        MicroReg                  base;
+        MicroReg                  index;
+        uint64_t                  scale = 0;
+        uint64_t                  disp  = 0;
+        MicroOpBits               bits  = MicroOpBits::Zero;
+        std::vector<ConsumerCopy> consumers;
     };
 
     struct LoopPlan
@@ -367,6 +434,69 @@ namespace
         std::vector<ForwardPlan> forwards;
     };
 
+    // The most registers of one class the body holds at once. A register the
+    // body reads before writing it is live around the whole loop.
+    uint32_t maxLiveRegisters(const Loop& loop, bool isFloat)
+    {
+        FlatKeyMap<uint32_t> slots;
+        std::vector<uint8_t> exposed;
+        const auto           slotOf = [&](const MicroReg reg) {
+            uint32_t& slot = slots.getOrInsert(reg.packed);
+            if (!slot)
+            {
+                exposed.push_back(0);
+                slot = static_cast<uint32_t>(exposed.size());
+            }
+            return slot - 1;
+        };
+
+        // 1 for read before any write, 2 once written.
+        for (const MicroInstrUseDef& useDef : loop.useDefs)
+        {
+            for (const MicroReg use : useDef.uses)
+            {
+                if (use.isAnyFloat() == isFloat && !exposed[slotOf(use)])
+                    exposed[slotOf(use)] = 1;
+            }
+            for (const MicroReg def : useDef.defs)
+            {
+                if (def.isAnyFloat() == isFloat && !exposed[slotOf(def)])
+                    exposed[slotOf(def)] = 2;
+            }
+        }
+
+        std::vector<uint8_t> live(exposed.size(), 0);
+        uint32_t             count = 0;
+        for (size_t slot = 0; slot < exposed.size(); ++slot)
+        {
+            live[slot] = exposed[slot] == 1;
+            count += live[slot];
+        }
+        uint32_t maxCount = count;
+        for (size_t i = loop.useDefs.size(); i > 0; --i)
+        {
+            const MicroInstrUseDef& useDef = loop.useDefs[i - 1];
+            for (const MicroReg def : useDef.defs)
+            {
+                if (def.isAnyFloat() == isFloat && live[slotOf(def)])
+                {
+                    live[slotOf(def)] = 0;
+                    --count;
+                }
+            }
+            for (const MicroReg use : useDef.uses)
+            {
+                if (use.isAnyFloat() == isFloat && !live[slotOf(use)])
+                {
+                    live[slotOf(use)] = 1;
+                    ++count;
+                }
+            }
+            maxCount = std::max(maxCount, count);
+        }
+        return maxCount;
+    }
+
     bool planLoop(LoopPlan& out, FunctionInfo& fn, const Loop& loop)
     {
         std::vector<Forward> forwards;
@@ -374,54 +504,59 @@ namespace
         if (forwards.empty())
             return false;
 
+        // Each carried register stays live around the loop, and a consumer whose
+        // copy moves before its producer holds the previous trip's value while
+        // the producer loads the next one. Carry only what fits the registers
+        // of its class beside what the body already holds: a spilled carried
+        // value costs more than the load it replaces.
+        const CallConv&       conv         = CallConv::get(fn.context->callConvKind);
+        uint32_t              pressure[2]  = {maxLiveRegisters(loop, false), maxLiveRegisters(loop, true)};
+        const size_t          registers[2] = {conv.intRegs.size(), conv.floatRegs.size()};
+        std::vector<uint32_t> rejected;
+
         // Everything is read from the body before the first insertion, which
         // may grow the instruction and operand storage.
         out.labelRef = loop.labelRef;
         auto& plans  = out.forwards;
         for (const Forward& forward : forwards)
         {
-            const MicroInstr&        consumerInst = *loop.insts[forward.consumer];
-            const MicroInstrOperand* consumerOps  = loop.ops[forward.consumer];
-            const MicroInstr&        producerInst = *loop.insts[forward.producer];
-            const MicroInstrOperand* producerOps  = loop.ops[forward.producer];
-
-            ForwardPlan& plan = plans.emplace_back();
-            plan.consumerRef  = loop.refs[forward.consumer];
-            plan.producerRef  = loop.refs[forward.producer];
-            plan.consumerDst  = consumerOps[0].reg;
-            if (consumerInst.op == MicroInstrOpcode::LoadAmcRegMem)
+            const MicroInstrRef producerRef = loop.refs[forward.producer];
+            const auto          it          = std::ranges::find_if(plans, [&](const ForwardPlan& plan) { return plan.producerRef == producerRef; });
+            ForwardPlan*        plan        = it != plans.end() ? &*it : nullptr;
+            if (!plan)
             {
-                for (uint32_t k = 0; k < std::min<uint32_t>(consumerInst.numOperands, 8); ++k)
-                    plan.preload[k] = consumerOps[k];
-                plan.bits = consumerOps[4].opBits;
-            }
-            else
-            {
-                // `dst = [addr + disp]` with `addr = &[base + index * scale + add]`.
-                const MicroReg addr    = consumerOps[1].reg;
-                uint32_t       addrPos = K_INVALID;
-                for (uint32_t i = 0; i < forward.consumer; ++i)
+                if (std::ranges::find(rejected, forward.producer) != rejected.end())
+                    continue;
+                const bool     isFloat  = forward.consumer.value.isAnyFloat();
+                const bool     reversed = std::ranges::any_of(forwards, [&](const Forward& other) { return other.producer == forward.producer && other.beforeProducer; });
+                const uint32_t cost     = reversed ? 2 : 1;
+                if (pressure[isFloat] + cost >= registers[isFloat])
                 {
-                    if (loop.insts[i]->op == MicroInstrOpcode::LoadAddrAmcRegMem && loop.ops[i][0].reg == addr)
-                        addrPos = i;
+                    rejected.push_back(forward.producer);
+                    continue;
                 }
-                SWC_ASSERT(addrPos != K_INVALID);
-                const MicroInstrOperand* addrOps = loop.ops[addrPos];
-                plan.bits                        = consumerOps[2].opBits;
-                plan.preload[1].reg              = addrOps[1].reg;
-                plan.preload[2].reg              = addrOps[2].reg;
-                plan.preload[5].valueU64         = addrOps[5].valueU64;
-                plan.preload[6].valueU64         = addrOps[6].valueU64 + consumerOps[3].valueU64;
-            }
-            plan.preload[3].opBits = plan.bits;
-            plan.preload[4].opBits = plan.bits;
+                pressure[isFloat] += cost;
 
-            if (producerInst.op == MicroInstrOpcode::LoadAmcMemReg)
-                plan.producerValue = producerOps[2].reg;
-            else if (producerInst.op == MicroInstrOpcode::LoadMemReg)
-                plan.producerValue = producerOps[1].reg;
-            else
-                plan.producerValue = producerOps[0].reg;
+                const Access&            consumer     = forward.consumer;
+                const MicroInstr&        producerInst = *loop.insts[forward.producer];
+                const MicroInstrOperand* producerOps  = loop.ops[forward.producer];
+                plan                                  = &plans.emplace_back();
+                plan->producerRef                     = producerRef;
+                plan->base                            = consumer.base;
+                plan->index                           = consumer.index;
+                plan->scale                           = consumer.scale;
+                plan->disp                            = consumer.disp;
+                plan->bits                            = consumer.bits;
+                if (producerInst.op == MicroInstrOpcode::LoadAmcMemReg)
+                    plan->producerValue = producerOps[2].reg;
+                else if (producerInst.op == MicroInstrOpcode::LoadMemReg)
+                    plan->producerValue = producerOps[1].reg;
+                else
+                    plan->producerValue = producerOps[0].reg;
+            }
+
+            const MicroInstrRef consumerRef = loop.refs[forward.consumer.pos];
+            plan->consumers.push_back({.consumerRef = consumerRef, .insertRef = forward.beforeProducer ? producerRef : consumerRef, .dst = forward.consumer.value});
         }
         return !plans.empty();
     }
@@ -434,22 +569,55 @@ namespace
         // producer reference alive until all copies have been inserted.
         for (const ForwardPlan& forward : plan.forwards)
         {
-            SWC_ASSERT(nextInt < MicroReg::K_MAX_INDEX && nextFloat < MicroReg::K_MAX_INDEX);
-            const MicroReg carried = forward.consumerDst.isAnyFloat() ? MicroReg::virtualFloatReg(nextFloat++) : MicroReg::virtualIntReg(nextInt++);
-            auto           preload = std::to_array(forward.preload);
-            preload[0].reg         = carried;
-            storage.insertDerivedBefore(operands, plan.labelRef, MicroInstrOpcode::LoadAmcRegMem, preload);
+            SWC_ASSERT(nextInt + 1 < MicroReg::K_MAX_INDEX && nextFloat < MicroReg::K_MAX_INDEX);
+            const MicroReg carried = forward.producerValue.isAnyFloat() ? MicroReg::virtualFloatReg(nextFloat++) : MicroReg::virtualIntReg(nextInt++);
+
+            // The preheader loads the first trip's element. A scale the memory
+            // operand cannot encode goes through an address, which legalization
+            // expands.
+            std::array<MicroInstrOperand, 8> preload = {};
+            preload[1].reg                           = forward.base;
+            preload[2].reg                           = forward.index;
+            preload[5].valueU64                      = forward.scale;
+            preload[6].valueU64                      = forward.disp;
+            if (forward.scale == 1 || forward.scale == 2 || forward.scale == 4 || forward.scale == 8)
+            {
+                preload[0].reg    = carried;
+                preload[3].opBits = forward.bits;
+                preload[4].opBits = forward.bits;
+                storage.insertDerivedBefore(operands, plan.labelRef, MicroInstrOpcode::LoadAmcRegMem, preload);
+            }
+            else
+            {
+                const MicroReg address = MicroReg::virtualIntReg(nextInt++);
+                preload[0].reg         = address;
+                preload[3].opBits      = MicroOpBits::B64;
+                preload[4].opBits      = MicroOpBits::B64;
+                storage.insertDerivedBefore(operands, plan.labelRef, MicroInstrOpcode::LoadAddrAmcRegMem, preload);
+                std::array<MicroInstrOperand, 4> load = {};
+                load[0].reg                           = carried;
+                load[1].reg                           = address;
+                load[2].opBits                        = forward.bits;
+                storage.insertDerivedBefore(operands, plan.labelRef, MicroInstrOpcode::LoadRegMem, load);
+            }
+
             MicroInstrOperand copy[3];
-            copy[0].reg    = carried;
-            copy[1].reg    = forward.producerValue;
+            copy[1].reg    = carried;
             copy[2].opBits = forward.bits;
+            for (const ConsumerCopy& consumer : forward.consumers)
+            {
+                copy[0].reg = consumer.dst;
+                storage.insertDerivedBefore(operands, consumer.insertRef, MicroInstrOpcode::LoadRegReg, copy);
+            }
+            copy[0].reg = carried;
+            copy[1].reg = forward.producerValue;
             storage.insertDerivedBefore(operands, storage.findNextInstructionRef(forward.producerRef), MicroInstrOpcode::LoadRegReg, copy);
-            copy[0].reg = forward.consumerDst;
-            copy[1].reg = carried;
-            storage.insertDerivedBefore(operands, forward.consumerRef, MicroInstrOpcode::LoadRegReg, copy);
         }
         for (const ForwardPlan& forward : plan.forwards)
-            storage.erase(forward.consumerRef);
+        {
+            for (const ConsumerCopy& consumer : forward.consumers)
+                storage.erase(consumer.consumerRef);
+        }
     }
 
     bool forwardRound(MicroPassContext& context)

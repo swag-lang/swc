@@ -751,10 +751,11 @@ namespace PostRaPeephole
         // `v = [m]`, `v -= p`. The pair still contracts when nothing in between reads or writes
         // the product or writes either factor - the fused form reads the factors where the
         // accumulation stands. Look a few instructions back for such a product. Given `only`,
-        // look for the product of that operand, the adjacent instruction included.
+        // look for the product of that operand, the adjacent instruction included; never take
+        // `excluded`, the product a loop recurrence keeps apart.
         using MicroOptimizationLimits::PostRAPeepholeFloatThreeOperand::K_MAX_PRODUCT_GAP;
 
-        bool findSeparatedProduct(Context& ctx, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex, uint32_t& outMultiplyIndex, MicroReg only = MicroReg{})
+        bool findSeparatedProduct(Context& ctx, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex, uint32_t& outMultiplyIndex, MicroReg only = MicroReg{}, MicroReg excluded = MicroReg{})
         {
             FloatBinary accumulate;
             if (!floatBinary(accumulate, *ctx.storage->ptr(refs[accumulateIndex]), *ctx.operands) ||
@@ -769,7 +770,7 @@ namespace PostRaPeephole
                 FloatBinary       multiply;
                 if (!candidate || ctx.isClaimed(refs[candidateIndex]) || !floatBinary(multiply, *candidate, *ctx.operands, true) ||
                     multiply.op != MicroOp::FloatMultiply || (multiply.dst != accumulate.left && multiply.dst != accumulate.right) ||
-                    (only.isValid() && multiply.dst != only))
+                    (only.isValid() && multiply.dst != only) || (excluded.isValid() && multiply.dst == excluded))
                     continue;
 
                 for (uint32_t gap = candidateIndex + 1; gap < accumulateIndex; ++gap)
@@ -1015,7 +1016,11 @@ namespace PostRaPeephole
         //
         // The same sets tell which product of `a * b + c * d` lies on a recurrence: the one
         // computed from a carried register that the sum flows back into, directly or through
-        // other carried registers. Fusing it takes its multiplication off the cycle.
+        // other carried registers. Fusing it takes its multiplication off the cycle. And when
+        // only one addend of a sum is computed from such a register, the product in the other
+        // addend stays separate even when the first is no product: in
+        // `(acc.x * x + acc.y * y) + acc.z * z`, fusing `acc.z * z` into the outer sum would put
+        // a second FMA on the `acc.x` cycle where an addition suffices.
         class LoopCarriedAccumulations
         {
         public:
@@ -1025,6 +1030,8 @@ namespace PostRaPeephole
                 split_.assign(end - begin, 0);
                 sources_.clear();
                 sinks_.clear();
+                leftSources_.assign(end - begin, 0);
+                rightSources_.assign(end - begin, 0);
                 const auto& backEdge = analysis.cfg->successors(end - 1);
                 if (std::ranges::find(backEdge, begin) == backEdge.end())
                     return;
@@ -1058,8 +1065,10 @@ namespace PostRaPeephole
                     if (floatBinary(accumulate, *inst, *ctx.operands) && accumulate.bits != MicroOpBits::B128 &&
                         (accumulate.op == MicroOp::FloatAdd || accumulate.op == MicroOp::FloatSubtract))
                     {
-                        const bool leftCarried  = sourcesOf(sources, accumulate.left) != 0;
-                        const bool rightCarried = sourcesOf(sources, accumulate.right) != 0;
+                        leftSources_[i - begin]  = sourcesOf(sources, accumulate.left);
+                        rightSources_[i - begin] = sourcesOf(sources, accumulate.right);
+                        const bool leftCarried   = leftSources_[i - begin] != 0;
+                        const bool rightCarried  = rightSources_[i - begin] != 0;
                         if (accumulate.dst == accumulate.left && leftCarried && !rightCarried)
                             split_[i - begin] = K_PRODUCT_RIGHT;
                         else if (accumulate.op == MicroOp::FloatAdd && accumulate.dst == accumulate.right && rightCarried && !leftCarried)
@@ -1131,18 +1140,33 @@ namespace PostRaPeephole
                         reaches_[slot] = closure;
                     }
                 }
+
+                // Of a sum whose one addend only is computed from a register the sum feeds
+                // again, keep the other addend's product apart.
+                for (uint32_t i = begin; i < end; ++i)
+                {
+                    if (split_[i - begin])
+                        continue;
+                    const uint32_t reached = reachedBy(i);
+                    const bool     left    = (leftSources_[i - begin] & reached) != 0;
+                    const bool     right   = (rightSources_[i - begin] & reached) != 0;
+                    if (left && !right)
+                        split_[i - begin] = K_PRODUCT_RIGHT;
+                    else if (right && !left)
+                        split_[i - begin] = K_PRODUCT_LEFT;
+                }
             }
 
-            // Whether contracting the product held in `product` into the accumulation at
-            // `accumulateIndex` would lengthen the loop recurrence.
-            bool keepsSeparate(Context& ctx, std::span<const MicroInstrRef> refs, uint32_t accumulateIndex, MicroReg product) const
+            // The operand of the accumulation at `accumulateIndex` whose product, contracted,
+            // would lengthen the loop recurrence; invalid when there is none.
+            MicroReg keptProduct(Context& ctx, std::span<const MicroInstrRef> refs, uint32_t accumulateIndex) const
             {
                 if (accumulateIndex < begin_ || accumulateIndex - begin_ >= split_.size() || !split_[accumulateIndex - begin_])
-                    return false;
+                    return MicroReg{};
                 FloatBinary accumulate;
                 if (!floatBinary(accumulate, *ctx.storage->ptr(refs[accumulateIndex]), *ctx.operands))
-                    return false;
-                return product == (split_[accumulateIndex - begin_] == K_PRODUCT_RIGHT ? accumulate.right : accumulate.left);
+                    return MicroReg{};
+                return split_[accumulateIndex - begin_] == K_PRODUCT_RIGHT ? accumulate.right : accumulate.left;
             }
 
             bool tracksRecurrences() const { return !sinks_.empty(); }
@@ -1153,16 +1177,23 @@ namespace PostRaPeephole
             {
                 if (multiplyIndex < begin_ || accumulateIndex < begin_ || accumulateIndex - begin_ >= sinks_.size())
                     return false;
-                uint32_t reached = 0;
-                for (uint32_t slot = 0; slot < K_FLOAT_SLOTS; ++slot)
-                {
-                    if (sinks_[accumulateIndex - begin_] & (1u << slot))
-                        reached |= reaches_[slot];
-                }
-                return (sources_[multiplyIndex - begin_] & reached) != 0;
+                return (sources_[multiplyIndex - begin_] & reachedBy(accumulateIndex)) != 0;
             }
 
         private:
+            // The carried registers the result of the instruction at `index` reaches over the
+            // next iterations.
+            uint32_t reachedBy(uint32_t index) const
+            {
+                uint32_t reached = 0;
+                for (uint32_t slot = 0; slot < K_FLOAT_SLOTS; ++slot)
+                {
+                    if (sinks_[index - begin_] & (1u << slot))
+                        reached |= reaches_[slot];
+                }
+                return reached;
+            }
+
             static constexpr uint32_t K_FLOAT_SLOTS   = 32;
             static constexpr uint32_t K_SLOTS         = 64;
             static constexpr uint8_t  K_PRODUCT_LEFT  = 1;
@@ -1187,6 +1218,8 @@ namespace PostRaPeephole
             std::vector<uint8_t>                split_;
             std::vector<uint32_t>               sources_;
             std::vector<uint32_t>               sinks_;
+            std::vector<uint32_t>               leftSources_;
+            std::vector<uint32_t>               rightSources_;
             std::array<uint32_t, K_FLOAT_SLOTS> reaches_{};
             uint32_t                            begin_ = 0;
         };
@@ -1196,7 +1229,7 @@ namespace PostRaPeephole
             FloatBinary multiply;
             if (!floatBinary(multiply, *ctx.storage->ptr(refs[multiplyIndex]), *ctx.operands, true) || multiply.op != MicroOp::FloatMultiply)
                 return false;
-            return loop.keepsSeparate(ctx, refs, accumulateIndex, multiply.dst);
+            return multiply.dst == loop.keptProduct(ctx, refs, accumulateIndex);
         }
 
         // In `a * b + c * d`, the walk contracts whichever product its patterns reach first.
@@ -1307,7 +1340,7 @@ namespace PostRaPeephole
                 // The instructions between a separated product and its accumulation stay in
                 // place and are walked next; the claimed product is erased.
                 uint32_t multiplyIndex = 0;
-                if (allowFusion && findSeparatedProduct(ctx, refs, block.begin, i, multiplyIndex) &&
+                if (allowFusion && findSeparatedProduct(ctx, refs, block.begin, i, multiplyIndex, MicroReg{}, loop.keptProduct(ctx, refs, i)) &&
                     !keepsRecurrenceShort(ctx, loop, refs, multiplyIndex, i) && tryFuseFloatProduct(ctx, demand, refs[multiplyIndex], ref))
                     continue;
                 if (allowFusion && tryFuseProductIntoReloadedFactor(ctx, demand, refs, block.begin, i))

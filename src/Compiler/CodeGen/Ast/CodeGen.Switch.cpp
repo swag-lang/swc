@@ -797,14 +797,21 @@ namespace
     {
         MicroBuilder& builder = codeGen.builder();
 
-        SmallVector<size_t> lengths;
+        constexpr size_t K_LENGTH_WORD_COUNT = K_MAX_DISPATCH_STRING_LENGTH / 64 + 1;
+        std::array<uint64_t, K_LENGTH_WORD_COUNT> seenLengths{};
         for (const SwitchStringCase& stringCase : cases)
         {
-            if (std::ranges::find(lengths, stringCase.text.size()) == lengths.end())
-                lengths.push_back(stringCase.text.size());
+            const size_t length = stringCase.text.size();
+            SWC_ASSERT(length <= K_MAX_DISPATCH_STRING_LENGTH);
+            seenLengths[length / 64] |= uint64_t{1} << (length % 64);
         }
 
-        std::sort(lengths.begin(), lengths.end());
+        SmallVector<size_t> lengths;
+        for (size_t length = 0; length <= K_MAX_DISPATCH_STRING_LENGTH; ++length)
+        {
+            if (seenLengths[length / 64] & (uint64_t{1} << (length % 64)))
+                lengths.push_back(length);
+        }
 
         SmallVector<SwitchDispatchEntry> entries;
         entries.reserve(lengths.size());

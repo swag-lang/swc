@@ -269,7 +269,7 @@ func reportViewerInformationChanged(view: *Wnd)
         return
     }
 
-    if view is Markdown.View
+    if readingMarkdownView(view)
     {
         window.layoutFileInfo()
     }
@@ -282,6 +282,16 @@ func reportViewerInformationChanged(view: *Wnd)
     {
         window.refreshInformation()
     }
+}
+
+func readingMarkdownView(view: *Wnd?)->*Markdown.View?
+{
+    if view is Viewers.Notebook.Panel as notebook
+    {
+        return notebook.markdown
+    }
+
+    return catch cast(*Markdown.View?, view) orelse null
 }
 
 // Re-measures viewer-owned chrome after a compact value or action group changes shape.
@@ -2029,9 +2039,10 @@ impl ViewerWindow
         .refreshOutlineCaption()
         .refreshSearchPresentation()
         .refreshSearchReadout()
+        .loadingOverlay.retranslate()
         for &instance in .instances where instance.view and not instance.failureReason.isEmpty()
         {
-            assume cast(*ViewerErrorView, instance.view).retranslate()
+            assume cast(*ViewerErrorView, instance.view).retranslate(me)
         }
 
         if .currentFile.isEmpty() and .home.isVisible()

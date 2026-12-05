@@ -84,6 +84,11 @@ func containsCharacter(characters: const [..] rune, expected: rune)->bool
     Swag.require(not view.document.typeFace.isBold())
     expect view.selectFace(1)
     Swag.require(view.document.typeFace.isBold() and view.faceIndex == 1)
+
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    expect host.app.setLanguage("fr")
+    Swag.require(view.details == "Variantes illisibles : 1 sur 3")
+    Swag.require(view.faceIndex == 1)
 }
 
 // Face choice persists across reopening only for the same canonical path and exact file content.

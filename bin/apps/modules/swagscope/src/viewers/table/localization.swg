@@ -30,6 +30,7 @@ struct Texts
     err_TooLarge:       string = "the tabular viewer accepts files up to 32 MiB"
     err_TooManyColumns: string = "the tabular viewer accepts up to 256 columns"
     err_UnclosedQuote:  string = "a quoted field reaches the end of the file"
+    ui_Name:   string = "Table"
 }
 
 private const FrenchStringsName = "lang/fr/scope.table.tweak"
@@ -49,5 +50,5 @@ func registerTexts(app: *Application)
 
 #run
 {
-    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }

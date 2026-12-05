@@ -404,3 +404,5 @@ scene_HintReturn    retour à la disposition
 scene_HintNavigate  vue voisine
 scene_ViewLimit    Une scène peut contenir jusqu’à 16 vues.
 scene_TabLimit     La fenêtre peut contenir jusqu’à 32 scènes.
+hint_KeyBack ⌫
+options_KeySignatureHighlight Mettre en évidence la tonalité

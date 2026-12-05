@@ -40,10 +40,10 @@ func reportMidiFile(image: *BinaryImage, report: *Report)
 
     report.beginGroup(texts.midi_File, formatName, "", offset: 0, length: headerSize, open: true)
     report.field(0, 4, texts.fld_ChunkType, image.fixedTextAt(0, 4))
-    report.sizeField(4, 4, "Length", headerLength)
-    report.numField(8, 2, "Format", cast(u64, format), formatName)
-    report.numField(10, 2, "Tracks", cast(u64, trackCount))
-    report.numField(12, 2, "Division", cast(u64, division), divisionText)
+    report.sizeField(4, 4, texts.midi_Length, headerLength)
+    report.numField(8, 2, texts.midi_Format, cast(u64, format), formatName)
+    report.numField(10, 2, texts.midi_Tracks, cast(u64, trackCount))
+    report.numField(12, 2, texts.midi_Division, cast(u64, division), divisionText)
     report.endGroup()
 
     var scan        = headerSize
@@ -76,7 +76,7 @@ func reportMidiFile(image: *BinaryImage, report: *Report)
             trackRow = report.rows.count
             report.beginGroup(label, "", "", offset: bodyAt, length: length)
             report.field(scan, 4, texts.fld_ChunkType, image.fixedTextAt(scan, 4))
-            report.sizeField(scan + 4, 4, "Length", length)
+            report.sizeField(scan + 4, 4, texts.midi_Length, length)
         }
 
         let track = reportMidiTrack(image, report, bodyAt, bodyAt + length, shown)
@@ -225,7 +225,7 @@ private func reportMidiTrack(image: *BinaryImage, report: *Report, at, end: u64,
             {
                 let value  = StrConv.toDisplaySize(length.value)
                 let detail = Format.toString(texts().midi_At, result.lastTick)
-                report.field(scan, next - scan, status == 0xF0 ? "System Exclusive" : "System Exclusive continuation", value, detail)
+                report.field(scan, next - scan, status == 0xF0 ? texts().midi_SysEx : texts().midi_SysExContinue, value, detail)
             }
 
             scan = next
@@ -263,7 +263,7 @@ private func reportMidiChannelEvent(image: *BinaryImage, report: *Report, at, ne
     var value: String
     switch kind
     {
-    case 0x8, 0x9, 0xA: value = Format.toString("% · velocity %", first, second)
+    case 0x8, 0x9, 0xA: value = Format.toString(texts().midi_Velocity, first, second)
     case 0xB:           value = Format.toString("% = %", first, second)
     case 0xC, 0xD:      value = Format.toString("%", first)
     case 0xE:           value = Format.toString("%", first | second << 7)
@@ -394,13 +394,13 @@ private func midiChannelEventName(kind: u8)->string
 {
     switch kind
     {
-    case 0x8: return "Note Off"
-    case 0x9: return "Note On"
-    case 0xA: return "Polyphonic Key Pressure"
-    case 0xB: return "Control Change"
-    case 0xC: return "Program Change"
-    case 0xD: return "Channel Pressure"
-    case 0xE: return "Pitch Bend Change"
+    case 0x8: return texts().midi_NoteOff
+    case 0x9: return texts().midi_NoteOn
+    case 0xA: return texts().midi_PolyPressure
+    case 0xB: return texts().midi_ControlChange
+    case 0xC: return texts().midi_ProgramChange
+    case 0xD: return texts().midi_ChannelPressure
+    case 0xE: return texts().midi_PitchBend
     }
 
     return "?"
@@ -411,25 +411,25 @@ private func midiMetaEventName(kind: u8)->string
 {
     switch kind
     {
-    case 0x00: return "Sequence Number"
-    case 0x01: return "Text Event"
-    case 0x02: return "Copyright Notice"
-    case 0x03: return "Sequence/Track Name"
-    case 0x04: return "Instrument Name"
-    case 0x05: return "Lyric"
-    case 0x06: return "Marker"
-    case 0x07: return "Cue Point"
-    case 0x20: return "MIDI Channel Prefix"
-    case 0x21: return "MIDI Port"
-    case 0x2F: return "End of Track"
-    case 0x51: return "Set Tempo"
-    case 0x54: return "SMPTE Offset"
-    case 0x58: return "Time Signature"
-    case 0x59: return "Key Signature"
-    case 0x7F: return "Sequencer-Specific Meta-Event"
+    case 0x00: return texts().midi_Sequence
+    case 0x01: return texts().midi_Text
+    case 0x02: return texts().midi_Copyright
+    case 0x03: return texts().midi_TrackName
+    case 0x04: return texts().midi_Instrument
+    case 0x05: return texts().midi_Lyric
+    case 0x06: return texts().midi_Marker
+    case 0x07: return texts().midi_Cue
+    case 0x20: return texts().midi_ChannelPrefix
+    case 0x21: return texts().midi_Port
+    case 0x2F: return texts().midi_EndOfTrack
+    case 0x51: return texts().midi_Tempo
+    case 0x54: return texts().midi_SmpteOffset
+    case 0x58: return texts().midi_TimeSignature
+    case 0x59: return texts().midi_KeySignature
+    case 0x7F: return texts().midi_SequencerEvent
     }
 
-    return "Meta-Event"
+    return texts().midi_MetaEvent
 }
 
 // Names the major key of a key signature from its count of sharps (positive) or flats (negative).
@@ -437,21 +437,21 @@ private func midiKeyName(value: s32)->string
 {
     switch value
     {
-    case -7: return "C-flat"
-    case -6: return "G-flat"
-    case -5: return "D-flat"
-    case -4: return "A-flat"
-    case -3: return "E-flat"
-    case -2: return "B-flat"
-    case -1: return "F"
-    case 0:  return "C"
-    case 1:  return "G"
-    case 2:  return "D"
-    case 3:  return "A"
-    case 4:  return "E"
-    case 5:  return "B"
-    case 6:  return "F-sharp"
-    case 7:  return "C-sharp"
+    case -7: return texts().midi_CFlat
+    case -6: return texts().midi_GFlat
+    case -5: return texts().midi_DFlat
+    case -4: return texts().midi_AFlat
+    case -3: return texts().midi_EFlat
+    case -2: return texts().midi_BFlat
+    case -1: return texts().midi_FNote
+    case 0:  return texts().midi_CNote
+    case 1:  return texts().midi_GNote
+    case 2:  return texts().midi_DNote
+    case 3:  return texts().midi_ANote
+    case 4:  return texts().midi_ENote
+    case 5:  return texts().midi_BNote
+    case 6:  return texts().midi_FSharp
+    case 7:  return texts().midi_CSharp
     }
 
     return "?"

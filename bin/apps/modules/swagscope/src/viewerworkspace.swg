@@ -1253,15 +1253,7 @@ impl ViewerWorkspace
 
         .focusDelegate = .focusOnGrid ? null : .activeDocument()
         .updateMedia()
-        if .newTabButton != null
-        {
-            .newTabButton.enable(.scenes.count < MaxScenes)
-            let shortcut = .activeDocument().keyShortcutName(TabCommands.New)
-            .newTabButton.toolTip = shortcut.isEmpty() ? String.from(appStrings().tab_New) :
-                                    Format.toString("% (%)", appStrings().tab_New, shortcut)
-        }
-
-        .tabs.layoutTabs()
+        .refreshTabs()
         .invalidate()
         for index in .columnDividers.count
         {
@@ -1277,6 +1269,19 @@ impl ViewerWorkspace
         }
 
         .comparisonSheet?.refresh()
+    }
+
+    private mtd refreshTabs()
+    {
+        if .newTabButton != null
+        {
+            .newTabButton.enable(.scenes.count < MaxScenes)
+            let shortcut = .activeDocument().keyShortcutName(TabCommands.New)
+            .newTabButton.toolTip = shortcut.isEmpty() ? String.from(appStrings().tab_New) :
+                                    Format.toString("% (%)", appStrings().tab_New, shortcut)
+        }
+
+        .tabs.layoutTabs()
     }
 
     mtd viewRect(scene: const *ViewerScene, index: u64)->Math.Rectangle
@@ -1492,6 +1497,19 @@ impl ViewerWorkspace
 
 impl IWnd for ViewerWorkspace
 {
+    mtd impl onNotifyEvent(evt: *NotifyEvent)
+    {
+        if evt.kind == .LanguageChanged and .tabs != null
+        {
+            .updateMedia()
+            .refreshTabs()
+            .comparisonSheet?.refresh()
+            .invalidate()
+        }
+
+        .wnd.IWnd.onNotifyEvent(evt)
+    }
+
     mtd impl onStateEvent(evt: *StateEvent)
     {
         if evt.kind != .Init or evt.target != me

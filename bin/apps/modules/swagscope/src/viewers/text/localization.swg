@@ -68,5 +68,5 @@ func registerTexts(app: *Application)
 
 #run
 {
-    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }

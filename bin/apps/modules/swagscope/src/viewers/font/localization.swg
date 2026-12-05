@@ -58,6 +58,7 @@ struct Texts
     ui_EmbedBitmap:      string = "bitmaps only"
     ui_Metrics:          string = "% glyphs · % UPM"
     ui_CollectionFaces:  string = "% faces"
+    ui_Name:   string = "Font"
 }
 
 private const FrenchStringsName = "lang/fr/scope.font.tweak"
@@ -77,5 +78,5 @@ func registerTexts(app: *Application)
 
 #run
 {
-    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }

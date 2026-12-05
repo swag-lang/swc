@@ -823,6 +823,7 @@ private impl Panel
 
         result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
+        result.status.setLocalizedText(&texts().ui_Preparing)
 
         result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)

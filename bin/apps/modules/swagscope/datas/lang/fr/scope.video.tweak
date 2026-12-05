@@ -75,3 +75,4 @@ ui_SubtitleDelayReset      Réinitialiser le décalage
 
 err_AudioTrack  l'index de piste audio dépasse le nombre de pistes de la vidéo
 err_AudioEngine impossible de créer le moteur audio de la lecture vidéo
+ui_Name Vidéo

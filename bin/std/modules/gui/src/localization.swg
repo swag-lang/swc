@@ -466,37 +466,34 @@ private func applyTableLanguage(table: *StringTable, resources: const *Resources
     }
 
     let bytes = try resources.load(resName.toString())
-    try parseStringsContent(table.type, cast([*] u8, unwrap table.data), cast(string, bytes.toSlice()), &table.pool)
+    try parseStringsContent(table.type, cast(string, bytes.toSlice()), cast([*] u8, unwrap table.data), &table.pool)
 }
 
 // Decodes `content` against the string table type `T` without touching any live table.
 //
-// Intended for a `#run` block, so an embedded language file with a mistyped key or a
-// non-string target is a build error carrying the faulty line, not a runtime surprise.
-func(T) validateStrings(content: string) fail
+// Intended for a `#run` block. Invalid entries raise [[Core.Errors.SyntaxError]] with the
+// faulty line. With `requireComplete`, an omitted `string` field also raises a syntax error
+// naming the missing key. By default, the language file may override only selected fields.
+func(T) validateStrings(content: string, requireComplete = false) fail
 {
-    try validateStrings(#typeof(T), content)
+    try validateStrings(#typeof(T), content, requireComplete)
 }
 
 // Decodes `content` against a reflected string table type; prefer the typed overload.
-func validateStrings(type: typeinfo, content: string) fail
+func validateStrings(type: typeinfo, content: string, requireComplete = false) fail
 {
     Swag.assert(Reflection.isStruct(type), "a string table must be a struct of 'string' fields")
 
-    // The probe only receives `string` views, so releasing the raw block is enough.
-    let structType = assume cast(const *Swag.TypeInfoStruct, type)
-    let probe      = Memory.alloc(cast(u64, structType.sizeof))
-    defer Memory.free(probe, cast(u64, structType.sizeof))
-    if structType.opInit != null
+    var seen: Array!{string}
+    try parseStringsContent(type, content, seen: requireComplete ? &seen : null)
+    if requireComplete
     {
-        structType.opInit(probe)
+        let structType = assume cast(const *Swag.TypeInfoStruct, type)
+        for field in structType.fields where field.pointedType == string and not seen.contains(field.name)
+        {
+            fail SyntaxError{Errors.mkString(Format.toString("missing string key [[%]] in the translation for [[%]]", field.name, type.name))}
+        }
     }
-    else
-    {
-        Memory.clear(probe, cast(u64, structType.sizeof))
-    }
-
-    try parseStringsContent(type, cast([*] u8, probe), content, null)
 }
 
 // Registers the GUI string table, the languages it ships, and its embedded translations.
@@ -548,7 +545,8 @@ private func resetTable(table: *StringTable)
 // starting with `#` is a comment; there are no inline comments, since prose owns the
 // rest of the line. With a pool, decoded values are copied there and the table fields
 // are pointed at them; without one, the content is only validated.
-private func parseStringsContent(type: typeinfo, data: [*] u8, content: string, pool: *Array!{*String}?) fail
+private func parseStringsContent(type: typeinfo, content: string, data: [*] u8? = null, pool: *Array!{*String}? = null,
+                                 seen: *Array!{string}? = null) fail
 {
     let lines = Tokenize.splitLines(content)
     for oneit, idx in lines
@@ -592,6 +590,7 @@ private func parseStringsContent(type: typeinfo, data: [*] u8, content: string, 
             value = one
         }
 
+        seen?.add(id)
         if pool == null
         {
             continue
@@ -602,7 +601,7 @@ private func parseStringsContent(type: typeinfo, data: [*] u8, content: string, 
         let owned = Memory.new!{String}()
         owned[] = value
         pool.add(owned)
-        cast(*string, (data + safeField.offset))[] = owned.toString()
+        cast(*string, (unwrap data + safeField.offset))[] = owned.toString()
     }
 }
 

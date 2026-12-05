@@ -218,6 +218,18 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     Swag.require(assume cast (const *Core.Errors.SyntaxError, err2).line == 2)
 }
 
+// Repeating a key cannot stand in for one omitted by a complete translation.
+#test
+{
+    expect validateStrings!{TestStrings}("hello Bonjour\nstay Stay\nquoted \"\"\n", requireComplete: true)
+
+    var outcome: Swag.Error
+    discard catch validateStrings!{TestStrings}("hello Bonjour\nquoted Salut\nhello Bienvenue\n", requireComplete: true) as outcome
+    let error = outcome.value()
+    Swag.require(error is Core.Errors.SyntaxError)
+    Swag.require(Utf8.contains(Core.Errors.message(error), "stay"))
+}
+
 // A theme sheet drives colors, metrics, and atlas rects, with '$' references.
 #test
 {

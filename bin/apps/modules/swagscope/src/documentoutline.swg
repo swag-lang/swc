@@ -24,7 +24,7 @@ func outlineTitle()->string => g_DocumentOutlineStrings.title
 
 #run
 {
-    expect Gui.validateStrings!{DocumentOutlineStrings}(cast(string, FrenchOutlineStrings))
+    expect Gui.validateStrings!{DocumentOutlineStrings}(cast(string, FrenchOutlineStrings), requireComplete: true)
 }
 
 private func loadMarkdownHeadings(fileName: string)->Array!{DocumentHeading} fail

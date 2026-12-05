@@ -52,16 +52,16 @@ func reportPngImage(image: *BinaryImage, report: *Report)
 
         case "pHYs" where size >= 9:
             let unit = image.u8At(data + 8)
-            report.numField(data, 4, "Pixels per unit, X", cast(u64, image.u32At(data)))
-            report.numField(data + 4, 4, "Pixels per unit, Y", cast(u64, image.u32At(data + 4)))
-            report.numField(data + 8, 1, "Unit specifier", cast(u64, unit), unit == 1 ? "metre" : "")
+            report.numField(data, 4, texts.png_PixelsX, cast(u64, image.u32At(data)))
+            report.numField(data + 4, 4, texts.png_PixelsY, cast(u64, image.u32At(data + 4)))
+            report.numField(data + 8, 1, texts.png_Unit, cast(u64, unit), unit == 1 ? texts.png_Metre : "")
 
         case "gAMA" where size >= 4:
             let gamma = image.u32At(data)
-            report.numField(data, 4, "Image gamma", cast(u64, gamma), Format.toString("%{f5}", cast(f64, gamma) / 100_000))
+            report.numField(data, 4, texts.png_ImageGamma, cast(u64, gamma), Format.toString("%{f5}", cast(f64, gamma) / 100_000))
 
         case "tEXt", "iTXt", "zTXt":
-            report.field(data, Math.min(size, 79_u64), "Keyword", image.cstringAt(data, Math.min(size, 79_u64)))
+            report.field(data, Math.min(size, 79_u64), texts.png_Keyword, image.cstringAt(data, Math.min(size, 79_u64)))
         }
 
         report.hexField(data + size, 4, "CRC", cast(u64, image.u32At(data + size)))
@@ -97,13 +97,13 @@ private func reportPngHeader(image: *BinaryImage, report: *Report, at: u64)
 {
     let colour    = image.u8At(at + 9)
     let interlace = image.u8At(at + 12)
-    report.numField(at, 4, "Width", cast(u64, image.u32At(at)))
-    report.numField(at + 4, 4, "Height", cast(u64, image.u32At(at + 4)))
-    report.numField(at + 8, 1, "Bit depth", cast(u64, image.u8At(at + 8)))
-    report.numField(at + 9, 1, "Colour type", cast(u64, colour), pngColourName(colour))
-    report.numField(at + 10, 1, "Compression method", cast(u64, image.u8At(at + 10)))
-    report.numField(at + 11, 1, "Filter method", cast(u64, image.u8At(at + 11)))
-    report.numField(at + 12, 1, "Interlace method", cast(u64, interlace), interlace == 1 ? "Adam7" : "none")
+    report.numField(at, 4, texts().png_Width, cast(u64, image.u32At(at)))
+    report.numField(at + 4, 4, texts().png_Height, cast(u64, image.u32At(at + 4)))
+    report.numField(at + 8, 1, texts().png_BitDepth, cast(u64, image.u8At(at + 8)))
+    report.numField(at + 9, 1, texts().png_ColourType, cast(u64, colour), pngColourName(colour))
+    report.numField(at + 10, 1, texts().png_Compression, cast(u64, image.u8At(at + 10)))
+    report.numField(at + 11, 1, texts().png_Filter, cast(u64, image.u8At(at + 11)))
+    report.numField(at + 12, 1, texts().png_Interlace, cast(u64, interlace), interlace == 1 ? "Adam7" : texts().png_None)
 }
 
 // Returns how the colour type of the image header lays out a pixel.
@@ -111,10 +111,10 @@ private func pngColourName(colour: u8)->string
 {
     switch colour
     {
-    case 0: return "greyscale"
+    case 0: return texts().png_Greyscale
     case 2: return "RGB"
-    case 3: return "indexed"
-    case 4: return "greyscale + alpha"
+    case 3: return texts().png_Indexed
+    case 4: return texts().png_GreyAlpha
     case 6: return "RGBA"
     }
 

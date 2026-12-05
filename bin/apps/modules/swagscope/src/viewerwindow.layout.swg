@@ -359,7 +359,7 @@ impl ViewerWindow
         let search     = .searchBar != null and .searchBar.isLocallyVisible() ?
                          Math.max(.searchBar.position.height, themeActionButtonSize(.themeMetrics())) + .themeMetrics().floating_Inset : 0
         .documentHost.padding = Math.Vector4{0, strip + search, 0, 0}
-        if .currentView is Markdown.View as markdown
+        if let markdown = readingMarkdownView(.currentView)
         {
             // Let the page reach the chrome when both use the same reading appearance.
             if Viewers.MarkdownText.g_ViewerSettings.themeIndex == 0 or .appearanceButton.appearanceTheme == .Document

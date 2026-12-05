@@ -339,6 +339,7 @@ struct ViewerErrorView
     using wnd: Wnd
 
     source: ScopeErrorSource
+    alternativeChoices: Array!{u32}
 
     late
     {
@@ -486,6 +487,15 @@ impl ViewerLoadingOverlay
         .label.setPosition({padding + SpinnerSize + gap, labelY, labelDim.x, labelDim.y}, computeLayout: false)
     }
 
+    mtd retranslate()
+    {
+        .label.setText(appStrings().ui_Loading)
+        if .isLocallyVisible()
+        {
+            .cover(#copy .position)
+        }
+    }
+
     // Shows the mark, fading it in unless motion is reduced.
     mtd reveal()
     {
@@ -588,23 +598,43 @@ impl ViewerErrorView
             .actions.children.back().destroyNow()
         }
 
-        var offered = 0_u64
-        for choice, index in window.choices where index != failing and offered < MaxViewers
+        .alternativeChoices.clear()
+        for index in window.choices.count where index != failing and .alternativeChoices.count < MaxViewers
         {
             if index < window.instances.count and not window.instances[index].failureReason.isEmpty()
             {
                 continue
             }
 
-            let name   = window.index.plugins[choice.pluginIndex].displayName()
-            let button = PushButton.create(.actions, Format.toString(appStrings().ui_ViewAsChoice, name), {}, null)
+            let button = PushButton.create(.actions, "", {}, null)
             let target = cast(u32, index)
             button.sigPressed += func|window, target|(_) { window.selectViewer(target) }
-            button.fitWidthToLabel()
-            offered += 1
+            .alternativeChoices.add(target)
         }
 
-        let external = PushButton.create(.actions, appStrings().ui_MenuOpenDefault, {}, ViewerCommands.OpenDefault, .Flat)
+        discard PushButton.create(.actions, "", {}, ViewerCommands.OpenDefault, .Flat)
+        .actions.show()
+        .retranslate(window)
+    }
+
+    mtd retranslate(window: *ViewerWindow? = null)
+    {
+        .summaryLabel.setText(.summaryText())
+        if not window or not .actions.isLocallyVisible()
+        {
+            return
+        }
+
+        for choice, index in .alternativeChoices
+        {
+            let button = assume cast(*PushButton, .actions.children[index])
+            let name = window.index.plugins[window.choices[choice].pluginIndex].displayName()
+            button.setText(Format.toString(appStrings().ui_ViewAsChoice, name))
+            button.fitWidthToLabel()
+        }
+
+        let external = assume cast(*PushButton, .actions.children.back())
+        external.setText(appStrings().ui_MenuOpenDefault)
         external.fitWidthToLabel()
 
         // The row is as wide as its buttons, which a language with longer words widens.
@@ -616,14 +646,8 @@ impl ViewerErrorView
 
         .actions.position.width  = Math.max(width, TextWidth)
         .actions.preferredSize.x = .actions.position.width
-        .actions.show()
         .applyLayout()
         .invalidate()
-    }
-
-    mtd retranslate()
-    {
-        .summaryLabel.setText(.summaryText())
     }
 
     mtd setReason(reason: string)

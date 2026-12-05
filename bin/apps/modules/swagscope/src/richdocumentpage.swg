@@ -72,7 +72,7 @@ impl RichDocumentPage
 {
     mtd retire()->bool => .load.retire()
 
-    func create(host: Viewer.Host, id, preparing: string, styleFor: func(const *T)->HtmlStyle, withOutline = true)->*RichDocumentPage!{T}
+    func create(host: Viewer.Host, id: string, preparing: const *string, styleFor: func(const *T)->HtmlStyle, withOutline = true)->*RichDocumentPage!{T}
     {
         with let result = Wnd.create!{RichDocumentPage!{T}}(host.contentParent(), id)
         {
@@ -81,7 +81,8 @@ impl RichDocumentPage
             .styleFor        = styleFor
         }
 
-        result.status = Viewer.createLoadingLabel(result, preparing)
+        result.status = Viewer.createLoadingLabel(result, preparing[])
+        result.status.setLocalizedText(preparing)
         host.attachView(result)
         if withOutline
         {

@@ -34,3 +34,5 @@ ui_FrameDelay    délai % ms
 ui_Opaque        aucune, chaque pixel est opaque
 ui_Transparent   % transparents
 ui_Translucent   % translucides
+ui_DetailsMovie % × % px · %
+ui_DetailsStill % × % px · % bits

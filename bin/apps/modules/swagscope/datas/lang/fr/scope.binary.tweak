@@ -306,3 +306,76 @@ fld_Modified Modifié
 
 word_Image  image
 word_Images images
+png_Header en-tête de l’image
+png_Palette palette
+png_Data données de l’image
+png_End fin de l’image
+png_Density densité de pixels
+png_Gamma gamma
+png_Transparency transparence
+png_Time date de modification
+png_ColourSpace espace colorimétrique
+png_Malformed la chaîne des blocs s’arrête avant IEND
+ui_Name Binaire
+png_PixelsX Pixels par unité, X
+png_PixelsY Pixels par unité, Y
+png_Unit Unité
+png_Metre mètre
+png_ImageGamma Gamma de l’image
+png_Keyword Mot-clé
+png_Width Largeur
+png_Height Hauteur
+png_BitDepth Profondeur en bits
+png_ColourType Type de couleur
+png_Compression Méthode de compression
+png_Filter Méthode de filtrage
+png_Interlace Méthode d’entrelacement
+png_None aucune
+png_Greyscale niveaux de gris
+png_Indexed couleurs indexées
+png_GreyAlpha niveaux de gris + alpha
+midi_Length Longueur
+midi_Format Format
+midi_Division Division
+midi_SysEx Message système exclusif
+midi_SysExContinue Suite du message système exclusif
+midi_Velocity % · vélocité %
+midi_NoteOff Fin de note
+midi_NoteOn Début de note
+midi_PolyPressure Pression polyphonique
+midi_ControlChange Changement de contrôleur
+midi_ProgramChange Changement de programme
+midi_ChannelPressure Pression de canal
+midi_PitchBend Variation de hauteur
+midi_Sequence Numéro de séquence
+midi_Text Événement texte
+midi_Copyright Mention de droits d’auteur
+midi_TrackName Nom de séquence ou de piste
+midi_Instrument Nom de l’instrument
+midi_Lyric Paroles
+midi_Marker Repère
+midi_Cue Point de repère
+midi_ChannelPrefix Préfixe de canal MIDI
+midi_Port Port MIDI
+midi_EndOfTrack Fin de piste
+midi_Tempo Changement de tempo
+midi_SmpteOffset Décalage SMPTE
+midi_TimeSignature Indication de mesure
+midi_KeySignature Armure
+midi_SequencerEvent Méta-événement propre au séquenceur
+midi_MetaEvent Méta-événement
+midi_FSharp fa dièse
+midi_CSharp do dièse
+midi_FNote fa
+midi_CNote do
+midi_GNote sol
+midi_DNote ré
+midi_ANote la
+midi_ENote mi
+midi_BNote si
+midi_CFlat do bémol
+midi_GFlat sol bémol
+midi_DFlat ré bémol
+midi_AFlat la bémol
+midi_EFlat mi bémol
+midi_BFlat si bémol

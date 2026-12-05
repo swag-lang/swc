@@ -24,3 +24,4 @@ ui_Mean            moyenne %
 ui_Empty           % vides
 ui_Inconsistent    % atypiques
 ui_MoreColumns     % colonnes de plus
+ui_Name Tableau

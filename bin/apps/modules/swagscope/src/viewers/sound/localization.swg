@@ -45,6 +45,7 @@ struct Texts
 
     // Sample rate, channel count and sample width supplement the clock in the transport.
     ui_Details: string = "% Hz · % · % bit"
+    ui_Name:   string = "Sound"
 }
 
 private const FrenchStringsName = "lang/fr/scope.sound.tweak"
@@ -70,5 +71,5 @@ func registerTexts(app: *Application)
 
 #run
 {
-    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }

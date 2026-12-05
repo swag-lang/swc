@@ -156,8 +156,9 @@ impl ComicInfo
             data.add(.Author, .writer)
         }
 
-        for row in [{name: "Series", value: .series.toString()}, {name: "Number", value: .number.toString()}, {name: "Volume", value: .volume.toString()},
-                    {name: "Penciller", value: .penciller.toString()}] where row.value.count
+        let labels = texts()
+        for row in [{name: labels.ui_Series, value: .series.toString()}, {name: labels.ui_Number, value: .number.toString()},
+                    {name: labels.ui_Volume, value: .volume.toString()}, {name: labels.ui_Penciller, value: .penciller.toString()}] where row.value.count
         {
             data.addText(row.name, row.value)
         }
@@ -418,7 +419,7 @@ private impl Panel
         }
 
         .pendingPage = index
-        .status.setText(texts().ui_Preparing)
+        .status.setLocalizedText(&texts().ui_Preparing)
         .status.show()
         .status.bringToFront()
         .refreshNavigation()
@@ -597,6 +598,7 @@ private impl Panel
 
         result.embedded        = host.createEmbedded(result, readings)
         result.status          = Viewer.createLoadingLabel(result, texts().ui_Preparing)
+        result.status.setLocalizedText(&texts().ui_Preparing)
         result.status.wndFlags |= .TopMost
 
         result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())

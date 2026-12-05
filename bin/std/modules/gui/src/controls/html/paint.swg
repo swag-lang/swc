@@ -271,6 +271,11 @@ impl HtmlPainter
             }
         }
 
+        if style.gradient != HtmlNoNode and not skipBackground
+        {
+            .paintGradient(rect, style, alpha, tl)
+        }
+
         // One stroke can trace a rounded ring only while the four sides agree on what to draw.
         // Where they do not, the box falls back to the mitred sides below: its corners are then
         // square, which is the one approximation this painter makes.
@@ -732,7 +737,7 @@ impl HtmlPainter
 
             let font      = .layout.font(item.style)
             let hot       = .hoverLink != HtmlNoNode and .hotLink.a and .isInside(item.node, .hoverLink)
-            let ink       = HtmlPainter.withAlpha(hot ? .hotLink : style.color, alpha * style.opacity)
+            let ink       = HtmlPainter.withAlpha(hot ? .hotLink : style.color, item.style == target.style ? alpha : alpha * style.opacity)
             let boxStyle  = .layout.constStyle(target.style)
             let clipRight = target.content.right() + offset.x
             let ellipsis  = boxStyle.textOverflowEllipsis and
@@ -756,6 +761,178 @@ impl HtmlPainter
             }
 
             .paintDecorationLines(item, style, alpha, x, y)
+        }
+    }
+
+    // Paints a `linear-gradient()` over a box: the angle or side the function names, then its color
+    // stops, each placed where it says or spread evenly between the stops around it.
+    private mtd paintGradient(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32, radius: f32)
+    {
+        let parsed = htmlFunctionArguments(.layout.pool.text(style.gradient), "linear-gradient")
+        if not parsed.matched or parsed.arguments.count < 2 or rect.width <= 0 or rect.height <= 0
+        {
+            return
+        }
+
+        // The direction defaults to "to bottom"; a leading argument that is not a color names it.
+        var dirX   = 0.0
+        var dirY   = 1.0
+        var first  = 0_u64
+        let lead   = Latin1.trim(parsed.arguments[0].toString())
+        if lead.count and not htmlParseColor(lead).matched and not (lead[0] == 'r' or lead[0] == 'h')
+        {
+            first = 1
+            if lead.count > 3 and lead[0] == 't' and lead[1] == 'o' and lead[2] == ' '
+            {
+                var sx = 0.0
+                var sy = 0.0
+                let words = htmlSplitValue(lead[3 to])
+                for word in words
+                {
+                    switch word.toString()
+                    {
+                    case "right":  sx = 1
+                    case "left":   sx = -1
+                    case "bottom": sy = 1
+                    case "top":    sy = -1
+                    }
+                }
+
+                if sx != 0 and sy != 0
+                {
+                    // A corner keeps its opposite corners on the 50% line.
+                    let length = Math.sqrt(rect.width * rect.width + rect.height * rect.height)
+                    dirX = sx * rect.height / length
+                    dirY = sy * rect.width / length
+                }
+                else
+                {
+                    dirX = sx
+                    dirY = sy
+                }
+            }
+            else
+            {
+                let angle = htmlParseNumber(lead)
+                if not angle.eat
+                {
+                    return
+                }
+
+                var degrees = angle.value
+                if lead.count >= angle.eat + 4 and lead[angle.eat to angle.eat + 4] == "turn"
+                {
+                    degrees *= 360
+                }
+                else if lead.count >= angle.eat + 3 and lead[angle.eat to angle.eat + 3] == "rad"
+                {
+                    degrees *= 57.29578
+                }
+
+                let radians = degrees * 0.017453292
+                dirX = Math.sin(radians)
+                dirY = -Math.cos(radians)
+            }
+        }
+
+        let length = Math.abs(rect.width * dirX) + Math.abs(rect.height * dirY)
+        if length <= 0
+        {
+            return
+        }
+
+        let centerX = rect.x + rect.width * 0.5
+        let centerY = rect.y + rect.height * 0.5
+        var colors:  Array!{Color}
+        var offsets: Array!{f32}
+        var known:   Array!{bool}
+        for index in first until parsed.arguments.count
+        {
+            let parts = htmlSplitValue(Latin1.trim(parsed.arguments[index].toString()))
+            if not parts.count
+            {
+                continue
+            }
+
+            let color = htmlParseColor(parts[0].toString())
+            if not color.matched
+            {
+                continue
+            }
+
+            var offset = 0.0
+            var placed = false
+            if parts.count > 1
+            {
+                let number = htmlParseNumber(parts[1].toString())
+                if number.eat
+                {
+                    let unit = parts[1].toString()[number.eat to]
+                    if unit == "%"
+                    {
+                        offset = number.value / 100
+                        placed = true
+                    }
+                    else if unit == "px"
+                    {
+                        offset = number.value / length
+                        placed = true
+                    }
+                }
+            }
+
+            colors.add(color.color)
+            offsets.add(offset)
+            known.add(placed)
+        }
+
+        if colors.count < 2
+        {
+            return
+        }
+
+        // Unplaced stops spread evenly between the placed ones around them.
+        if not known[0]
+        {
+            offsets[0] = 0
+        }
+
+        if not known[colors.count - 1]
+        {
+            offsets[colors.count - 1] = 1
+        }
+
+        var anchor = 0_u64
+        for index in 1 until colors.count
+        {
+            if index == colors.count - 1 or known[index]
+            {
+                let span = index - anchor
+                for between in 1 until span
+                {
+                    offsets[anchor + between] = offsets[anchor] + (offsets[index] - offsets[anchor]) * cast(f32, between) / cast(f32, span)
+                }
+
+                anchor = index
+            }
+        }
+
+        var brush = Brush.createLinearGradient(centerX - dirX * length * 0.5, centerY - dirY * length * 0.5, centerX + dirX * length * 0.5, centerY + dirY * length * 0.5, colors[0], colors[1])
+        brush.gradientStops.clear()
+        var previous = 0.0
+        for index in colors.count
+        {
+            previous = Math.max(previous, offsets[index])
+            brush.addGradientStop(previous, HtmlPainter.withAlpha(colors[index], alpha))
+        }
+
+        if radius > 0
+        {
+            .painter.fillRoundRect(rect, radius, radius, brush)
+        }
+        else
+        {
+            .painter.fillRect(Math.Rectangle.intersect(rect, .band()), brush)
         }
     }
 
@@ -985,7 +1162,8 @@ impl HtmlPainter
         let target  = .layout.constBox(box)
         let content = target.content
         let font    = .layout.font(target.style)
-        let left    = content.x + offset.x - target.markerWidth - font.height * 0.35
+        let inside  = target.markerKind == .DisclosureOpen or target.markerKind == .DisclosureClosed
+        let left    = inside ? content.x + offset.x : content.x + offset.x - target.markerWidth - font.height * 0.35
         var top     = content.y + offset.y
 
         // The marker sits on the baseline of the item's first line, as in a browser, so a taller

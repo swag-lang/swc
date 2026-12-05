@@ -66,9 +66,6 @@ before relying on them.
   the hash from its permutation lookup when retaining the tuple, without changing first-entry
   behavior. This avoids rehashing each newly interned result; DevMode build, C++ suite and focused
   native SLP checks passed.
-- Landed: SLP tuple hashing and permutation-key sorting now cover only the active lanes. In 64-bit
-  lane mode this omits the two always-invalid tuple slots while retaining full tuple equality and
-  the same sorted active-lane classes. DevMode build, C++ suite and focused native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -134,9 +131,10 @@ before relying on them.
   it retains the full rescan that discovers helpers added during lowering. The DevMode build,
   C++ suite and focused native runtime-setup case passed. This is structural work reduction; no
   timing claim is made.
-- Landed: the dependency scanner also reuses one `SmallVector` while visiting functions, avoiding
-  per-function buffer allocation for call lists that exceed its inline capacity. Discovery order
-  is unchanged.
+- Landed: the dependency scanner reuses one `SmallVector` while visiting functions and across
+  codegen scans, avoiding per-function or per-scan buffer allocation for call lists that exceed its
+  inline capacity. The buffer is released when dependency discovery stabilizes, before function
+  metadata is retained. Discovery order is unchanged.
 - Landed: compare/select flag reuse now collapses repeated SSA use sites from the same instruction
   by checking the preceding use, removing a growing linear search while preserving use order.
 - Landed: native backend preparation passes its unique dependency closure to lazy-body scheduling

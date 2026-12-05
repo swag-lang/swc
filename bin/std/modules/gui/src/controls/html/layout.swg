@@ -2267,7 +2267,13 @@ private impl HtmlLayout
 
         let styleIndex = .boxes[box].style
         let blockStyle = &.styles[styleIndex]
-        let indent     = .resolveLength(blockStyle.textIndent, styleIndex, contentWidth)
+        var indent     = .resolveLength(blockStyle.textIndent, styleIndex, contentWidth)
+
+        // A disclosure triangle stands inside the summary, ahead of its first line.
+        if .boxes[box].markerKind == .DisclosureOpen or .boxes[box].markerKind == .DisclosureClosed
+        {
+            indent += .boxes[box].markerWidth + blockStyle.fontSize * 0.4
+        }
 
         var containing: HtmlContainingBlock
         containing.width = contentWidth

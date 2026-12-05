@@ -162,6 +162,42 @@ func depUafReleaseAndRestoreGlobalOwned()
     depUafGlobalOwned = old
 }
 
+func depUafReleaseAndReturnBeforeResetGlobalOwned(returnBeforeReset: bool)
+{
+    depUafInferredReleasePointer(unwrap depUafGlobalOwned)
+    if returnBeforeReset
+    {
+        return
+    }
+    depUafGlobalOwned = null
+}
+
+func depUafReleaseThenMaybeResetGlobalOwned(shouldReset: bool)
+{
+    depUafInferredReleasePointer(unwrap depUafGlobalOwned)
+    if shouldReset
+    {
+        depUafReleaseGlobalOwned()
+    }
+}
+
+struct DepUafResetError
+{
+    using base: Swag.BaseError
+}
+
+func depUafAlwaysFailForReset()->s32 fail
+{
+    fail DepUafResetError{}
+}
+
+func depUafReleaseTryBeforeResetGlobalOwned() fail
+{
+    depUafInferredReleasePointer(unwrap depUafGlobalOwned)
+    discard try depUafAlwaysFailForReset()
+    depUafGlobalOwned = null
+}
+
 func depUafReplaceAndReleaseGlobalOwned()
 {
     depUafInferredReleasePointer(unwrap depUafGlobalOwned)

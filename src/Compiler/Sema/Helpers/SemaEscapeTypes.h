@@ -217,6 +217,7 @@ struct SemaEscapeGlobalSummaryForwarding
     std::vector<const SymbolVariable*> callerWrittenGlobalsBeforeCall;
     std::vector<const SymbolVariable*> callerResetGlobalsBeforeCall;
     std::vector<GlobalArgument>        globalArguments;
+    bool                               callerResetCallUnconditional = false;
 };
 
 struct SemaEscapeFieldSummaryForwarding

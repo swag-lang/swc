@@ -164,18 +164,28 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   - About 1,500 other duplicate descriptors differ in content. An importer does not see private
     fields or every `impl`, so `fields`, `interfaces` and anonymous-tuple `crc` values diverge,
     and every descriptor that reaches such a type differs with it.
+- Evidence: a prototype in the ELF linker keeps one descriptor per type in an executable. It
+  groups descriptors by what the runtime compares (kind, flags, size, stable hash, full name),
+  keeps the copy that lists the most interfaces, fields and methods, then leaves out the archive
+  members nothing reaches any more. Release Linux images: Swag Capture 23,166,256 to 21,815,416
+  bytes (5.8%), `gui1` 12,750,560 to 12,263,864 (3.8%), `aoc2024` 619,280 to 602,816 (2.7%).
+  Removing unreachable members without the grouping saves 8 KB on Swag Capture. Workspace,
+  native, dynamic-library, core, gui and pixel suites behave as before.
 - Evidence: pruning by type is not available soundly. Fields connect the type graph into one
   component: treating descriptors rooted only by an interface table as identity-only frees 37 of
   2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
   metadata, struct payloads 0.59 MB, pointer descriptors 0.15 MB, sealed identities 0.13 MB.
-- Decisions: whether a static link identifies the descriptors of one type by the type rather than
-  by their bytes, keeping the defining module's copy. Content folding cannot merge copies that an
-  importer compiled from a narrower view of the type.
-- Next: extend the cyclic fold to classes that mix functions and type metadata, in both linkers.
-  Prototype descriptors named after their type, with the defining module's copy preferred, and
-  measure how many of the remaining copies it removes. On Windows, split the executable's own
-  functions and read-only allocations per object when it links static dependencies, as the Linux
-  executable does, and measure the fixed point on a real link.
+- Decisions: what names a type at link time. The prototype trusts a 32-bit stable hash and the
+  full name read from the descriptor; a key issued by the compiler in the symbol name would not
+  depend on the descriptor layout and could not collide. Which copy stands for the others: the
+  richest one is the defining module's in practice, but a count is not a proof that it lists
+  everything another copy does, for instance when an importer implements an interface for a type
+  it does not define.
+- Next: have the compiler name the type and the owning module in the descriptor symbol, and make
+  the survivor the union or the owner's copy. Port the grouping and the removal of unreachable
+  members to the PE linker, which also needs the executable's own functions and read-only
+  allocations split per object when it links static dependencies, as the Linux executable does.
+  Extend the cyclic fold to classes that mix functions and type metadata, in both linkers.
 - Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
   with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
   loading and native/JIT behavior preserved. Measure link time and memory as well as image size.

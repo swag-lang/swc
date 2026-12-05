@@ -15,6 +15,7 @@
 #include "Backend/Linker/SymbolTable.ELF.h"
 #include "Backend/Native/NativeNames.h"
 #include "Backend/RuntimeName.h"
+#include "Backend/RuntimeTypeInfo.h"
 #include "Main/ExitCodes.h"
 #include "Main/FileSystem.h"
 #include "Support/Core/ByteView.h"
@@ -1816,6 +1817,106 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_ExecutesProcessEntryAndEagerLibcImports)
         std::println(stderr, "[internal ELF] exit={}, output={}", exitCode, output);
         return Result::Error;
     }
+}
+SWC_TEST_END()
+SWC_FILESYSTEM_TEST_BEGIN(ELFImage_KeepsOneDescriptorPerTypeInAnExecutable)
+{
+    // Two modules describe one struct, the second from a view that lists more fields, and a
+    // third descriptor has the same name under another stable hash.
+    const auto makeObject = [](LinkArchiveMember& member, const std::string_view name, ByteArray bytes, std::vector<LinkReloc> relocs) {
+        LinkImage   image;
+        LinkSection section;
+        section.name   = ".rdata";
+        section.flags  = LinkSectionFlagsE::Read;
+        section.bytes  = std::move(bytes);
+        section.relocs = std::move(relocs);
+        image.sections.push_back(std::move(section));
+        image.symbols.push_back({.name = Utf8(name)});
+        Diagnostic diagnostic;
+        return buildElfObject(member.bytes, diagnostic, image);
+    };
+    constexpr size_t fieldCount = offsetof(Runtime::TypeInfoStruct, fields) + sizeof(void*);
+    const auto       descriptor = [](const uint32_t crc, const uint64_t fields) {
+        ByteArray bytes;
+        bytes.resize(sizeof(Runtime::TypeInfoStruct));
+        bytes.writeLe64(offsetof(Runtime::TypeInfo, fullname) + sizeof(void*), 4);
+        bytes.writeLe32(offsetof(Runtime::TypeInfo, sizeofType), 16);
+        bytes.writeLe32(offsetof(Runtime::TypeInfo, crc), crc);
+        bytes[offsetof(Runtime::TypeInfo, kind)] = static_cast<std::byte>(Runtime::TypeInfoKind::Struct);
+        bytes.writeLe64(fieldCount, fields);
+        return bytes;
+    };
+
+    LinkImage   image;
+    LinkSection code;
+    code.name  = ".text";
+    code.flags = LinkSectionFlagsE::Code | LinkSectionFlagsE::Read | LinkSectionFlagsE::Execute;
+    NativeTest::emit(code.bytes, {0x31, 0xc0, 0xc3});
+    image.sections.push_back(std::move(code));
+    LinkSection roots;
+    roots.name  = ".data";
+    roots.flags = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write;
+    roots.bytes.resize(24);
+    roots.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_rdata_type_aaaaaaaa_0"}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_rdata_type_bbbbbbbb_0"}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_rdata_type_cccccccc_0"}};
+    image.sections.push_back(std::move(roots));
+    image.symbols = {{.name = "main"}};
+
+    const LinkerTestDirectory directory("internal_elf_type_descriptors");
+    LinkJob                   job;
+    job.outputPath   = directory.path() / "program";
+    job.elfLibraries = {"c"};
+    job.archiveMembers.resize(10);
+    Diagnostic diagnostic;
+    if (!buildElfObject(job.archiveMembers[0].bytes, diagnostic, image))
+        return Result::Error;
+    size_t next = 1;
+    for (const auto& [scope, crc, fields] : {std::tuple{"aaaaaaaa", 7u, 1ull}, std::tuple{"bbbbbbbb", 7u, 2ull}, std::tuple{"cccccccc", 9u, 3ull}})
+    {
+        const Utf8 type     = std::format("__swc_rdata_type_{}_0", scope);
+        const Utf8 name     = std::format("__swc_rdata_{}_1", scope);
+        const Utf8 identity = std::format("__swc_rdata_type_identity_0e_{}_2", scope);
+        ByteArray  text;
+        text.append("Type");
+        ByteArray sealed;
+        sealed.resize(sizeof(Runtime::DynamicStructInfo));
+        if (!makeObject(job.archiveMembers[next++], type, descriptor(crc, fields), {{.offset = offsetof(Runtime::TypeInfo, fullname), .kind = LinkRelocKind::Abs64, .symbolName = name}, {.offset = offsetof(Runtime::TypeInfo, dynamicIdentity), .kind = LinkRelocKind::Abs64, .symbolName = identity}}) ||
+            !makeObject(job.archiveMembers[next++], name, std::move(text), {}) ||
+            !makeObject(job.archiveMembers[next++], identity, std::move(sealed), {{.offset = offsetof(Runtime::DynamicStructInfo, runtimeType), .kind = LinkRelocKind::Abs64, .symbolName = type}}))
+            return Result::Error;
+    }
+
+    ByteArray bytes;
+    Utf8      error;
+    if (!buildElfImage(bytes, error, job))
+    {
+        std::println(stderr, "[internal ELF] {}", error);
+        return Result::Error;
+    }
+    // The image is an executable, which the object reader does not take: walk its section
+    // headers to find the roots, then the descriptor the first two now share.
+    const uint64_t headers = bytes.readLe64(40);
+    const uint32_t count   = bytes.readLe16(60);
+    const auto     header  = [&](const uint32_t index) {
+        return headers + uint64_t{index} * bytes.readLe16(58);
+    };
+    const auto fileOffset = [&](const uint64_t address) {
+        for (uint32_t index = 0; index < count; ++index)
+            if (bytes.readLe32(header(index) + 4) == ELF::SHT_PROGBITS && address >= bytes.readLe64(header(index) + 16) && address - bytes.readLe64(header(index) + 16) < bytes.readLe64(header(index) + 32))
+                return bytes.readLe64(header(index) + 24) + address - bytes.readLe64(header(index) + 16);
+        return uint64_t{0};
+    };
+    const uint64_t names = bytes.readLe64(header(bytes.readLe16(62)) + 24);
+    uint64_t       data  = 0;
+    for (uint32_t index = 0; index < count; ++index)
+        if (std::string_view{reinterpret_cast<const char*>(bytes.data()) + names + bytes.readLe32(header(index))} == ".data")
+            data = bytes.readLe64(header(index) + 24);
+    if (!data)
+        return Result::Error;
+    const uint64_t first = bytes.readLe64(data), second = bytes.readLe64(data + 8), other = bytes.readLe64(data + 16);
+    if (!first || first != second || first == other || !fileOffset(first))
+        return Result::Error;
+    if (bytes.readLe64(fileOffset(first) + fieldCount) != 2)
+        return Result::Error;
 }
 SWC_TEST_END()
 SWC_FILESYSTEM_TEST_BEGIN(ELFImage_ReadOnlyFunctionAddressResolvesImportedIfunc)

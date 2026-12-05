@@ -9,6 +9,7 @@
 #include "Backend/Linker/Reader.ELF.h"
 #include "Backend/Native/NativeNames.h"
 #include "Backend/RuntimeName.h"
+#include "Backend/RuntimeTypeInfo.h"
 #include "Main/FileSystem.h"
 #include "Support/Math/Hash.h"
 #include "Support/Os/Os.h"
@@ -111,6 +112,54 @@ namespace
         std::vector<const ELF::Relocation*> relocations;
     };
 
+    enum class ContentUnitKind : uint8_t
+    {
+        None,
+        Constant,
+        Function,
+    };
+
+    // An object that holds one compiler allocation under one name: a constant, or a function
+    // with its unwind records.
+    ContentUnitKind contentUnit(ELF::File& file, ELF::Section*& outSection, const ELF::Symbol*& outSymbol)
+    {
+        outSection             = nullptr;
+        outSymbol              = nullptr;
+        ContentUnitKind kind   = ContentUnitKind::None;
+        bool            unwind = false;
+        for (ELF::Section& input : file.sections)
+        {
+            if (!(input.flags & ELF::SHF_ALLOC) || !input.size)
+                continue;
+            if (input.name == ".eh_frame" && !unwind)
+            {
+                unwind = true;
+                continue;
+            }
+            if (outSection)
+                return ContentUnitKind::None;
+            outSection = &input;
+            if (input.name == ".text")
+                kind = ContentUnitKind::Function;
+            else if (input.name == ".rdata" || input.name == ".rbss" || input.name == ".data.rel.ro")
+                kind = ContentUnitKind::Constant;
+            else
+                return ContentUnitKind::None;
+        }
+        if (!outSection || (unwind && kind != ContentUnitKind::Function))
+            return ContentUnitKind::None;
+        const std::string_view prefix = kind == ContentUnitKind::Function ? K_LOCAL_FUNCTION_SYMBOL_PREFIX : std::string_view{"__swc_rdata_"};
+        for (const ELF::Symbol& symbol : file.symbols)
+        {
+            if (!symbol.section || !symbol.binding() || symbol.section >= file.sections.size() || !(file.sections[symbol.section].flags & ELF::SHF_ALLOC))
+                continue;
+            if (outSymbol || &file.sections[symbol.section] != outSection || symbol.value || !symbol.name.starts_with(prefix))
+                return ContentUnitKind::None;
+            outSymbol = &symbol;
+        }
+        return outSymbol ? kind : ContentUnitKind::None;
+    }
+
     // The name whose content stands for a symbol once identical contents have folded.
     std::string_view survivingContentName(std::string_view name, const std::unordered_map<std::string_view, std::string_view>& aliases)
     {
@@ -205,6 +254,9 @@ namespace
         bool     emitNativeUnwind();
         void     foldReadOnlyData();
         void     foldFunctions();
+        void     foldIdenticalContent();
+        bool     unifyTypeDescriptors();
+        void     discardUnreachableContent();
         bool     mergeObjects();
         bool     mergeSection(ELF::File& file, ELF::Section& input);
         bool     mergeUnwindSection(ELF::File& file, ELF::Section& input);
@@ -234,6 +286,7 @@ namespace
         std::unordered_map<std::string_view, SymbolReference>   imports_;
         std::unordered_map<ELF::Section*, ELF::Section*>        foldedSections_;
         std::unordered_set<ELF::Section*>                       discardedSections_;
+        std::unordered_set<const ELF::File*>                    archiveObjects_;
         std::unordered_map<std::string_view, std::string_view>  contentAliases_;
         std::vector<std::pair<size_t, uint64_t>>                frameOffsets_;
         std::unordered_map<size_t, uint64_t>                    sharedCieOffsets_;
@@ -579,6 +632,7 @@ namespace
                     archive->extracted.insert(offset);
                     if (!readObject(bytes, memberName))
                         return false;
+                    archiveObjects_.insert(objects_.back().get());
                     loaded = true;
                     break;
                 }
@@ -1065,6 +1119,207 @@ namespace
             for (ELF::Symbol& symbol : candidate.file->symbols)
                 if (symbol.section && symbol.section < candidate.file->sections.size() && &candidate.file->sections[symbol.section] != candidate.sections[0])
                     symbol = {};
+        }
+    }
+
+    // Constants and functions reference each other: a type descriptor names its lifecycle
+    // functions, and a function names the constants it reads. Each pass can therefore expose
+    // new duplicates to the other one, until neither finds any.
+    void ElfImageLink::foldIdenticalContent()
+    {
+        for (size_t folded = SIZE_MAX; folded != foldedSections_.size();)
+        {
+            folded = foldedSections_.size();
+            foldReadOnlyData();
+            foldFunctions();
+        }
+    }
+
+    // Every module compiles its own descriptor of a type it reflects, from its own view of the
+    // type: an importer sees neither private fields nor every implementation, so the copies
+    // are not identical and content folding keeps them all. An executable needs one. Copies
+    // are recognized by the identity the runtime itself compares (kind, flags, size, stable
+    // hash and full name), and the richest one stands for the others.
+    bool ElfImageLink::unifyTypeDescriptors()
+    {
+        if (shared_)
+            return false;
+
+        struct Allocation
+        {
+            ELF::File*         file    = nullptr;
+            ELF::Section*      section = nullptr;
+            const ELF::Symbol* symbol  = nullptr;
+        };
+        std::vector<Allocation>                      allocations;
+        std::unordered_map<std::string_view, size_t> byName;
+        for (const auto& file : objects_)
+        {
+            Allocation allocation{.file = file.get()};
+            if (contentUnit(*file, allocation.section, allocation.symbol) != ContentUnitKind::Constant || foldedSections_.contains(allocation.section))
+                continue;
+            byName.emplace(allocation.symbol->name, allocations.size());
+            allocations.push_back(allocation);
+        }
+
+        const auto relocationAt = [](const Allocation& allocation, const uint64_t offset) -> const ELF::Relocation* {
+            for (const ELF::Relocation& relocation : allocation.file->relocations)
+                if (&allocation.file->sections[relocation.section] == allocation.section && relocation.offset == offset)
+                    return &relocation;
+            return nullptr;
+        };
+        const auto targetOf = [&](const Allocation& allocation, const ELF::Relocation* relocation) {
+            if (!relocation)
+                return SIZE_MAX;
+            const auto found = byName.find(survivingContentName(allocation.file->symbols[relocation->symbol].name, contentAliases_));
+            return found == byName.end() ? SIZE_MAX : found->second;
+        };
+        const auto bytesOf = [](const Allocation& allocation) {
+            if (allocation.section->type != ELF::SHT_PROGBITS)
+                return std::span<const std::byte>{};
+            return allocation.file->bytes.span().subspan(allocation.section->offset, allocation.section->size);
+        };
+        const auto readLe64 = [](const std::span<const std::byte> bytes, const size_t offset) {
+            uint64_t value = 0;
+            std::memcpy(&value, bytes.data() + offset, sizeof(value));
+            return value;
+        };
+
+        // A sealed identity names the descriptor it belongs to; that is what tells a descriptor
+        // from the arrays and strings it owns. The map orders the groups by key, so the result
+        // does not depend on hashing.
+        std::map<std::string, std::vector<size_t>> groups;
+        for (const Allocation& identity : allocations)
+        {
+            if (!identity.symbol->name.starts_with(K_TYPE_IDENTITY_SYMBOL_PREFIX))
+                continue;
+            const size_t descriptorIndex = targetOf(identity, relocationAt(identity, offsetof(Runtime::DynamicStructInfo, runtimeType)));
+            if (descriptorIndex == SIZE_MAX)
+                continue;
+            const Allocation& descriptor = allocations[descriptorIndex];
+            const auto        bytes      = bytesOf(descriptor);
+            if (bytes.size() < sizeof(Runtime::TypeInfo))
+                continue;
+            const ELF::Relocation* nameRelocation = relocationAt(descriptor, offsetof(Runtime::TypeInfo, fullname));
+            const size_t           nameIndex      = targetOf(descriptor, nameRelocation);
+            if (nameIndex == SIZE_MAX)
+                continue;
+            const auto     nameBytes  = bytesOf(allocations[nameIndex]);
+            const uint64_t nameLength = readLe64(bytes, offsetof(Runtime::TypeInfo, fullname) + sizeof(void*));
+            if (nameRelocation->addend < 0 || static_cast<uint64_t>(nameRelocation->addend) > nameBytes.size() || nameLength > nameBytes.size() - nameRelocation->addend)
+                continue;
+
+            constexpr size_t identityBegin = offsetof(Runtime::TypeInfo, sizeofType);
+            constexpr size_t identityEnd   = offsetof(Runtime::TypeInfo, kind) + sizeof(Runtime::TypeInfoKind);
+            std::string      key(reinterpret_cast<const char*>(bytes.data()) + identityBegin, identityEnd - identityBegin);
+            key += std::format("|{}|", bytes.size());
+            key.append(reinterpret_cast<const char*>(nameBytes.data()) + nameRelocation->addend, nameLength);
+            groups[std::move(key)].push_back(descriptorIndex);
+        }
+
+        // The defining module lists every field, interface and method; an importer lists those
+        // it can see. Ties keep the first input, which is the executable's own.
+        const auto richness = [&](const size_t index) {
+            const auto bytes = bytesOf(allocations[index]);
+            if (static_cast<Runtime::TypeInfoKind>(bytes[offsetof(Runtime::TypeInfo, kind)]) != Runtime::TypeInfoKind::Struct || bytes.size() < sizeof(Runtime::TypeInfoStruct))
+                return std::tuple<uint64_t, uint64_t, uint64_t>{};
+            const auto count = [&](const size_t slice) {
+                return readLe64(bytes, slice + sizeof(void*));
+            };
+            return std::tuple{count(offsetof(Runtime::TypeInfoStruct, interfaces)), count(offsetof(Runtime::TypeInfoStruct, fields)), count(offsetof(Runtime::TypeInfoStruct, methods))};
+        };
+
+        bool unified = false;
+        for (auto& [_, members] : groups)
+        {
+            if (members.size() < 2)
+                continue;
+            std::ranges::sort(members);
+            members.erase(std::ranges::unique(members).begin(), members.end());
+            size_t survivor = members.front();
+            for (const size_t member : members)
+                if (richness(member) > richness(survivor))
+                    survivor = member;
+            for (const size_t member : members)
+            {
+                if (member == survivor)
+                    continue;
+                const Allocation& copy = allocations[member];
+                foldedSections_.emplace(copy.section, allocations[survivor].section);
+                contentAliases_.emplace(copy.symbol->name, allocations[survivor].symbol->name);
+                std::erase_if(copy.file->relocations, [&](const ELF::Relocation& relocation) { return &copy.file->sections[relocation.section] == copy.section; });
+                unified = true;
+            }
+        }
+        return unified;
+    }
+
+    // An archive member is pulled for a reference that folding or descriptor unification may
+    // since have redirected. What nothing reaches any more is left out of the image.
+    void ElfImageLink::discardUnreachableContent()
+    {
+        if (shared_ || archiveObjects_.empty())
+            return;
+
+        std::unordered_map<const ELF::Section*, ELF::File*> units;
+        std::unordered_set<const ELF::File*>                unitFiles;
+        for (const auto& file : objects_)
+        {
+            ELF::Section*      section = nullptr;
+            const ELF::Symbol* symbol  = nullptr;
+            if (!archiveObjects_.contains(file.get()) || contentUnit(*file, section, symbol) == ContentUnitKind::None || foldedSections_.contains(section))
+                continue;
+            units.emplace(section, file.get());
+            unitFiles.insert(file.get());
+        }
+
+        std::unordered_set<const ELF::Section*> reached;
+        std::vector<ELF::File*>                 pending;
+        const auto                              reachSection = [&](const ELF::Section* section) {
+            for (auto folded = foldedSections_.find(const_cast<ELF::Section*>(section)); folded != foldedSections_.end(); folded = foldedSections_.find(const_cast<ELF::Section*>(section)))
+                section = folded->second;
+            const auto unit = units.find(section);
+            if (unit != units.end() && reached.insert(section).second)
+                pending.push_back(unit->second);
+        };
+        const auto reachSymbol = [&](const ELF::File& file, const ELF::Symbol& symbol) {
+            if (symbol.section && symbol.section < file.sections.size())
+                return reachSection(&file.sections[symbol.section]);
+            const auto global = globals_.find(symbol.name);
+            if (symbol.section || global == globals_.end())
+                return;
+            const ELF::File&   definer    = *global->second.definition.file;
+            const ELF::Symbol& definition = global->second.definition.symbol();
+            if (definition.section && definition.section < definer.sections.size())
+                reachSection(&definer.sections[definition.section]);
+        };
+        const auto reachFrom = [&](const ELF::File& file) {
+            for (const ELF::Relocation& relocation : file.relocations)
+                if (relocation.type)
+                    reachSymbol(file, file.symbols[relocation.symbol]);
+        };
+
+        for (const auto& file : objects_)
+            if (!unitFiles.contains(file.get()))
+                reachFrom(*file);
+        for (const auto& library : libraries_)
+            for (const ELF::Symbol& symbol : library->symbols)
+                if (!symbol.section && symbol.binding())
+                    reachSymbol(*library, symbol);
+        while (!pending.empty())
+        {
+            const ELF::File* file = pending.back();
+            pending.pop_back();
+            reachFrom(*file);
+        }
+
+        for (const auto& [section, file] : units)
+        {
+            if (reached.contains(section))
+                continue;
+            for (ELF::Section& input : file->sections)
+                discardedSections_.insert(&input);
+            file->relocations.clear();
         }
     }
 
@@ -1887,15 +2142,10 @@ namespace
                 return false;
         if (!extractArchives())
             return false;
-        // Constants and functions reference each other: a type descriptor names its lifecycle
-        // functions, and a function names the constants it reads. Each pass can therefore expose
-        // new duplicates to the other one, until neither finds any.
-        for (size_t folded = SIZE_MAX; folded != foldedSections_.size();)
-        {
-            folded = foldedSections_.size();
-            foldReadOnlyData();
-            foldFunctions();
-        }
+        foldIdenticalContent();
+        if (unifyTypeDescriptors())
+            foldIdenticalContent();
+        discardUnreachableContent();
         if (!mergeObjects() || !resolveTargets() || !prepareDynamic() || !layout() || !relocate() || !finishDynamic())
             return false;
         return emit(bytes);

@@ -63,6 +63,45 @@ func __hostTlsFree(id: u64)
 func __hostTlsGet(id: u64)->*void? => __LinuxRT.pthread_getspecific(cast(u32, id))
 func __hostTlsSet(id: u64, value: *void?)->bool => __LinuxRT.pthread_setspecific(cast(u32, id), value) == 0
 
+// Returns the distance from the thread pointer to the value of slot `id`, or 1 when the slot has
+// no fixed place there. glibc keeps the values of its first 32 keys inside the thread descriptor,
+// which `fs` addresses on x86-64, and every thread shares that layout: generated code then reads
+// the slot with one load instead of calling 'pthread_getspecific'. The distance is found by
+// writing two probes through the documented calls and keeping the descriptor word that follows
+// both, so a C library laid out otherwise only keeps the call. glibc leaves a stale value in that
+// word when a key is deleted, which is safe here because the context key is never deleted.
+func __hostTlsThreadOffset(id: u64)->u64
+{
+    const InlineKeys  = 32_u64
+    const WindowWords = 0x600_u64 / 8
+    if id >= InlineKeys
+    {
+        return 1
+    }
+
+    let key        = cast(u32, id)
+    let descriptor = cast(const [*] u64, __LinuxRT.pthread_self())
+    let saved      = __LinuxRT.pthread_getspecific(key)
+    var probes: [2] u64
+
+    discard __LinuxRT.pthread_setspecific(key, &probes[0])
+    var index = 1_u64
+    while index < WindowWords and descriptor[index] != cast(u64, &probes[0])
+    {
+        index += 1
+    }
+
+    discard __LinuxRT.pthread_setspecific(key, &probes[1])
+    let follows = index < WindowWords and descriptor[index] == cast(u64, &probes[1])
+    discard __LinuxRT.pthread_setspecific(key, saved)
+    if not follows or descriptor[index] != cast(u64, saved)
+    {
+        return 1
+    }
+
+    return index * 8
+}
+
 // Destructor-bearing keys use zero for failure and key + 1 for a live slot.
 func __hostThreadStorageAlloc(cleanup: __LinuxRT.ThreadCleanup?)->u64
 {

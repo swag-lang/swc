@@ -1197,6 +1197,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                             inst.op != MicroInstrOpcode::LoadAmcMemImm;
                 else
                     reads = inst.op == MicroInstrOpcode::Pop || inst.op == MicroInstrOpcode::LoadRegTlsSlot ||
+                            inst.op == MicroInstrOpcode::LoadRegThreadMem ||
                             inst.op == MicroInstrOpcode::SanityInvalidate || inst.op == MicroInstrOpcode::Breakpoint;
                 if (!reads)
                     continue;

@@ -1983,16 +1983,35 @@ namespace
 
         codeGen.function().addCallDependency(tlsGetPtrFunction);
 
-        MicroBuilder& builder = codeGen.builder();
-        MicroReg      tlsIdReg;
+        MicroBuilder&       builder         = codeGen.builder();
+        const MicroReg      contextReg      = codeGen.nextVirtualIntRegister();
+        const MicroLabelRef haveContext     = builder.createLabel();
+        const MicroReg      threadOffsetReg = codeGen.nextVirtualIntRegister();
+        if (CodeGenCallHelpers::canReadContextThreadSlot(codeGen))
+        {
+            // The slot needs no number here, so the number is only fetched for
+            // the runtime helper.
+            const MicroLabelRef slowPath = builder.createLabel();
+            CodeGenCallHelpers::emitLoadContextFromThreadSlot(codeGen, contextReg, slowPath);
+            builder.emitCmpRegImm(contextReg, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, haveContext);
+            builder.placeLabel(slowPath);
+
+            // The helper records the slot's place for the next lookups.
+            builder.emitLoadRegDataSegmentReloc(threadOffsetReg, DataSegmentKind::GlobalZero, codeGen.compiler().nativeRuntimeContextThreadOffsetOffset());
+        }
+        else
+        {
+            builder.emitLoadRegImm(threadOffsetReg, ApInt(0, 64), MicroOpBits::B64);
+        }
+
+        MicroReg tlsIdReg;
         SWC_RESULT(materializeNativeRuntimeContextTlsId(tlsIdReg, codeGen, *tlsAllocFunction));
 
         const MicroReg tlsIdPlusOneReg = codeGen.nextVirtualIntRegister();
         builder.emitLoadRegReg(tlsIdPlusOneReg, tlsIdReg, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(tlsIdPlusOneReg, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
 
-        const MicroReg      contextReg  = codeGen.nextVirtualIntRegister();
-        const MicroLabelRef haveContext = builder.createLabel();
         if (codeGen.ctx().cmdLine().targetOs == Runtime::TargetOs::Windows)
         {
             // Windows keeps the first 64 dynamic TLS slots in the TEB. Expansion
@@ -2007,13 +2026,16 @@ namespace
         }
 
         // The runtime creates a missing context itself, zeroed, so every call site passes the
-        // slot alone.
+        // slot and the module's record of its place.
         ABICall::PreparedArg directU64Arg;
         directU64Arg.kind    = ABICall::PreparedArgKind::Direct;
         directU64Arg.numBits = 64;
         directU64Arg.srcReg  = tlsIdReg;
 
-        const std::array<ABICall::PreparedArg, 1> preparedArgs = {directU64Arg};
+        ABICall::PreparedArg threadOffsetArg = directU64Arg;
+        threadOffsetArg.srcReg               = threadOffsetReg;
+
+        const std::array<ABICall::PreparedArg, 2> preparedArgs = {directU64Arg, threadOffsetArg};
 
         const CallConvKind          tlsGetPtrCallConvKind = tlsGetPtrFunction->callConvKind();
         const ABICall::PreparedCall preparedTlsGetPtrCall = ABICall::prepareArgs(builder, tlsGetPtrCallConvKind, preparedArgs);

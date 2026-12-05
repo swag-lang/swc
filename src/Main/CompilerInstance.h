@@ -200,6 +200,7 @@ public:
     static Runtime::Context*        runtimeContextFromTls();
     static void                     setRuntimeContextForCurrentThread(Runtime::Context* context);
     uint32_t                        nativeRuntimeContextTlsIdOffset();
+    uint32_t                        nativeRuntimeContextThreadOffsetOffset();
     uint32_t                        nativeProcessInfoOffset();
     uint32_t                        valueBorrowExtentCacheOffset();
     void                            ensureProcessInfoRunArgs();
@@ -746,12 +747,14 @@ private:
     std::atomic<uint64_t>                                 compilerMessageExecutedPassMask_   = 0;
     std::atomic<bool>                                     compilerMessageTypeInfoPrepFailed_ = false;
     std::once_flag                                        nativeRuntimeContextTlsIdOffsetOnce_;
+    std::once_flag                                        nativeRuntimeContextThreadOffsetOffsetOnce_;
     std::once_flag                                        nativeProcessInfoOffsetOnce_;
     std::once_flag                                        valueBorrowExtentCacheOffsetOnce_;
-    uint32_t                                              nativeRuntimeContextTlsIdOffset_ = UINT32_MAX;
-    uint32_t                                              nativeProcessInfoOffset_         = UINT32_MAX;
-    uint32_t                                              valueBorrowExtentCacheOffset_    = UINT32_MAX;
-    bool                                                  processInfoRunArgsReady_         = false;
+    uint32_t                                              nativeRuntimeContextTlsIdOffset_        = UINT32_MAX;
+    uint32_t                                              nativeRuntimeContextThreadOffsetOffset_ = UINT32_MAX;
+    uint32_t                                              nativeProcessInfoOffset_                = UINT32_MAX;
+    uint32_t                                              valueBorrowExtentCacheOffset_           = UINT32_MAX;
+    bool                                                  processInfoRunArgsReady_                = false;
     std::vector<SymbolFunction*>                          nativeCodeSegment_;
     PointerSet<SymbolFunction>                            nativeCodeSegmentSet_;
     PointerSet<const SymbolFunction>                      exportedSupportingLifecycle_;

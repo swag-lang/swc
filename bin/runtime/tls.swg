@@ -27,17 +27,25 @@ func __tlsGetValue(id: u64)->*void? => __hostTlsGet(id)
 func __tlsSetValue(id: u64, value: *void?)->bool => __hostTlsSet(id, value)
 
 // Returns the current thread's runtime context, lazily creating it on a thread the runtime has
-// never seen (an operating-system-owned callback thread, for example). Every 'Swag.getContext'
-// lands here, so the found context returns with only the slot kept alive across the lookup.
-func __tlsGetPtr(id: u64)->*void?
+// never seen (an operating-system-owned callback thread, for example).
+//
+// `threadOffset` is the calling module's record of where the slot sits from the thread pointer:
+// zero until learned, 1 when the platform has no such place. Once it holds a distance, generated
+// code reads the slot itself and lands here only for a thread without a context.
+func __tlsGetPtr(id: u64, threadOffset: *u64? = null)->*void?
 {
-    let ptr = __tlsGetValue(id)
-    if ptr
+    var ptr = __tlsGetValue(id)
+    if not ptr
     {
-        return ptr
+        ptr = __tlsCreatePtr(id)
     }
 
-    return __tlsCreatePtr(id)
+    if threadOffset and threadOffset[] == 0
+    {
+        threadOffset[] = __hostTlsThreadOffset(id)
+    }
+
+    return ptr
 }
 
 private func __tlsCreatePtr(id: u64)->*void?

@@ -839,6 +839,14 @@ void MicroBuilder::emitLoadRegTlsSlot(MicroReg dstReg, MicroReg indexReg)
     ops[1].reg             = indexReg;
 }
 
+void MicroBuilder::emitLoadRegThreadMem(MicroReg dstReg, MicroReg offsetReg)
+{
+    auto [instRef, inst]   = addInstructionWithRef(MicroInstrOpcode::LoadRegThreadMem, 2);
+    MicroInstrOperand* ops = inst.ops(operands_);
+    ops[0].reg             = dstReg;
+    ops[1].reg             = offsetReg;
+}
+
 void MicroBuilder::emitLoadRegPtrReloc(MicroReg reg, uint64_t value, ConstantRef constantRef, const Symbol* targetSymbol)
 {
     const bool hasFunctionTarget = targetSymbol && targetSymbol->isFunction();

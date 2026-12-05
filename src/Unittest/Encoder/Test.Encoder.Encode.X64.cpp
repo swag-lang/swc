@@ -223,6 +223,8 @@ namespace
         // displacement is one slot short of the array.
         ENCODE_CASE("load_reg_tls_slot_rax_rcx", "65 48 8B 04 CD 78 14 00 00", b.emitLoadRegTlsSlot(RAX, RCX););
         ENCODE_CASE("load_reg_tls_slot_r8_r9", "65 4E 8B 04 CD 78 14 00 00", b.emitLoadRegTlsSlot(R8, R9););
+        ENCODE_CASE("load_reg_thread_mem_rax_rcx", "64 48 8B 04 0D 00 00 00 00", b.emitLoadRegThreadMem(RAX, RCX););
+        ENCODE_CASE("load_reg_thread_mem_r8_r13", "64 4E 8B 04 2D 00 00 00 00", b.emitLoadRegThreadMem(R8, R13););
 
         ENCODE_CASE("lea_reg_mem_rip", "4C 8D 15 00 00 00 00", b.emitLoadAddressRegMem(R10, MicroReg::instructionPointer(), 0, MicroOpBits::B64););
         ENCODE_CASE("lea_reg_mem_r11_r12_0", "4D 89 E3", b.emitLoadAddressRegMem(R11, R12, 0, MicroOpBits::B64););

@@ -2658,6 +2658,23 @@ void X64Encoder::encodeLoadRegTlsSlot(MicroReg regDst, MicroReg indexReg)
     store_.pushU32(K_TEB_TLS_SLOTS_MINUS_ONE);
 }
 
+// mov dst, fs:[offset]: the FS segment base is the thread pointer, so the offset
+// register alone addresses the word. It goes in the SIB index with no base, the
+// one form that takes every register the allocator may hand out.
+void X64Encoder::encodeLoadRegThreadMem(MicroReg regDst, MicroReg offsetReg)
+{
+    SWC_ASSERT(!regDst.isFloat() && !offsetReg.isFloat());
+    const auto x64Dst    = microRegToX64Reg(regDst);
+    const auto x64Offset = microRegToX64Reg(offsetReg);
+    SWC_ASSERT(x64Offset != X64Reg::Rsp);
+    store_.pushU8(0x64); // FS segment override
+    store_.pushU8(getRex(true, isExtendedReg(x64Dst), isExtendedReg(x64Offset), false));
+    emitCpuOp(store_, 0x8B);
+    emitModRm(store_, ModRmMode::Memory, regDst, MODRM_RM_SIB);
+    emitSib(store_, 0, encodeReg(x64Offset), SIB_NO_BASE); // scale one, no base register
+    store_.pushU32(0);
+}
+
 void X64Encoder::encodeLoadVecRegMem(MicroReg regDst, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
 {
     SWC_ASSERT(opBits >= MicroOpBits::B128 && regDst.isFloat() && !memReg.isFloat());

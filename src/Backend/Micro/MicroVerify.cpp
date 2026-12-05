@@ -230,6 +230,7 @@ namespace
             case MicroInstrOpcode::SanityRelease:
             case MicroInstrOpcode::LoadLabelAddress:
             case MicroInstrOpcode::LoadRegTlsSlot:
+            case MicroInstrOpcode::LoadRegThreadMem:
             case MicroInstrOpcode::VecTestReg:
                 return 2;
 

@@ -930,6 +930,8 @@ namespace
                 return std::format("{} = &L{}", regName(ops[0].reg, regPrintMode, encoder), ops[1].valueU64);
             case MicroInstrOpcode::LoadRegTlsSlot:
                 return std::format("{} = tls[{}]", regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder));
+            case MicroInstrOpcode::LoadRegThreadMem:
+                return std::format("{} = [fs:{}]", regName(ops[0].reg, regPrintMode, encoder), regName(ops[1].reg, regPrintMode, encoder));
             case MicroInstrOpcode::JumpTableData:
                 return std::format("{} {} entries", tagInstructionToken("jump_table"), inst.numOperands);
             case MicroInstrOpcode::LoadRegMem:
@@ -2094,6 +2096,7 @@ Utf8 MicroPrinter::format(const TaskContext& ctx, const MicroStorage& instructio
                 break;
 
             case MicroInstrOpcode::LoadRegTlsSlot:
+            case MicroInstrOpcode::LoadRegThreadMem:
                 appendRegister(out, ops[0].reg, regPrintMode, encoder);
                 appendSep(out);
                 appendRegister(out, ops[1].reg, regPrintMode, encoder);

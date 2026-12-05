@@ -146,6 +146,11 @@ protected:
         SWC_UNUSED(regDst);
         SWC_UNUSED(indexReg);
     }
+    virtual void encodeLoadRegThreadMem(MicroReg regDst, MicroReg offsetReg)
+    {
+        SWC_UNUSED(regDst);
+        SWC_UNUSED(offsetReg);
+    }
 
     virtual void encodeLoadVecRegMem(MicroReg regDst, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)                                                                                = 0;
     virtual void encodeVecUnaryRegMem(MicroReg regDst, MicroReg memReg, uint64_t memOffset, MicroOp op, MicroOpBits opBits)                                                                   = 0;

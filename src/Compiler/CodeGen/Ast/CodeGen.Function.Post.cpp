@@ -1478,6 +1478,31 @@ bool CodeGenCallHelpers::canReadErrorFlagInline(const CodeGen& codeGen)
            !SemaRuntime::isCompilerOnlyFunction(codeGen.compiler(), codeGen.function());
 }
 
+// Native Linux code reads the context slot through the thread pointer, at the
+// place the module's runtime learns on its first context lookup (see
+// '__hostTlsThreadOffset'). Before that, and where the C library keeps no such
+// place, it calls the runtime.
+bool CodeGenCallHelpers::canReadContextThreadSlot(const CodeGen& codeGen)
+{
+    return codeGen.isNativeBuild() && codeGen.ctx().cmdLine().targetOs == Runtime::TargetOs::Linux &&
+           !SemaRuntime::isCompilerOnlyFunction(codeGen.compiler(), codeGen.function());
+}
+
+// Loads the calling thread's context, null for a thread that has none, or jumps
+// to `slowLabel` while the module holds no distance to the slot.
+void CodeGenCallHelpers::emitLoadContextFromThreadSlot(CodeGen& codeGen, MicroReg contextReg, MicroLabelRef slowLabel)
+{
+    MicroBuilder&  builder    = codeGen.builder();
+    const MicroReg storageReg = codeGen.nextVirtualIntRegister();
+    builder.emitLoadRegDataSegmentReloc(storageReg, DataSegmentKind::GlobalZero, codeGen.compiler().nativeRuntimeContextThreadOffsetOffset());
+
+    const MicroReg offsetReg = codeGen.nextVirtualIntRegister();
+    builder.emitLoadRegMem(offsetReg, storageReg, 0, MicroOpBits::B64);
+    builder.emitCmpRegImm(offsetReg, ApInt(1, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, slowLabel);
+    builder.emitLoadRegThreadMem(contextReg, offsetReg);
+}
+
 Result CodeGenCallHelpers::emitFallibleFailureJumpIfHasError(CodeGen& codeGen)
 {
     if (resolveFallibleTarget(codeGen).uncheckedAssume)
@@ -1540,6 +1565,30 @@ Result CodeGenCallHelpers::emitFallibleFailureJumpIfHasError(CodeGen& codeGen)
     SWC_ASSERT(runtimeHasErr != nullptr);
     if (!runtimeHasErr)
         return raiseInternalCodeGenError(codeGen, "missing runtime helper '__hasErr'");
+
+    if (canReadContextThreadSlot(codeGen))
+    {
+        // A thread without a context has raised nothing. Both tests share one
+        // failure exit, so the cleanup it runs is emitted once.
+        const MicroLabelRef slowPath    = builder.createLabel();
+        const MicroLabelRef raisedLabel = builder.createLabel();
+        const MicroReg      contextReg  = codeGen.nextVirtualIntRegister();
+        emitLoadContextFromThreadSlot(codeGen, contextReg, slowPath);
+        builder.emitCmpRegImm(contextReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
+        builder.emitCmpMemImm(contextReg, offsetof(Runtime::Context, hasError), ApInt(0, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
+        builder.placeLabel(raisedLabel);
+        SWC_RESULT(emitFallibleJump(codeGen));
+
+        builder.placeLabel(slowPath);
+        const MicroReg hasErrReg = codeGen.nextVirtualIntRegister();
+        SWC_RESULT(emitRuntimeCallWithDirectArgsToReg(codeGen, *runtimeHasErr, std::span<const MicroReg>{}, hasErrReg));
+        builder.emitCmpRegImm(hasErrReg, ApInt(0, 64), MicroOpBits::B8);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, raisedLabel);
+        builder.placeLabel(continueLabel);
+        return Result::Continue;
+    }
 
     const MicroReg hasErrReg = codeGen.nextVirtualIntRegister();
     SWC_RESULT(emitRuntimeCallWithDirectArgsToReg(codeGen, *runtimeHasErr, std::span<const MicroReg>{}, hasErrReg));

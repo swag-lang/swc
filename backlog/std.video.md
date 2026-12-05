@@ -198,6 +198,12 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 7.1.5. Seven one-worker triplets on Release compiler `4fc25b` put the
   candidate at +3.66% median CPU time, slower in six of seven; median absolute
   A/A variation is 4.39%. Reject the larger, slower table.
+- Experiment: packing CABAC coefficient-level contexts and node transitions
+  into one 8-entry table preserves 120 High pictures exactly against the
+  baseline and FFmpeg 7.1.5. On Release compiler `ba10a24b`, seven one-worker
+  A/B/A triplets give a -6.52% median candidate change, with six wins; however,
+  median absolute A/A drift is 11.10% (range -17.3% to +25.9%). The apparent
+  improvement is below the run noise, so reject this candidate.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.

@@ -347,6 +347,145 @@ void MicroRegisterAllocationPass::coalesceLocalCopies() const
     }
 }
 
+namespace
+{
+    // An operation whose result does not depend on the order of its two
+    // register operands, in every bit the copy before it hands over. Integer
+    // forms narrower than 32 bits keep the destination's upper bits, which
+    // come from the copied operand, so only the forms that write the whole
+    // register qualify; packed forms do as long as they replace every lane.
+    // An addition already leaves no copy, in either order: the copy and the
+    // add become one `lea` with a free destination, which binding the result
+    // to the dying operand's register would only constrain.
+    bool isCommutableAfterCopy(const MicroOp op, const MicroOpBits opBits, const MicroOpBits copyBits, const bool isFloat)
+    {
+        if (isFloat)
+        {
+            switch (op)
+            {
+                case MicroOp::VecAdd32:
+                case MicroOp::VecAnd:
+                case MicroOp::VecOr:
+                case MicroOp::VecXor:
+                    return opBits == MicroOpBits::B128 && copyBits >= MicroOpBits::B128;
+                case MicroOp::FloatAnd:
+                case MicroOp::FloatXor:
+                    // Bitwise forms are packed whatever their width, so they
+                    // need every lane of the copy.
+                    return copyBits >= MicroOpBits::B128;
+                default:
+                    return false;
+            }
+        }
+
+        if (op == MicroOp::Add || !isCommutativeIntMicroOp(op) || (opBits != MicroOpBits::B32 && opBits != MicroOpBits::B64))
+            return false;
+        return copyBits == MicroOpBits::B64 || copyBits == opBits;
+    }
+}
+
+// A two-address operation overwrites its first operand, so `d = a; d op= b`
+// keeps the copy whenever `a` stays live after it. When the operation is
+// commutative and `b` dies there instead, `d = b; d op= a` computes the same
+// value and its copy now reads a value that ends at it: both allocators hand
+// the dying source's register to the destination and the copy disappears.
+// The other order is left alone, so a second visit undoes nothing.
+//
+// The copy and the operation may be apart, as long as nothing between them
+// touches `d` or `b`, redefines `a`, or leaves the block. Liveness decides
+// only whether the swap pays; the two forms compute the same value in any
+// case. Returns whether an operand was commuted, in which case every analysis
+// of the pass is stale.
+bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
+{
+    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+        return false;
+
+    const auto     instrRefs = controlFlowGraph_->instructionRefs();
+    const MicroReg debugBase = context_->debugStackBaseVirtualReg;
+    bool           changed   = false;
+    for (uint32_t idx = 0; idx + 2 < instructionCount_; ++idx)
+    {
+        if (defVirtualIndices_[idx].size() != 1 || useVirtualIndices_[idx].size() != 1)
+            continue;
+        MicroInstr* copy = instructions_->ptr(instrRefs[idx]);
+        if (!copy || copy->op != MicroInstrOpcode::LoadRegReg)
+            continue;
+        MicroInstrOperand* copyOps = copy->ops(*operands_);
+        if (!copyOps)
+            continue;
+        const MicroReg dstReg = copyOps[0].reg;
+        const MicroReg srcReg = copyOps[1].reg;
+        if (!dstReg.isVirtual() || !srcReg.isVirtual() || dstReg == srcReg || !dstReg.isSameClass(srcReg))
+            continue;
+        if (dstReg == debugBase || srcReg == debugBase)
+            continue;
+        const uint32_t dst = defVirtualIndices_[idx].front();
+        const uint32_t src = useVirtualIndices_[idx].front();
+
+        for (uint32_t opIdx = idx + 1; opIdx + 1 < instructionCount_ && opIdx <= idx + MicroOptimizationLimits::RegisterAllocation::K_COMMUTE_COPY_DISTANCE; ++opIdx)
+        {
+            MicroInstr* inst = instructions_->ptr(instrRefs[opIdx]);
+            if (!inst)
+                break;
+            MicroInstrOperand* ops = inst->op == MicroInstrOpcode::OpBinaryRegReg ? inst->ops(*operands_) : nullptr;
+            if (!ops || ops[0].reg != dstReg)
+            {
+                // Anything between the two must leave all three values as they are, and be
+                // on the copy's straight line.
+                const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
+                if (inst->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
+                    flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    break;
+                const auto& uses = useVirtualIndices_[opIdx];
+                const auto& defs = defVirtualIndices_[opIdx];
+                if (std::ranges::find(uses, dst) != uses.end() || std::ranges::find(defs, dst) != defs.end() ||
+                    std::ranges::find(defs, src) != defs.end())
+                    break;
+                continue;
+            }
+
+            const MicroReg otherReg = ops[1].reg;
+            if (!otherReg.isVirtual() || otherReg == dstReg || otherReg == srcReg || !otherReg.isSameClass(dstReg))
+                break;
+            if (!isCommutableAfterCopy(ops[3].microOp, ops[2].opBits, copyOps[2].opBits, dstReg.isVirtualFloat()))
+                break;
+            if (context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg) ||
+                context_->builder->shouldPreserveVirtualCopy(otherReg))
+                break;
+
+            // The other operand must not be read or written between the copy and the operation,
+            // or it would not die at the copy once it moves there.
+            const uint32_t other        = denseVirtualIndex(otherReg);
+            bool           otherTouched = false;
+            for (uint32_t between = idx + 1; between < opIdx; ++between)
+            {
+                if (std::ranges::find(useVirtualIndices_[between], other) != useVirtualIndices_[between].end() ||
+                    std::ranges::find(defVirtualIndices_[between], other) != defVirtualIndices_[between].end())
+                {
+                    otherTouched = true;
+                    break;
+                }
+            }
+            if (otherTouched)
+                break;
+
+            // The operation falls through, so its live-out is the next row.
+            if (!liveInVirtualBits_.contains(opIdx + 1, src) || liveInVirtualBits_.contains(opIdx + 1, other))
+                break;
+
+            copyOps[1].reg = otherReg;
+            ops[1].reg     = srcReg;
+            changed        = true;
+            break;
+        }
+    }
+
+    if (changed)
+        context_->passChanged = true;
+    return changed;
+}
+
 uint32_t MicroRegisterAllocationPass::denseVirtualIndex(MicroReg key) const
 {
     const uint32_t denseIndex = denseVirtualRegs_.find(key);
@@ -4863,6 +5002,8 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
     };
 
     if (!analyze())
+        return Result::Continue;
+    if (commuteCopiesTowardDyingOperand() && !analyze())
         return Result::Continue;
     // Joining the two values of a copy renames registers and erases the copy,
     // which every analysis above has to see again. A round joins each value

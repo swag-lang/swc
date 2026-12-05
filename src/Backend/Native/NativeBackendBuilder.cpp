@@ -1037,7 +1037,8 @@ namespace
         return Stats::hasError() ? Result::Error : Result::Continue;
     }
 
-    Result scheduleCodeGen(NativeBackendBuilder& builder, SourceFile* firstFile, const std::span<SymbolFunction* const> functions)
+    Result scheduleCodeGen(NativeBackendBuilder& builder, SourceFile* firstFile, const std::span<SymbolFunction* const> functions,
+                           std::vector<uint32_t>& order, std::vector<uint64_t>& estimates)
     {
         if (functions.empty())
             return Result::Continue;
@@ -1053,8 +1054,8 @@ namespace
         // Start the largest functions first. Jobs leave the queue in the order they enter it, and a
         // large function started late is the tail every other worker waits on at the end of the
         // round. The order changes when each function is generated, never what is generated.
-        std::vector<uint32_t> order;
-        std::vector<uint64_t> estimates;
+        order.clear();
+        estimates.clear();
         size_t                orderCount    = 0;
         uint64_t              firstEstimate = 0;
         bool                  estimatesVary = false;
@@ -1936,6 +1937,8 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SWC_SCHED_PHASE(ctx_.global().jobMgr(), "codegen");
     ConstantDependencyScan constantScan;
     constantScan.pendingFunctions = functions;
+    std::vector<uint32_t> codeGenOrder;
+    std::vector<uint64_t> codeGenEstimates;
     // Codegen can append call edges. The global graph version lets an unchanged round skip a full rescan.
     size_t   callsWalked                  = 0;
     uint64_t callGraphVersionWalked = 0;
@@ -1982,7 +1985,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             continue;
         }
 
-        SWC_RESULT(scheduleCodeGen(*this, codeGenSource, functions));
+        SWC_RESULT(scheduleCodeGen(*this, codeGenSource, functions, codeGenOrder, codeGenEstimates));
 
         const uint64_t callGraphVersionBeforePostCodeGenScan = SymbolFunction::callGraphVersion();
         size_t         nextCallDependencyIndex              = 0;

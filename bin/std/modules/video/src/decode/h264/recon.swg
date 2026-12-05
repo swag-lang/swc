@@ -151,7 +151,7 @@ impl Slice
 
         // A 4:4:4 colour plane is predicted, transformed and reconstructed exactly as luma is,
         // with the same modes and the same motion; only its quantizer differs.
-        let planes = is444 ? 3_u32 : 1_u32
+        let planes = dec.sps!.separateColourPlanes ? 1_u32 : is444 ? 3_u32 : 1_u32
 
         if mb.class == MbClassIntra16x16 or mb.class == MbClassIntra4x4 or mb.class == MbClassIntra8x8
         {
@@ -734,7 +734,7 @@ impl Slice
             // Luma, and in 4:4:4 the two colour planes with it: a colour plane there is
             // predicted with the same motion and the same interpolation as luma, over a block
             // of the same size, and differs only in the weights it may be scaled by.
-            let planeCount = dec.sps!.is444() ? 3_u32 : 1_u32
+            let planeCount = dec.sps!.separateColourPlanes ? 1_u32 : dec.sps.is444() ? 3_u32 : 1_u32
             for plane in planeCount
             {
                 let x         = mb.mbX * 16 + job.x
@@ -785,7 +785,7 @@ impl Slice
                 }
             }
 
-            if planeCount > 1 or frame.monochrome
+            if planeCount > 1 or frame.monochrome or dec.sps.separateColourPlanes
             {
                 continue
             }
@@ -942,7 +942,10 @@ impl Slice
         let mvY = cast(s32, job.mv[list, 1])
         let x   = mb.mbX * 16 + job.x + (mvX >> 2)
         let y   = mb.mbY * 16 + job.y + (mvY >> 2)
-        mcLuma(dst, dstStride, reference, plane, x, y, mvX & 3, mvY & 3, job.width, job.height)
+        let dec = unwrap .dec
+        // Separate-plane slices use luma interpolation on their matching reference plane.
+        let referencePlane = dec.sps!.separateColourPlanes ? cast(u32, .header.colourPlaneId) : plane
+        mcLuma(dst, dstStride, reference, referencePlane, x, y, mvX & 3, mvY & 3, job.width, job.height)
     }
 
     // Interpolates one chroma plane of one job for one list.

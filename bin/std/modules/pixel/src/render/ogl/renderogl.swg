@@ -183,6 +183,7 @@ struct RenderOgl
         gradientUploadValid:     bool                      // Upload arrays match the stop table in the current texture.
         boundProgram:            GLuint                    // Program bound by this submission.
         boundProgramValid:       bool                      // Whether `boundProgram` is known for this submission.
+        shaderUniformsValid:     bool                      // Base uniforms match state in the current shader.
         textureSamplers:         [6]GLuint                 // Brush filters plus bitmap/MSDF font filters.
         boundSampler0:           GLuint                    // Last unit-0 sampler bound in the current submission.
         boundSampler0Valid:      bool                      // Whether `boundSampler0` is known for unit 0.
@@ -891,6 +892,7 @@ impl RenderOgl
         .curShader               = null
         .planarPrevShader        = null
         .boundProgramValid       = false
+        .shaderUniformsValid     = false
         .advancedBarrierActive   = false
         .blendStateValid         = false
         .boundSampler0           = 0
@@ -1136,6 +1138,7 @@ impl RenderOgl
         .boundSampler1      = 0
         .boundSampler1Valid = false
         .boundProgramValid  = false
+        .shaderUniformsValid = false
         .resetTransformImpl()
     }
 
@@ -2903,6 +2906,8 @@ impl RenderOgl
             .selectProgram(params.shader)
 
         case .SetShaderParam:
+            // Public handles may target a base uniform that `setShader` normally restores.
+            .shaderUniformsValid = false
             let params = &cmd.shaderParam
             switch params.type
             {
@@ -2944,6 +2949,7 @@ impl RenderOgl
         .boundSampler1      = 0
         .boundSampler1Valid = false
         .boundProgramValid  = false
+        .shaderUniformsValid = false
         let previousTarget = .curRT
         let targetDepth    = .stackRT.count
         var nextCommand: u64
@@ -2970,7 +2976,8 @@ impl RenderOgl
             .clipMaskWriting = false
             .alphaReplay     = false
             .overlapMode     = false
-            .boundProgramValid = false
+            .boundProgramValid   = false
+            .shaderUniformsValid = false
             .stackClipMaskOn.clear()
             .rebindCurrentTarget()
             .clearScissor()
@@ -3086,7 +3093,8 @@ impl RenderOgl
         }
 
         .finishAdvancedBlendPass()
-        .boundProgramValid = false
+        .boundProgramValid   = false
+        .shaderUniformsValid = false
     }
 
     // Makes `shader` the program of the commands that follow, as a painter command asks.
@@ -3107,8 +3115,17 @@ impl RenderOgl
     // The matrices, blending, and clipping uniforms of the program are refreshed.
     mtd setShader(shader: *ShaderBase? = null)
     {
-        .curShader = shader orelse &.shaderAA
-        .bindProgram(cast(GLuint, .curShader.handle))
+        let targetShader = shader orelse &.shaderAA
+        let program = cast(GLuint, targetShader.handle)
+        let uniformsCurrent = .boundProgramValid and .boundProgram == program and
+                             .shaderUniformsValid and .curShader == targetShader
+        .curShader = targetShader
+        .bindProgram(program)
+        if uniformsCurrent
+        {
+            return
+        }
+
         glUniformMatrix4fv(cast(GLint, .curShader.mvp), 1, GL_FALSE, &.orthoMatrix.m[0, 0])
         glUniformMatrix4fv(cast(GLint, .curShader.mdl), 1, GL_FALSE, &.modelMatrix.m[0, 0])
 
@@ -3117,6 +3134,7 @@ impl RenderOgl
         glUniform1i(cast(GLint, .curShader.copyMode), cast(GLint, (.blendingMode == .Copy)))
         glUniform1i(cast(GLint, .curShader.premultiplyBlendSource), cast(GLint, (.usesKhrAdvancedBlending() and .blendingMode.usesAdvancedBlending())))
         .uploadClipMaskState()
+        .shaderUniformsValid = true
     }
 
     // The caller can change OpenGL state between painter submissions, so the active program is

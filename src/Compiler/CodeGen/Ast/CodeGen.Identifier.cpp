@@ -101,7 +101,7 @@ namespace
         }
     }
 
-    Symbol* recoverFunctionLocalIdentifierSymbol(const CodeGen& codeGen, AstNodeRef nodeRef)
+    Symbol* recoverFunctionLocalIdentifierSymbol(CodeGen& codeGen, AstNodeRef nodeRef)
     {
         if (!nodeRef.isValid())
             return nullptr;
@@ -125,6 +125,14 @@ namespace
 
         if (bestMatch)
             return bestMatch;
+
+        const IdentifierRef identifierId = codeGen.sema().idMgr().addIdentifier(identifierName);
+        const Symbol*       firstSymbol  = codeGen.function().findFirstSymbol(identifierId, true);
+        if (!firstSymbol || !firstSymbol->nextHomonym())
+        {
+            tryRecoverFunctionLocalSymbolMatch(bestMatch, codeGen, node.tokRef(), identifierName, firstSymbol);
+            return bestMatch;
+        }
 
         SmallVector<const Symbol*, 4> localSymbols;
         codeGen.function().getAllSymbols(localSymbols, true);

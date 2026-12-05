@@ -45,6 +45,10 @@ before relying on them.
   for vector narrowing, zero-fill splitting, record-copy checks and field splitting. Tables with
   at most 64 slots retain their linear scan. The DevMode build and C++ suite passed; this removes
   repeated whole-table visits without changing slot or access order in emitted rewrites.
+- Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in `FlatKeyMap` and entries in
+  contiguous vectors. Both tables are lookup-only; full tuple equality still resolves hash
+  collisions, and the sorted-tuple table keeps its first entry. This avoids one node allocation
+  per tuple. The DevMode build, C++ suite and focused native SLP case passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 

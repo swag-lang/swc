@@ -529,6 +529,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the backward search for the add or lea a later constant add folds into.
         inline constexpr uint32_t K_PRIOR_SUM_WINDOW = 8;
 
+        // [analysis-budget] Bound the forward search for the SETcc and zero extension that rebuild a byte boolean.
+        inline constexpr uint32_t K_BOOLEAN_REBUILD_WINDOW = 12;
+
         // [analysis-budget] Bound the search for a prior comparison with still-available flags.
         inline constexpr uint32_t K_REPEATED_COMPARE_WINDOW = 4;
 
@@ -628,6 +631,10 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound copy-coalescing rounds that each rebuild allocation analyses.
         inline constexpr uint32_t K_MAX_JOIN_ROUNDS = 4;
+
+        // [search-window] Instructions scanned past a copy for the commutative operation that overwrites it, when
+        // commuting the copy toward the operand that dies there.
+        inline constexpr uint32_t K_COMMUTE_COPY_DISTANCE = 4;
 
         // [profitability-policy] Estimate repeated call-crossing spill cost inside a loop.
         inline constexpr uint8_t K_LOOP_CALL_WEIGHT = 10u;

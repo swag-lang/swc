@@ -10979,6 +10979,56 @@ SWC_TEST_BEGIN(PostRAPeephole_HoistsLoopFloatZeroToEntryEdge)
 }
 SWC_TEST_END()
 
+// `movzx a, a8; movzx b, b8; or a, b` computes the byte first, in `b`. That
+// leaves `b` holding something else, which is fine when the next access to
+// `b` is a SETcc rebuilding it and widening it in place: liveness counts the
+// SETcc as a reader for the upper bits it keeps, but the widening discards
+// them. A reader of the whole register in between keeps the wide form.
+SWC_TEST_BEGIN(PostRAPeephole_NarrowsBooleanOrBeforeRebuiltByte)
+{
+    constexpr MicroReg lhs    = MicroReg::intReg(1);
+    constexpr MicroReg rhs    = MicroReg::intReg(2);
+    constexpr MicroReg base   = MicroReg::intReg(3);
+    constexpr MicroReg first  = MicroReg::intReg(8);
+    constexpr MicroReg second = MicroReg::intReg(9);
+    enum class Next : uint8_t
+    {
+        Rebuilt,
+        ReadBeforeSet,
+        NotWidened,
+    };
+
+    for (const auto next : {Next::Rebuilt, Next::ReadBeforeSet, Next::NotWidened})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitCmpRegReg(lhs, rhs, MicroOpBits::B64);
+        builder.emitSetCondReg(first, MicroCond::Below);
+        builder.emitCmpRegReg(rhs, lhs, MicroOpBits::B64);
+        builder.emitSetCondReg(second, MicroCond::Below);
+        builder.emitLoadZeroExtendRegReg(first, first, MicroOpBits::B64, MicroOpBits::B8);
+        builder.emitLoadZeroExtendRegReg(second, second, MicroOpBits::B64, MicroOpBits::B8);
+        builder.emitOpBinaryRegReg(first, second, MicroOp::Or, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 0, first, MicroOpBits::B64);
+        if (next == Next::ReadBeforeSet)
+            builder.emitLoadMemReg(base, 8, second, MicroOpBits::B64);
+        builder.emitCmpRegReg(lhs, base, MicroOpBits::B64);
+        builder.emitSetCondReg(second, MicroCond::Below);
+        if (next != Next::NotWidened)
+            builder.emitLoadZeroExtendRegReg(second, second, MicroOpBits::B64, MicroOpBits::B8);
+        builder.emitLoadMemReg(base, 16, second, MicroOpBits::B64);
+        builder.emitRet();
+
+        // The encoder tells the liveness that a SETcc keeps the upper bits.
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        const bool narrowed = hasBinaryRegRegDst(builder, second, MicroOp::Or, MicroOpBits::B8);
+        if (narrowed != (next == Next::Rebuilt) || hasBinaryRegRegDst(builder, first, MicroOp::Or, MicroOpBits::B64) == narrowed)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

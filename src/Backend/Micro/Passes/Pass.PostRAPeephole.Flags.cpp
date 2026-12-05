@@ -13,6 +13,7 @@ SWC_BEGIN_NAMESPACE();
 namespace PostRaPeephole
 {
     using MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_CARRY_PATTERN_WINDOW;
+    using MicroOptimizationLimits::PostRAPeepholeFlags::K_BOOLEAN_REBUILD_WINDOW;
     using MicroOptimizationLimits::PostRAPeepholeFlags::K_PRIOR_SUM_WINDOW;
 
     // Integer comparisons produce whole zero or all-one lanes. Their byte
@@ -1722,9 +1723,52 @@ namespace PostRaPeephole
         return true;
     }
 
+    namespace
+    {
+        // Whether no later reader observes `reg` as it is after `ref`: it is
+        // dead there, or its next access on the straight line is a SETcc into
+        // it and the one after that widens that byte in place. The SETcc keeps
+        // the old upper bits, so liveness counts it as a reader, but the
+        // widening discards them before anything sees them.
+        bool isRegUnobservedAfter(Context& ctx, const MicroInstrRef ref, const MicroReg reg)
+        {
+            if (ctx.isRegDeadAfterCurrent(reg))
+                return true;
+
+            bool          rebuilt = false;
+            MicroInstrRef cursor  = ctx.nextRef(ref);
+            for (uint32_t step = 0; step < K_BOOLEAN_REBUILD_WINDOW && cursor.isValid(); ++step, cursor = ctx.nextRef(cursor))
+            {
+                const MicroInstr* current = ctx.instruction(cursor);
+                if (!current || current->op == MicroInstrOpcode::Label)
+                    return false;
+                const MicroInstrFlags flags = MicroInstr::info(current->op).flags;
+                if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                    flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    return false;
+                if (!regTouch(ctx, *current, reg).any())
+                    continue;
+
+                const MicroInstrOperand* ops = current->ops(*ctx.operands);
+                if (!ops || ops[0].reg != reg)
+                    return false;
+                if (!rebuilt)
+                {
+                    if (current->op != MicroInstrOpcode::SetCondReg)
+                        return false;
+                    rebuilt = true;
+                    continue;
+                }
+                return current->op == MicroInstrOpcode::LoadZeroExtRegReg && ops[1].reg == reg && ops[3].opBits == MicroOpBits::B8;
+            }
+            return false;
+        }
+    }
+
     // Compute a bitwise operation before widening two byte values. The final
     // flags differ for arbitrary values because B8 and B32/B64 have different
-    // sign bits, so only fold when those flags are dead.
+    // sign bits, so only fold when those flags are dead. The second byte's
+    // register ends up holding the narrow result, so nothing may observe it.
     bool tryNarrowBitwiseZeroExtensions(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref))
@@ -1747,7 +1791,7 @@ namespace PostRaPeephole
             first[0].reg != first[1].reg || second[0].reg != second[1].reg || first[0].reg == second[0].reg ||
             first[2].opBits != binary[2].opBits || second[2].opBits != binary[2].opBits ||
             first[3].opBits != MicroOpBits::B8 || second[3].opBits != MicroOpBits::B8 ||
-            !ctx.isRegDeadAfterCurrent(second[0].reg) ||
+            !isRegUnobservedAfter(ctx, ref, second[0].reg) ||
             !ctx.areCpuFlagsDeadAfter(ref) ||
             !ctx.claimAll({extFirstRef, extSecondRef, ref}))
             return false;

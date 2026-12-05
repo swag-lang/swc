@@ -871,9 +871,121 @@ namespace
         }
     };
 
-    struct TupleKeyHash
+    template<typename V>
+    struct TupleMap
     {
-        size_t operator()(const TupleKey& k) const { return k.hash(); }
+        struct Bucket
+        {
+            uint64_t hash = 0;
+            uint64_t head = 0;
+        };
+
+        struct Entry
+        {
+            TupleKey  key;
+            V         value{};
+            uint64_t  previous = 0;
+        };
+
+        const V* find(const TupleKey& key) const
+        {
+            const Bucket* bucket = findBucket(key.hash());
+            for (uint64_t link = bucket ? bucket->head : 0; link; link = entries[link - 1].previous)
+            {
+                const Entry& candidate = entries[link - 1];
+                if (candidate.key == key)
+                    return &candidate.value;
+            }
+            return nullptr;
+        }
+
+        void emplace(const TupleKey& key, const V& value)
+        {
+            insert(key, value);
+        }
+
+        template<typename... Args>
+        void try_emplace(const TupleKey& key, Args&&... args)
+        {
+            insert(key, V{std::forward<Args>(args)...});
+        }
+
+        const V& at(const TupleKey& key) const
+        {
+            const V* value = find(key);
+            SWC_ASSERT(value != nullptr);
+            return *value;
+        }
+
+    private:
+        void insert(const TupleKey& key, const V& value)
+        {
+            const uint64_t hash = key.hash();
+            if (buckets.empty())
+                rehash(K_INITIAL_BUCKETS);
+            Bucket* destination = &bucketForInsert(hash);
+            for (uint64_t link = destination->head; link; link = entries[link - 1].previous)
+            {
+                if (entries[link - 1].key == key)
+                    return;
+            }
+
+            if (!destination->head && (bucketCount + 1) * 4 > buckets.size() * 3)
+            {
+                rehash(buckets.size() * 2);
+                destination = &bucketForInsert(hash);
+            }
+            entries.push_back(Entry{.key = key, .value = value, .previous = destination->head});
+            if (!destination->head)
+            {
+                destination->hash = hash;
+                ++bucketCount;
+            }
+            destination->head = entries.size();
+        }
+
+        static constexpr size_t K_INITIAL_BUCKETS = 8;
+
+        const Bucket* findBucket(const uint64_t hash) const
+        {
+            if (buckets.empty())
+                return nullptr;
+            size_t index = static_cast<size_t>(hash) & (buckets.size() - 1);
+            while (buckets[index].head)
+            {
+                if (buckets[index].hash == hash)
+                    return &buckets[index];
+                index = (index + 1) & (buckets.size() - 1);
+            }
+            return nullptr;
+        }
+
+        Bucket& bucketForInsert(const uint64_t hash)
+        {
+            size_t index = static_cast<size_t>(hash) & (buckets.size() - 1);
+            while (buckets[index].head && buckets[index].hash != hash)
+                index = (index + 1) & (buckets.size() - 1);
+            return buckets[index];
+        }
+
+        void rehash(const size_t capacity)
+        {
+            std::vector<Bucket> previous = std::move(buckets);
+            buckets.assign(capacity, Bucket{});
+            for (const Bucket& bucket : previous)
+            {
+                if (!bucket.head)
+                    continue;
+                size_t index = static_cast<size_t>(bucket.hash) & (capacity - 1);
+                while (buckets[index].head)
+                    index = (index + 1) & (capacity - 1);
+                buckets[index] = bucket;
+            }
+        }
+
+        std::vector<Bucket> buckets;
+        std::vector<Entry>  entries;
+        size_t              bucketCount = 0;
     };
 
     struct VectorPlan
@@ -885,9 +997,9 @@ namespace
         uint32_t nextPlanReg   = 0;
         uint32_t arithmeticOps = 0;
 
-        std::unordered_map<TupleKey, uint32_t, TupleKeyHash> tupleRegs;
+        TupleMap<uint32_t> tupleRegs;
         // Equal sorted IDs make every permutation reusable from the first tuple.
-        std::unordered_map<TupleKey, TupleKey, TupleKeyHash> firstTupleBySortedKey;
+        TupleMap<TupleKey> firstTupleBySortedKey;
         // A scalar immediate has the same four-lane representation in every
         // group, so one materialized splat feeds all of its vector uses.
         FlatKeyMap<uint32_t, uint64_t> splatRegs;
@@ -958,12 +1070,11 @@ namespace
             if (planInstructions > maxPlanInstructions_)
                 return K_INVALID_ID;
 
-            const auto memoIt = plan_->tupleRegs.find(tuple);
-            if (memoIt != plan_->tupleRegs.end())
+            if (const uint32_t* memoReg = plan_->tupleRegs.find(tuple))
             {
                 if (stats_ && stats_->activePass)
                     ++stats_->activePass->treeMemoHits;
-                return memoIt->second;
+                return *memoReg;
             }
 
             // Shared scalar branches remain necessary outside the packed tree.
@@ -1004,13 +1115,12 @@ namespace
 
             // A permutation of an already-built tuple is one shuffle.
             const TupleKey sorted = sortedKeyOf(tuple);
-            const auto     permIt = plan_->firstTupleBySortedKey.find(sorted);
-            if (permIt != plan_->firstTupleBySortedKey.end())
+            if (const TupleKey* firstTuple = plan_->firstTupleBySortedKey.find(sorted))
             {
                 uint8_t control = 0;
-                if (shuffleControlFor(tuple, permIt->second, control, scan_->shape))
+                if (shuffleControlFor(tuple, *firstTuple, control, scan_->shape))
                 {
-                    const uint32_t srcReg = plan_->tupleRegs.at(permIt->second);
+                    const uint32_t srcReg = plan_->tupleRegs.at(*firstTuple);
                     const uint32_t dstReg = allocReg();
                     plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = srcReg, .imm = control});
                     // This sorted class already has its first tuple.
@@ -1392,10 +1502,9 @@ namespace
             }
 
             uint32_t   straightReg = K_INVALID_ID;
-            const auto straightIt  = plan_->tupleRegs.find(straight);
-            if (straightIt != plan_->tupleRegs.end())
+            if (const uint32_t* straightRegFound = plan_->tupleRegs.find(straight))
             {
-                straightReg = straightIt->second;
+                straightReg = *straightRegFound;
             }
             else
             {

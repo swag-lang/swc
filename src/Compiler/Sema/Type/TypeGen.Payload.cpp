@@ -468,13 +468,13 @@ namespace
         rtType.totalCount = type.arrayTotalElementCount();
     }
 
-    std::vector<const SymbolEnumValue*> collectEnumValues(const SymbolEnum& symEnum)
+    SmallVector<const SymbolEnumValue*, 4> collectEnumValues(const SymbolEnum& symEnum)
     {
         // All enum members share one source view, and getAllSymbols already orders them by token.
         SmallVector<const Symbol*, 4> symbols;
         symEnum.getAllSymbols(symbols);
 
-        std::vector<const SymbolEnumValue*> result;
+        SmallVector<const SymbolEnumValue*, 4> result;
         result.reserve(symbols.size());
         for (const Symbol* symbol : symbols)
         {

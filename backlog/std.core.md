@@ -312,6 +312,13 @@ outcomes owned by `core` together.
   encodings. The TagBin2 prototype is 13% smaller than v1 and 2% smaller than FlatBuffers on that
   corpus, while its generic Value codec remains about 5.5x slower to encode and 3.9x slower to
   decode than v1. Cross-language competitor timings are not treated as format rankings.
+- Next: extend the flat typed fast path (`serialization/tagbin2fast*.swg`, used by `encodeTyped`,
+  `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll`) beyond plain records of scalars,
+  `String`, byte arrays, packed numeric arrays, and nested records: enums, `rune`, nullable and
+  borrowed strings, `Array!{bool}`, `Array!{String}`, static arrays, and the unknown-field sidecar
+  still use the general path. The generic `Value` tree remains an order of magnitude slower and
+  needs its own allocation work. Re-run the native Protobuf and FlatBuffers profiles on the same
+  host as the Swag runner before claiming parity; the typed encode is the remaining gap.
 - Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.
   Continue optimizing allocation-heavy paths and benchmark v2 on matching static and dynamic
   corpora; compare native same-language codecs when their official toolchains are available. Define

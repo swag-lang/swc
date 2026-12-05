@@ -798,6 +798,22 @@ impl Decoder
             .readAllAllocations.clear()
         }
 
+        #static if T == Read.TagBin2
+        {
+            // A plain record reads through its flat plan, with the same validation.
+            let fastPlan = try Serialization.TagBin2.fastPlanFor(assume cast(const *TypeInfoStruct, #typeof(TR)))
+            if fastPlan
+            {
+                let record = Memory.new!{TR}()
+                defer #fail Memory.delete(record)
+
+                var reader = Serialization.TagBin2.FastReader{input: input}
+                try reader.decode(fastPlan, cast([*]u8, record))
+                decoded = true
+                return record
+            }
+        }
+
         try .start(input, TR)
 
         let val = Memory.new!{TR}()

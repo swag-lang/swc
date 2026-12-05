@@ -1,0 +1,355 @@
+#global public
+#global namespace Serialization
+#global namespace TagBin2
+
+using Swag, Core.Errors
+
+// Kind of value a fast-plan field holds. Every kind maps to exactly one wire node shape,
+// so the writer and the reader both run a flat loop over the fields of a record.
+#[Swag.NoDoc]
+public enum FastKind: u8
+{
+    Bool
+    S8
+    S16
+    S32
+    S64
+    U8
+    U16
+    U32
+    U64
+    F32
+    F64
+    Text
+    Bytes
+    PackedS8
+    PackedS16
+    PackedS32
+    PackedS64
+    PackedU16
+    PackedU32
+    PackedU64
+    PackedF32
+    PackedF64
+    Record
+    RecordArray
+}
+
+// One serialized field of a fast record plan.
+#[Swag.NoDoc]
+public struct FastField
+{
+    id:        u32                    // Stable field identifier.
+    offset:    u64                    // Byte offset of the field in the reflected struct.
+    kind:      FastKind               // Wire shape of the field.
+    record:    const *FastRecord?     // Nested record plan for `Record` and `RecordArray`.
+    element:   typeinfo?              // Element type of an array field, `Bytes` and `RecordArray` included.
+    idBytes:   u64                    // Canonical varint of `id`, little-endian packed.
+    idWidth:   u64                    // Width of `idBytes`.
+    hintIndex: u64                    // First writer length-width hint owned by the field.
+}
+
+// Pre-resolved schema of a reflected record, with every nested type resolved too.
+#[Swag.NoDoc]
+public struct FastRecord
+{
+    structType: const *Swag.TypeInfoStruct?
+    typeId:     Guid128
+    version:    u32
+    fields:     Array!{FastField}
+    header:     Array!{u8}      // Nested-record prefix: type ID, version varint, field count varint.
+    hintBase:   u64
+    hintCount:  u64             // Number of hint slots in this record and below (root only).
+    building:   bool
+}
+
+private
+{
+    var g_FastBuilding: Array!{u64}
+    var g_FastPlans:    HashTable!{u64, *FastRecord}
+    var g_FastPool:     ArrayPtr!{FastRecord}
+    var g_FastRejected: HashTable!{u64, bool}
+    var g_FastLock:     Swag.RWLock
+    var g_FastEnabled:  bool = true
+}
+
+// Turns the fast typed path on or off for the whole process. Differential tests disable it to
+// obtain the reference bytes and values from the general implementation.
+#[Swag.NoDoc]
+public func setFastPathEnabled(enabled: bool)
+{
+    g_FastEnabled = enabled
+}
+
+// Number of hint slots a field owns.
+const FastHintStride = 3_u64
+
+// Deepest record nesting the fast path accepts; deeper schemas use the general path.
+const FastMaxDepth = 32_u64
+
+private func fastIsPlainStruct(type: typeinfo?)->bool
+{
+    if not type or not Reflection.isStruct(type) or Reflection.isTuple(type)
+    {
+        return false
+    }
+
+    if type == Core.String or Reflection.dynamicArrayElementType(type)
+    {
+        return false
+    }
+
+    return Swag.makeInterface(null, type, Serialization.ISerialize) == null
+}
+
+// Returns the fast kind of a native or packed field type, or false when the field needs the
+// general path.
+private func fastScalarKind(type: typeinfo?, kind: *FastKind)->bool
+{
+    if not type or Reflection.isEnum(type) or type.flags & .Nullable
+    {
+        return false
+    }
+
+    if type.kind != .Native
+    {
+        return false
+    }
+
+    let native = assume cast(const *Swag.TypeInfoNative, type)
+    switch native.nativeKind
+    {
+    case .Bool: kind[] = .Bool
+    case .S8:   kind[] = .S8
+    case .S16:  kind[] = .S16
+    case .S32:  kind[] = .S32
+    case .S64:  kind[] = .S64
+    case .U8:   kind[] = .U8
+    case .U16:  kind[] = .U16
+    case .U32:  kind[] = .U32
+    case .U64:  kind[] = .U64
+    case .F32:  kind[] = .F32
+    case .F64:  kind[] = .F64
+    default:    return false
+    }
+
+    return true
+}
+
+private func fastPackedKind(type: typeinfo?, kind: *FastKind)->bool
+{
+    var scalar: FastKind
+    if not fastScalarKind(type, &scalar)
+    {
+        return false
+    }
+
+    switch scalar
+    {
+    case .S8:  kind[] = .PackedS8
+    case .S16: kind[] = .PackedS16
+    case .S32: kind[] = .PackedS32
+    case .S64: kind[] = .PackedS64
+    case .U16: kind[] = .PackedU16
+    case .U32: kind[] = .PackedU32
+    case .U64: kind[] = .PackedU64
+    case .F32: kind[] = .PackedF32
+    case .F64: kind[] = .PackedF64
+    default:   return false
+    }
+
+    return true
+}
+
+private func fastAppendVarint(output: *Array!{u8}, value: u64)
+{
+    var current = value
+    while current >= 0x80
+    {
+        output.add(cast(u8, (current & 0x7F) | 0x80))
+        current >>= 7
+    }
+
+    output.add(cast(u8, current))
+}
+
+private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastRecord, hintCursor: *u64)->bool fail
+{
+    // A record that contains itself has no bounded depth; leave it to the general path.
+    let key = cast(u64, type)
+    if g_FastBuilding.contains(key) or g_FastBuilding.count >= FastMaxDepth
+    {
+        return false
+    }
+
+    g_FastBuilding.add(key)
+    defer discard g_FastBuilding.popBack()
+
+    let plan = try Serialization.tagBin2PlanFor(type)
+    if plan.hasUnknownFields or plan.hasISerialize
+    {
+        return false
+    }
+
+    record.structType = type
+    record.typeId     = plan.typeId
+    record.version    = plan.version
+    record.hintBase   = hintCursor[]
+    hintCursor[]      += plan.fields.count * FastHintStride
+
+    for &planned in plan.fields
+    {
+        if planned.compressed
+        {
+            return false
+        }
+
+        var field: FastField
+        field.id        = planned.id
+        field.offset    = planned.value.offset
+        field.hintIndex = record.hintBase + cast(u64, record.fields.count) * FastHintStride
+
+        var encodedId: Array!{u8}
+        fastAppendVarint(&encodedId, planned.id)
+        field.idWidth = encodedId.count
+        for byte, index in encodedId
+        {
+            field.idBytes |= cast(u64, byte) << (index * 8)
+        }
+
+        if not planned.value.pointedType
+        {
+            return false
+        }
+
+        let fieldType = Reflection.resolveAliases(planned.value.pointedType)
+
+        if fastScalarKind(fieldType, &field.kind)
+        {
+        }
+        else if Reflection.isStruct(fieldType)
+        {
+            let elementType = Reflection.dynamicArrayElementType(fieldType)
+            if fieldType == Core.String
+            {
+                field.kind = .Text
+            }
+            else if elementType
+            {
+                let element = Reflection.resolveAliases(elementType)
+                field.element = element
+                if element == #typeof(u8)
+                {
+                    field.kind = .Bytes
+                }
+                else if fastPackedKind(element, &field.kind)
+                {
+                }
+                else if fastIsPlainStruct(element)
+                {
+                    field.kind   = .RecordArray
+                    field.record = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, element), hintCursor)
+                    if not field.record
+                    {
+                        return false
+                    }
+                }
+                else
+                {
+                    return false
+                }
+            }
+            else if fastIsPlainStruct(fieldType)
+            {
+                field.kind   = .Record
+                field.record = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, fieldType), hintCursor)
+                if not field.record
+                {
+                    return false
+                }
+            }
+            else
+            {
+                return false
+            }
+        }
+        else
+        {
+            return false
+        }
+
+        record.fields.add(field)
+    }
+
+    // Nested record prefix: type ID, schema version, and the field count.
+    record.header.add(record.typeId.bytes)
+    fastAppendVarint(&record.header, record.version)
+    fastAppendVarint(&record.header, record.fields.count)
+    return true
+}
+
+// Builds a nested plan without registering it, so nested plans stay owned by their root.
+private func fastPlanForNested(type: const *Swag.TypeInfoStruct, hintCursor: *u64)->const *FastRecord? fail
+{
+    let nested = g_FastPool.addNew()
+    nested.building = true
+    if not try fastBuildRecord(type, nested, hintCursor)
+    {
+        return null
+    }
+
+    nested.building = false
+    return nested
+}
+
+// Returns the cached fast plan of a root record, or null when the record, or anything it
+// contains, needs the general path. Plans live for the whole process.
+#[Swag.NoDoc]
+public func fastPlanFor(type: const *Swag.TypeInfoStruct)->const *FastRecord? fail
+{
+    if not g_FastEnabled
+    {
+        return null
+    }
+
+    let key = cast(u64, type)
+    scope
+    {
+        Sync.sharedLock(&g_FastLock)
+        let existing = g_FastPlans.tryFind(key)
+        if existing
+        {
+            return existing.value
+        }
+
+        if g_FastRejected.tryFind(key)
+        {
+            return null
+        }
+    }
+
+    Sync.scopedLock(&g_FastLock)
+    let existing = g_FastPlans.tryFind(key)
+    if existing
+    {
+        return existing.value
+    }
+
+    if g_FastRejected.tryFind(key)
+    {
+        return null
+    }
+
+    let root = g_FastPool.addNew()
+    var hintCursor = 0_u64
+    let built = try fastBuildRecord(type, root, &hintCursor)
+    if not built
+    {
+        g_FastRejected.add(key, true)
+        return null
+    }
+
+    root.hintCount = hintCursor
+    g_FastPlans.add(key, root)
+    return root
+}

@@ -75,6 +75,30 @@ FlatBuffers documents also omit the TagBin2 root type ID, schema version, and ch
 the table compares the concrete encoding paths above, not equal envelope features. FlatBuffers'
 verifier checks buffer structure but does not add a document checksum.
 
+### Flat typed fast path
+
+`encodeTyped`, `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll` for TagBin2 resolve a
+plain record once into a flat plan (field order, offsets, kinds, pre-encoded field IDs) and then
+run a loop over it, without serializer frames, per-field reflection, or per-byte array adds. The
+bytes are identical to the general path, and the reader applies the same framing, canonical-varint,
+ordering, UTF-8, and limit rules, including validation of unknown fields. A record that holds
+anything the plan does not cover (enums, nullable or borrowed strings, `Array!{bool}`,
+`Array!{String}`, static arrays, custom `ISerialize`, an unknown-field sidecar) keeps the general
+path. `TagBin2.setFastPathEnabled(false)` selects the general path, and the differential test in
+`tagbin2fast.swg` compares both on every single-byte corruption and every truncation.
+
+Measured on a different, shared Linux host from the tables above (one process, CPU 2, seven rounds
+of 80 operations; the host was noisy, so treat the values as indicative), the static corpus gave:
+
+| TagBin2 path | Encode | Decode |
+| --- | ---: | ---: |
+| Typed API before the fast path | 190–390 µs | 410–820 µs |
+| Typed API with the fast path | 54–69 µs | 116–126 µs |
+| `Encoder`/`Decoder` with the fast path | 60–74 µs | 130–148 µs |
+
+Protobuf and FlatBuffers were not re-run on that host, so their rows above are not directly
+comparable with these values.
+
 ### Static corpus with a TagBin2-like envelope
 
 The additional profiles wrap the existing Protobuf and FlatBuffers payloads in a 48-byte

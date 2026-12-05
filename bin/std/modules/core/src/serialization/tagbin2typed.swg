@@ -817,6 +817,13 @@ private func decodeTypedValue(destination: [*] u8, dataType: typeinfo?, value: c
 // [[Core.Errors.SerializationError]].
 public func encodeTyped(data: const *void, type: const *Swag.TypeInfoStruct)->Array!{u8} fail
 {
+    let fastPlan = try fastPlanFor(type)
+    if fastPlan
+    {
+        var writer: FastWriter
+        return try writer.encode(fastPlan, cast(const [*]u8, data))
+    }
+
     discard try validateTagBin2Schema(type)
     if tagBin2DirectTypedCompatible(type, 0)
     {
@@ -837,6 +844,14 @@ public func encodeTyped(data: const *void, type: const *Swag.TypeInfoStruct)->Ar
 // [[Core.Errors.SerializationError]].
 public func decodeTyped(bytes: const [..] u8, destination: *void, type: const *Swag.TypeInfoStruct) fail
 {
+    let fastPlan = try fastPlanFor(type)
+    if fastPlan
+    {
+        var reader = FastReader{input: bytes}
+        try reader.decode(fastPlan, cast([*]u8, destination))
+        return
+    }
+
     discard try validateTagBin2Schema(type)
     if tagBin2DirectTypedCompatible(type, 0)
     {

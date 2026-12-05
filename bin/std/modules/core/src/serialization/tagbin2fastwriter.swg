@@ -1,0 +1,527 @@
+#global namespace Serialization
+#global namespace TagBin2
+#global public
+
+using Swag, Core.Errors
+
+// Writes a reflected record straight into one owned buffer, following a pre-resolved
+// [[FastRecord]] plan. The bytes are identical to those of the general writer.
+//
+// Length prefixes use the shortest varint, as the format requires. The writer reserves the
+// width the previous node of the same field needed and moves the payload only when the guess
+// is wrong, so an array of similar records settles after its first element.
+#[Swag.NoDoc]
+struct FastWriter
+{
+    bytes:   Array!{u8}
+    hints:   Array!{u8}
+    nodes:   u64
+    invalid: bool
+}
+
+// Writes `value` as a canonical varint at `dst` and returns its width.
+private func fastPutVarint(dst: [*]u8, value: u64)->u64
+{
+    var current = value
+    var width   = 0_u64
+    while current >= 0x80
+    {
+        dst[width] = cast(u8, (current & 0x7F) | 0x80)
+        width      += 1
+        current    >>= 7
+    }
+
+    dst[width] = cast(u8, current)
+    return width + 1
+}
+
+private func fastVarintWidth(value: u64)->u64
+{
+    var width     = 1_u64
+    var remaining = value
+    while remaining >= 0x80
+    {
+        width     += 1
+        remaining >>= 7
+    }
+
+    return width
+}
+
+private func fastZigzag(value: s64)->u64
+{
+    let raw = cast #wrap (u64, value)
+    return (raw << 1) ^ (0_u64 - #wrap (raw >> 63))
+}
+
+impl FastWriter
+{
+    // Makes room for `extra` more bytes, failing the document when it would exceed the limit.
+    private mtd room(extra: u64)
+    {
+        if .bytes.capacity - .bytes.count >= extra + 16
+        {
+            return
+        }
+
+        if extra > Serialization.TagBin2.MaxDocumentBytes or
+           .bytes.count > Serialization.TagBin2.MaxDocumentBytes - extra
+        {
+            .invalid = true
+            return
+        }
+
+        .bytes.grow(.bytes.count + extra + 16)
+    }
+
+    private mtd cursor()->[*]u8 => .bytes.storage() + .bytes.count
+
+    // Reserves the length bytes of a node and returns their offset.
+    private mtd openLength(slot: u64)->u64
+    {
+        let offset = .bytes.count
+        .bytes.count += cast(u64, .hints[slot])
+        return offset
+    }
+
+    // Writes the length of the node whose payload follows `offset`, moving the payload when
+    // the reserved width was wrong.
+    private mtd closeLength(offset, slot: u64)
+    {
+        let reserved     = cast(u64, .hints[slot])
+        let payloadStart = offset + reserved
+        let length       = .bytes.count - payloadStart
+        if length > Serialization.TagBin2.MaxValueBytes
+        {
+            .invalid = true
+            return
+        }
+
+        let width = fastVarintWidth(length)
+        if width != reserved
+        {
+            if width > reserved
+            {
+                .room(width - reserved)
+                if .invalid
+                {
+                    return
+                }
+            }
+
+            let storage = .bytes.storage()
+            Memory.copyOverlapping(storage + offset + width, storage + payloadStart, length)
+            .bytes.count = .bytes.count + width - reserved
+            .hints[slot] = cast(u8, width)
+        }
+
+        discard fastPutVarint(.bytes.storage() + offset, length)
+    }
+
+    private mtd writeId(field: const *FastField)
+    {
+        cast(*u64, .cursor())[] = field.idBytes
+        .bytes.count            += field.idWidth
+    }
+
+    // Writes the signed ZigZag node of a scalar: kind 3, payload length, varint.
+    private mtd writeSignedField(field: const *FastField, value: s64)
+    {
+        .room(32)
+        .writeId(field)
+        let code  = fastZigzag(value)
+        let width = fastVarintWidth(code)
+        var dst   = .cursor()
+        dst[0] = cast(u8, 2 + width)
+        dst[1] = 3
+        dst[2] = cast(u8, width)
+        .bytes.count += 3 + fastPutVarint(dst + 3, code)
+    }
+
+    private mtd writeUnsignedField(field: const *FastField, value: u64)
+    {
+        .room(32)
+        .writeId(field)
+        let width = fastVarintWidth(value)
+        var dst   = .cursor()
+        dst[0] = cast(u8, 2 + width)
+        dst[1] = 4
+        dst[2] = cast(u8, width)
+        .bytes.count += 3 + fastPutVarint(dst + 3, value)
+    }
+
+    private mtd writePackedField(field: const *FastField, array: const *Array!{u8})
+    {
+        let count = array.count
+        if count > Serialization.TagBin2.MaxItems
+        {
+            .invalid = true
+            return
+        }
+
+        .room(64)
+        .writeId(field)
+        if not count
+        {
+            // An empty array is a plain kind-9 node with a zero count.
+            var empty = .cursor()
+            empty[0] = 3
+            empty[1] = 9
+            empty[2] = 1
+            empty[3] = 0
+            .bytes.count += 4
+            .nodes += 1
+            return
+        }
+
+        if count > Serialization.TagBin2.MaxNodes - .nodes
+        {
+            .invalid = true
+            return
+        }
+
+        .nodes += count + 1
+        let wireOffset = .openLength(field.hintIndex)
+        let wireStart  = .bytes.count
+        let nodeOffset = wireStart + 1
+        .room(count * 10 + 32)
+        if .invalid
+        {
+            return
+        }
+
+        var dst = .cursor()
+        dst[0] = 14
+        .bytes.count += 1
+        let lengthOffset = .openLength(field.hintIndex + 1)
+        dst = .cursor()
+        var subtype = 1_u8
+        switch field.kind
+        {
+        case .PackedU16, .PackedU32, .PackedU64: subtype = 2
+        case .PackedF32:                         subtype = 3
+        case .PackedF64:                         subtype = 4
+        default:                                 break
+        }
+
+        dst[0] = subtype
+        .bytes.count += 1 + fastPutVarint(dst + 1, count)
+
+        let source = unwrap cast(const [*]u8?, array.buffer)
+        dst = .cursor()
+        var used = 0_u64
+        switch field.kind
+        {
+        case .PackedS8:
+            let values = cast(const [*]s8, source)
+            for index in count
+            {
+                used += fastPutVarint(dst + used, fastZigzag(values[index]))
+            }
+
+        case .PackedS16:
+            let values = cast(const [*]s16, source)
+            for index in count
+            {
+                used += fastPutVarint(dst + used, fastZigzag(values[index]))
+            }
+
+        case .PackedS32:
+            let values = cast(const [*]s32, source)
+            for index in count
+            {
+                // ZigZag in u32 is enough for every s32 and keeps the loop narrow.
+                let raw     = cast #wrap (u32, values[index])
+                var encoded = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
+                while encoded >= 0x80
+                {
+                    dst[used] = cast(u8, (encoded & 0x7F) | 0x80)
+                    used      += 1
+                    encoded   >>= 7
+                }
+
+                dst[used] = cast(u8, encoded)
+                used      += 1
+            }
+
+        case .PackedS64:
+            let values = cast(const [*]s64, source)
+            for index in count
+            {
+                used += fastPutVarint(dst + used, fastZigzag(values[index]))
+            }
+
+        case .PackedU16:
+            let values = cast(const [*]u16, source)
+            for index in count
+            {
+                used += fastPutVarint(dst + used, values[index])
+            }
+
+        case .PackedU32:
+            let values = cast(const [*]u32, source)
+            for index in count
+            {
+                used += fastPutVarint(dst + used, values[index])
+            }
+
+        case .PackedU64:
+            let values = cast(const [*]u64, source)
+            for index in count
+            {
+                used += fastPutVarint(dst + used, values[index])
+            }
+
+        case .PackedF32:
+            used = count * 4
+            Memory.copy(dst, source, used)
+
+        case .PackedF64:
+            used = count * 8
+            Memory.copy(dst, source, used)
+
+        default:
+            .invalid = true
+            return
+        }
+
+        .bytes.count += used
+        .closeLength(lengthOffset, field.hintIndex + 1)
+        .closeLength(wireOffset, field.hintIndex)
+        discard nodeOffset
+    }
+
+    private mtd writeText(field: const *FastField, text: string)
+    {
+        let bytes = cast(const [..]u8, text)
+        if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
+        {
+            .invalid = true
+            return
+        }
+
+        .room(bytes.count + 32)
+        if .invalid
+        {
+            return
+        }
+
+        .writeId(field)
+        let countWidth = fastVarintWidth(bytes.count)
+        var dst        = .cursor()
+        var used       = fastPutVarint(dst, 1 + countWidth + bytes.count)
+        dst[used] = 7
+        used      += 1
+        used      += fastPutVarint(dst + used, bytes.count)
+        if bytes.count
+        {
+            Memory.copy(dst + used, bytes.buffer, bytes.count)
+        }
+
+        .bytes.count += used + bytes.count
+        .nodes       += 1
+    }
+
+    private mtd writeBytes(field: const *FastField, array: const *Array!{u8})
+    {
+        if array.count > Serialization.TagBin2.MaxValueBytes
+        {
+            .invalid = true
+            return
+        }
+
+        .room(array.count + 32)
+        if .invalid
+        {
+            return
+        }
+
+        .writeId(field)
+        var dst  = .cursor()
+        var used = fastPutVarint(dst, 1 + fastVarintWidth(array.count) + array.count)
+        dst[used] = 8
+        used      += 1
+        used      += fastPutVarint(dst + used, array.count)
+        if array.count
+        {
+            Memory.copy(dst + used, unwrap array.buffer, array.count)
+        }
+
+        .bytes.count += used + array.count
+        .nodes       += 1
+    }
+
+    // Writes the count and the fields of one record body.
+    private mtd writeFields(record: const *FastRecord, data: const [*]u8)
+    {
+        for &field in record.fields
+        {
+            if .invalid
+            {
+                return
+            }
+
+            let source = data + field.offset
+            switch field.kind
+            {
+            case .Bool:
+                .room(16)
+                .writeId(field)
+                var dst = .cursor()
+                dst[0] = 2
+                dst[1] = cast(const *bool, source)[] ? 2 : 1
+                dst[2] = 0
+                .bytes.count += 3
+                .nodes       += 1
+
+            case .S8:  .writeSignedField(field, cast(const *s8, source)[])
+            case .S16: .writeSignedField(field, cast(const *s16, source)[])
+            case .S32: .writeSignedField(field, cast(const *s32, source)[])
+            case .S64: .writeSignedField(field, cast(const *s64, source)[])
+            case .U8:  .writeUnsignedField(field, cast(const *u8, source)[])
+            case .U16: .writeUnsignedField(field, cast(const *u16, source)[])
+            case .U32: .writeUnsignedField(field, cast(const *u32, source)[])
+            case .U64: .writeUnsignedField(field, cast(const *u64, source)[])
+
+            case .F32:
+                .room(16)
+                .writeId(field)
+                var dst = .cursor()
+                dst[0] = 6
+                dst[1] = 5
+                dst[2] = 4
+                Memory.copy(dst + 3, source, 4)
+                .bytes.count += 7
+                .nodes       += 1
+
+            case .F64:
+                .room(24)
+                .writeId(field)
+                var dst = .cursor()
+                dst[0] = 10
+                dst[1] = 6
+                dst[2] = 8
+                Memory.copy(dst + 3, source, 8)
+                .bytes.count += 11
+                .nodes       += 1
+
+            case .Text:
+                .writeText(field, cast(const *Core.String, source).toString())
+
+            case .Bytes:
+                .writeBytes(field, cast(const *Array!{u8}, source))
+
+            case .PackedS8, .PackedS16, .PackedS32, .PackedS64,
+                 .PackedU16, .PackedU32, .PackedU64, .PackedF32, .PackedF64:
+                .writePackedField(field, cast(const *Array!{u8}, source))
+
+            case .Record:
+                .room(32)
+                .writeId(field)
+                let wireOffset = .openLength(field.hintIndex)
+                .writeRecordNode(unwrap field.record, source, field.hintIndex + 1)
+                .closeLength(wireOffset, field.hintIndex)
+
+            case .RecordArray:
+                let array = cast(const *Array!{u8}, source)
+                if array.count > Serialization.TagBin2.MaxItems
+                {
+                    .invalid = true
+                    return
+                }
+
+                .room(32)
+                .writeId(field)
+                let wireOffset = .openLength(field.hintIndex)
+                .room(16)
+                var dst = .cursor()
+                dst[0] = 9
+                .bytes.count += 1
+                let lengthOffset = .openLength(field.hintIndex + 1)
+                .room(16)
+                .bytes.count += fastPutVarint(.cursor(), array.count)
+                .nodes       += 1
+                let nested = unwrap field.record
+                let size   = (unwrap nested.structType).sizeof
+                var item = unwrap cast(const [*]u8?, array.buffer)
+                for array.count
+                {
+                    .writeRecordNode(field.record, item, field.hintIndex + 2)
+                    if .invalid
+                    {
+                        return
+                    }
+
+                    item += size
+                }
+
+                .closeLength(lengthOffset, field.hintIndex + 1)
+                .closeLength(wireOffset, field.hintIndex)
+            }
+        }
+    }
+
+    // Writes a nested record node: kind 11, length, type ID, version, field count, fields.
+    private mtd writeRecordNode(record: const *FastRecord, data: const [*]u8, slot: u64)
+    {
+        .nodes += 1
+        if .nodes > Serialization.TagBin2.MaxNodes
+        {
+            .invalid = true
+            return
+        }
+
+        .room(record.header.count + 16)
+        if .invalid
+        {
+            return
+        }
+
+        var dst = .cursor()
+        dst[0] = 11
+        .bytes.count += 1
+        let lengthOffset = .openLength(slot)
+        .room(record.header.count + 16)
+        Memory.copy(.cursor(), unwrap record.header.buffer, record.header.count)
+        .bytes.count += record.header.count
+        .writeFields(record, data)
+        .closeLength(lengthOffset, slot)
+    }
+
+    // Encodes `data` as a complete document of the record described by `root`.
+    mtd encode(root: const *FastRecord, data: const [*]u8)->Array!{u8} fail
+    {
+        .hints.resize(root.hintCount + 1)
+        for index in .hints.count
+        {
+            .hints[index] = 1
+        }
+
+        .bytes.add("SWAGTB2\0")
+        var header = ByteStream.openWrite(&.bytes)
+        header.setPosition(.bytes.count)
+        header.writeLittleEndian(2_u16)
+        header.writeLittleEndian(0_u16)
+        header.writeLittleEndian(0_u32)
+        .bytes.add(root.typeId.bytes)
+        header = ByteStream.openWrite(&.bytes)
+        header.setPosition(.bytes.count)
+        header.writeLittleEndian(root.version)
+        header.writeLittleEndian(0_u64)
+        header.writeLittleEndian(0_u32)
+
+        .room(32)
+        .bytes.count += fastPutVarint(.cursor(), root.fields.count)
+        .writeFields(root, data)
+        if .invalid or .bytes.count > Serialization.TagBin2.MaxDocumentBytes
+        {
+            fail SerializationError{"TagBin v2 document contains an unsupported or invalid value"}
+        }
+
+        header = ByteStream.openWrite(&.bytes)
+        header.setPosition(36)
+        header.writeLittleEndian(.bytes.count - Serialization.TagBin2.HeaderSize)
+        header.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin2.HeaderSize to]))
+        return #move .bytes
+    }
+}

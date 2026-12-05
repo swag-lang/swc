@@ -24,10 +24,12 @@
 #include <flatbuffers/flexbuffers.h>
 #include "benchmark.pb.h"
 #include "static_generated.h"
+#include "rich_generated.h"
 
 using Clock = std::chrono::steady_clock;
 namespace proto = swag::serialization::benchmark;
 namespace fb = Swag::Serialization::Benchmark;
+namespace fbr = Swag::Serialization::Benchmark::Rich;
 static volatile uint64_t readSink = 0;
 
 // Match TagBin2's 48-byte document envelope while leaving the body in its native format.
@@ -42,6 +44,12 @@ static std::array<uint8_t,16> staticRowTypeId = {
 };
 static uint32_t staticSchemaVersion = 1;
 static uint32_t staticRowSchemaVersion = 1;
+static std::array<uint8_t,16> richTypeId = {
+  0xfb,0xe0,0x2e,0x30,0xc6,0x4b,0x4b,0x17,0x8f,0x37,0x53,0xce,0xac,0x99,0x20,0x01
+};
+static std::array<uint8_t,16> richRowTypeId = {
+  0xfb,0xe0,0x2e,0x30,0xc6,0x4b,0x4b,0x17,0x8f,0x37,0x53,0xce,0xac,0x99,0x20,0x02
+};
 static constexpr size_t externalHeaderSize = 48;
 
 static uint32_t crc32c(const uint8_t* data, size_t size) {
@@ -77,32 +85,40 @@ static uint64_t readLE(const uint8_t* data, size_t width) {
   return value;
 }
 struct PayloadView { const uint8_t* data; size_t size; };
-static std::vector<uint8_t> wrapExternal(const uint8_t* payload, size_t size) {
+static std::vector<uint8_t> wrapExternal(const uint8_t* payload, size_t size,
+                                         const std::array<uint8_t,16>& typeId = staticTypeId,
+                                         uint32_t schemaVersion = staticSchemaVersion) {
   std::vector<uint8_t> out(externalHeaderSize + size);
   std::copy(std::begin(externalMagic), std::end(externalMagic), out.begin());
   writeLE(out, 8, 2, 2);   // envelope major
   writeLE(out, 10, 0, 2);  // envelope minor
   writeLE(out, 12, 0, 4);  // reserved flags
-  std::copy(staticTypeId.begin(), staticTypeId.end(), out.begin() + 16);
-  writeLE(out, 32, staticSchemaVersion, 4);
+  std::copy(typeId.begin(), typeId.end(), out.begin() + 16);
+  writeLE(out, 32, schemaVersion, 4);
   writeLE(out, 36, size, 8);
   if (size) std::copy(payload, payload + size, out.begin() + externalHeaderSize);
   writeLE(out, 44, crc32c(out.data() + externalHeaderSize, size), 4);
   return out;
 }
-static std::vector<uint8_t> wrapExternal(const std::string& payload) {
-  return wrapExternal(reinterpret_cast<const uint8_t*>(payload.data()), payload.size());
+static std::vector<uint8_t> wrapExternal(const std::string& payload,
+                                         const std::array<uint8_t,16>& typeId = staticTypeId,
+                                         uint32_t schemaVersion = staticSchemaVersion) {
+  return wrapExternal(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(), typeId, schemaVersion);
 }
-static std::vector<uint8_t> wrapExternal(const std::vector<uint8_t>& payload) {
-  return wrapExternal(payload.data(), payload.size());
+static std::vector<uint8_t> wrapExternal(const std::vector<uint8_t>& payload,
+                                         const std::array<uint8_t,16>& typeId = staticTypeId,
+                                         uint32_t schemaVersion = staticSchemaVersion) {
+  return wrapExternal(payload.data(), payload.size(), typeId, schemaVersion);
 }
-static PayloadView unwrapExternal(const std::vector<uint8_t>& document) {
+static PayloadView unwrapExternal(const std::vector<uint8_t>& document,
+                                 const std::array<uint8_t,16>& typeId = staticTypeId,
+                                 uint32_t schemaVersion = staticSchemaVersion) {
   if (document.size() < externalHeaderSize ||
       !std::equal(std::begin(externalMagic), std::end(externalMagic), document.begin()) ||
       readLE(document.data() + 8, 2) != 2 || readLE(document.data() + 10, 2) != 0 ||
       readLE(document.data() + 12, 4) != 0 ||
-      !std::equal(staticTypeId.begin(), staticTypeId.end(), document.begin() + 16) ||
-      readLE(document.data() + 32, 4) != staticSchemaVersion ||
+      !std::equal(typeId.begin(), typeId.end(), document.begin() + 16) ||
+      readLE(document.data() + 32, 4) != schemaVersion ||
       readLE(document.data() + 36, 8) != document.size() - externalHeaderSize)
     throw std::runtime_error("invalid external benchmark envelope");
   const auto* payload = document.data() + externalHeaderSize;
@@ -203,6 +219,176 @@ static void fillRich(const google::protobuf::Struct& src, proto::Corpus* dst) {
     r->set_payload(markerBytes(m.at("payload")));
     r->mutable_unknown()->CopyFrom(m.at("unknown").struct_value());
   }
+}
+static std::unique_ptr<fbr::AnyValueT> makeRichAny(const google::protobuf::Value& source) {
+  using google::protobuf::Value;
+  auto out = std::make_unique<fbr::AnyValueT>();
+  switch (source.kind_case()) {
+    case Value::kNullValue: out->value.Set(fbr::NullValueT{}); break;
+    case Value::kBoolValue: { fbr::BoolValueT value; value.value = source.bool_value(); out->value.Set(std::move(value)); break; }
+    case Value::kNumberValue: { fbr::FloatValueT value; value.value = source.number_value(); out->value.Set(std::move(value)); break; }
+    case Value::kStringValue: { fbr::StringValueT value; value.value = source.string_value(); out->value.Set(std::move(value)); break; }
+    case Value::kListValue: {
+      fbr::ArrayValueT value;
+      value.values.reserve(source.list_value().values_size());
+      for (const auto& item : source.list_value().values()) value.values.push_back(makeRichAny(item));
+      out->value.Set(std::move(value));
+      break;
+    }
+    case Value::kStructValue: {
+      const auto& fields = source.struct_value().fields();
+      if (fields.size() == 1 && fields.contains("$bytes")) {
+        const auto bytes = bytesFromBase64(fields.at("$bytes").string_value());
+        fbr::BytesValueT value;
+        value.value.assign(bytes.begin(), bytes.end());
+        out->value.Set(std::move(value));
+        break;
+      }
+      std::vector<std::pair<std::string, const Value*>> ordered;
+      ordered.reserve(fields.size());
+      for (const auto& [key, item] : fields) ordered.emplace_back(key, &item);
+      std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      fbr::MapValueT value;
+      value.entries.reserve(ordered.size());
+      for (const auto& [key, item] : ordered) {
+        auto entry = std::make_unique<fbr::MapEntryT>();
+        entry->key = key;
+        entry->value = makeRichAny(*item);
+        value.entries.push_back(std::move(entry));
+      }
+      out->value.Set(std::move(value));
+      break;
+    }
+    default: throw std::runtime_error("unsupported rich Any value");
+  }
+  return out;
+}
+static fbr::RichCorpusT makeFlatRich(const proto::Corpus& source) {
+  fbr::RichCorpusT out;
+  out.format = source.format();
+  out.document_version = source.version();
+  out.rows.reserve(source.rows_size());
+  for (const auto& sourceRow : source.rows()) {
+    auto row = std::make_unique<fbr::RichRowT>();
+    row->type_id.assign(richRowTypeId.begin(), richRowTypeId.end());
+    row->version = staticRowSchemaVersion;
+    row->id = sourceRow.id();
+    row->name = sourceRow.name();
+    row->active = sourceRow.active();
+    row->scores.assign(sourceRow.scores().begin(), sourceRow.scores().end());
+    std::vector<std::pair<std::string, std::string>> attrs;
+    attrs.reserve(sourceRow.attrs_size());
+    for (const auto& [key, value] : sourceRow.attrs()) attrs.emplace_back(key, value);
+    std::sort(attrs.begin(), attrs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    auto attrsValue = std::make_unique<fbr::AnyValueT>();
+    fbr::MapValueT attrsMap;
+    for (const auto& [key, value] : attrs) {
+      auto entry = std::make_unique<fbr::MapEntryT>();
+      entry->key = key;
+      entry->value = std::make_unique<fbr::AnyValueT>();
+      fbr::StringValueT stringValue;
+      stringValue.value = value;
+      entry->value->value.Set(std::move(stringValue));
+      attrsMap.entries.push_back(std::move(entry));
+    }
+    attrsValue->value.Set(std::move(attrsMap));
+    row->attrs = std::move(attrsValue);
+    row->payload.assign(sourceRow.payload().begin(), sourceRow.payload().end());
+    google::protobuf::Value unknown;
+    unknown.mutable_struct_value()->CopyFrom(sourceRow.unknown());
+    row->unknown = makeRichAny(unknown);
+    out.rows.push_back(std::move(row));
+  }
+  return out;
+}
+class RichHasher {
+ public:
+  void byte(uint8_t value) { hash_ = (hash_ ^ value) * 1099511628211ULL; }
+  void u64(uint64_t value) { for (unsigned i = 0; i < 8; ++i) byte(static_cast<uint8_t>(value >> (i * 8))); }
+  void string(std::string_view value) { u64(value.size()); for (unsigned char c : value) byte(c); }
+  void bytes(const uint8_t* data, size_t size) { u64(size); for (size_t i = 0; i < size; ++i) byte(data[i]); }
+  uint64_t finish() const { return hash_; }
+ private:
+  uint64_t hash_ = 1469598103934665603ULL;
+};
+static void hashRichAny(RichHasher& hash, const fbr::AnyValueT& value);
+static void hashRichAny(RichHasher& hash, const fbr::AnyValue& value) {
+  hash.byte(static_cast<uint8_t>(value.value_type()));
+  switch (value.value_type()) {
+    case fbr::AnyPayload_NullValue: hash.byte(0); break;
+    case fbr::AnyPayload_BoolValue: hash.byte(value.value_as_BoolValue()->value()); break;
+    case fbr::AnyPayload_SignedValue: hash.u64(static_cast<uint64_t>(value.value_as_SignedValue()->value())); break;
+    case fbr::AnyPayload_UnsignedValue: hash.u64(value.value_as_UnsignedValue()->value()); break;
+    case fbr::AnyPayload_FloatValue: {
+      const auto number = value.value_as_FloatValue()->value(); uint64_t bits; std::memcpy(&bits, &number, sizeof(bits)); hash.u64(bits); break;
+    }
+    case fbr::AnyPayload_StringValue: hash.string(value.value_as_StringValue()->value()->string_view()); break;
+    case fbr::AnyPayload_BytesValue: {
+      auto bytes = value.value_as_BytesValue()->value(); hash.bytes(bytes->data(), bytes->size()); break;
+    }
+    case fbr::AnyPayload_ArrayValue: {
+      auto items = value.value_as_ArrayValue()->values(); hash.u64(items->size());
+      for (const auto* item : *items) hashRichAny(hash, *item);
+      break;
+    }
+    case fbr::AnyPayload_MapValue: {
+      auto entries = value.value_as_MapValue()->entries(); hash.u64(entries->size());
+      for (const auto* entry : *entries) { hash.string(entry->key()->string_view()); hashRichAny(hash, *entry->value()); }
+      break;
+    }
+    default: throw std::runtime_error("invalid FlatBuffers Any union");
+  }
+}
+static void hashRichAny(RichHasher& hash, const fbr::AnyValueT& value) {
+  hash.byte(static_cast<uint8_t>(value.value.type));
+  switch (value.value.type) {
+    case fbr::AnyPayload_NullValue: hash.byte(0); break;
+    case fbr::AnyPayload_BoolValue: hash.byte(value.value.AsBoolValue()->value); break;
+    case fbr::AnyPayload_SignedValue: hash.u64(static_cast<uint64_t>(value.value.AsSignedValue()->value)); break;
+    case fbr::AnyPayload_UnsignedValue: hash.u64(value.value.AsUnsignedValue()->value); break;
+    case fbr::AnyPayload_FloatValue: {
+      const auto number = value.value.AsFloatValue()->value; uint64_t bits; std::memcpy(&bits, &number, sizeof(bits)); hash.u64(bits); break;
+    }
+    case fbr::AnyPayload_StringValue: hash.string(value.value.AsStringValue()->value); break;
+    case fbr::AnyPayload_BytesValue: {
+      const auto& bytes = value.value.AsBytesValue()->value; hash.bytes(bytes.data(), bytes.size()); break;
+    }
+    case fbr::AnyPayload_ArrayValue: {
+      const auto& items = value.value.AsArrayValue()->values; hash.u64(items.size());
+      for (const auto& item : items) hashRichAny(hash, *item);
+      break;
+    }
+    case fbr::AnyPayload_MapValue: {
+      const auto& entries = value.value.AsMapValue()->entries; hash.u64(entries.size());
+      for (const auto& entry : entries) { hash.string(entry->key); hashRichAny(hash, *entry->value); }
+      break;
+    }
+    default: throw std::runtime_error("invalid FlatBuffers Any object");
+  }
+}
+static uint64_t hashFlatRich(const fbr::RichCorpus& corpus) {
+  RichHasher hash;
+  hash.string(corpus.format()->string_view()); hash.u64(corpus.document_version()); hash.u64(corpus.rows()->size());
+  for (const auto* row : *corpus.rows()) {
+    hash.bytes(row->type_id()->data(), row->type_id()->size()); hash.u64(row->version());
+    hash.u64(static_cast<uint64_t>(row->id())); hash.string(row->name()->string_view()); hash.byte(row->active());
+    hash.u64(row->scores()->size()); for (auto score : *row->scores()) hash.u64(static_cast<uint64_t>(score));
+    hashRichAny(hash, *row->attrs()); hash.bytes(row->payload()->data(), row->payload()->size());
+    hashRichAny(hash, *row->unknown());
+  }
+  return hash.finish();
+}
+static uint64_t hashFlatRich(const fbr::RichCorpusT& corpus) {
+  RichHasher hash;
+  hash.string(corpus.format); hash.u64(corpus.document_version); hash.u64(corpus.rows.size());
+  for (const auto& row : corpus.rows) {
+    hash.bytes(row->type_id.data(), row->type_id.size()); hash.u64(row->version);
+    hash.u64(static_cast<uint64_t>(row->id)); hash.string(row->name); hash.byte(row->active);
+    hash.u64(row->scores.size()); for (auto score : row->scores) hash.u64(static_cast<uint64_t>(score));
+    hashRichAny(hash, *row->attrs); hash.bytes(row->payload.data(), row->payload.size());
+    hashRichAny(hash, *row->unknown);
+  }
+  return hash.finish();
 }
 static void flexValue(flexbuffers::Builder& b, const google::protobuf::Value& v) {
   using namespace google::protobuf;
@@ -334,6 +520,8 @@ int main(int argc,char**argv) try {
   if (argc > 5) loadStaticSchema(argv[5]);
   auto sdoc=parseStruct(readFile(argv[1])); auto rdoc=parseStruct(readFile(argv[2]));
   proto::StaticCorpus stat; fillStatic(sdoc,&stat); auto taggedStat=fillTaggedStatic(stat); proto::Corpus rich; fillRich(rdoc,&rich);
+  auto flatRich = makeFlatRich(rich);
+  const uint64_t expectedRichHash = hashFlatRich(flatRich);
   auto protoStaticEncode=[&]{std::string w; if(!stat.SerializeToString(&w)) abort(); return w;};
   auto protoStaticVerify=[&](const std::string&w){proto::StaticCorpus x; if(!x.ParseFromArray(w.data(),w.size())||!google::protobuf::util::MessageDifferencer::Equals(x,stat)) abort();};
   measure("protobuf-static-parse-only",protoStaticEncode,[&](const std::string&w){proto::StaticCorpus x; if(!x.ParseFromArray(w.data(),w.size())) abort();},protoStaticVerify,rounds,iterations);
@@ -401,5 +589,59 @@ int main(int argc,char**argv) try {
   auto flexEncode=[&]{ flexbuffers::Builder b; flexValue(b,richValue); b.Finish(); return b.GetBuffer(); };
   auto flexVerify=[&](const std::vector<uint8_t>&w){ auto root=flexbuffers::GetRoot(w); if(!flexMatches(richValue,root))abort(); };
   measure("flexbuffers-rich-direct",flexEncode,[&](const auto&w){auto root=flexbuffers::GetRoot(w);readSink=readSink^flexWalk(root);},flexVerify,rounds,iterations);
+
+  auto flatRichEncode = [&] {
+    flatbuffers::FlatBufferBuilder builder(1024);
+    const auto root = fbr::RichCorpus::Pack(builder, &flatRich);
+    fbr::FinishRichCorpusBuffer(builder, root);
+    std::vector<uint8_t> payload(builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize());
+    return wrapExternal(payload, richTypeId, staticSchemaVersion);
+  };
+  auto flatRichVerify = [&](const std::vector<uint8_t>& wire) {
+    auto payload = unwrapExternal(wire, richTypeId, staticSchemaVersion);
+    flatbuffers::Verifier verifier(payload.data, payload.size);
+    if (!fbr::VerifyRichCorpusBuffer(verifier)) abort();
+    const auto* root = fbr::GetRichCorpus(payload.data);
+    if (hashFlatRich(*root) != expectedRichHash) abort();
+  };
+  auto flatRichUnpackOnly = [&](const std::vector<uint8_t>& wire) {
+    auto payload = unwrapExternal(wire, richTypeId, staticSchemaVersion);
+    flatbuffers::Verifier verifier(payload.data, payload.size);
+    if (!fbr::VerifyRichCorpusBuffer(verifier)) abort();
+    const auto* root = fbr::GetRichCorpus(payload.data);
+    std::unique_ptr<fbr::RichCorpusT> unpacked(root->UnPack());
+    if (unpacked->rows.size() != flatRich.rows.size()) abort();
+    for (const auto& row : unpacked->rows) {
+      if (row->type_id.size() != richRowTypeId.size() ||
+          !std::equal(row->type_id.begin(), row->type_id.end(), richRowTypeId.begin()) ||
+          row->version != staticRowSchemaVersion) abort();
+    }
+    readSink ^= unpacked->rows.size();
+  };
+  auto flatRichUnpackWalk = [&](const std::vector<uint8_t>& wire) {
+    auto payload = unwrapExternal(wire, richTypeId, staticSchemaVersion);
+    flatbuffers::Verifier verifier(payload.data, payload.size);
+    if (!fbr::VerifyRichCorpusBuffer(verifier)) abort();
+    const auto* root = fbr::GetRichCorpus(payload.data);
+    std::unique_ptr<fbr::RichCorpusT> unpacked(root->UnPack());
+    const auto hash = hashFlatRich(*unpacked);
+    if (hash != expectedRichHash) abort();
+    readSink ^= hash;
+  };
+  auto flatRichDirectWalk = [&](const std::vector<uint8_t>& wire) {
+    auto payload = unwrapExternal(wire, richTypeId, staticSchemaVersion);
+    flatbuffers::Verifier verifier(payload.data, payload.size);
+    if (!fbr::VerifyRichCorpusBuffer(verifier)) abort();
+    const auto* root = fbr::GetRichCorpus(payload.data);
+    const auto hash = hashFlatRich(*root);
+    if (hash != expectedRichHash) abort();
+    readSink ^= hash;
+  };
+  measure("flatbuffers-rich-union-envelope-verified-unpack-only", flatRichEncode, flatRichUnpackOnly,
+          flatRichVerify, rounds, iterations);
+  measure("flatbuffers-rich-union-envelope-verified-unpack-walk", flatRichEncode, flatRichUnpackWalk,
+          flatRichVerify, rounds, iterations, false);
+  measure("flatbuffers-rich-union-envelope-verified-direct-view-walk", flatRichEncode, flatRichDirectWalk,
+          flatRichVerify, rounds, iterations, false);
   return 0;
 } catch(const std::exception&e){std::cerr<<"error: "<<e.what()<<"\n";return 2;}

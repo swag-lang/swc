@@ -19,10 +19,13 @@ fi
 if [[ ! -f "$GEN/static_generated.h" || "$ROOT/static.fbs" -nt "$GEN/static_generated.h" ]]; then
   "$FB/bin/flatc" --cpp --gen-object-api -o "$GEN" "$ROOT/static.fbs"
 fi
+if [[ ! -f "$GEN/rich_generated.h" || "$ROOT/rich.fbs" -nt "$GEN/rich_generated.h" ]]; then
+  "$FB/bin/flatc" --cpp --gen-object-api -o "$GEN" "$ROOT/rich.fbs"
+fi
 
 ABSL_LIBS=()
 while IFS= read -r lib; do ABSL_LIBS+=("$lib"); done < <(find "$PB_BUILD/_deps/absl-build" "$PB_BUILD/third_party/utf8_range" -name '*.a' -type f | sort)
-if [[ ! -x "$OUT/benchmark" || "$ROOT/native/benchmark.cpp" -nt "$OUT/benchmark" || "$GEN/benchmark.pb.cc" -nt "$OUT/benchmark" || "$GEN/static_generated.h" -nt "$OUT/benchmark" ]]; then
+if [[ ! -x "$OUT/benchmark" || "$ROOT/native/benchmark.cpp" -nt "$OUT/benchmark" || "$GEN/benchmark.pb.cc" -nt "$OUT/benchmark" || "$GEN/static_generated.h" -nt "$OUT/benchmark" || "$GEN/rich_generated.h" -nt "$OUT/benchmark" ]]; then
   g++ -std=c++17 -O3 -DNDEBUG -march=native \
     -I "$GEN" -I "$PB_SRC/src" -I "$PB_BUILD" -I "$PB_BUILD/src" -I "$SCRATCH/src/abseil-cpp-20250512.1" \
     -I "$PB_SRC/third_party/utf8_range" -I "$FB/include" \

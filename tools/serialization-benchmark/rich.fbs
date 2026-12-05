@@ -1,0 +1,46 @@
+namespace Swag.Serialization.Benchmark.Rich;
+
+table NullValue {}
+table BoolValue { value:bool; }
+table SignedValue { value:long; }
+table UnsignedValue { value:ulong; }
+table FloatValue { value:double; }
+table StringValue { value:string; }
+table BytesValue { value:[ubyte]; }
+table ArrayValue { values:[AnyValue]; }
+table MapEntry { key:string; value:AnyValue; }
+table MapValue { entries:[MapEntry]; }
+
+union AnyPayload {
+  NullValue,
+  BoolValue,
+  SignedValue,
+  UnsignedValue,
+  FloatValue,
+  StringValue,
+  BytesValue,
+  ArrayValue,
+  MapValue
+}
+
+table AnyValue { value:AnyPayload; }
+
+table RichRow {
+  type_id:[ubyte];
+  version:uint;
+  id:long;
+  name:string;
+  active:bool;
+  scores:[int];
+  attrs:AnyValue;
+  payload:[ubyte];
+  unknown:AnyValue;
+}
+
+table RichCorpus {
+  format:string;
+  document_version:ulong;
+  rows:[RichRow];
+}
+
+root_type RichCorpus;

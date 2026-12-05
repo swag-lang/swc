@@ -468,17 +468,18 @@ impl Explorer
             return
         }
 
-        var right = Math.max(.clientRect().width - .foot.padding.x - .foot.padding.z, 0)
+        let left  = .foot.padding.x
+        var right = Math.max(.clientRect().width - .foot.padding.z, left)
         let top   = Math.round((FootHeight - ControlSize) * 0.5)
         for link in [.compareLink, .openLink] where link.isLocallyVisible()
         {
             let width = link.position.width
             right -= width
-            link.setPosition({Math.max(right, 0), top, width, ControlSize})
+            link.setPosition({Math.max(right, left), top, width, ControlSize})
             right -= HeaderGap
         }
 
-        .footLabel.setPosition({0, 0, Math.max(right, 0), FootHeight})
+        .footLabel.setPosition({left, 0, Math.max(right - left, 0), FootHeight})
     }
 }
 

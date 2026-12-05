@@ -201,7 +201,9 @@ void MicroBuilder::addRelocation(const MicroRelocation& relocation)
     }
     else if (relocation.targetSymbol)
     {
-        SWC_ASSERT((relocation.kind == MicroRelocation::Kind::LocalFunctionAddress || relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress) && relocation.targetSymbol->isFunction());
+        const bool functionTarget = (relocation.kind == MicroRelocation::Kind::LocalFunctionAddress || relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress) && relocation.targetSymbol->isFunction();
+        const bool globalTarget   = (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress || relocation.kind == MicroRelocation::Kind::GlobalInitAddress) && relocation.targetSymbol->isVariable();
+        SWC_ASSERT(functionTarget || globalTarget);
     }
     else
     {
@@ -885,7 +887,7 @@ void MicroBuilder::emitLoadRegPtrReloc(MicroReg reg, uint64_t value, ConstantRef
     });
 }
 
-void MicroBuilder::emitLoadRegDataSegmentReloc(MicroReg reg, const DataSegmentKind kind, const uint32_t offset, const bool privateGlobal)
+void MicroBuilder::emitLoadRegDataSegmentReloc(MicroReg reg, const DataSegmentKind kind, const uint32_t offset, const bool privateGlobal, const Symbol* targetSymbol)
 {
     SWC_ASSERT(kind == DataSegmentKind::Compiler || kind == DataSegmentKind::GlobalZero || kind == DataSegmentKind::GlobalInit);
 
@@ -900,7 +902,7 @@ void MicroBuilder::emitLoadRegDataSegmentReloc(MicroReg reg, const DataSegmentKi
         .privateGlobal  = privateGlobal,
         .instructionRef = instRef,
         .targetAddress  = offset,
-        .targetSymbol   = nullptr,
+        .targetSymbol   = const_cast<Symbol*>(targetSymbol),
         .constantRef    = ConstantRef::invalid(),
     });
 }

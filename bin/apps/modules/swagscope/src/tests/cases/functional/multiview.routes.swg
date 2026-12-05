@@ -657,14 +657,13 @@ using Core, Gui, Audio
     let listing = unwrap scene.views[1].document
     completeExplorer(&host, unwrap listing.explorer)
     workspace.selectView(1)
-    Swag.require(listing.hintLine.isVisible())
 
     let strip = host.surfaceWnd.captionContentRect()
     var title = host.surfaceWnd.localToSurface(strip.center())
     host.surface.surfaceToScreen(&title)
     host.click(title)
     Swag.require(workspace.focusOnGrid and workspace.hasFocus())
-    Swag.require(not listing.hintLine.isVisible() and not listing.informationCaptionButton.isEnabled())
+    Swag.require(not listing.informationCaptionButton.isEnabled())
     Swag.require(listing.sendComputeCommandStateEvent(ViewerCommands.Close).disabled)
     Swag.require(not listing.sendComputeCommandStateEvent(SceneCommands.OpenGrid).disabled)
     host.shortcut(.W, .Control)
@@ -677,9 +676,9 @@ using Core, Gui, Audio
 
     host.finishAnimations()
     host.clickWnd(listing.explorer.scroll)
-    Swag.require(not workspace.focusOnGrid and listing.hintLine.isVisible())
+    Swag.require(not workspace.focusOnGrid)
     workspace.selectView(0)
-    Swag.require(not listing.hintLine.isVisible() and code.informationCaptionButton.isEnabled())
+    Swag.require(code.informationCaptionButton.isEnabled())
     host.click(title)
     Swag.require(workspace.focusOnGrid and not code.viewerCaptionButton.isEnabled())
     host.keyPress(.Right, .Alt)
@@ -696,9 +695,9 @@ using Core, Gui, Audio
     Swag.require(workspace.focusOnGrid and not workspace.vacancy)
     host.clickWnd(code.cellCaption.close)
     Swag.require(workspace.documentCount() == 1 and not workspace.focusOnGrid)
-    Swag.require(listing.hintLine.isVisible() and listing.informationCaptionButton.isEnabled())
+    Swag.require(listing.informationCaptionButton.isEnabled())
     host.click(title)
-    Swag.require(not workspace.focusOnGrid and listing.hintLine.isVisible())
+    Swag.require(not workspace.focusOnGrid)
 }
 
 // Both grid axes resize without moving other tracks, and the scene keeps its dividers on disk.

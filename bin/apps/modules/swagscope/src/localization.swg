@@ -333,12 +333,6 @@ struct AppStrings
     ui_FailureUnreadable:              string = "The file could not be read."                              // A file the system or a decoder could not read, above the technical detail.
     ui_FailureFormat:                  string = "The file is damaged, or its format is not supported."     // A file whose content a decoder refused, above the technical detail.
     ui_AboutViewers:                   string = "Supported viewers"                                        // Heading of the compact about block listing what the application opens.
-    hint_KeyBack:                      string = "⌫"                                                        // Name of the Backspace key on a keycap.
-    hint_Open:                         string = "open"                                                     // What Enter does on the hint line of an explored folder.
-    hint_Parent:                       string = "parent folder"                                            // What Backspace does on the hint line of an explored folder.
-    hint_PlayAlbum:                    string = "play the album"                                           // What P does on the hint line of a music library.
-    hint_Play:                         string = "play"                                                     // What Enter does on the hint line of an album.
-    hint_Filter:                       string = "filter"                                                   // What the slash key does on the hint line of an explored folder.
     ui_HintLens:                       string = "everything else"                                          // What Ctrl Space opens, on the hint line of a window new to the reader.
 
     lens_File:                string = "File"               // Lens section of the commands acting on the open file.

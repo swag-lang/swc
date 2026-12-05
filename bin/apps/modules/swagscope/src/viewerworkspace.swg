@@ -848,10 +848,6 @@ impl ViewerWorkspace
             .vacancy.onlineMusic  = .primary.onlineMusic
             .vacancy.applyFullScreenPresentation(.primary.fullScreen)
             .vacancy.home.show(not .isTiled())
-            .vacancy.hintLine.clearHints()
-            .vacancy.hintLine.addHint(.vacancy.keyShortcutName(ViewerCommands.Open), appStrings().hint_Open)
-            .vacancy.hintLine.addHint(.vacancy.keyShortcutName(ViewerCommands.Explore), appStrings().cmd_Explore)
-            .vacancy.hintLine.show()
         }
 
         .vacantCell = cell
@@ -880,7 +876,6 @@ impl ViewerWorkspace
         let scene = unwrap .scene()
         scene.views.add({path: String.from(path), document: document, cellPlusOne: .vacantCell + 1})
         scene.active = scene.views.count - 1
-        document.hintLine.hide()
         .vacancy = null
         .layoutScene()
     }
@@ -1222,11 +1217,6 @@ impl ViewerWorkspace
                 if visible
                 {
                     view.document.setPosition(.viewRect(scene, index))
-                    if view.document.isExploring()
-                    {
-                        view.document.teachHints(true)
-                    }
-
                     view.document.layoutFileInfo()
                     view.document.applyLayout()
                 }

@@ -1765,11 +1765,6 @@ impl ViewerWindow
             .information.stop()
         }
 
-        if .isExploring()
-        {
-            .teachHints(true)
-        }
-
         .layoutSearchBar()
     }
 

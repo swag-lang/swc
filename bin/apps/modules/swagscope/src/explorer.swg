@@ -1018,7 +1018,6 @@ impl Explorer
         .show(visible)
         .window.registerKeyShortcut(.None, .F5, visible ? ViewerCommands.Refresh : ViewerCommands.Reload)
         .updateWatchTimer()
-        .window.teachHints(visible)
         .showMediaInfo()
         .window.updateSearchAvailability()
         if visible
@@ -2297,7 +2296,6 @@ impl Explorer
         .grid.refreshLayout()
         .refreshQuietMenus()
         .prioritizeVisible()
-        .window.teachHints(.isLocallyVisible())
     }
 
     private mtd fitNameColumn()

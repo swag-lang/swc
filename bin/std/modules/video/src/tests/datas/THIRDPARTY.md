@@ -196,6 +196,19 @@ The stream is 3,537 bytes (SHA-256
 `24e53566e4022a4a864542e7bc73a4cbc3093b94aa72c3d4433a71fbe0e2c20b`) and the YUV reference is
 18,432 bytes (SHA-256 `c350db37d44552f74ed5220f5704f5fcf83756b650d92579eb99e5e717e221a1`).
 
+The fixture `jm19-separate-planes-idr-p-multislice-cabac.h264` and its
+`goldens/jm19-separate-planes-idr-p-multislice-cabac.yuv` reference use the same procedural source formula. JM 19.0
+encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4
+Predictive, `SeparateColourPlane=1`, CABAC, one reference picture, QP 28, one IDR followed by
+three P pictures, and two full-coverage slices per plane per picture. `SliceMode=1` and
+`SliceArgument=3` split each six-macroblock plane into slices starting at macroblocks 0 and 3.
+`HMEEnable=0` and `EPZSUseHMEPredictors=0` avoid the small-frame HME crash in this encoder. JM
+`ldecod` reproduces all 18,432 reference samples exactly. The source mirror is pinned to GitHub
+commit `465438ab744787403f00b27c6d17e41b9a749ceb` (`cyining/JM`, import of JM 19.0, 2015-06-19).
+The stream is 3,336 bytes (SHA-256
+`85170b958d56289b3651c4788a41f32dcacd9dfdfe2796fc11f685d56f965eae`) and the YUV reference is
+18,432 bytes (SHA-256 `633451f56156b2ea98dde39745cece1de64c151185fbcd91ca9919cf08f8b0fa`).
+
 The fixture `jm19-separate-planes-idr-p-cabac.h264` and its
 `goldens/jm19-separate-planes-idr-p-cabac.yuv` reference use the same procedural source formula.
 JM 19.0 encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4

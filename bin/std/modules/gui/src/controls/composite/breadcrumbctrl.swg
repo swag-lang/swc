@@ -39,8 +39,10 @@ struct BreadcrumbCtrl
         // the hidden levels. The command uses the usual menu command routing.
         overflowCommand: WndId?
 
-        // Keeps the overflow button standing while `overflowCommand` is set, even when every level
-        // fits. Without it the button appears only once a level is gathered into the menu.
+        // Keeps the overflow button standing even when every level fits.
+        //
+        // It applies while [[Gui.BreadcrumbCtrl.overflowCommand]] is set and the path fits to its width. Clear it
+        // to show the button only once a level is gathered into the menu.
         overflowAlways: bool = true
 
         readonly

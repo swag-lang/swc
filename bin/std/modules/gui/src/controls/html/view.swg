@@ -108,11 +108,11 @@ struct HtmlStyle
 {
     public
     {
-        bodyFontSize:    u32 = 16     // Default body-text size, in logical pixels.
-        codeFontSize:    u32 = 14     // Default size for monospaced text, in logical pixels.
-        maxContentWidth: f32 = 0      // Reading measure imposed on a document that sets none; `0` follows the document.
-        pageOwnsWidth: bool = false   // Whether a document with its own stylesheet is left unconstrained by `maxContentWidth`.
-        followTheme = true            // Whether default colors and the color scheme come from the GUI theme.
+        bodyFontSize:    u32  = 16        // Default body-text size, in logical pixels.
+        codeFontSize:    u32  = 14        // Default size for monospaced text, in logical pixels.
+        maxContentWidth: f32  = 0         // Reading measure imposed on a document that sets none; `0` follows the document.
+        pageOwnsWidth:   bool = false     // Whether a document with its own stylesheet is left unconstrained by `maxContentWidth`.
+        followTheme = true                // Whether default colors and the color scheme come from the GUI theme.
     }
 }
 
@@ -372,7 +372,9 @@ internal impl HtmlView
         // its columns, centering and margins, and narrowing its body would pin it to the left of a
         // wide viewport, which a browser never does.
         let authored = .hasAuthoredStyleSheet()
-        if .styleSheetWidth != .documentStyle.maxContentWidth or .styleSheetReaderMode != .readerMode or .styleSheetAuthored != authored
+        if .styleSheetWidth != .documentStyle.maxContentWidth or
+           .styleSheetReaderMode != .readerMode or
+           .styleSheetAuthored != authored
         {
             .sheet.clear()
             .parsedStyleNodes.clear()

@@ -13,7 +13,10 @@ impl ViewerWorkspace
         }
 
         let document = scene.views[0].document
-        if not document or document.isExploring() or document.currentFile.isEmpty() or not document.pendingFile.isEmpty()
+        if not document or
+           document.isExploring() or
+           document.currentFile.isEmpty() or
+           not document.pendingFile.isEmpty()
         {
             return null
         }

@@ -290,9 +290,15 @@ per screen. Build to those pictures, and check the application's entry in
 the three share:
 
 - **Swag Scope**: the lens holds the viewers' commands, the sheet (`I`) holds the readings, and
-  viewer controls stand on a floating bar. Explorer pages use a page title with quiet sort and
-  view menus, and the cells take the shape of what the folder holds.
-- **Swag Capture**: the editor composes the dock, the mini-bar, the inspector and the guidance line of the tool in hand.
+  viewer controls stand on a floating bar. Each explorer cell carries one header line (Back,
+  Forward and Parent Folder, the breadcrumb, a search glyph that opens the filename field in
+  place, chips for the filters in force, and one View button that names the mode and opens the
+  View sheet with Refresh at its foot) and one foot line (count, selection, "N of M items", Open
+  and Compare links). There is no permanent filter field and no explorer navigation in the window
+  strip. The cells take the shape of what the folder holds; tiled scenes may have three columns
+  or rows, a linked explorer can lead another explorer, and a vacant tiled cell invites with
+  one sentence and the Open File… and Explore Folder actions.
+- **Swag Capture**: the editor composes the dock, the mini-bar, the inspector and the guidance line of the tool in hand; its library keeps no hint line.
   Its permanent caption glyph opens the generated application command menu; `Ctrl Space` opens
   the complete lens. The charter's key table is the contract for its keys.
 - **Swag Vault**: a list of vaults under a page title, the live dot (`ThemeColors.live`) for a

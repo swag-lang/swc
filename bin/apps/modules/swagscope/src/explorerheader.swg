@@ -84,8 +84,8 @@ impl ExplorerChip
     // Returns the width the words and the cross want, at most `room`.
     mtd widthFor(room: f32)->f32
     {
-        let font  = unwrap .font().regular
-        let width = Math.ceil(Painter.measureStringSnapped(.text.toString(), font, deviceScale: .deviceScale()))
+        let font   = unwrap .font().regular
+        let width  = Math.ceil(Painter.measureStringSnapped(.text.toString(), font, deviceScale: .deviceScale()))
         let wanted = LeadingInset + width + CloseGap + CloseSize + TrailingInset
         return Math.min(Math.min(wanted, MaxWidth), Math.max(room, 0))
     }
@@ -147,8 +147,8 @@ impl Explorer
         // The View button names the mode in full, then by its first word, then by its chevron
         // alone as the room of the path shrinks; the extraction of an archive leaves the line
         // with the last step, and a very narrow cell drops Forward, then Back, from its navigation.
-        let name    = .viewModeName()
-        let wanted  = CrumbMinimum + (open ? 180.0 : 0.0)
+        let name       = .viewModeName()
+        let wanted     = CrumbMinimum + (open ? 180.0 : 0.0)
         var toolsWidth = 0.0
         for tier in 3
         {
@@ -309,7 +309,11 @@ impl Explorer
     // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover.
     mtd typesQuery(evt: *KeyEvent)->bool
     {
-        if not .isLocallyVisible() or .address.edit.isVisible() or .window.searchBox.hasFocus() or evt.modifiers.has(.Control) or evt.modifiers.has(.Alt)
+        if not .isLocallyVisible() or
+           .address.edit.isVisible() or
+           .window.searchBox.hasFocus() or
+           evt.modifiers.has(.Control) or
+           evt.modifiers.has(.Alt)
         {
             return false
         }
@@ -437,7 +441,7 @@ impl Explorer
             return
         }
 
-        let text = appStrings()
+        let text         = appStrings()
         var line: String = .status.text()
         var count, weight: u64
         if not .footCount.isEmpty() and not .listing.isArchive

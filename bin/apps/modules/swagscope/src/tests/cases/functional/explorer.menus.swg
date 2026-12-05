@@ -391,7 +391,9 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
         Swag.require(explorer.backButton.surfaceRect().x - header.x >= Explorer.HeaderGap - 0.5)
         Swag.require(header.right() - tools.right() >= Explorer.HeaderGap - 0.5)
         Swag.require(explorer.scroll.surfaceRect().y >= header.bottom())
-        Swag.require(explorer.modeMenu.isVisible() and explorer.searchButton.isVisible() and not window.searchGroup.isVisible())
+        Swag.require(explorer.modeMenu.isVisible() and
+                     explorer.searchButton.isVisible() and
+                     not window.searchGroup.isVisible())
         Swag.require(explorer.searchButton.surfaceRect().right() == tools.right())
         Swag.require(explorer.searchButton.surfaceRect().height == Explorer.ControlSize)
     }

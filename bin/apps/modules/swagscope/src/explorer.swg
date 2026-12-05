@@ -159,7 +159,7 @@ struct Explorer
         status:        *Label
         failure:       *ViewerErrorView
         extractAll:    *IconButton
-        modeMenu:      *IconButton           // The View button, naming how the listing is shown.
+        modeMenu:      *IconButton     // The View button, naming how the listing is shown.
         backButton:    *IconButton
         forwardButton: *IconButton
         upButton:      *IconButton
@@ -179,8 +179,8 @@ struct Explorer
 
     detailNameWidth: f32
     layingHeader:    bool
-    filterOpen:      bool                  // Whether the filename field stands open in the header.
-    footCount:       String                // What the listing counts, before its weight or its selection.
+    filterOpen:      bool       // Whether the filename field stands open in the header.
+    footCount:       String     // What the listing counts, before its weight or its selection.
     mode:            ExplorerMode          = .Medium
     history:         NavigationHistory
     listing:         ExplorerListing
@@ -208,8 +208,8 @@ struct Explorer
     sortColumn:      u32
     descending:      bool
     columns:         ExplorerColumns
-    shownColumns:    Array!{u32}               // The `ExplorerColumn` of each header column, in order.
-    columnWidths:    [10] f32                  // What each column was last given, kept while it is hidden.
+    shownColumns:    Array!{u32}     // The `ExplorerColumn` of each header column, in order.
+    columnWidths:    [10] f32        // What each column was last given, kept while it is hidden.
     kindFilter:      ExplorerKindFilter
     artworkSource:   ExplorerArtworkSource = .Online
     thumbnailCrop:   Image.SmartCropMode   = .Attention
@@ -592,8 +592,8 @@ impl Explorer
         {
             .layoutSpec.alignY = .Center
             .resize(0, ControlSize)
-            .toolTip           = appStrings().explore_View
-            .sigPressed        += func|view = me|(_) { view.showModeMenu() }
+            .toolTip    = appStrings().explore_View
+            .sigPressed += func|view = me|(_) { view.showModeMenu() }
         }
 
         with .searchButton = IconButton.createQuiet(.tools, menu: false)
@@ -838,7 +838,7 @@ impl Explorer
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        .modeMenu.toolTip = text.explore_View
+        .modeMenu.toolTip     = text.explore_View
         .searchButton.toolTip = text.ui_FilterFiles
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
@@ -2224,8 +2224,7 @@ impl Explorer
         for column in .shownColumns
         {
             let id   = ExplorerColumnValues[column]
-            let item = header.addColumn(explorerColumnTitle(id), .columnWidths[column],
-                                        align: explorerColumnAlignsRight(id) ? StringHorzAlignment.Right : StringHorzAlignment.Left)
+            let item = header.addColumn(explorerColumnTitle(id), .columnWidths[column], align: explorerColumnAlignsRight(id) ? StringHorzAlignment.Right : StringHorzAlignment.Left)
             item.isClickable = explorerColumnSortable(id)
         }
 

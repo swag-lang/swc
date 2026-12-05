@@ -348,13 +348,66 @@ impl HtmlStyleResolver
             style.display   = .TableCaption
             style.textAlign = .Center
 
-        case .Img, .Button, .Select, .TextArea, .Progress,
-             .Embed, .Canvas, .Video, .Object, .IFrame:
+        case .Img, .Progress, .Embed, .Canvas, .Video, .Object, .IFrame:
             style.display = .InlineBlock
+
+        case .Button, .Select, .TextArea:
+            style.display = .InlineBlock
+            .applyControlFace(style, element, node.tag == .TextArea)
+
+        case .Option:
+            // A closed list shows its chosen entry only: the one marked `selected`, or the first.
+            let list = .document.constNode(element).parent
+            if list != HtmlNoNode and .document.constNode(list).tag == .Select
+            {
+                var chosen = HtmlNoNode
+                for child in .document.children(list) where .document.constNode(child).tag == .Option
+                {
+                    if chosen == HtmlNoNode
+                    {
+                        chosen = child
+                    }
+
+                    if .document.hasAttribute(child, "selected")
+                    {
+                        chosen = child
+                        break
+                    }
+                }
+
+                if chosen != element
+                {
+                    style.display = .None
+                }
+            }
 
         case .Input:
             style.display = .InlineBlock
             let kind = .document.attribute(element, "type")
+            if kind == "hidden"
+            {
+                style.display = .None
+            }
+            else if kind == "button" or kind == "submit" or kind == "reset"
+            {
+                .applyControlFace(style, element, false)
+                style.textAlign = .Center
+            }
+            else if kind != "checkbox" and kind != "radio" and kind != "image" and kind != "range" and kind != "color" and kind != "file"
+            {
+                .applyControlFace(style, element, false)
+                let size = htmlParseNumber(.document.attribute(element, "size"))
+                style.width = HtmlLength.pixels((size.eat and size.value >= 1 ? size.value : 20) * 8.5)
+            }
+
+            if kind == "radio"
+            {
+                style.radiusTopLeft     = 7
+                style.radiusTopRight    = 7
+                style.radiusBottomRight = 7
+                style.radiusBottomLeft  = 7
+            }
+
             if kind == "checkbox" or kind == "radio"
             {
                 style.width  = HtmlLength.pixels(13)
@@ -605,6 +658,45 @@ impl HtmlStyleResolver
     }
 
     func pseudoKey(element: u32, which: HtmlPseudoElement)->u64 => (cast(u64, element) << 8) | cast(u64, which)
+
+    // Gives a form control the face a browser draws for it: its own small type, a field ground, a
+    // hairline ring and air around the text.
+    private mtd applyControlFace(style: *HtmlComputedStyle, element: u32, multiline: bool)
+    {
+        style.fontSize  = 13.3333
+        style.italic    = false
+        style.fontWeight = 400
+        style.color     = .document.hasAttribute(element, "disabled") ? .defaults.faintText : .defaults.text
+        style.background = .defaults.codeBackground
+        style.padding.top    = HtmlLength.pixels(1)
+        style.padding.bottom = HtmlLength.pixels(1)
+        style.padding.left   = HtmlLength.pixels(6)
+        style.padding.right  = HtmlLength.pixels(6)
+        style.margin.left    = HtmlLength.pixels(2)
+        style.margin.right   = HtmlLength.pixels(2)
+        var ring: HtmlBorderEdge
+        ring.width    = 1
+        ring.style    = .Solid
+        ring.color    = .defaults.border
+        ring.hasColor = true
+        style.borderTop    = ring
+        style.borderRight  = ring
+        style.borderBottom = ring
+        style.borderLeft   = ring
+        style.radiusTopLeft     = 3
+        style.radiusTopRight    = 3
+        style.radiusBottomRight = 3
+        style.radiusBottomLeft  = 3
+        style.textAlign = .Left
+        if multiline
+        {
+            style.whiteSpace = .PreWrap
+            let cols = htmlParseNumber(.document.attribute(element, "cols"))
+            let rows = htmlParseNumber(.document.attribute(element, "rows"))
+            style.width  = HtmlLength.pixels((cols.eat and cols.value >= 1 ? cols.value : 20) * 8)
+            style.height = HtmlLength.pixels((rows.eat and rows.value >= 1 ? rows.value : 2) * 16)
+        }
+    }
 
     // Computes the style of one element and of every descendant.
     private mtd resolveElement(element: u32, parentStyle: HtmlComputedStyle)

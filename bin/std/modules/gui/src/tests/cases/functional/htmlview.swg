@@ -2788,3 +2788,26 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
 
     Swag.require(brightest >= 110 and brightest <= 145, "half opacity gives half the white")
 }
+
+// A form control has a face: a text field shows its value, a list shows only its chosen entry,
+// a hidden field shows nothing, and a button is a bordered box.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(500, 200)
+    const Source = "<p><input id=\"t\" type=\"text\" value=\"typed\" size=\"10\"><input type=\"hidden\" value=\"secret\"><select><option>First</option><option selected>Chosen</option><option>Third</option></select><button id=\"b\">Go</button></p>"
+    let view = HtmlView.createText(&host.root, Source)
+    view.resize(500, 200)
+    view.applyLayout()
+    view.rebuild()
+
+    Swag.require(view.searchMatchCount("secret") == 0, "a hidden field shows nothing")
+    Swag.require(view.searchMatchCount("Chosen") == 1, "the list shows its chosen entry")
+    Swag.require(view.searchMatchCount("First") == 0 and view.searchMatchCount("Third") == 0, "the list hides the others")
+
+    let field  = view.layout.constBox(view.boxOfNode(view.elementById("t")))
+    let button = view.layout.constBox(view.boxOfNode(view.elementById("b")))
+    Swag.require(field.items.count > 0, "the field shows its value")
+    Swag.require(field.rect.width >= 80, "the field is as wide as its size asks")
+    Swag.require(button.rect.width > 20 and button.rect.height > 14, "the button is a box around its label")
+}

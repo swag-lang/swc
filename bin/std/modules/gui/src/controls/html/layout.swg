@@ -2300,7 +2300,7 @@ private impl HtmlLayout
                 }
             }
 
-            if breakable and kind != .Space and not atLineHead and pen + width > band.right + 0.5
+            if kind != .Space and not atLineHead and pen + width > band.right + 0.5
             {
                 // Text glued to what precedes it, like the period after a `code` run, has no
                 // break between them: the line breaks at the last opportunity before it. With
@@ -2377,6 +2377,32 @@ private impl HtmlLayout
         return Math.max(y - contentY, 0)
     }
 
+    // Reports whether the item before `index`, element boundaries aside, is a space or a forced
+    // break whose own element lets lines wrap.
+    mtd const spaceAllowsBreak(box: u32, index: u64)->bool
+    {
+        var previous = index
+        while previous > 0
+        {
+            previous -= 1
+            let item = &.boxes[box].items[previous]
+            if item.kind == .OpenInline or item.kind == .CloseInline
+            {
+                continue
+            }
+
+            if item.kind != .Space and item.kind != .Break
+            {
+                return false
+            }
+
+            let style = &.styles[item.style]
+            return style.whiteSpace != .NoWrap and style.whiteSpace != .Pre
+        }
+
+        return false
+    }
+
     // Reports whether a line may break just before inline item `index`.
     //
     // A break needs an opportunity: after a space, around an atomic box, inside a word where a
@@ -2403,8 +2429,10 @@ private impl HtmlLayout
             return false
         }
 
+        // A space breaks by the rule of the element that holds it, so a `nowrap` run still starts
+        // on a new line after an ordinary space; inside the run nothing breaks.
         let currentStyle = &.styles[current.style]
-        if currentStyle.whiteSpace == .NoWrap or currentStyle.whiteSpace == .Pre
+        if (currentStyle.whiteSpace == .NoWrap or currentStyle.whiteSpace == .Pre) and not .spaceAllowsBreak(box, next)
         {
             return false
         }

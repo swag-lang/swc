@@ -116,6 +116,9 @@ before relying on them.
   it retains the full rescan that discovers helpers added during lowering. The DevMode build,
   C++ suite and focused native runtime-setup case passed. This is structural work reduction; no
   timing claim is made.
+- Landed: the dependency scanner also reuses one `SmallVector` while visiting functions, avoiding
+  per-function buffer allocation for call lists that exceed its inline capacity. Discovery order
+  is unchanged.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

@@ -48,6 +48,23 @@ private func fastVarintWidth(value: u64)->u64
     return width
 }
 
+// Short names are almost always ASCII: scan them inline and leave the SIMD validator for the rest.
+private func fastIsValidText(bytes: const [..]u8)->bool
+{
+    if bytes.count > 64
+    {
+        return Utf8.isValid(bytes)
+    }
+
+    var accumulated = 0_u8
+    for index in bytes.count
+    {
+        accumulated |= bytes.buffer[index]
+    }
+
+    return accumulated < 0x80 or Utf8.isValid(bytes)
+}
+
 private func fastZigzag(value: s64)->u64
 {
     let raw = cast #wrap (u64, value)
@@ -233,6 +250,24 @@ impl FastWriter
                 // ZigZag in u32 is enough for every s32 and keeps the loop narrow.
                 let raw     = cast #wrap (u32, values[index])
                 var encoded = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
+                if encoded < 0x80
+                {
+                    dst[used] = cast(u8, encoded)
+                    used      += 1
+                    continue
+                }
+
+                // Two bytes cover the common mid-range, five the whole of s32.
+                dst[used] = cast(u8, (encoded & 0x7F) | 0x80)
+                encoded   >>= 7
+                used      += 1
+                if encoded < 0x80
+                {
+                    dst[used] = cast(u8, encoded)
+                    used      += 1
+                    continue
+                }
+
                 while encoded >= 0x80
                 {
                     dst[used] = cast(u8, (encoded & 0x7F) | 0x80)
@@ -398,7 +433,7 @@ impl FastWriter
     private mtd writeText(field: const *FastField, text: string)
     {
         let bytes = cast(const [..]u8, text)
-        if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
+        if bytes.count > Serialization.TagBin2.MaxStringBytes or not fastIsValidText(bytes)
         {
             .invalid = true
             return

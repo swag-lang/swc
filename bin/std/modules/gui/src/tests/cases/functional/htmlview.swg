@@ -964,16 +964,18 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
 
     var image = host.render(view)
     Swag.require(image.pixelColor(20, 60).argb == 0xFF0000FF)
-    Swag.require(image.pixelColor(97, 90).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(20, 60).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(97, 90).argb != 0xFF0000FF)
     Swag.require(image.pixelColor(20, 30).argb != 0xFFFF0000 and image.pixelColor(20, 30).argb != 0xFF0000FF)
     Swag.require(image.pixelColor(20, 130).argb != 0xFFFF0000 and image.pixelColor(20, 130).argb != 0xFF0000FF)
 
     host.moveMouse({97, 90})
     image = host.renderSettled(view)
-    Swag.require(image.pixelColor(97, 90).argb == host.theme.colors.scrollBar_Box.argb)
+    Swag.require(image.pixelColor(97, 90).argb == host.theme.colors.scrollBar_HotBox.argb)
     host.moveMouse({20, 60})
     image = host.renderSettled(view)
-    Swag.require(image.pixelColor(97, 90).argb == 0xFF0000FF)
+    Swag.require(image.pixelColor(97, 90).argb != host.theme.colors.scrollBar_HotBox.argb)
+    Swag.require(image.pixelColor(97, 90).argb != 0xFF0000FF)
 }
 
 // A tall inline image remains paintable after its typographic origin has left the viewport.

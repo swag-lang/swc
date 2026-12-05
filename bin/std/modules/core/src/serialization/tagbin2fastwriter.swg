@@ -17,6 +17,7 @@ struct FastWriter
     hints:   Array!{u8}
     nodes:   u64
     invalid: bool
+    collides: bool    // A retained unknown field reuses a known or duplicate field ID.
 }
 
 // Writes `value` as a canonical varint at `dst` and returns its width.
@@ -490,14 +491,103 @@ impl FastWriter
         .nodes       += 1
     }
 
-    // Writes the count and the fields of one record body.
-    private mtd writeFields(record: const *FastRecord, data: const [*]u8)
+    // Writes the retained unknown fields whose ID is below `id`, in ascending order.
+    private mtd emitUnknownBefore(list: const *Array!{Serialization.UnknownField}, order: *Array!{u64},
+                                  next: *u64, id, depth: u64)
     {
+        while next[] < order.count
+        {
+            let entry = list.storage() + order[next[]]
+            if entry.id == id
+            {
+                .invalid  = true
+                .collides = true
+                return
+            }
+
+            if entry.id > id
+            {
+                return
+            }
+
+            next[] += 1
+            let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&entry.value, &.nodes, depth)
+            if raw.isEmpty()
+            {
+                .invalid = true
+                return
+            }
+
+            .room(raw.count + 32)
+            if .invalid
+            {
+                return
+            }
+
+            var dst  = .cursor()
+            var used = fastPutVarint(dst, entry.id)
+            used += fastPutVarint(dst + used, raw.count)
+            Memory.copy(dst + used, unwrap raw.buffer, raw.count)
+            .bytes.count += used + raw.count
+        }
+    }
+
+    // Writes the count and the fields of one record body, merging in the retained unknown fields.
+    private mtd writeFields(record: const *FastRecord, data: const [*]u8, depth: u64)
+    {
+        var order:   Array!{u64}
+        var next     = 0_u64
+        var sidecar: const *Array!{Serialization.UnknownField}?
+        if record.hasSidecar
+        {
+            let list = cast(const *Array!{Serialization.UnknownField}, data + record.sidecarOffset)
+            sidecar = list
+            for entry, index in list.toSlice()
+            {
+                if entry.ownsStringView
+                {
+                    continue
+                }
+
+                if not entry.id
+                {
+                    .invalid = true
+                    return
+                }
+
+                order.add(index)
+            }
+
+            order.sort(func|list|(left, right: u64)->s32 => list[left].id <=> list[right].id)
+            for index in 1 until order.count
+            {
+                if list[order[index - 1]].id == list[order[index]].id
+                {
+                    .invalid  = true
+                    .collides = true
+                    return
+                }
+            }
+        }
+
+        if record.fields.count + order.count > Serialization.TagBin2.MaxItems
+        {
+            .invalid = true
+            return
+        }
+
+        .room(32)
+        .bytes.count += fastPutVarint(.cursor(), record.fields.count + order.count)
         for &field in record.fields
         {
             if .invalid
             {
                 return
+            }
+
+            if sidecar
+            {
+                .emitUnknownBefore(sidecar, &order, &next, field.id, depth)
             }
 
             let source = data + field.offset
@@ -561,7 +651,7 @@ impl FastWriter
                 .room(32)
                 .writeId(field)
                 let wireOffset = .openLength(field.hintIndex)
-                .writeRecordNode(unwrap field.record, source, field.hintIndex + 1)
+                .writeRecordNode(unwrap field.record, source, field.hintIndex + 1, depth)
                 .closeLength(wireOffset, field.hintIndex)
 
             case .RecordArray:
@@ -588,7 +678,7 @@ impl FastWriter
                 var item = unwrap cast(const [*]u8?, array.buffer)
                 for array.count
                 {
-                    .writeRecordNode(field.record, item, field.hintIndex + 2)
+                    .writeRecordNode(field.record, item, field.hintIndex + 2, depth)
                     if .invalid
                     {
                         return
@@ -601,10 +691,15 @@ impl FastWriter
                 .closeLength(wireOffset, field.hintIndex)
             }
         }
+
+        if sidecar and not .invalid
+        {
+            .emitUnknownBefore(sidecar, &order, &next, Swag.U64.Max, depth)
+        }
     }
 
     // Writes a nested record node: kind 11, length, type ID, version, field count, fields.
-    private mtd writeRecordNode(record: const *FastRecord, data: const [*]u8, slot: u64)
+    private mtd writeRecordNode(record: const *FastRecord, data: const [*]u8, slot: u64, depth: u64)
     {
         .nodes += 1
         if .nodes > Serialization.TagBin2.MaxNodes
@@ -626,7 +721,7 @@ impl FastWriter
         .room(record.header.count + 16)
         Memory.copy(.cursor(), unwrap record.header.buffer, record.header.count)
         .bytes.count += record.header.count
-        .writeFields(record, data)
+        .writeFields(record, data, depth + 1)
         .closeLength(lengthOffset, slot)
     }
 
@@ -652,9 +747,12 @@ impl FastWriter
         header.writeLittleEndian(0_u64)
         header.writeLittleEndian(0_u32)
 
-        .room(32)
-        .bytes.count += fastPutVarint(.cursor(), root.fields.count)
-        .writeFields(root, data)
+        .writeFields(root, data, 0)
+        if .collides
+        {
+            fail SerializationError{"TagBin v2 unknown field ID collides with a known field"}
+        }
+
         if .invalid or .bytes.count > Serialization.TagBin2.MaxDocumentBytes
         {
             fail SerializationError{"TagBin v2 document contains an unsupported or invalid value"}

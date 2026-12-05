@@ -357,3 +357,148 @@ func resealed(document: const [..] u8)->Array!{u8}
         Swag.require(fastError.value() != null, "a truncated document must be rejected")
     }
 }
+
+// A newer writer and an older reader of the same record: the reader keeps what it does not know.
+#[Serialization.Version(2)]
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a03")]
+struct FastNewer
+{
+    #[Serialization.TagBinFieldId(1)]
+    count: u32
+
+    #[Serialization.TagBinFieldId(2)]
+    extra: String
+
+    #[Serialization.TagBinFieldId(4)]
+    later: Array!{s32}
+
+    #[Serialization.TagBinFieldId(9)]
+    last:  FastInner
+}
+
+#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a03")]
+struct FastOlder
+{
+    #[Serialization.TagBinFieldId(1)]
+    count:   u32
+
+    #[Serialization.TagBinFieldId(3)]
+    name:    String
+
+    #[Serialization.TagBinUnknownFields]
+    unknown: Array!{Serialization.UnknownField}
+}
+
+#test
+{
+    var source: FastNewer
+    source.count = 12
+    source.extra = String.from("added later")
+    source.later.add(-3)
+    source.later.add(400000)
+    fillInner(&source.last, 4)
+
+    var failure: Swag.Error
+    Serialization.TagBin2.setFastPathEnabled(false)
+    let document = catch Serialization.TagBin2.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
+    Serialization.TagBin2.setFastPathEnabled(true)
+    Swag.require(failure.value() == null, "the newer record must encode")
+
+    let plan = catch Serialization.TagBin2.fastPlanFor(#typeof(FastOlder)) orelse null
+    Swag.require(plan != null, "a record with an unknown-field sidecar must have a fast plan")
+
+    var fastOld, generalOld: FastOlder
+    Serialization.TagBin2.setFastPathEnabled(true)
+    discard catch Serialization.TagBin2.decodeTyped(document.toSlice(), &fastOld, #typeof(FastOlder)) as failure
+    Swag.require(failure.value() == null, "the older reader must decode with the fast path")
+    Serialization.TagBin2.setFastPathEnabled(false)
+    discard catch Serialization.TagBin2.decodeTyped(document.toSlice(), &generalOld, #typeof(FastOlder)) as failure
+    Serialization.TagBin2.setFastPathEnabled(true)
+    Swag.require(failure.value() == null, "the older reader must decode with the general path")
+    Swag.require(fastOld.unknown.count == 3 and generalOld.unknown.count == 3, "three unknown fields must be retained")
+    Swag.require(fastOld.count == 12, "the known field must decode")
+
+    // Re-encoding the older value must give back the original document, on both paths.
+    var relayedFast, relayedGeneral: Array!{u8}
+    relayedFast = catch Serialization.TagBin2.encodeTyped(&fastOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+    Swag.require(failure.value() == null, "the fast writer must relay unknown fields")
+    Serialization.TagBin2.setFastPathEnabled(false)
+    relayedGeneral = catch Serialization.TagBin2.encodeTyped(&generalOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+    Serialization.TagBin2.setFastPathEnabled(true)
+    Swag.require(failure.value() == null, "the general writer must relay unknown fields")
+    Swag.require(Slice.equals(relayedFast.toSlice(), relayedGeneral.toSlice()), "both writers must relay identical bytes")
+
+    // The older record has a different field set, so the bytes differ from the newer document
+    // only by its own missing known field; decoding the relay as the newer record restores it.
+    var restored: FastNewer
+    discard catch Serialization.TagBin2.decodeTyped(relayedFast.toSlice(), &restored, #typeof(FastNewer)) as failure
+    Swag.require(failure.value() == null, "the relayed document must decode as the newer record")
+    Swag.require(restored.extra.toString() == "added later" and restored.later.count == 2 and restored.last.code == source.last.code,
+                 "relayed unknown fields must keep their values")
+}
+
+#test
+{
+    // Corrupt every byte of a document read by the older record: both readers must agree, and when
+    // they accept it, both must relay the same bytes.
+    var source: FastNewer
+    source.count = 12
+    source.extra = String.from("added later")
+    source.later.add(-3)
+    fillInner(&source.last, 4)
+
+    var failure: Swag.Error
+    Serialization.TagBin2.setFastPathEnabled(false)
+    let document = catch Serialization.TagBin2.encodeTyped(&source, #typeof(FastNewer)) as failure orelse Array!{u8}{}
+    Serialization.TagBin2.setFastPathEnabled(true)
+
+    var mismatches = 0
+    let replacements = [0_u8, 1, 2, 3, 4, 7, 9, 11, 14, 26, 0x80, 0xFF]
+    for position in 48 until document.count
+    {
+        for replacement in replacements
+        {
+            if document[position] == replacement
+            {
+                continue
+            }
+
+            var mutated: Array!{u8}
+            mutated.add(document.toSlice())
+            mutated[position] = replacement
+            let sealed = resealed(mutated.toSlice())
+
+            var fastOld, generalOld: FastOlder
+            var fastError, generalError: Swag.Error
+            Serialization.TagBin2.setFastPathEnabled(true)
+            discard catch Serialization.TagBin2.decodeTyped(sealed.toSlice(), &fastOld, #typeof(FastOlder)) as fastError
+            Serialization.TagBin2.setFastPathEnabled(false)
+            discard catch Serialization.TagBin2.decodeTyped(sealed.toSlice(), &generalOld, #typeof(FastOlder)) as generalError
+
+            let fastFailed = fastError.value() != null
+            if fastFailed != (generalError.value() != null)
+            {
+                mismatches += 1
+                Serialization.TagBin2.setFastPathEnabled(true)
+                continue
+            }
+
+            if not fastFailed
+            {
+                let general = catch Serialization.TagBin2.encodeTyped(&generalOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+                let generalFailed = failure.value() != null
+                Serialization.TagBin2.setFastPathEnabled(true)
+                let fast = catch Serialization.TagBin2.encodeTyped(&fastOld, #typeof(FastOlder)) as failure orelse Array!{u8}{}
+                if (failure.value() != null) != generalFailed or not Slice.equals(fast.toSlice(), general.toSlice())
+                {
+                    mismatches += 1
+                }
+            }
+
+            Serialization.TagBin2.setFastPathEnabled(true)
+        }
+    }
+
+    Swag.require(mismatches == 0, "fast and general readers and writers must agree on every corruption with a sidecar")
+}

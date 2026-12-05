@@ -740,6 +740,25 @@ impl FastReader
     // Reads the field count and field entries of a record body ending at `end`.
     private mtd readBody(record: const *FastRecord, destination: [*]u8, pos: *u64, end: u64, depth: u64) fail
     {
+        // Entries kept from an earlier decode are replaced; owned string views stay alive.
+        var sidecar: *Array!{Serialization.UnknownField}?
+        if record.hasSidecar
+        {
+            let list = cast(*Array!{Serialization.UnknownField}, destination + record.sidecarOffset)
+            sidecar = list
+            var oldIndex = 0_u64
+            while oldIndex < list.count
+            {
+                if not list[oldIndex].ownsStringView
+                {
+                    list.removeAtOrdered(oldIndex)
+                    continue
+                }
+
+                oldIndex += 1
+            }
+        }
+
         let count = try .varint(pos, end)
 
         // A field needs a one-byte ID, a one-byte frame length, and a two-byte value.
@@ -787,9 +806,14 @@ impl FastReader
             else
             {
                 // Unknown fields are skipped, but they must still be well-formed values.
-                let raw = Swag.makeSlice(.input.buffer + pos[], length)
-                discard try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes,
-                                                                                    &.allocationBytes, depth)
+                let raw   = Swag.makeSlice(.input.buffer + pos[], length)
+                var value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes,
+                                                                                       &.allocationBytes, depth)
+                if sidecar
+                {
+                    try .charge(#typeof(Serialization.UnknownField).sizeof)
+                    sidecar.add({id: cast(u32, id), value: #move value})
+                }
             }
 
             pos[] = fieldEnd

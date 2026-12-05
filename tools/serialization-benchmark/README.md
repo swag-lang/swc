@@ -83,7 +83,7 @@ run a loop over it, without serializer frames, per-field reflection, or per-byte
 bytes are identical to the general path, and the reader applies the same framing, canonical-varint,
 ordering, UTF-8, and limit rules, including validation of unknown fields. A record that holds
 anything the plan does not cover (`rune`, enum arrays, nullable or borrowed strings, static
-arrays, tuples, custom `ISerialize`, an unknown-field sidecar) keeps the general path. `TagBin2.setFastPathEnabled(false)` selects the general path, and the differential test in
+arrays, tuples, custom `ISerialize`) keeps the general path. Unknown-field sidecars are covered and relay byte-identically. `TagBin2.setFastPathEnabled(false)` selects the general path, and the differential test in
 `tagbin2fast.swg` compares both on every single-byte corruption and every truncation.
 
 Measured on a different, shared Linux host from the tables above (one process, CPU 2, seven rounds

@@ -61,6 +61,8 @@ public struct FastRecord
     version:    u32
     fields:     Array!{FastField}
     header:     Array!{u8}      // Nested-record prefix: type ID, version varint, field count varint.
+    sidecarOffset: u64          // Byte offset of the unknown-field sidecar when `hasSidecar` is set.
+    hasSidecar:    bool         // Whether the record retains unknown fields for lossless relay.
     hintBase:   u64
     hintCount:  u64             // Number of hint slots in this record and below (root only).
     building:   bool
@@ -190,12 +192,14 @@ private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastReco
     defer discard g_FastBuilding.popBack()
 
     let plan = try Serialization.tagBin2PlanFor(type)
-    if plan.hasUnknownFields or plan.hasISerialize
+    if plan.hasISerialize
     {
         return false
     }
 
-    record.structType = type
+    record.structType    = type
+    record.hasSidecar    = plan.hasUnknownFields
+    record.sidecarOffset = plan.unknownFieldsOffset
     record.typeId     = plan.typeId
     record.version    = plan.version
     record.hintBase   = hintCursor[]
@@ -305,10 +309,10 @@ private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastReco
         record.fields.add(field)
     }
 
-    // Nested record prefix: type ID, schema version, and the field count.
+    // Nested record prefix: type ID and schema version. The field count follows it, because a
+    // sidecar adds a per-value number of unknown fields.
     record.header.add(record.typeId.bytes)
     fastAppendVarint(&record.header, record.version)
-    fastAppendVarint(&record.header, record.fields.count)
     return true
 }
 

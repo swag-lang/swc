@@ -966,11 +966,13 @@ ms with a maximum per-sample difference of one level.
   QP28 tests pass for one, two and four slices. Seven one-worker A/B/A
   triplets put the candidate 1.92% slower at the paired median (two wins);
   median absolute A/A variation is 3.62%. Reject this candidate as noise.
-- Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
-  about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
-  The matched camera4K profile attributes 3.7% to `Core.Array.resize`; first evaluate reusing
-  per-slice packet buffers across frames, while preserving safety if one encoder is called
-  concurrently.
+- Experiment: strict incumbent-bound cutoffs in the vertical and horizontal
+  `regionMotion` scans preserve packet and reconstructed-plane hashes across 60- and
+  180-picture workloads. Across 21 A/B/A triplets, the candidate wins 18, but the
+  median gain of 2.71% stays below the 3.66% median absolute A/A drift; do not retain it.
+- Next: profile the region estimator, motion search and intra scoring on the same
+  mixed 1080p input. Choose a new optimization by executed work and retain it only when
+  matched A/B/A measurements show a gain beyond control drift without a workload regression.
 
   code one slice in parallel waves, decisions first and bits after, to drop them. Vectorize the
   remaining region estimator and the forward 4x4 transforms; zero-residual guards have not beaten

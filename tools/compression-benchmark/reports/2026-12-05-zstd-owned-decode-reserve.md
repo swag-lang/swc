@@ -1,7 +1,7 @@
 # Zstandard owned decode reservation
 
 Date: 2026-12-05. When a Zstandard frame declares its decoded size, Swag now reserves output
-capacity before decoding frames larger than one 128 KiB block and no larger than 8 MiB. The bound
+capacity before decoding frames larger than one 128 KiB block and no larger than 32 MiB. The bound
 keeps eager allocation bounded for untrusted frame headers; larger frames keep the existing growth
 path. Caller-provided output buffers already have their capacity and are unaffected.
 
@@ -75,3 +75,32 @@ trial decoded 1 GiB and the outputs matched the source.
 
 The Zstandard suite passed 21/21 with the 8 MiB ceiling. Reserving is still bounded and occurs
 only after checking the configured output limit; frames larger than 8 MiB retain the growth path.
+
+## Extending the bound to 16 MiB
+
+Seven interleaved Release trials compared the previous 8 MiB ceiling with the new 16 MiB ceiling on
+16 MiB frames. Each timed trial decoded 2 GiB. The medians below use the same Swag-produced frame
+for both revisions; the 16 MiB decoder's output matched the source after every trial.
+
+| Input | 8 MiB ceiling | 16 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Random bytes | 299.76 ms | 199.17 ms | +50.6% |
+| Repeated text | 618.81 ms | 174.77 ms | +254.1% |
+
+This larger bound avoids a second large growth step for frames just over 8 MiB. The 16 MiB
+reservation is still no larger than the declared decoded output size.
+
+## Extending the bound to 32 MiB
+
+Five interleaved Release trials compared the previous 16 MiB ceiling with the new 32 MiB ceiling on
+32 MiB frames. Each timed trial decoded 2 GiB. The 32 MiB decoder's output matched the source after
+every trial.
+
+| Input | 16 MiB ceiling | 32 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Random bytes | 380.57 ms | 207.53 ms | +83.4% |
+| Repeated text | 680.40 ms | 184.53 ms | +268.7% |
+
+The bound remains finite for untrusted frame headers and is checked against the configured output
+limit before reserving. Single-block frames still skip the eager reservation; frames above 32 MiB
+retain the existing growth path. The focused `zstd.swg` suite passed 21/21 with the 32 MiB ceiling.

@@ -167,11 +167,11 @@ namespace
         return name;
     }
 
-    void orderClosureAdapters(const TaskContext& ctx, std::vector<SymbolFunction*>& functions)
+    size_t orderClosureAdapters(const TaskContext& ctx, std::vector<SymbolFunction*>& functions)
     {
         const auto adapters = std::ranges::stable_partition(functions, [&](const SymbolFunction* function) { return !isClosureAdapter(ctx, *function); });
         if (adapters.empty())
-            return;
+            return functions.size();
 
         std::vector<SymbolSort::Entry<SymbolFunction>> entries;
         entries.reserve(adapters.size());
@@ -179,6 +179,7 @@ namespace
             entries.push_back({.symbol = adapter, .key = closureAdapterName(ctx, *adapter)});
         std::ranges::stable_sort(entries, {}, &SymbolSort::Entry<SymbolFunction>::key);
         std::ranges::transform(entries, adapters.begin(), &SymbolSort::Entry<SymbolFunction>::symbol);
+        return static_cast<size_t>(adapters.begin() - functions.begin());
     }
 
     // Generic instances, and other symbols generated from one declaration, share a source
@@ -1439,10 +1440,17 @@ const NativeFunctionInfo* NativeBackendBuilder::tryFindFunctionInfo(const Symbol
         return nullptr;
 
     const Utf8 sortKey = SymbolSort::locationKey(compiler(), targetFunction);
-    for (const NativeFunctionInfo& info : functionInfos)
+    const auto sourceSortedEnd = functionInfos.begin() + std::min(sourceSortedFunctionInfoCount, functionInfos.size());
+    const auto found = std::lower_bound(functionInfos.begin(), sourceSortedEnd, sortKey, [](const NativeFunctionInfo& info, const Utf8& key) {
+        return info.sortKey < key;
+    });
+    if (found != sourceSortedEnd && found->sortKey == sortKey)
+        return &*found;
+
+    for (auto it = sourceSortedEnd; it != functionInfos.end(); ++it)
     {
-        if (info.sortKey == sortKey)
-            return &info;
+        if (it->sortKey == sortKey)
+            return &*it;
     }
 
     return nullptr;
@@ -1835,6 +1843,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     runtimeDependencyDropOrder.clear();
     functionInfos.clear();
     functionBySymbol.clear();
+    sourceSortedFunctionInfoCount = 0;
     generatedMachineCodes.clear();
     const bool preparesArtifact = outJitFunctions == nullptr;
     prepareFunctionCache(preparesArtifact);
@@ -2021,7 +2030,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             // once the dependency set and executable reachability have stopped changing.
             SWC_SCHED_PHASE(ctx_.global().jobMgr(), "function infos");
             orderLocationTies(ctx_, functions, functionLocationTies);
-            orderClosureAdapters(ctx_, functions);
+            sourceSortedFunctionInfoCount = orderClosureAdapters(ctx_, functions);
             if (preparesArtifact)
                 SWC_RESULT(rebuildFunctionInfos(*this, functions, sortKeys));
             if (microStage)

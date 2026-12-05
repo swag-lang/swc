@@ -131,6 +131,8 @@ before relying on them.
   location key that was immediately discarded.
 - Landed: native location-tie ordering reuses its temporary entry buffers across root lists and
   the final function list, avoiding repeated allocation when generic instances share source tokens.
+- Landed: function-info lookup now binary-searches the source-sorted prefix and retains a scan of
+  the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

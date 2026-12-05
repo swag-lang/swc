@@ -12,6 +12,11 @@ struct ExplorerEntry
     modifiedStamp: u64
     modified:      String
     when:          Time.DateTime     // When it was modified, in local time; zero when unknown.
+    created:       String            // When it was created and last read, as `modified` writes its date; empty when unknown.
+    accessed:      String
+    createdWhen:   Time.DateTime     // The same moments in local time; zero when unknown.
+    accessedWhen:  Time.DateTime
+    attributes:    u64               // The `File.FileAttributes` the file system reports, as bits.
     directory:     bool
     albumTrack:    String     // First direct audio file when this folder is an album.
     archiveIndex:  u64 = Swag.U64.Max
@@ -41,6 +46,50 @@ struct ExplorerEntry
 
 impl ExplorerEntry
 {
+    // Writes the attributes the file system reports as the letters of a file manager: read-only,
+    // hidden, system, archive, compressed, encrypted and link.
+    mtd const attributesText()->String
+    {
+        var result: String
+        let flags = cast(File.FileAttributes, .attributes)
+        if flags.has(.ReadOnly)
+        {
+            result += "R"
+        }
+
+        if flags.has(.Hidden)
+        {
+            result += "H"
+        }
+
+        if flags.has(.System)
+        {
+            result += "S"
+        }
+
+        if flags.has(.Archive)
+        {
+            result += "A"
+        }
+
+        if flags.has(.Compressed)
+        {
+            result += "C"
+        }
+
+        if flags.has(.Encrypted)
+        {
+            result += "E"
+        }
+
+        if flags.has(.ReparsePoint)
+        {
+            result += "L"
+        }
+
+        return result
+    }
+
     // Keeps folders first, then orders by the current field with a natural-name tiebreaker.
     mtd const compareForSort(other: const *ExplorerEntry, column: u32, descending: bool)->s32
     {
@@ -55,6 +104,14 @@ impl ExplorerEntry
         case 1: order = Text.compareNames(Path.extension(.name) orelse "", Path.extension(other.name) orelse "")
         case 2: order = .size == other.size ? 0 : (.size < other.size ? -1 : 1)
         case 3: order = Latin1.compareNatural(.modified, other.modified)
+        case 5: order = Latin1.compareNatural(.created, other.created)
+        case 6: order = Latin1.compareNatural(.accessed, other.accessed)
+        case 7: order = .attributes == other.attributes ? 0 : (.attributes < other.attributes ? -1 : 1)
+        case 8:
+            let area      = cast(u64, .width) * cast(u64, .height)
+            let otherArea = cast(u64, other.width) * cast(u64, other.height)
+            order = area == otherArea ? 0 : (area < otherArea ? -1 : 1)
+        case 9: order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
         }
 
         if order == 0
@@ -257,6 +314,11 @@ impl ExplorerListing
                     .directory     = file.isDirectory()
                     .modified      = file.lastWriteTime.toString(.DateTimeIsoHm)
                     .when          = file.lastWriteTime.toLocal()
+                    .created       = file.creationTime.toString(.DateTimeIsoHm)
+                    .accessed      = file.lastAccessTime.toString(.DateTimeIsoHm)
+                    .createdWhen   = file.creationTime.toLocal()
+                    .accessedWhen  = file.lastAccessTime.toLocal()
+                    .attributes    = cast(u64, file.attributes)
                 }
 
                 result.entries.add(#move entry)

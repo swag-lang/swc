@@ -27,6 +27,17 @@ On Canterbury, `compressFastest` measured 499.1 MiB/s versus 405.2 MiB/s for `co
 for encoding throughput and remains slower and less compact than the native comparator on
 Silesia.
 
+A separate synthetic check confirmed the 8 KiB fallback boundary on incompressible inputs. Seven
+interleaved trials encoded 1 GiB per implementation and size; the median rates were:
+
+| Input | Previous 16 KiB fallback | Shipped 8 KiB fallback | Native comparator | Packed ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Random, 12 KiB | 6,858 MiB/s | 13,581 MiB/s | 10,056 MiB/s | 100.041% for all three |
+| Random, 16 KiB | 8,184 MiB/s | 17,662 MiB/s | 12,946 MiB/s | 100.037% for all three |
+
+These short, repeated in-memory inputs isolate the preset overhead and do not predict large-file
+throughput.
+
 Swag decoder throughput on Silesia outputs was 1,724.8 MiB/s for `Fast` blocks and 1,896.8 MiB/s
 for `Fastest` blocks. The native decoder measured 1,206.6 and 1,358.9 MiB/s on those same blocks.
 

@@ -1191,8 +1191,13 @@ ms with a maximum per-sample difference of one level.
   seeks on and after all three reset pictures, and an independent cut at the
   second IDR preserve display ranks. Type-1 POC computation also applies offsets
   when its cycle is empty.
-- Next: implement AVC POC type 0 MMCO 5 semantics around the top-field-order
-  reset, and extend Annex B indexing across other parameter changes while
-  preserving seek setup.
+- Landed: MMCO 5 also restarts progressive POC type 0. The decoder and index
+  use the rebased top-field order for the next picture. The 12-picture FFmpeg
+  9.1 fixture preserves ranks, direct IDR starts and nonmonotone seeks. A
+  separate POC test checks the half-modulo boundary and a negative bottom delta.
+  A temporal-direct B picture uses its pre-marking POC and matches FFmpeg 9.1
+  and JM 19.0 in a separate 12-picture fixture.
+- Next: extend Annex B indexing across other parameter changes while preserving
+  seek setup.
 - Done when: these access points and configuration changes preserve stable
   display numbering and decode and seek against bounded reference fixtures.

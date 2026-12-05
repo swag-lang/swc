@@ -67,6 +67,35 @@ using Core, Core.Errors, Pixel
     Swag.require(decoder.computePoc(&header) == -3)
 }
 
+// The rebased top field seeds POC type 0 after MMCO 5, including across the half-modulo boundary.
+#test
+{
+    var sps: H264.Sps
+    sps.log2MaxFrameNum = 4
+    sps.log2MaxPocLsb   = 4
+
+    var decoder: H264.Decoder
+    decoder.sps          = &sps
+    decoder.isRefPicture = true
+    decoder.prevPocLsb   = 6
+
+    var header: H264.SliceHeader
+    header.pocLsb = 10
+    Swag.require(decoder.computePoc(&header) == 10)
+    decoder.resetOrderAfterMarking(header.deltaPocBottom)
+    header.pocLsb = 2
+    Swag.require(decoder.computePoc(&header) == 2)
+
+    decoder.prevPocLsb = 6
+    header.pocLsb      = 10
+    header.deltaPocBottom = -2
+    Swag.require(decoder.computePoc(&header) == 8)
+    decoder.resetOrderAfterMarking(header.deltaPocBottom)
+    header.pocLsb         = 9
+    header.deltaPocBottom = 0
+    Swag.require(decoder.computePoc(&header) == 9)
+}
+
 // A picture of several slices is filtered by a wavefront over its macroblock rows. Two workers
 // make two lanes for four rows, so each lane has a row that waits on the other lane, and
 // `parallel for` may run the lanes one after the other: the filter must complete either way.

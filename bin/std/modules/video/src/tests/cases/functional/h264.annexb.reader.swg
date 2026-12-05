@@ -256,10 +256,11 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
     }
 }
 
-// POC type 1 resets keep IDRs as the only seek points and preserve display ranks.
-#test
+// All three POC types preserve the same display ranks and seek points through these resets.
+func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
 {
-    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc1.h264"))
+    let path   = videoFixturePath(fixture)
+    var reader = expect Reader.open(path)
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc2.sha256"))
     Swag.require(reader.frameCount() == 12 and reader.frameRate() == expect FrameRate.create(24, 1))
     Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(2) == 6 and
@@ -277,7 +278,7 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
         requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
 
-    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-poc1.h264"))
+    let bytes = expect File.readAllBytes(path)
     for start in [2_u64, 3, 4, 5, 9, 10]
     {
         var source                  = ByteSource.openMemory(bytes.toSlice())
@@ -292,12 +293,49 @@ func requireAvcAnnexDigest(picture: const *PlanarFrame, hashes: const [..] u8, r
         requireAvcAnnexDigest(&picture, hashes.toSlice(), start)
     }
 
-    var cut = expect Reader.openMemory("second-idr-poc1.h264", bytes.toSlice()[6812 until bytes.count])
+    var cut = expect Reader.openMemory("second-idr.h264", bytes.toSlice()[secondGopStart until bytes.count])
     Swag.require(cut.frameCount() == 6)
     for rank in cut.frameCount()
     {
         expect cut.decodeFramePlanesInto(&picture, rank)
         requireAvcAnnexDigest(&picture, hashes.toSlice(), rank + 6)
+    }
+}
+
+#test
+{
+    requireAvcAnnexResetSequence("ffmpeg-h264-annexb-mmco5-poc1.h264", 6812)
+}
+
+#test
+{
+    requireAvcAnnexResetSequence("ffmpeg-h264-annexb-mmco5-poc0.h264", 6816)
+}
+
+// The B picture at rank 5 uses its POC before marking for temporal direct prediction.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-temporal.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-mmco5-temporal.sha256"))
+    var source = ByteSource.openMemory(bytes.toSlice())
+    var reader: H264.AnnexBReader
+    let decoder: IDecoder       = &reader
+    let planar:  IPlanarDecoder = &reader
+    let info = expect decoder.open(&source)
+    Swag.require(info.frameCount == 12 and decoder.syncFrameAt(5) == 6)
+
+    var picture: PlanarFrame
+    for rank in info.frameCount
+    {
+        expect planar.decodeFramePlanes(&source, &picture)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
+    }
+    Swag.require(reader.stream.threadedHighWater == reader.stream.laneCount)
+    for rank in [5_u64, 4, 8, 2, 5]
+    {
+        expect decoder.seekFrame(&source, rank)
+        expect planar.decodeFramePlanes(&source, &picture)
+        requireAvcAnnexDigest(&picture, hashes.toSlice(), rank)
     }
 }
 

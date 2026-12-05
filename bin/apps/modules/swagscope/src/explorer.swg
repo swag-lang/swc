@@ -185,6 +185,7 @@ struct Explorer
     dragSource:      *Wnd?
     dragOrigin:      Math.Point
     dragPath:        String
+    dragFolder:      bool
     draggingFile:    bool
     previews:        Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
     generation:      u64
@@ -2355,6 +2356,7 @@ impl Explorer
     {
         let source = .dragSource
         .dragSource = null
+        .dragFolder = false
         .dragPath.clear()
         if source and source.mouseCapture() == source
         {
@@ -2378,9 +2380,10 @@ impl Explorer
             if row < .shown.count
             {
                 let entry = &.entries[.shown[row]]
-                if not entry.directory and not entry.path.isEmpty()
+                if not entry.path.isEmpty()
                 {
                     .dragPath   = entry.path
+                    .dragFolder = entry.directory
                     .dragOrigin = evt.surfacePos
                     .dragSource = source
                     source.captureMouse()
@@ -2403,7 +2406,15 @@ impl Explorer
                 let row = source == .grid ? .grid.rowAt(source.surfaceToLocal(evt.surfacePos)) : cast(u64, .list.rowAt(evt.surfacePos))
                 if row < .shown.count and .entries[.shown[row]].path == .dragPath
                 {
-                    discard .window.workspace?.openLinkedExplorerFile(.window, .dragPath, singleClick: true) orelse false
+                    let path = .dragPath
+                    if .dragFolder
+                    {
+                        discard .window.workspace?.openLinkedExplorerFolder(.window, path) orelse false
+                    }
+                    else
+                    {
+                        discard .window.workspace?.openLinkedExplorerFile(.window, path, singleClick: true) orelse false
+                    }
                 }
             }
 
@@ -2426,6 +2437,13 @@ impl Explorer
         // Only the release can finish a click while this control still has capture.
         if not .app().mouse.isButtonPressed(.Left) or not source.exceedsDragThreshold(.dragOrigin, evt.surfacePos)
         {
+            return false
+        }
+
+        // A folder only reports its click; it is not dragged out.
+        if .dragFolder
+        {
+            .clearFileDrag()
             return false
         }
 

@@ -111,7 +111,8 @@ impl ViewerWorkspace
         {
             if let document = view.document where document.isExploring() and
                                                   not document.explorer!.listing.isArchive and
-                                                  .explorerContentCell(scene, index) != Swag.U64.Max
+                                                  (.explorerContentCell(scene, index) != Swag.U64.Max or
+                                                   .explorerFollowing(scene, index) != Swag.U64.Max)
             {
                 return true
             }
@@ -149,20 +150,90 @@ impl ViewerWorkspace
         return vacancy
     }
 
-    mtd openLinkedExplorerFile(source: *ViewerWindow, path: string, singleClick = false)->bool
+    // The Explorer in the cell right after the source, which follows the folders the source selects.
+    // An archive listing keeps its own navigation.
+    private mtd explorerFollowing(scene: const *ViewerScene, source: u64)->u64
     {
-        let scene = .scene()
-        if not scene or
-           not .isTiled() or
+        let next = scene.cellOf(source) + 1
+        if next >= scene.cellCount()
+        {
+            return Swag.U64.Max
+        }
+
+        let index = scene.viewInCell(next)
+        if index == Swag.U64.Max
+        {
+            return index
+        }
+
+        if let document = scene.views[index].document where document.isExploring() and not document.explorer!.listing.isArchive
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // The view of a linked Explorer that reports its selection to the scene.
+    private mtd linkedExplorerView(scene: const *ViewerScene, source: *ViewerWindow, singleClick: bool)->u64
+    {
+        if not .isTiled() or
            scene.compared or
            not scene.linked or
            not scene.links.explorer or
            (singleClick and not scene.links.explorerSingleClick)
         {
-            return false
+            return Swag.U64.Max
         }
 
         for view, index in scene.views where view.document == source
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // A selected folder takes the next Explorer to that folder, leaving the selection of the source alone.
+    mtd openLinkedExplorerFolder(source: *ViewerWindow, path: string)->bool
+    {
+        let scene = .scene()
+        if not scene
+        {
+            return false
+        }
+
+        let index = .linkedExplorerView(scene, source, singleClick: true)
+        if index == Swag.U64.Max
+        {
+            return false
+        }
+
+        let target = .explorerFollowing(scene, index)
+        if target == Swag.U64.Max
+        {
+            return false
+        }
+
+        let explorer = unwrap scene.views[target].document!.explorer
+        if not Path.equals(explorer.requested, path)
+        {
+            explorer.navigate(path)
+        }
+
+        return true
+    }
+
+    mtd openLinkedExplorerFile(source: *ViewerWindow, path: string, singleClick = false)->bool
+    {
+        let scene = .scene()
+        if not scene
+        {
+            return false
+        }
+
+        let index = .linkedExplorerView(scene, source, singleClick)
+        if index != Swag.U64.Max
         {
             let cell = .explorerContentCell(scene, index)
             if cell == Swag.U64.Max

@@ -92,7 +92,7 @@ func padded(x: s64)->Padded
 func overlay(x: s64)->Holds
 {
     var r: Holds
-    r.over.y = cast(u32, x)
+    r.over.y = cast(u32, x & 0xFFFF_FFFF)
     r.tail   = x
     return r
 }

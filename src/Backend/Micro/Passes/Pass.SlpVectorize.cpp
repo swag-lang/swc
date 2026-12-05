@@ -243,6 +243,7 @@ namespace
         uint32_t      epoch            = 0;
         bool          hasNonPlainStore = false;
         bool          lastIsLaneStore  = false;
+        bool          vectorized       = false;
         MicroInstrRef lastStoreRef     = MicroInstrRef::invalid();
     };
 
@@ -2402,12 +2403,16 @@ namespace
                 return false;
         }
 
-        // The deleted set: every plain lane-sized store to a vectorized location.
-        std::unordered_set<LocationKey, LocationKeyHash> vectorizedLocations;
+        // Mark selected lanes in the location records already built by the scan. This avoids
+        // allocating and hashing a second key set for the same locations.
         for (const SeedGroup& group : vectorized)
         {
             for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                vectorizedLocations.insert(BlockScan::locationKey(group.rootKey, group.offset + static_cast<uint64_t>(lane) * fn.shape.bytes));
+            {
+                const auto found = scan.locations.find(BlockScan::locationKey(group.rootKey, group.offset + static_cast<uint64_t>(lane) * fn.shape.bytes));
+                SWC_ASSERT(found != scan.locations.end());
+                found->second.vectorized = true;
+            }
         }
 
         FlatKeySet                deletedStoreRefs;
@@ -2416,7 +2421,10 @@ namespace
         MicroInstrRef             firstDeletedRef = MicroInstrRef::invalid();
         for (const StoreRecord& record : scan.stores)
         {
-            if (!record.plainLane || !vectorizedLocations.contains(BlockScan::locationKey(record.rootKey, record.offset)))
+            if (!record.plainLane)
+                continue;
+            const auto location = scan.locations.find(BlockScan::locationKey(record.rootKey, record.offset));
+            if (location == scan.locations.end() || !location->second.vectorized)
                 continue;
             const MicroInstr* store = fn.storage->ptr(record.instRef);
             if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(*store, store->ops(*fn.operands)) &&

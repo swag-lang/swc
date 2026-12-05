@@ -26,7 +26,7 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
 // and decodes with [[Core.Compress.Lz4.decompress]].
 func compressFast(buffer: const [..] u8)->Array!{u8} fail
 {
-    if buffer.count >= 64 * 1024 and buffer.count <= 0x7E000000 and isLikelyIncompressible(buffer)
+    if buffer.count >= 64 * 1024 and buffer.count <= 0x7E000000 and not hasRepeatedWordSample(buffer)
     {
         var result: Array!{u8}
         writeSequence(&result, buffer, 0, 0)
@@ -44,36 +44,6 @@ func compressFast(buffer: const [..] u8)->Array!{u8} fail
 func compressCompact(buffer: const [..] u8)->Array!{u8} fail
 {
     return try encode!{ChainMatchFinder}(buffer)
-}
-
-private func isLikelyIncompressible(buffer: const [..] u8)->bool
-{
-    const SampleCount = 512
-    const TableSlots  = 1024
-    const TableMask   = TableSlots - 1
-    let stride = buffer.count / SampleCount
-    var seen: [TableSlots] u32
-    Memory.clear(&seen[0], #sizeof(seen))
-    for sample in SampleCount
-    {
-        let at   = cast(u64, sample) * stride
-        let word = cast(const [*] u32, buffer.buffer + at)[0]
-        var slot = (word * 0x9E3779B1_u32) >> (32 - 10)
-        while seen[slot]
-        {
-            let previousAt = cast(u64, seen[slot] - 1) * stride
-            if cast(const [*] u32, buffer.buffer + previousAt)[0] == word
-            {
-                return false
-            }
-
-            slot = (slot + 1) & TableMask
-        }
-
-        seen[slot] = sample + 1
-    }
-
-    return true
 }
 
 internal func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail

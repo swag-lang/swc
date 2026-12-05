@@ -139,6 +139,7 @@ namespace
         visit(buildCfg.genDoc.brandUrl);
         visit(buildCfg.genDoc.navLinks);
         visit(buildCfg.genDoc.footer);
+        visit(buildCfg.genDoc.banner);
 
         visit(buildCfg.registeredConfigs);
     }

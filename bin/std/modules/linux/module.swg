@@ -19,6 +19,7 @@ portable resource owners and error contracts. EGL declarations follow the
     cfg.repoPath        = "https://github.com/swag-lang/swc/blob/master/bin/std/modules/linux"
 
     cfg.genDoc.kind       = .Api
+    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName = "std.linux"
     cfg.genDoc.icon       = "favicon.svg"
     cfg.genDoc.css        = "css/style.css"

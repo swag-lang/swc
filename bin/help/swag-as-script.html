@@ -22,10 +22,13 @@
 </div>
 </nav>
 </header>
+<div class="site-banner" role="note">Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured.</div>
 <main class="container single-page">
 <section class="right"><article class="right-page" id="content">
 <h1 id="Scripting_with_Swag">Scripting with Swag</h1>
-<p>A <span class="code-inline">.swgs</span> file is a standalone Swag program. <span class="code-inline">swc</span> compiles the file and runs its lifecycle hooks through the JIT, which makes scripts useful for build tools, asset processing, experiments, and small applications without producing a native executable.</p>
+<p>A <span class="code-inline">.swgs</span> file is a standalone Swag program that you run the way you would run a shell script. There is no project to create, no build step to remember, and no executable left behind.</p>
+<p><span class="code-inline">swc</span> compiles the file and runs its lifecycle hooks through the JIT. That makes scripts a good fit for build tools, asset processing, data crunching, experiments, and whole small applications: the repository's games, simulations and visualizations are all single-file scripts.</p>
+<p>A script has the same type system, error handling and standard library as a full module. When it outgrows one file, split it with <span class="code-inline">#load</span>. When it outgrows scripting, move its source into a workspace module without rewriting it.</p>
 <h2 id="Create_and_run_a_script">Create and run a script</h2>
 <div class="code-block"><span class="SCde">swc new script hello
 swc hello.swgs</span></div>

@@ -216,6 +216,12 @@ ms with a maximum per-sample difference of one level.
   one-worker A/B/A triplets put the candidate 0.28% slower at the median, with
   three wins; median absolute A/A drift is 9.13% (range -28.0% to +22.5%).
   Reject this candidate as indistinguishable from noise.
+- Experiment: retaining CABAC `position` in a local during payload refill
+  preserves all 120 High and Baseline pictures and the same truncated Annex-B
+  failures as the baseline. Seven one-worker High A/B/A triplets show the
+  candidate 1.37% faster at the median with five wins, but median absolute
+  A/A drift is 2.95% and ranges up to 41.14%. Reject this candidate because
+  its signal does not exceed run noise.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.

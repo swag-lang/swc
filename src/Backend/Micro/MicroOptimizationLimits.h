@@ -660,6 +660,10 @@ namespace MicroOptimizationLimits
 
     namespace RegisterAllocationInterval
     {
+        // [cost-model] Use row assembly only when the scalar hull scan exceeds this row-word cost ratio.
+        // The row path clears two event masks and scans each word.
+        inline constexpr uint32_t K_LIVE_INTERVAL_ROW_SCAN_RATIO = 4;
+
         // [convergence-guard-with-fallback] Allow repeated interval splitting while bounding livelock; exhaustion falls back to the local
         // allocator.
         inline constexpr uint32_t K_WALK_STEPS_PER_NODE = 16;

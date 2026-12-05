@@ -95,7 +95,82 @@ void MicroRegisterAllocationPass::buildLiveIntervals(std::vector<LiveInterval>& 
         }
     }
 
-    // Ranges: scan each value's hull once, testing its live-in bit per row.
+    // Scan each value's hull and test one live-in bit per instruction.
+    // Very long hulls cost less to assemble by walking the dense liveness rows
+    // once per word and tracking the open range for each bit.
+    const uint32_t virtualWordCount = denseVirtualRegs_.wordCount();
+    uint64_t       spanScanWork     = 0;
+    for (uint32_t denseIndex = 0; denseIndex < virtualCount; ++denseIndex)
+    {
+        const uint32_t spanLo = virtualSpanLo_[denseIndex];
+        const uint32_t spanHi = virtualSpanHi_[denseIndex];
+        if (spanLo <= spanHi)
+            spanScanWork += static_cast<uint64_t>(spanHi) - spanLo + 1;
+    }
+
+    const uint64_t rowWordWork = static_cast<uint64_t>(instructionCount_) * virtualWordCount;
+    if (!liveInVirtualBits_.compact() && virtualWordCount &&
+        spanScanWork > rowWordWork * MicroOptimizationLimits::RegisterAllocationInterval::K_LIVE_INTERVAL_ROW_SCAN_RATIO)
+    {
+        std::vector<uint64_t> useMasks(virtualWordCount);
+        std::vector<uint64_t> defMasks(virtualWordCount);
+        std::vector<uint64_t> openMasks(virtualWordCount);
+        std::vector<uint32_t> openFrom(virtualCount);
+
+        for (uint32_t idx = 0; idx < instructionCount_; ++idx)
+        {
+            std::ranges::fill(useMasks, 0);
+            std::ranges::fill(defMasks, 0);
+            for (const uint32_t denseIndex : useVirtualIndices_[idx])
+                useMasks[denseIndex >> 6u] |= 1ull << (denseIndex & 63u);
+            for (const uint32_t denseIndex : defVirtualIndices_[idx])
+                defMasks[denseIndex >> 6u] |= 1ull << (denseIndex & 63u);
+
+            for (uint32_t wordIndex = 0; wordIndex < virtualWordCount; ++wordIndex)
+            {
+                const uint64_t inputBits = liveInVirtualBits_.word(idx, wordIndex) | useMasks[wordIndex];
+                const uint64_t defBits   = defMasks[wordIndex];
+                const uint64_t startBits = (inputBits | defBits) & ~openMasks[wordIndex];
+                uint64_t       starts    = startBits & inputBits;
+                while (starts)
+                {
+                    const uint32_t bitIndex  = std::countr_zero(starts);
+                    const uint32_t denseIndex = wordIndex * 64u + bitIndex;
+                    SWC_ASSERT(denseIndex < virtualCount);
+                    openFrom[denseIndex] = idx * 2;
+                    starts &= starts - 1;
+                }
+
+                starts = startBits & defBits & ~inputBits;
+                while (starts)
+                {
+                    const uint32_t bitIndex  = std::countr_zero(starts);
+                    const uint32_t denseIndex = wordIndex * 64u + bitIndex;
+                    SWC_ASSERT(denseIndex < virtualCount);
+                    openFrom[denseIndex] = idx * 2 + 1;
+                    starts &= starts - 1;
+                }
+
+                openMasks[wordIndex] |= inputBits | defBits;
+                const uint64_t liveNext = idx + 1 < instructionCount_ ? liveInVirtualBits_.word(idx + 1, wordIndex) : 0;
+                uint64_t       closes   = openMasks[wordIndex] & ~liveNext;
+                while (closes)
+                {
+                    const uint32_t bitIndex  = std::countr_zero(closes);
+                    const uint32_t denseIndex = wordIndex * 64u + bitIndex;
+                    SWC_ASSERT(denseIndex < virtualCount);
+                    const bool     definedHere = (defBits & (1ull << bitIndex)) != 0;
+                    const uint32_t to          = definedHere ? idx * 2 + 2 : idx * 2 + 1;
+                    out[denseIndex].ranges.push_back({openFrom[denseIndex], to});
+                    closes &= closes - 1;
+                }
+                openMasks[wordIndex] &= liveNext;
+            }
+        }
+
+        return;
+    }
+
     for (uint32_t denseIndex = 0; denseIndex < virtualCount; ++denseIndex)
     {
         LiveInterval&  interval = out[denseIndex];

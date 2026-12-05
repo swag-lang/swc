@@ -1521,7 +1521,7 @@ SWC_TEST_BEGIN(RegAlloc_ReusedPassBorrowsCurrentCfgAcrossDifferentControlFlow)
         // Every run destroys its builder afterwards. Reuse must replace the
         // borrowed CFG rows and liveness, including when both row count and
         // register word count shrink or grow across cyclic and acyclic listings.
-        const std::array cases = {std::pair{0u, 129u}, std::pair{2u, 1u}, std::pair{3u, 70u}, std::pair{1u, 65u}, std::pair{0u, 2u}};
+        const std::array cases = {std::pair{0u, 129u}, std::pair{2u, 1u}, std::pair{2u, 70u}, std::pair{3u, 70u}, std::pair{1u, 65u}, std::pair{0u, 2u}};
         for (const auto& [shape, liveCount] : cases)
         {
             std::array<Utf8, 2> listings;

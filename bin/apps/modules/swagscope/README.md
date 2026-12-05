@@ -59,7 +59,10 @@ F5 refreshes the location.
 
 In a grid, click an empty cell or move to it with Alt and an arrow key. A vacant cell of a tiled
 scene shows a short sentence above Open File… and Explore Folder. Side-by-side and stacked scenes
-accept three views. With Link Explorer to Content, a file chosen in an explorer opens in the next
+accept three views, and the 3 Columns layout always keeps three cells (Ctrl+Alt+1), whatever the
+number of views. The Explorer Setups group of the Layout menu and lens holds two actions that set the
+layout, the cells and the Explorer links in one go from a lone file: Explorer and File (Side by
+Side) and Explorer, Explorer and File (3 Columns). With Link Explorer to Content, a file chosen in an explorer opens in the next
 cell, and a folder selected in an explorer navigates a following explorer, so an explorer, a second
 explorer and a viewer can chain. Ctrl+O opens a file
 there and Ctrl+E opens a folder. Dropping one file into the cell also opens it in place.

@@ -11,6 +11,7 @@ enum SceneLayout
     Grid3
     Grid4
     Auto
+    Columns3    // Appended last: the stored value of every earlier layout stays valid.
 }
 
 struct SceneView
@@ -182,6 +183,7 @@ impl ViewerScene
         {
         case .SideBySide where .views.count <= 2: return {2, 1}
         case .SideBySide where .views.count == 3: return {3, 1}
+        case .Columns3 where .views.count <= 3:   return {3, 1}
         case .Stacked where .views.count <= 2:    return {1, 2}
         case .Stacked where .views.count == 3:    return {1, 3}
         case .Grid4:                              return {4, 4}
@@ -224,7 +226,8 @@ impl ViewerScene
     {
         switch #complete layout
         {
-        case .SideBySide, .Stacked:  return .views.count <= 3
+        case .SideBySide, .Stacked,
+             .Columns3:              return .views.count <= 3
         case .Grid2:                 return .views.count <= 4
         case .Grid3:                 return .views.count <= 9
         case .Single, .Grid4, .Auto: return true

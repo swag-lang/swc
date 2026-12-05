@@ -1,8 +1,13 @@
 # Test and improve the compiler
 
+A compiler is only as good as the tests that keep it honest, and Swag's tests are
+Swag. A regression test is a small `.swg` file, run by the compiler it checks, with no
+framework to learn. Fixing a bug starts by writing the smallest program that proves it.
+
 Compiler regressions belong at the narrowest layer that can prove them. Swag's
 source tests are normal `.swg` files driven by `swc test`; the repository tools
-select the appropriate stage, configuration, JIT path, or native path.
+select the appropriate stage, configuration, JIT path, or native path. Start with
+[Build Swag from source](how-to-build-swag.html) if you do not have a compiler yet.
 
 ## Choose the test boundary
 

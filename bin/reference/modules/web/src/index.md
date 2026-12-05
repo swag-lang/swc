@@ -12,7 +12,7 @@
 </div>
 </html>
 
-Swag compiles Windows x86-64 programs with its own native backend and executes
+Swag compiles x86-64 programs for Windows and Linux with its own native backend and executes
 the same language through a JIT during compilation, testing, and script runs.
 Runtime code and compile-time code share the same types, functions, reflection,
 error model, and metaprogramming tools.
@@ -23,7 +23,7 @@ error model, and metaprogramming tools.
 <div class="feature-grid">
     <section class="feature-item">
         <h3>Native output</h3>
-        <p>Build executables, shared libraries, and static libraries with a direct x86-64 backend. Release builds can emit Windows debug information alongside the artifact.</p>
+        <p>Build executables, shared libraries, and static libraries with a direct x86-64 backend. Native builds can emit debug information alongside the artifact.</p>
     </section>
     <section class="feature-item">
         <h3>Compile-time execution</h3>
@@ -48,7 +48,7 @@ const LowByteMask = #run buildMask(8)
 
 > WARNING:
 > Swag is a pre-1.0 project under active development. The current toolchain
-> targets Windows on x86-64, and source compatibility can change between
+> targets x86-64 on Windows and Linux, and source compatibility can change between
 > revisions.
 
 ## Choose your path

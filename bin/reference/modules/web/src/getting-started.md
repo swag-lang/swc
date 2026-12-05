@@ -1,31 +1,54 @@
 # Getting started
 
-The current Swag toolchain runs on Windows and targets x86-64. The compiler is
-named `swc`; `Swag` is the language name.
+You will have a Swag program running in a few minutes. First you get `swc`, the
+compiler. Then you run a script, which is the fastest way to try the language, and
+grow it into a project when you need one.
+
+`Swag` is the language and `swc` is the compiler. Both Windows and Linux on x86-64
+are supported, as hosts and as targets.
 
 > NOTE:
-> The current `swc` repository does not publish binary releases. Build the
-> compiler from source, then keep the repository's `bin` directory with its
-> runtime and standard workspace.
+> The repository publishes no binary release yet. You build `swc` once from source,
+> and it then lives beside its runtime and standard library in the repository's `bin`
+> folder.
 
-## Install the compiler
+## 1. Get the compiler
 
-1. Clone [swag-lang/swc](https://github.com/swag-lang/swc).
-2. Follow [Build Swag from source](how-to-build-swag.html). The project pins the
-   Visual Studio `v145` C++ toolset and Windows SDK `10.0.26100.0`.
-3. From the repository root, run `tools\setup.bat`.
-4. Open a new terminal and verify the installation with `swc help`.
+Clone [swag-lang/swc](https://github.com/swag-lang/swc), then build the compiler for
+your system.
 
-The setup script adds the repository's `bin` directory to the user
-`PATH` and sets `SWAG_PATH` to that directory. `PATH` locates `swc.exe`.
-`swc.exe` finds `bin/runtime` and `bin/std` beside itself,
-so `SWAG_PATH` matters only for a compiler installed away from its library.
+**On Windows**, install Visual Studio 2026 or its Build Tools with the C++ desktop
+workload, then build the release configuration and register the checkout:
 
-The compiler invokes the Microsoft x64 linker and Windows SDK tools when it
-produces native artifacts, so keep the Visual Studio C++ workload installed
-after building `swc`.
+```text
+msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
+tools\setup.bat
+```
 
-## Run a first script
+`setup.bat` adds the repository's `bin` directory to your `PATH` and points
+`SWAG_PATH` at it. Open a new terminal afterward.
+
+**On Linux**, install GCC 14 or later, build the compiler with the supplied script,
+and register it in your shell profile. Run these from the repository root:
+
+```text
+python3 tools/linux-build.py --build-dir "$HOME/swc-build/release" --configuration release
+cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
+tools/setup.sh --install --compiler "$HOME/swc-build/release/swc"
+```
+
+Open a new shell, then check the result:
+
+```text
+swc help
+```
+
+GCC and MSVC are needed to build `swc`, not to use it. On Linux an installed compiler
+needs no `cc`, assembler or external linker, because `swc` writes ELF files itself. The
+step-by-step build, including the pinned toolchain versions, is in
+[Build Swag from source](how-to-build-swag.html).
+
+## 2. Run a script
 
 Create a standalone script and run it directly:
 
@@ -34,8 +57,8 @@ swc new script hello
 swc hello.swgs
 ```
 
-`swc new script` adds the `.swgs` extension when it is omitted and never
-overwrites an existing path. The generated source is:
+`swc new script` adds the `.swgs` extension when it is omitted and never overwrites an
+existing file. The generated source is the whole program:
 
 ```swag
 #main
@@ -44,21 +67,48 @@ overwrites an existing path. The generated source is:
 }
 ```
 
-A script is compiled and executed through the JIT. It does not leave an
-executable beside the source. See [Scripting with Swag](swag-as-script.html)
-for imports, additional files, arguments, and the script cache.
+A script is compiled and executed through the JIT, so nothing is left beside the
+source. It is the best way to experiment, and it can import the standard library, load
+companion files and read command-line arguments. See
+[Scripting with Swag](swag-as-script.html).
 
-## Create a workspace module
+## 3. Use the standard library
 
-Use a workspace when the program has modules, produces a native artifact, or
-will be consumed by another module:
+Add one line at the top of the script to import a standard module:
+
+```swag
+#import("core", location: "swag@std")
+using Core
+
+#main
+{
+    var names: Array!{String}
+    names.add("Ada")
+    names.add("Grace")
+
+    for name in names
+    {
+        Console.println("Hello, ", name, "!")
+    }
+}
+```
+
+The `swag@std` location is the standard library that sits beside the compiler. The
+first run builds the module and caches the result, so later runs start quickly. The
+[standard library](std.html) has modules for collections, files, text, JSON, networking,
+graphics, audio, video and desktop interfaces.
+
+## 4. Start a project
+
+When a program has several modules, needs a native executable, or will be consumed by
+another module, use a workspace:
 
 ```text
 swc new module hello
 swc run --workspace hello --workspace-module hello
 ```
 
-The first command creates this maintained source tree:
+The first command creates this source tree:
 
 ```text
 hello/
@@ -69,25 +119,21 @@ hello/
             `-- main.swg
 ```
 
-`module.swg` executes at compile time and configures the module. The starter
-selects an executable backend; `src/main.swg` contains the same `#main` hook as
-the script example.
+`module.swg` runs at compile time and configures the module: its name, its backend, its
+dependencies. It is written in Swag like everything else. The starter selects an
+executable backend, and `src/main.swg` contains the same `#main` hook as the script.
 
-Compilation owns three generated directories at the workspace root:
+Compilation keeps its generated files out of the way:
 
-| Directory | Contents |
+| Where | What it holds |
 |---|---|
-| `.output/` | Native artifacts and exported module APIs, grouped by configuration |
+| `.output/` | Native artifacts and exported APIs, grouped by configuration |
 | `.tmp/` | Intermediate compiler and native-tool files |
-| Global dependency cache | Immutable, content-addressed API and native artifacts shared by workspaces |
+| Global dependency cache | Content-addressed artifacts shared by every workspace |
 
-Add another module without replacing the workspace:
+Add another module to the same workspace with `swc new module tools --workspace hello`.
 
-```text
-swc new module tools --workspace hello
-```
-
-## Build and select a configuration
+## Choose a configuration
 
 ```text
 swc build -w hello -m hello
@@ -96,31 +142,22 @@ swc build -w hello -m hello -bc release
 swc build -w hello -m hello --debug
 ```
 
-`devmode` is the default configuration. It keeps safety and sanity checks while
-using optimized code; `release` favors runtime performance. Neither emits debug
-information by default. Add `--debug` when a debugger needs symbols and source
-line mappings. It covers every dependency the program takes in, and keeps its
-artifacts in a directory of their own, so the plain build stays as it was. Use `swc help build` for the authoritative option list and
-`--show-config` to inspect the resolved toolchain and output paths.
+`devmode` is the default. It keeps safety and sanity checks while using optimized code,
+so it is the right choice while you write the program. `release` drops the runtime
+guards and favors speed. Neither emits debug information. Add `--debug` when a debugger
+needs symbols and line mappings; the build then keeps its artifacts in a directory of
+its own, so the plain build is never disturbed. `swc help build` lists every option, and
+`--show-config` prints the resolved toolchain and output paths.
 
-## Import a standard module
+## Where to go next
 
-Module dependencies are declared at the top level of `module.swg`. This imports
-the standard `core` module:
-
-```swag
-#import("core", location: "swag@std")
-```
-
-Source files can then use qualified names such as `Core.String`, or bring
-selected names into scope with `using Core`.
-
-## Continue learning
-
-- Start with the [language tour](language.html#_001_002_language_tour_swg).
-- Use the [`swc` command-line reference](language.html#_001_004_swc_command_line_swg_The__swc__Command_Line).
-- Read about [workspaces and modules](language.html#_002_001_workspaces_modules_and_dependencies_swg_Workspaces_and_Modules).
-- Browse the [standard library](std.html) and
+- **Learn the language.** Take the [language tour](language.html#_001_002_language_tour_swg),
+  then read the chapters in order or jump to the topic you need.
+- **Find the command.** The [`swc` command-line reference](language.html#_001_004_swc_command_line_swg_The__swc__Command_Line)
+  lists every command and option.
+- **Organize a project.** Read about
+  [workspaces and modules](language.html#_002_001_workspaces_modules_and_dependencies_swg_Workspaces_and_Modules).
+- **Use the libraries.** Browse the [standard library](std.html) and the
   [runtime API](swag.runtime.html).
-- Run the programs under
+- **Read real code.** Run the programs under
   [`bin/examples`](https://github.com/swag-lang/swc/tree/master/bin/examples).

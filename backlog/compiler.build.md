@@ -170,7 +170,8 @@ before relying on them.
   of allocating an output vector for each enum, while preserving declaration-order sorting. Tagged-
   union semantic case scans, enum switch coverage and TypeInfo enum payload collection use the same
   inline output for small enums. The DevMode build, C++ suite and focused native enum, tagged-union,
-  switch-coverage and TypeInfo checks passed.
+  switch-coverage and TypeInfo checks passed. Enum array-dimension validation uses the inline
+  output as well; its focused native check passed.
 - Landed: TypeInfo enum payload generation no longer sorts its values again by token; the symbol
   map already returns values from the same source view in that order. The DevMode build and focused
   native TypeInfo reflection check passed.

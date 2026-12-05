@@ -67,10 +67,13 @@ namespace
     {
         SWC_RESULT(sema.waitSemaCompleted(&symEnum, sema.node(nodeRef).codeRef()));
 
-        std::vector<const Symbol*> symbols;
+        SmallVector<const Symbol*, 4> symbols;
         symEnum.getAllSymbols(symbols);
 
-        std::erase_if(symbols, [](const Symbol* symbol) { return !symbol || !symbol->isEnumValue(); });
+        const auto enumValuesEnd = std::ranges::remove_if(symbols, [](const Symbol* symbol) {
+            return !symbol || !symbol->isEnumValue();
+        }).begin();
+        symbols.resize(static_cast<size_t>(enumValuesEnd - symbols.begin()));
 
         const TypeRef underlyingTypeRef = symEnum.underlyingType(sema.ctx()).unwrap(sema.ctx(), symEnum.underlyingTypeRef(), TypeExpandE::Alias);
 

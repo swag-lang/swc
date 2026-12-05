@@ -63,6 +63,8 @@ struct RichEditLexerSwag
         NumericFrac           // A fractional numeric literal.
         Attribute             // An attribute name.
         Error                 // A token the lexer marks as invalid.
+        MultilineString       // An escaped triple-quoted string.
+        MultilineRawString    // A raw triple-quoted string.
     }
 
     mapStyles: [State] Style
@@ -96,6 +98,8 @@ impl IRichEditLexer for RichEditLexerSwag
         .mapStyles[State.Constant]          = Keyword
         .mapStyles[State.String]            = String
         .mapStyles[State.RawString]         = String
+        .mapStyles[State.MultilineString]   = String
+        .mapStyles[State.MultilineRawString] = String
         .mapStyles[State.Character]         = Character
         .mapStyles[State.Numeric]           = Numeric
         .mapStyles[State.NumericFrac]       = Numeric
@@ -104,313 +108,102 @@ impl IRichEditLexer for RichEditLexerSwag
         .mapStyles[State.Attribute]         = Preprocessor
         .mapStyles[State.Error]             = Error
 
-        .mapWords.add("if", State.Control)
-        .mapWords.add("else", State.Control)
-        .mapWords.add("else if", State.Control)
-        .mapWords.add("for", State.Control)
-        .mapWords.add("while", State.Control)
-        .mapWords.add("switch", State.Control)
-        .mapWords.add("defer", State.Control)
-        .mapWords.add("scope", State.Control)
-        .mapWords.add("do", State.Control)
-        .mapWords.add("where", State.Control)
-        .mapWords.add("break", State.Control)
-        .mapWords.add("fallthrough", State.Control)
-        .mapWords.add("unreachable", State.Control)
-        .mapWords.add("return", State.Control)
-        .mapWords.add("case", State.Control)
-        .mapWords.add("continue", State.Control)
-        .mapWords.add("default", State.Control)
-        .mapWords.add("and", State.Control)
-        .mapWords.add("or", State.Control)
-        .mapWords.add("orelse", State.Control)
-        .mapWords.add("not", State.Control)
-        .mapWords.add("to", State.Control)
-        .mapWords.add("until", State.Control)
-        .mapWords.add("in", State.Control)
-        .mapWords.add("as", State.Control)
+        // Keep compiler spellings aligned with src/Compiler/Lexer/Tokens.Def.inc.
+        .addWords(.Control, [
+            "if", "else", "for", "while", "parallel", "switch", "defer", "scope", "where", "break",
+            "fallthrough", "unreachable", "return", "case", "continue", "default", "and", "or", "orelse",
+            "not", "to", "until", "in", "as", "is", "do"
+        ])
 
-        .mapWords.add("export", State.Keyword)
-        .mapWords.add("generated", State.Keyword)
-        .mapWords.add("location", State.Keyword)
-        .mapWords.add("link", State.Keyword)
-        .mapWords.add("version", State.Keyword)
+        .addWords(.Keyword, [
+            "using", "with", "cast", "assume", "try", "catch", "expect", "unwrap", "fail", "discard",
+            "late", "tls", "global", "export", "generated", "location", "link", "version"
+        ])
 
-        .mapWords.add("using", State.Keyword)
-        .mapWords.add("with", State.Keyword)
-        .mapWords.add("cast", State.Keyword)
-        .mapWords.add("try", State.Keyword)
-        .mapWords.add("catch", State.Keyword)
-        .mapWords.add("assume", State.Keyword)
-        .mapWords.add("expect", State.Keyword)
-        .mapWords.add("unwrap", State.Keyword)
-        .mapWords.add("fail", State.Keyword)
-        .mapWords.add("discard", State.Keyword)
+        .addWords(.Declaration, [
+            "enum", "struct", "union", "impl", "interface", "func", "mtd", "namespace", "alias", "attr",
+            "var", "let", "const"
+        ])
 
-        .mapWords.add("enum", State.Declaration)
-        .mapWords.add("struct", State.Declaration)
-        .mapWords.add("union", State.Declaration)
-        .mapWords.add("impl", State.Declaration)
-        .mapWords.add("interface", State.Declaration)
-        .mapWords.add("func", State.Declaration)
-        .mapWords.add("mtd", State.Declaration)
-        .mapWords.add("namespace", State.Declaration)
-        .mapWords.add("alias", State.Declaration)
-        .mapWords.add("attr", State.Declaration)
+        .addWords(.StorageModifier, [
+            "public", "private", "internal", "readonly"
+        ])
 
-        .mapWords.add("let", State.Declaration)
-        .mapWords.add("var", State.Declaration)
-        .mapWords.add("const", State.Declaration)
+        .addWords(.Constant, [
+            "true", "false", "null"
+        ])
 
-        .mapWords.add("public", State.StorageModifier)
-        .mapWords.add("private", State.StorageModifier)
-        .mapWords.add("internal", State.StorageModifier)
-        .mapWords.add("readonly", State.StorageModifier)
+        .addWords(.Type, [
+            "me", "_", "any", "void", "rune", "f32", "f64", "s8", "s16", "s32", "s64", "u8", "u16", "u32",
+            "u64", "bool", "string", "cstring", "typeinfo"
+        ])
 
-        .mapWords.add("true", State.Constant)
-        .mapWords.add("false", State.Constant)
-        .mapWords.add("null", State.Constant)
+        .addWords(.Modifier, [
+            "#prom", "#wrap", "#nodrop", "#copy", "#move", "#relocate", "#fwd", "#complete", "#fail",
+            "#nofail", "#bit", "#unconst", "#raw", "#simd"
+        ])
 
-        .mapWords.add("not", State.Error)
-        .mapWords.add("foreach", State.Error)
+        .addWords(.CompilerFunction, [
+            "#run", "#ast", "#test", "#init", "#drop", "#main", "#premain", "#message"
+        ])
 
-        .mapWords.add("#defined", State.Intrinsic)
-        .mapWords.add("#offsetof", State.Intrinsic)
-        .mapWords.add("#alignof", State.Intrinsic)
-        .mapWords.add("#sizeof", State.Intrinsic)
-        .mapWords.add("#typeof", State.Intrinsic)
-        .mapWords.add("#kindof", State.Intrinsic)
-        .mapWords.add("#stringof", State.Intrinsic)
-        .mapWords.add("#nameof", State.Intrinsic)
-        .mapWords.add("#fullnameof", State.Intrinsic)
-        .mapWords.add("#isconstexpr", State.Intrinsic)
-        .mapWords.add("#location", State.Intrinsic)
-        .mapWords.add("#decltype", State.Intrinsic)
-        .mapWords.add("#returntype", State.Intrinsic)
-        .mapWords.add("#hastag", State.Intrinsic)
-        .mapWords.add("#gettag", State.Intrinsic)
-        .mapWords.add("#runes", State.Intrinsic)
-        .mapWords.add("#safety", State.Intrinsic)
-        .mapWords.add("#sanity", State.Intrinsic)
-        .mapWords.add("#include", State.Intrinsic)
+        .addWords(.CompilerGlobal, [
+            "#global"
+        ])
 
-        .mapWords.add("#uniq0", State.Intrinsic)
-        .mapWords.add("#uniq1", State.Intrinsic)
-        .mapWords.add("#uniq2", State.Intrinsic)
-        .mapWords.add("#uniq3", State.Intrinsic)
-        .mapWords.add("#uniq4", State.Intrinsic)
-        .mapWords.add("#uniq5", State.Intrinsic)
-        .mapWords.add("#uniq6", State.Intrinsic)
-        .mapWords.add("#uniq7", State.Intrinsic)
-        .mapWords.add("#uniq8", State.Intrinsic)
-        .mapWords.add("#uniq9", State.Intrinsic)
+        .addWords(.CompilerStatement, [
+            "#load", "#assert", "#print", "#error", "#warning", "#foreignlib", "#import", "#inject",
+            "#static"
+        ])
 
-        .mapWords.add("Swag.runtimeFlags", State.Intrinsic)
-        .mapWords.add("Swag.args", State.Intrinsic)
-        .mapWords.add("Swag.processInfo", State.Intrinsic)
-        .mapWords.add("Swag.jit", State.Intrinsic)
-        .mapWords.add("Swag.compiler", State.Intrinsic)
-        .mapWords.add("Swag.modules", State.Intrinsic)
-        .mapWords.add("Swag.globalsToDrop", State.Intrinsic)
+        .addWords(.Compiler, [
+            "#cfg", "#command", "#os", "#arch", "#cpu", "#module", "#file", "#line", "#scopename",
+            "#curlocation", "#callerlocation", "#swcversion", "#swcrevision", "#swcbuildnum", "#swagos"
+        ])
 
-        .mapWords.add("Swag.kindOf", State.Intrinsic)
-        .mapWords.add("Swag.makeSlice", State.Intrinsic)
-        .mapWords.add("Swag.makeString", State.Intrinsic)
-        .mapWords.add("Swag.makeAny", State.Intrinsic)
-        .mapWords.add("Swag.makeInterface", State.Intrinsic)
-        .mapWords.add("Swag.stringCmp", State.Intrinsic)
-        .mapWords.add("Swag.typeCmp", State.Intrinsic)
-        .mapWords.add("Swag.getContext", State.Intrinsic)
-        .mapWords.add("Swag.tableOf", State.Intrinsic)
+        .addWords(.Intrinsic, [
+            "#include", "#code", "#type", "#uniq0", "#uniq1", "#uniq2", "#uniq3", "#uniq4", "#uniq5",
+            "#uniq6", "#uniq7", "#uniq8", "#uniq9", "#defined", "#offsetof", "#alignof", "#sizeof",
+            "#typeof", "#kindof", "#stringof", "#nameof", "#fullnameof", "#isconstexpr", "#location",
+            "#decltype", "#returntype", "#hastag", "#gettag", "#runes", "#safety", "#sanity",
+            "Swag.stringCmp", "Swag.typeCmp", "Swag.getContext", "Swag.compiler", "Swag.setContext",
+            "Swag.print", "Swag.compilerError", "Swag.compilerWarning", "Swag.breakpoint", "Swag.assert",
+            "Swag.require", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
+            "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
+            "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.args", "Swag.jit",
+            "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules", "Swag.globalsToDrop"
+        ])
 
-        .mapWords.add("Swag.assert", State.Intrinsic)
-        .mapWords.add("Swag.breakpoint", State.Intrinsic)
-        .mapWords.add("Swag.init", State.Intrinsic)
-        .mapWords.add("Swag.drop", State.Intrinsic)
-        .mapWords.add("Swag.postCopy", State.Intrinsic)
-        .mapWords.add("Swag.postMove", State.Intrinsic)
-        .mapWords.add("Swag.compilerError", State.Intrinsic)
-        .mapWords.add("Swag.compilerWarning", State.Intrinsic)
-        .mapWords.add("Swag.panic", State.Intrinsic)
-        .mapWords.add("Swag.safetyPanic", State.Intrinsic)
-        .mapWords.add("Swag.print", State.Intrinsic)
-        .mapWords.add("Swag.setContext", State.Intrinsic)
+        .addWords(.Builtin, [
+            "Swag.byteSwap", "Swag.countOnes", "Swag.trailingZeros", "Swag.leadingZeros", "Swag.rol",
+            "Swag.ror", "Swag.min", "Swag.max", "Swag.sqrt", "Swag.sin", "Swag.cos", "Swag.tan",
+            "Swag.sinh", "Swag.cosh", "Swag.tanh", "Swag.asin", "Swag.acos", "Swag.atan", "Swag.atan2",
+            "Swag.log", "Swag.log2", "Swag.log10", "Swag.floor", "Swag.ceil", "Swag.trunc", "Swag.round",
+            "Swag.abs", "Swag.exp", "Swag.exp2", "Swag.pow", "Swag.mulAdd", "Swag.mulWide", "Swag.memcpy",
+            "Swag.memmove", "Swag.memset", "Swag.memcmp", "Swag.prefetch", "Swag.__x64CpuId",
+            "Swag.__x64ReadXcr0", "Swag.atomicAdd", "Swag.atomicAnd", "Swag.atomicOr", "Swag.atomicXor",
+            "Swag.atomicExchange", "Swag.atomicCompareExchange", "Swag.atomicLoad", "Swag.atomicStore",
+            "Swag.vecSplat", "Swag.vecSatAdd", "Swag.vecSatSub", "Swag.vecNarrowSatU", "Swag.vecNarrowSatS",
+            "Swag.vecInterleaveLo", "Swag.vecInterleaveHi", "Swag.vecWidenLo", "Swag.vecWidenHi",
+            "Swag.vecAvgRound", "Swag.vecMultiplyAdd52Low", "Swag.vecMultiplyAdd52High",
+            "Swag.vecCarrylessMul", "Swag.vecCarrylessMul2XorPair", "Swag.vecCarrylessMul2XorQuad",
+            "Swag.vecCarrylessProductSum16", "Swag.vecWeightedByteSums", "Swag.vecSha1Schedule1",
+            "Swag.vecSha1Schedule2", "Swag.vecSha1NextE", "Swag.vecSha1Rounds4", "Swag.vecSha256Schedule1",
+            "Swag.vecSha256Schedule2", "Swag.vecSha256Rounds2", "Swag.vecAesEncryptRound",
+            "Swag.vecAesEncryptLastRound", "Swag.vecAesDecryptRound", "Swag.vecAesDecryptLastRound",
+            "Swag.vecAesInverseMixColumns", "Swag.vecMulAddPairs", "Swag.vecMulAddPairsSat",
+            "Swag.vecSumAbsDiff", "Swag.vecMulHigh", "Swag.vecReduceAdd", "Swag.vecReduceMin",
+            "Swag.vecReduceMax", "Swag.vecReduceAnd", "Swag.vecReduceOr", "Swag.vecReduceXor",
+            "Swag.vecTruncToS32", "Swag.vecGather", "Swag.vecPermute", "Swag.vecShuffle",
+            "Swag.vecShuffle2", "Swag.vecAlign", "Swag.vecSelect", "Swag.vecMask", "Swag.vecAny",
+            "Swag.vecAll", "Swag.vecRotateRight"
+        ])
 
-        .mapWords.add("opSlice", State.FunctionSpecOp)
-        .mapWords.add("opBinary", State.FunctionSpecOp)
-        .mapWords.add("opBinaryRight", State.FunctionSpecOp)
-        .mapWords.add("opUnary", State.FunctionSpecOp)
-        .mapWords.add("opAssign", State.FunctionSpecOp)
-        .mapWords.add("opIndexAssign", State.FunctionSpecOp)
-        .mapWords.add("opIndexSet", State.FunctionSpecOp)
-        .mapWords.add("opCast", State.FunctionSpecOp)
-        .mapWords.add("opCount", State.FunctionSpecOp)
-        .mapWords.add("opData", State.FunctionSpecOp)
-        .mapWords.add("opVisit", State.FunctionSpecOp)
-        .mapWords.add("opInit", State.FunctionSpecOp)
-        .mapWords.add("opReloc", State.FunctionSpecOp)
-        .mapWords.add("opEquals", State.FunctionSpecOp)
-        .mapWords.add("opCompare", State.FunctionSpecOp)
-        .mapWords.add("opPostCopy", State.FunctionSpecOp)
-        .mapWords.add("opPostMove", State.FunctionSpecOp)
-        .mapWords.add("opDrop", State.FunctionSpecOp)
-        .mapWords.add("opCount", State.FunctionSpecOp)
-        .mapWords.add("opSet", State.FunctionSpecOp)
-        .mapWords.add("opSetLiteral", State.FunctionSpecOp)
-        .mapWords.add("opIndex", State.FunctionSpecOp)
-        .mapWords.add("opIndexAssign", State.FunctionSpecOp)
-
-        .mapWords.add("me", State.Type)
-        .mapWords.add("_", State.Type)
-
-        .mapWords.add("any", State.Type)
-        .mapWords.add("void", State.Type)
-        .mapWords.add("rune", State.Type)
-        .mapWords.add("f32", State.Type)
-        .mapWords.add("f64", State.Type)
-        .mapWords.add("s8", State.Type)
-        .mapWords.add("s16", State.Type)
-        .mapWords.add("s32", State.Type)
-        .mapWords.add("s64", State.Type)
-        .mapWords.add("u8", State.Type)
-        .mapWords.add("u16", State.Type)
-        .mapWords.add("u32", State.Type)
-        .mapWords.add("u64", State.Type)
-        .mapWords.add("bool", State.Type)
-        .mapWords.add("string", State.Type)
-        .mapWords.add("cstring", State.Type)
-        .mapWords.add("typeinfo", State.Type)
-
-        .mapWords.add("Swag.abs", State.Builtin)
-        .mapWords.add("Swag.acos", State.Builtin)
-        .mapWords.add("Swag.asin", State.Builtin)
-        .mapWords.add("Swag.atan", State.Builtin)
-        .mapWords.add("Swag.atan2", State.Builtin)
-        .mapWords.add("Swag.atomicAdd", State.Builtin)
-        .mapWords.add("Swag.atomicAnd", State.Builtin)
-        .mapWords.add("Swag.atomicCompareExchange", State.Builtin)
-        .mapWords.add("Swag.atomicLoad", State.Builtin)
-        .mapWords.add("Swag.atomicOr", State.Builtin)
-        .mapWords.add("Swag.atomicExchange", State.Builtin)
-        .mapWords.add("Swag.atomicXor", State.Builtin)
-        .mapWords.add("Swag.countOnes", State.Builtin)
-        .mapWords.add("Swag.leadingZeros", State.Builtin)
-        .mapWords.add("Swag.trailingZeros", State.Builtin)
-        .mapWords.add("Swag.byteSwap", State.Builtin)
-        .mapWords.add("Swag.ceil", State.Builtin)
-        .mapWords.add("Swag.cos", State.Builtin)
-        .mapWords.add("Swag.cosh", State.Builtin)
-        .mapWords.add("Swag.exp", State.Builtin)
-        .mapWords.add("Swag.exp2", State.Builtin)
-        .mapWords.add("Swag.floor", State.Builtin)
-        .mapWords.add("Swag.log", State.Builtin)
-        .mapWords.add("Swag.log10", State.Builtin)
-        .mapWords.add("Swag.log2", State.Builtin)
-        .mapWords.add("Swag.max", State.Builtin)
-        .mapWords.add("Swag.memcmp", State.Builtin)
-        .mapWords.add("Swag.memcpy", State.Builtin)
-        .mapWords.add("Swag.memmove", State.Builtin)
-        .mapWords.add("Swag.memset", State.Builtin)
-        .mapWords.add("Swag.min", State.Builtin)
-        .mapWords.add("Swag.mulAdd", State.Builtin)
-        .mapWords.add("Swag.pow", State.Builtin)
-        .mapWords.add("Swag.rol", State.Builtin)
-        .mapWords.add("Swag.ror", State.Builtin)
-        .mapWords.add("Swag.round", State.Builtin)
-        .mapWords.add("Swag.sin", State.Builtin)
-        .mapWords.add("Swag.sinh", State.Builtin)
-        .mapWords.add("Swag.sqrt", State.Builtin)
-        .mapWords.add("Swag.tan", State.Builtin)
-        .mapWords.add("Swag.tanh", State.Builtin)
-        .mapWords.add("Swag.trunc", State.Builtin)
-        .mapWords.add("Swag.vecAlign", State.Builtin)
-        .mapWords.add("Swag.vecAll", State.Builtin)
-        .mapWords.add("Swag.vecAny", State.Builtin)
-        .mapWords.add("Swag.vecAvgRound", State.Builtin)
-        .mapWords.add("Swag.vecGather", State.Builtin)
-        .mapWords.add("Swag.vecInterleaveHi", State.Builtin)
-        .mapWords.add("Swag.vecInterleaveLo", State.Builtin)
-        .mapWords.add("Swag.vecMulAddPairs", State.Builtin)
-        .mapWords.add("Swag.vecMulAddPairsSat", State.Builtin)
-        .mapWords.add("Swag.vecMask", State.Builtin)
-        .mapWords.add("Swag.vecMulHigh", State.Builtin)
-        .mapWords.add("Swag.vecNarrowSatS", State.Builtin)
-        .mapWords.add("Swag.vecNarrowSatU", State.Builtin)
-        .mapWords.add("Swag.vecPermute", State.Builtin)
-        .mapWords.add("Swag.vecReduceAdd", State.Builtin)
-        .mapWords.add("Swag.vecReduceAnd", State.Builtin)
-        .mapWords.add("Swag.vecReduceMax", State.Builtin)
-        .mapWords.add("Swag.vecReduceMin", State.Builtin)
-        .mapWords.add("Swag.vecReduceOr", State.Builtin)
-        .mapWords.add("Swag.vecReduceXor", State.Builtin)
-        .mapWords.add("Swag.vecSumAbsDiff", State.Builtin)
-        .mapWords.add("Swag.vecSatAdd", State.Builtin)
-        .mapWords.add("Swag.vecSatSub", State.Builtin)
-        .mapWords.add("Swag.vecSelect", State.Builtin)
-        .mapWords.add("Swag.vecShuffle", State.Builtin)
-        .mapWords.add("Swag.vecShuffle2", State.Builtin)
-        .mapWords.add("Swag.vecSplat", State.Builtin)
-        .mapWords.add("Swag.vecTruncToS32", State.Builtin)
-        .mapWords.add("Swag.vecWidenHi", State.Builtin)
-        .mapWords.add("Swag.vecWidenLo", State.Builtin)
-
-        .mapWords.add("#run", State.CompilerFunction)
-        .mapWords.add("#test", State.CompilerFunction)
-        .mapWords.add("#init", State.CompilerFunction)
-        .mapWords.add("#drop", State.CompilerFunction)
-        .mapWords.add("#premain", State.CompilerFunction)
-        .mapWords.add("#main", State.CompilerFunction)
-        .mapWords.add("#message", State.CompilerFunction)
-        .mapWords.add("#ast", State.CompilerFunction)
-
-        .mapWords.add("#global", State.CompilerGlobal)
-        .mapWords.add("#load", State.CompilerStatement)
-        .mapWords.add("#foreignlib", State.CompilerStatement)
-        .mapWords.add("#assert", State.CompilerStatement)
-        .mapWords.add("#print", State.CompilerStatement)
-        .mapWords.add("#error", State.CompilerStatement)
-        .mapWords.add("#warning", State.CompilerStatement)
-        .mapWords.add("#import", State.CompilerStatement)
-        .mapWords.add("#inject", State.CompilerStatement)
-        .mapWords.add("#static", State.CompilerStatement)
-        .mapWords.add("else", State.CompilerStatement)
-        .mapWords.add("else if", State.CompilerStatement)
-
-        .mapWords.add("#cfg", State.Compiler)
-        .mapWords.add("#command", State.Compiler)
-        .mapWords.add("#os", State.Compiler)
-        .mapWords.add("#arch", State.Compiler)
-        .mapWords.add("#cpu", State.Compiler)
-        .mapWords.add("#me", State.Compiler)
-        .mapWords.add("#module", State.Compiler)
-        .mapWords.add("#file", State.Compiler)
-        .mapWords.add("#line", State.Compiler)
-        .mapWords.add("#scopename", State.Compiler)
-        .mapWords.add("#curlocation", State.Compiler)
-        .mapWords.add("#callerlocation", State.Compiler)
-        .mapWords.add("#swcversion", State.Compiler)
-        .mapWords.add("#swcrevision", State.Compiler)
-        .mapWords.add("#swcbuildnum", State.Compiler)
-        .mapWords.add("#swagos", State.Compiler)
-
-        .mapWords.add("#code", State.Intrinsic)
-        .mapWords.add("#type", State.Intrinsic)
-
-        .mapWords.add("#prom", State.Modifier)
-        .mapWords.add("#wrap", State.Modifier)
-        .mapWords.add("#nodrop", State.Modifier)
-        .mapWords.add("#move", State.Modifier)
-        .mapWords.add("#relocate", State.Modifier)
-        .mapWords.add("#fwd", State.Modifier)
-        .mapWords.add("late", State.Keyword)
-        .mapWords.add("tls", State.Keyword)
-        .mapWords.add("global", State.Keyword)
-        .mapWords.add("#complete", State.Modifier)
-        .mapWords.add("#fail", State.Modifier)
-        .mapWords.add("#nofail", State.Modifier)
-        .mapWords.add("#bit", State.Modifier)
-        .mapWords.add("#unconst", State.Modifier)
-        .mapWords.add("#raw", State.Modifier)
+        .addWords(.FunctionSpecOp, [
+            "opSlice", "opBinary", "opBinaryRight", "opUnary", "opAssign", "opIndexAssign", "opIndexSet",
+            "opCast", "opCount", "opData", "opVisit", "opInit", "opEquals", "opCompare", "opPostCopy",
+            "opPostMove", "opDrop", "opSet", "opSetLiteral", "opIndex", "opIndexPtr"
+        ])
     }
 
     // Contrast every syntax color is guaranteed to reach against the editor's ground, which
@@ -489,419 +282,299 @@ impl IRichEditLexer for RichEditLexerSwag
 
     mtd impl compute(linePrev: *RichEditLine?, line: *RichEditLine, lineNext: *RichEditLine?)
     {
-        var seek = 0_u64
-        var currentState: State = linePrev ? cast(State, linePrev.lexerEndingState) : State.Default
-        var currentCptCmt       = linePrev ? linePrev.lexerCptCmt : 0
-
-        #[Swag.Mixin]
-        func getCur()->rune
+        let previous = linePrev ? linePrev.lexerState() : 0
+        var state    = cast(State, previous & StateMask)
+        var rawNext  = (previous & RawNextFlag) != 0
+        var depth    = linePrev ? linePrev.lexerCptCmt : 0
+        var seek     = 0_u64
+        while seek < line.length()
         {
-            if seek >= line.chars.count
+            let first = seek
+            let c     = sourceRune(line, seek)
+            let next  = sourceRune(line, seek + 1)
+            switch state
             {
-                return 0
-            }
-
-            return line.chars[seek]
-        }
-
-        #[Swag.Mixin]
-        func getNext()->rune
-        {
-            if not line.chars.count
-            {
-                return 0
-            }
-
-            if seek >= line.chars.count - 1
-            {
-                return 0
-            }
-
-            return line.chars[seek + 1]
-        }
-
-        #[Swag.Mixin]
-        mtd seekNext()
-        {
-            if seek >= line.chars.count
-            {
-                return
-            }
-
-            line.styles[seek] = cast(RichEditStyleRef, .mapStyles[currentState])
-            seek += 1
-        }
-
-        for
-        {
-            var c  = getCur()
-            let cn = getNext()
-            if not c
-            {
-                switch currentState
+            case .Comment:
+                if c == '/' and next == '*'
                 {
-                case State.NumericFrac, State.Numeric, State.NumericHex, State.NumericBin: currentState = State.Default
+                    depth += 1
+                    seek  += 2
                 }
-
-                break
-            }
-
-            switch currentState
-            {
-            case State.NumericFrac:
-                if Unicode.isNumber(c) or c == '_'
+                else if c == '*' and next == '/'
                 {
-                    .seekNext()
-                    continue
-                }
-
-                if c == 'e'
-                {
-                    .seekNext()
-                    if cn == '+' or cn == '-'
+                    depth -= 1
+                    seek  += 2
+                    if depth == 0
                     {
-                        .seekNext()
+                        state = .Default
                     }
-
-                    currentState = State.Numeric
-                    continue
+                }
+                else
+                {
+                    seek += 1
                 }
 
-                currentState = State.Default
+                .paint(line, first, seek, .Comment)
 
-            case State.NumericHex:
-                if Unicode.isNumber(c) or c == '_'
+            case .MultilineString, .MultilineRawString:
+                let quoted = quotedEnd(line, seek, '"', triple: true, raw: state == .MultilineRawString)
+                .paint(line, first, quoted.end, state)
+                if quoted.closed
                 {
-                    .seekNext()
-                    continue
+                    state = .Default
                 }
 
-                if not Unicode.isLatin1(c) or not Latin1.isHexDigit(cast(u8, c))
-                {
-                    currentState = State.Default
-                    .seekNext()
-                    continue
-                }
+                seek = quoted.end
 
-            case State.NumericBin:
-                if Unicode.isNumber(c) or c == '_'
+            case .Attribute:
+                if c == '"' or c == '\''
                 {
-                    .seekNext()
-                    continue
+                    let quoted = quotedEnd(line, seek + 1, c)
+                    seek = quoted.end
+                    .paint(line, first, seek, c == '"' ? .String : .Character)
                 }
-
-                if c != '0' and c != '1'
+                else if matchesSwagNamespace(line, seek) and
+                        (seek == 0 or not isSwagWordRune(sourceRune(line, seek - 1)))
                 {
-                    currentState = State.Default
-                    .seekNext()
-                    if getCur() == '\''
+                    .paint(line, seek, seek + 4, .Namespace)
+                    .paint(line, seek + 4, seek + 5, .Default)
+                    seek += 5
+                }
+                else
+                {
+                    seek += 1
+                    .paint(line, first, seek, .Attribute)
+                    if c == '['
                     {
-                        .seekNext()
+                        depth += 1
                     }
-
-                    continue
-                }
-
-            case State.Numeric:
-                if c == '.' and cn == '.'
-                {
-                    currentState = State.Default
-                    .seekNext()
-                    continue
-                }
-
-                if c == '.' or c == 'e' or c == 'E'
-                {
-                    currentState = State.NumericFrac
-                    .seekNext()
-                    continue
-                }
-
-                if not Unicode.isNumber(c) and c != '.'
-                {
-                    currentState = State.Default
-                    .seekNext()
-                    if getCur() == '\''
+                    else if c == ']'
                     {
-                        .seekNext()
+                        depth -= 1
+                        if depth == 0
+                        {
+                            state = .Default
+                        }
                     }
+                }
 
+            default:
+                if Unicode.isSpace(c)
+                {
+                    seek += 1
+                    .paint(line, first, seek, .Default)
                     continue
                 }
 
-            case State.String:
-                if c == '\\'
+                if c == '/' and next == '/'
                 {
-                    .seekNext()
-                    .seekNext()
+                    .paint(line, first, line.length(), .LineComment)
+                    seek = line.length()
                     continue
                 }
 
-                if c == '"'
+                if c == '/' and next == '*'
                 {
-                    .seekNext()
-                    currentState = State.Default
-                    if getCur() == '\''
+                    depth = 1
+                    state = .Comment
+                    seek += 2
+                    .paint(line, first, seek, .Comment)
+                    continue
+                }
+
+                let raw = rawNext
+                rawNext = false
+                if c == '#' and next == '['
+                {
+                    state = .Attribute
+                    depth = 1
+                    seek += 2
+                    .paint(line, first, seek, state)
+                }
+                else if c == '"' or c == '\''
+                {
+                    let triple = c == '"' and next == '"' and sourceRune(line, seek + 2) == '"'
+                    let quoted = quotedEnd(line, seek + (triple ? 3 : 1), c, triple, raw and c == '"')
+                    seek = quoted.end
+                    .paint(line, first, seek, c == '"' ? .String : .Character)
+                    if triple and not quoted.closed
                     {
-                        .seekNext()
+                        state = raw ? .MultilineRawString : .MultilineString
                     }
-
-                    continue
                 }
-
-            case State.RawString:
-                if c == '"' and cn == '@'
+                else if isDecimalDigit(c)
                 {
-                    .seekNext()
-                    .seekNext()
-                    currentState = State.Default
-                    continue
+                    seek = numberEnd(line, seek)
+                    .paint(line, first, seek, .Numeric)
                 }
-
-            case State.Character:
-                if c == '\\'
-                {
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-
-                if c == '\''
-                {
-                    .seekNext()
-                    currentState = State.Default
-                    continue
-                }
-
-            case State.Comment:
-                if c == '*' and cn == '/'
-                {
-                    .seekNext()
-                    .seekNext()
-                    if currentCptCmt
-                    {
-                        currentCptCmt -= 1
-                    }
-
-                    if not currentCptCmt
-                    {
-                        currentState = State.Default
-                    }
-
-                    continue
-                }
-
-                if c == '/' and cn == '*'
-                {
-                    currentCptCmt += 1
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-
-            case State.Attribute:
-                if c == 'S' and
-                   seek + 4 < line.chars.count and
-                   line.chars[seek + 1] == 'w' and
-                   line.chars[seek + 2] == 'a' and
-                   line.chars[seek + 3] == 'g' and
-                   line.chars[seek + 4] == '.' and
-                   (seek == 0 or (not Unicode.isLetterOrDigit(line.chars[seek - 1]) and line.chars[seek - 1] != '_'))
-                {
-                    currentState = State.Namespace
-                    for 4
-                    {
-                        .seekNext()
-                    }
-
-                    currentState = State.Default
-                    .seekNext()
-                    currentState = State.Attribute
-                    continue
-                }
-
-                if c == ']'
-                {
-                    .seekNext()
-                    currentState = State.Default
-                    continue
-                }
-
-            case State.Default:
-                if c == '#' and cn == '['
-                {
-                    currentState = State.Attribute
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-
-                if c == '@' and cn == '"'
-                {
-                    currentState = State.RawString
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-
-                if Unicode.isLetter(c) or c == '_' or c == '#'
+                else if Unicode.isLetter(c) or c == '_' or c == '#'
                 {
                     var word: String
-                    let saveSeek = seek
-                    while Unicode.isLetterOrDigit(c) or
-                          c == '_' or
-                          c == '#' or
-                          (word == "Swag" and c == '.')
+                    if c == '#'
                     {
                         word += c
                         seek += 1
-                        c    = getCur()
                     }
 
-                    let seekEnd = seek
-                    seek = saveSeek
-                    let isSwagNamespace = word.startsWith("Swag.")
-
-                    if word == "opVisit"
+                    while isSwagWordRune(sourceRune(line, seek)) or
+                          (word == "Swag" and sourceRune(line, seek) == '.')
                     {
-                        currentState = State.FunctionSpecOp
+                        word += sourceRune(line, seek)
+                        seek += 1
                     }
-                    else if not word.isEmpty()
+
+                    let token = .wordState(word, sourceRune(line, seek))
+                    rawNext = word == "#raw"
+                    if word.startsWith("Swag.")
                     {
-                        let res = .mapWords.tryFind(word.toString())
-                        if res
-                        {
-                            currentState = res.value
-                        }
-                        else if isSwagNamespace and word.count > 5 and Latin1.isUpper(word[5])
-                        {
-                            currentState = State.UserType
-                        }
-                        else if isSwagNamespace and word.count > 5 and c == '('
-                        {
-                            currentState = State.FunctionCall
-                        }
-                        else if Latin1.isUpper(word[0])
-                        {
-                            currentState = State.UserType
-                        }
-                        else if c == '(' and (Latin1.isLetter(word[0]) or word[0] == '_')
-                        {
-                            currentState = State.FunctionCall
-                        }
-                        else
-                        {
-                            currentState = State.Default
-                        }
+                        .paint(line, first, first + 4, .Namespace)
+                        .paint(line, first + 4, first + 5, .Default)
+                        .paint(line, first + 5, seek, token)
                     }
-
-                    if isSwagNamespace
+                    else
                     {
-                        let memberState = currentState
-                        currentState = State.Namespace
-                        for 4
-                        {
-                            .seekNext()
-                        }
-
-                        currentState = State.Default
-                        .seekNext()
-                        currentState = memberState
+                        .paint(line, first, seek, token)
                     }
-
-                    while seek != seekEnd
-                    {
-                        .seekNext()
-                    }
-
-                    currentState = State.Default
-                    if c == '\''
-                    {
-                        .seekNext()
-                    }
-
-                    continue
                 }
-
-                if c == '"'
+                else
                 {
-                    currentState = State.String
-                    .seekNext()
-                    continue
+                    seek += 1
+                    .paint(line, first, seek, .Default)
                 }
-
-                if c == '\''
-                {
-                    currentState = State.Character
-                    .seekNext()
-                    continue
-                }
-
-                if Unicode.isNumber(c) and Unicode.toLower(cn) == 'b'
-                {
-                    currentState = State.NumericBin
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-
-                if Unicode.isNumber(c) and Unicode.toLower(cn) == 'x'
-                {
-                    currentState = State.NumericHex
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-
-                if Unicode.isNumber(c)
-                {
-                    currentState = State.Numeric
-                    .seekNext()
-                    continue
-                }
-
-                if c == '/' and cn == '*'
-                {
-                    currentCptCmt += 1
-                    currentState  = State.Comment
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-
-                if c == '/' and cn == c
-                {
-                    currentState = State.LineComment
-                    .seekNext()
-                    .seekNext()
-                    continue
-                }
-            }
-
-            .seekNext()
-        }
-
-        if currentState == State.LineComment
-        {
-            currentState = State.Default
-        }
-
-        if line.lexerEndingState != cast(s32, currentState)
-        {
-            line.lexerEndingState = cast(s32, currentState)
-            if lineNext
-            {
-                lineNext.dirtyStyle = true
             }
         }
 
-        if line.lexerCptCmt != currentCptCmt
+        let stateChanged = line.setLexerState(cast(s32, state) | (rawNext ? RawNextFlag : 0))
+        let depthChanged = line.lexerCptCmt != depth
+        line.lexerCptCmt = depth
+        if (stateChanged or depthChanged) and lineNext
         {
-            line.lexerCptCmt = currentCptCmt
-            if lineNext
-            {
-                lineNext.dirtyStyle = true
-            }
+            lineNext.markStyleDirty()
         }
     }
+}
+
+private impl RichEditLexerSwag
+{
+    const RawNextFlag = 1_s32 << 8
+    const StateMask = RawNextFlag - 1
+
+    mtd addWords(state: State, words: const [..] string)
+    {
+        for word in words
+        {
+            .mapWords.add(word, state)
+        }
+    }
+
+    mtd paint(line: *RichEditLine, first, end: u64, state: State)
+    {
+        for index in first until end
+        {
+            line.setStyleAt(index, cast(RichEditStyleRef, .mapStyles[state]))
+        }
+    }
+
+    mtd wordState(word: string, next: rune)->State
+    {
+        if let entry = .mapWords.tryFind(word)
+        {
+            return entry.value
+        }
+
+        let name = Utf8.startsWith(word, "Swag.") ? Tokenize.eatCount(word, 5) : word
+        if name.count and Latin1.isUpper(name[0])
+        {
+            return .UserType
+        }
+
+        return name.count and next == '(' and (Latin1.isLetter(name[0]) or name[0] == '_') ? .FunctionCall : .Default
+    }
+}
+
+private func sourceRune(line: *RichEditLine, index: u64)->rune => index < line.length() ? line.runeAt(index) : 0
+private func isSwagWordRune(value: rune)->bool => Unicode.isLetterOrDigit(value) or value == '_'
+private func isDecimalDigit(value: rune)->bool => value >= '0' and value <= '9'
+
+private func matchesSwagNamespace(line: *RichEditLine, at: u64)->bool
+{
+    return sourceRune(line, at) == 'S' and sourceRune(line, at + 1) == 'w' and
+           sourceRune(line, at + 2) == 'a' and sourceRune(line, at + 3) == 'g' and sourceRune(line, at + 4) == '.'
+}
+
+// Scans a quoted run including its closing delimiter, if it appears on this line.
+private func quotedEnd(line: *RichEditLine, start: u64, quote: rune, triple = false, raw = false)->{end: u64, closed: bool}
+{
+    var seek = start
+    while seek < line.length()
+    {
+        let c = line.runeAt(seek)
+        if c == '\\' and not raw
+        {
+            seek = Math.min(seek + 2, line.length())
+            continue
+        }
+
+        if c == quote and (not triple or (sourceRune(line, seek + 1) == quote and sourceRune(line, seek + 2) == quote))
+        {
+            return {seek + (triple ? 3 : 1), true}
+        }
+
+        seek += 1
+    }
+
+    return {seek, false}
+}
+
+private func numberEnd(line: *RichEditLine, first: u64)->u64
+{
+    var seek = first + 1
+    let prefix = Unicode.toLower(sourceRune(line, seek))
+    if line.runeAt(first) == '0' and (prefix == 'x' or prefix == 'b')
+    {
+        seek += 1
+        while seek < line.length()
+        {
+            let c = line.runeAt(seek)
+            if c != '_' and (prefix == 'x' ? not (Unicode.isLatin1(c) and Latin1.isHexDigit(cast(u8, c))) : c != '0' and c != '1')
+            {
+                break
+            }
+
+            seek += 1
+        }
+
+        return seek
+    }
+
+    while isDecimalDigit(sourceRune(line, seek)) or sourceRune(line, seek) == '_'
+    {
+        seek += 1
+    }
+
+    if sourceRune(line, seek) == '.' and sourceRune(line, seek + 1) != '.'
+    {
+        seek += 1
+        while isDecimalDigit(sourceRune(line, seek)) or sourceRune(line, seek) == '_'
+        {
+            seek += 1
+        }
+    }
+
+    if Unicode.toLower(sourceRune(line, seek)) == 'e'
+    {
+        seek += 1
+        let sign = sourceRune(line, seek)
+        if sign == '+' or sign == '-'
+        {
+            seek += 1
+        }
+
+        while isDecimalDigit(sourceRune(line, seek)) or sourceRune(line, seek) == '_'
+        {
+            seek += 1
+        }
+    }
+
+    return seek
 }

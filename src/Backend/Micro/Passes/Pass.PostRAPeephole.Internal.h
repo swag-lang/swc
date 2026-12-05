@@ -129,6 +129,7 @@ namespace PostRaPeephole
     bool tryNarrowShiftedBoolean(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryShortenAddressUnitOffset(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryShortenAddressAdd(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryFoldOffsetIntoPriorSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldScaledAdd(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldScaledOffsetAddressAdd(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldIndexedAddressIntoLoads(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

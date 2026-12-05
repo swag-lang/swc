@@ -5,6 +5,9 @@ using Core, Core.Math
 func haarTransform2D(data: [*] f32, size: u32, output: [*] f32)
 {
     Memory.copy(output, data, size * size * #sizeof(f32))
+    var scratch: Array!{f32}
+    scratch.resize(size)
+    let temp = scratch.storage()
 
     // Decompose by levels
     var currentSize = size
@@ -12,12 +15,12 @@ func haarTransform2D(data: [*] f32, size: u32, output: [*] f32)
     {
         for row in currentSize
         {
-            haarTransform1D(output, row * size, currentSize)
+            haarTransform1D(output, row * size, currentSize, temp)
         }
 
         for col in currentSize
         {
-            haarTransform1DVertical(output, col, currentSize, size)
+            haarTransform1DVertical(output, col, currentSize, size, temp)
         }
 
         currentSize /= 2
@@ -25,15 +28,12 @@ func haarTransform2D(data: [*] f32, size: u32, output: [*] f32)
 }
 
 // 1D Haar transform on a row
-func haarTransform1D(data: [*] f32, offset: s32, length: s32)
+func haarTransform1D(data: [*] f32, offset: s32, length: s32, temp: [*] f32)
 {
     if length <= 1
     {
         return
     }
-
-    var temp: Array!{f32}
-    temp.resize(length)
 
     let half = length / 2
 
@@ -53,15 +53,12 @@ func haarTransform1D(data: [*] f32, offset: s32, length: s32)
 }
 
 // 1D Haar transform on a column
-func haarTransform1DVertical(data: [*] f32, col: s32, length: s32, stride: s32)
+func haarTransform1DVertical(data: [*] f32, col: s32, length: s32, stride: s32, temp: [*] f32)
 {
     if length <= 1
     {
         return
     }
-
-    var temp: Array!{f32}
-    temp.resize(length)
 
     let half = length / 2
 

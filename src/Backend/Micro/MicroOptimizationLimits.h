@@ -523,6 +523,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the search for carry-dependent arithmetic patterns.
         inline constexpr uint32_t K_MAX_CARRY_PATTERN_WINDOW = 4;
 
+        // [analysis-budget] Bound the backward search for the add or lea a later constant add folds into.
+        inline constexpr uint32_t K_PRIOR_SUM_WINDOW = 8;
+
         // [analysis-budget] Bound the search for a prior comparison with still-available flags.
         inline constexpr uint32_t K_REPEATED_COMPARE_WINDOW = 4;
 

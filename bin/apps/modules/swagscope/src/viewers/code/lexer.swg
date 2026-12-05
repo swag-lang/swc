@@ -352,11 +352,27 @@ struct GenericLexer
     }
 
     // The construct a line ends inside, which the next line starts in.
+    #[Swag.Incomplete]
     enum State: s32
     {
         Default
         BlockComment
+        AlternateBlockComment
         MarkupComment
+        MarkupCdata
+        MarkupTag
+        MarkupSingleQuote
+        MarkupDoubleQuote
+        TripleSingleQuote
+        TripleDoubleQuote
+        BacktickString
+        CppRawString
+        RustRawString
+        LuaLongComment
+        LuaLongString
+        NixIndentedString
+        PowerShellHereSingle
+        PowerShellHereDouble
     }
 
     language: SourceLanguage
@@ -365,21 +381,6 @@ struct GenericLexer
 
 private impl GenericLexer
 {
-    mtd stateFromStorage(value: s32)->State
-    {
-        if value == cast(s32, State.BlockComment)
-        {
-            return .BlockComment
-        }
-
-        if value == cast(s32, State.MarkupComment)
-        {
-            return .MarkupComment
-        }
-
-        return .Default
-    }
-
     mtd addWords(words: const [..] string)
     {
         for word in words
@@ -392,18 +393,50 @@ private impl GenericLexer
     internal mtd configure(language: SourceLanguage)
     {
         .language = language
+        .keywords.clear()
         switch language
         {
-        case .C, .Cpp, .Shader: .addWords([
+        case .C, .Cpp, .Shader, .ObjectiveC:
+            .addWords([
             "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
             "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long",
             "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct",
-            "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool",
-            "class", "namespace", "new", "delete", "public", "private", "protected", "template",
-            "typename", "using", "virtual", "override", "constexpr", "nullptr", "this", "throw",
-            "try", "catch"])
+            "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool"])
+
+            switch language
+            {
+            case .C, .ObjectiveC:
+                .addWords(["_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex", "_Generic",
+                           "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local", "alignas", "alignof",
+                           "constexpr", "false", "nullptr", "static_assert", "thread_local", "true", "typeof", "typeof_unqual"])
+                if language == .ObjectiveC
+                {
+                    .addWords(["@autoreleasepool", "@catch", "@class", "@dynamic", "@encode", "@end", "@finally",
+                               "@implementation", "@interface", "@optional", "@package", "@private", "@property",
+                               "@protected", "@protocol", "@public", "@required", "@selector", "@synchronized",
+                               "@synthesize", "@throw", "@try", "YES", "NO", "nil", "self", "super"])
+                }
+
+            case .Cpp:
+                .addWords(["alignas", "alignof", "and", "and_eq", "asm", "bitand", "bitor", "catch", "char8_t",
+                           "char16_t", "char32_t", "class", "compl", "concept", "const_cast", "consteval", "constexpr",
+                           "constinit", "co_await", "co_return", "co_yield", "decltype", "delete", "dynamic_cast",
+                           "explicit", "export", "false", "final", "friend", "import", "module", "mutable", "namespace",
+                           "new", "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq", "override", "private",
+                           "protected", "public", "reinterpret_cast", "requires", "static_assert", "static_cast", "template",
+                           "this", "thread_local", "throw", "true", "try", "typeid", "typename", "using", "virtual", "wchar_t",
+                           "xor", "xor_eq"])
+
+            case .Shader:
+                .addWords(["attribute", "buffer", "cbuffer", "discard", "flat", "half", "highp", "in", "inout", "layout",
+                           "lowp", "mat2", "mat3", "mat4", "mediump", "out", "precision", "sampler2D", "smooth", "uniform",
+                           "varying", "vec2", "vec3", "vec4", "float2", "float3", "float4", "true", "false"])
+
+            default: unreachable
+            }
 
         case .CSharp: .addWords([
+            "byte", "char", "double", "dynamic", "float", "int", "long", "object", "sbyte", "short", "uint", "ulong", "ushort",
             "abstract", "as", "async", "await", "base", "bool", "break", "case", "catch",
             "class", "const", "continue", "decimal", "default", "delegate", "do", "else",
             "enum", "event", "explicit", "extern", "false", "finally", "fixed", "for",
@@ -411,42 +444,55 @@ private impl GenericLexer
             "namespace", "new", "null", "operator", "out", "override", "params", "private",
             "protected", "public", "readonly", "record", "ref", "return", "sealed", "set",
             "static", "string", "struct", "switch", "this", "throw", "true", "try", "typeof",
-            "using", "var", "virtual", "void", "while", "yield"])
+            "using", "var", "virtual", "void", "while", "yield", "file", "global", "init", "nameof", "nint", "nuint",
+            "required", "scoped", "unmanaged", "when", "where", "with"])
 
-        case .Java, .Kotlin: .addWords([
+        case .Java: .addWords([
             "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class",
             "const", "continue", "default", "do", "double", "else", "enum", "extends", "false",
-            "final", "finally", "float", "for", "fun", "if", "implements", "import", "in",
-            "instanceof", "int", "interface", "internal", "is", "long", "native", "new", "null",
-            "object", "open", "override", "package", "private", "protected", "public", "return",
+            "final", "finally", "float", "for", "goto", "if", "implements", "import",
+            "instanceof", "int", "interface", "long", "native", "new", "null", "package", "private", "protected", "public", "return",
             "sealed", "short", "static", "super", "synchronized", "this", "throw", "throws",
-            "transient", "true", "try", "val", "var", "void", "volatile", "when", "while"])
+            "transient", "true", "try", "var", "void", "volatile", "while", "module", "permits", "record", "yield"])
 
-        case .JavaScript, .TypeScript: .addWords([
+        case .Kotlin: .addWords([
+            "abstract", "actual", "as", "break", "by", "catch", "class", "companion", "const", "constructor", "continue",
+            "data", "do", "else", "enum", "expect", "false", "final", "finally", "for", "fun", "get", "if", "import", "in",
+            "infix", "init", "inline", "inner", "interface", "internal", "is", "lateinit", "null", "object", "open", "operator",
+            "out", "override", "package", "private", "protected", "public", "reified", "return", "sealed", "set", "super",
+            "suspend", "tailrec", "this", "throw", "true", "try", "typealias", "val", "value", "var", "when", "where", "while"])
+
+        case .JavaScript, .TypeScript:
+            .addWords([
             "async", "await", "break", "case", "catch", "class", "const", "continue",
-            "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false",
-            "finally", "for", "from", "function", "get", "if", "implements", "import", "in",
-            "instanceof", "interface", "let", "new", "null", "of", "private", "protected",
-            "public", "return", "set", "static", "super", "switch", "this", "throw", "true",
-            "try", "type", "typeof", "undefined", "var", "void", "while", "with", "yield"])
+            "debugger", "default", "delete", "do", "else", "export", "extends", "false",
+            "finally", "for", "from", "function", "get", "if", "import", "in",
+            "instanceof", "let", "new", "null", "of", "return", "set", "static", "super", "switch", "this", "throw", "true",
+            "try", "typeof", "undefined", "var", "void", "while", "with", "yield"])
+            if language == .TypeScript
+            {
+                .addWords(["abstract", "as", "asserts", "declare", "enum", "implements", "infer", "interface", "is", "keyof",
+                           "namespace", "never", "override", "private", "protected", "public", "readonly", "satisfies", "type", "unique", "unknown",
+                           "any", "bigint", "boolean", "number", "object", "string", "symbol"])
+            }
 
         case .Go: .addWords([
             "break", "case", "chan", "const", "continue", "default", "defer", "else",
             "fallthrough", "false", "for", "func", "go", "goto", "if", "import", "interface",
-            "map", "nil", "package", "range", "return", "select", "struct", "switch", "true",
+            "map", "nil", "package", "range", "return", "select", "struct", "switch", "true", "any", "comparable", "iota",
             "type", "var"])
 
         case .Rust: .addWords([
             "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
             "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match",
             "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
-            "super", "trait", "true", "type", "unsafe", "use", "where", "while"])
+            "super", "trait", "true", "type", "unsafe", "use", "where", "while", "union", "gen", "macro", "try"])
 
         case .Python: .addWords([
             "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
-            "else if", "else", "except", "False", "finally", "for", "from", "global", "if",
+            "elif", "else", "except", "False", "finally", "for", "from", "global", "if",
             "import", "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass", "raise",
-            "return", "True", "try", "while", "with", "yield"])
+            "return", "True", "try", "while", "with", "yield", "match", "case", "type"])
 
         case .Ruby: .addWords([
             "alias", "and", "begin", "break", "case", "class", "def", "defined", "do", "else",
@@ -454,10 +500,19 @@ private impl GenericLexer
             "not", "or", "redo", "rescue", "retry", "return", "self", "super", "then", "true",
             "undef", "unless", "until", "when", "while", "yield"])
 
-        case .Shell, .PowerShell, .Batch: .addWords([
-            "begin", "break", "case", "catch", "continue", "do", "done", "else if", "else", "end",
-            "esac", "exit", "fi", "finally", "for", "foreach", "function", "if", "in", "param",
-            "return", "select", "switch", "then", "throw", "trap", "try", "until", "while"])
+        case .Shell: .addWords([
+            "begin", "break", "case", "continue", "coproc", "declare", "do", "done", "elif", "else", "end", "esac", "exit",
+            "export", "fi", "for", "foreach", "function", "if", "in", "local", "readonly", "return", "select", "set", "switch",
+            "then", "trap", "typeset", "unset", "until", "while"])
+
+        case .PowerShell: .addWords([
+            "begin", "break", "catch", "class", "continue", "data", "do", "dynamicparam", "else", "elseif", "end", "enum",
+            "exit", "filter", "finally", "for", "foreach", "from", "function", "if", "in", "param", "process", "return",
+            "switch", "throw", "trap", "try", "until", "using", "var", "while", "workflow", "$false", "$null", "$true"])
+
+        case .Batch: .addWords([
+            "call", "choice", "defined", "do", "echo", "else", "endlocal", "errorlevel", "exist", "exit", "for", "goto",
+            "if", "in", "not", "pause", "set", "setlocal", "shift", "start"])
 
         case .Php: .addWords([
             "abstract", "and", "array", "as", "break", "callable", "case", "catch", "class",
@@ -480,16 +535,19 @@ private impl GenericLexer
             "group", "having", "in", "index", "inner", "insert", "into", "is", "join", "key",
             "left", "like", "limit", "not", "null", "on", "or", "order", "outer", "primary",
             "references", "right", "rollback", "select", "set", "table", "then", "true",
-            "union", "unique", "update", "values", "view", "when", "where", "with"])
+            "union", "unique", "update", "values", "view", "when", "where", "with", "fetch", "filter", "merge", "offset",
+            "over", "partition", "recursive", "returning", "window", "bigint", "boolean", "char", "date", "decimal", "integer",
+            "numeric", "smallint", "text", "time", "timestamp", "varchar"])
 
         case .Json: .addWords(["false", "null", "true"])
 
         case .Css: .addWords([
             "@charset", "@container", "@font-face", "@import", "@keyframes", "@layer", "@media",
-            "@namespace", "@page", "@supports", "important"])
+            "@namespace", "@page", "@scope", "@starting-style", "@supports", "important"])
 
-        case .Yaml, .Toml, .Config: .addWords([
+        case .Yaml, .Config: .addWords([
             "false", "inf", "nan", "null", "off", "on", "true", "yes", "no"])
+        case .Toml: .addWords(["false", "inf", "nan", "true"])
 
         case .Swift: .addWords([
             "as", "associatedtype", "break", "case", "catch", "class", "continue", "default",
@@ -497,7 +555,8 @@ private impl GenericLexer
             "fileprivate", "for", "func", "guard", "if", "import", "in", "init", "inout",
             "internal", "is", "let", "nil", "open", "operator", "private", "protocol", "public",
             "repeat", "rethrows", "return", "self", "static", "struct", "subscript", "super",
-            "switch", "throw", "throws", "true", "try", "typealias", "var", "where", "while"])
+            "switch", "throw", "throws", "true", "try", "typealias", "var", "where", "while", "actor", "any", "async", "await",
+            "borrowing", "consuming", "distributed", "isolated", "macro", "nonisolated", "some"])
 
         case .Dart: .addWords([
             "abstract", "as", "assert", "async", "await", "break", "case", "catch", "class",
@@ -506,11 +565,11 @@ private impl GenericLexer
             "finally", "for", "function", "get", "hide", "if", "implements", "import", "in",
             "interface", "is", "late", "library", "mixin", "new", "null", "on", "operator",
             "part", "required", "return", "set", "show", "static", "super", "switch", "sync",
-            "this", "throw", "true", "try", "typedef", "var", "void", "while", "with", "yield"])
+            "this", "throw", "true", "try", "typedef", "var", "void", "while", "with", "yield", "base", "sealed", "when"])
 
         case .R: .addWords([
             "break", "else", "FALSE", "for", "function", "if", "Inf", "NA", "NaN", "next",
-            "NULL", "repeat", "return", "TRUE", "while"])
+            "NULL", "repeat", "return", "TRUE", "while", "NA_character_", "NA_complex_", "NA_integer_", "NA_real_"])
 
         case .Perl: .addWords([
             "continue", "do", "else", "elsif", "for", "foreach", "given", "goto", "if", "last",
@@ -550,7 +609,7 @@ private impl GenericLexer
         case .Nim: .addWords([
             "addr", "and", "as", "asm", "bind", "block", "break", "case", "cast", "concept",
             "const", "continue", "converter", "defer", "discard", "distinct", "div", "do",
-            "else if", "else", "end", "enum", "except", "export", "finally", "for", "from", "func",
+            "elif", "else", "end", "enum", "except", "export", "finally", "for", "from", "func",
             "if", "import", "in", "include", "interface", "is", "isnot", "iterator", "let",
             "macro", "method", "mixin", "mod", "nil", "not", "notin", "object", "of", "or",
             "out", "proc", "ptr", "raise", "ref", "return", "shl", "shr", "static", "template",
@@ -638,16 +697,6 @@ private impl GenericLexer
             "throw", "traits", "true", "try", "typedef", "typeid", "typeof", "union",
             "unittest", "version", "void", "while", "with"])
 
-        case .ObjectiveC: .addWords([
-            "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
-            "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long",
-            "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct",
-            "switch", "typedef", "union", "unsigned", "void", "volatile", "while",
-            "@autoreleasepool", "@catch", "@class", "@dynamic", "@encode", "@end", "@finally",
-            "@implementation", "@interface", "@optional", "@package", "@private", "@property",
-            "@protected", "@protocol", "@public", "@required", "@selector", "@synchronized",
-            "@synthesize", "@throw", "@try"])
-
         case .Matlab: .addWords([
             "break", "case", "catch", "classdef", "continue", "else", "elseif", "end",
             "enumeration", "events", "for", "function", "global", "if", "methods", "otherwise",
@@ -666,9 +715,9 @@ private impl GenericLexer
             "while"])
 
         case .Vim: .addWords([
-            "autocmd", "break", "call", "catch", "command", "continue", "else", "elseif",
+            "autocmd", "break", "call", "catch", "command", "const", "continue", "def", "else", "elseif", "enddef", "export", "import",
             "endfor", "endfunction", "endif", "endtry", "endwhile", "execute", "finish", "for",
-            "function", "if", "let", "return", "set", "silent", "throw", "try", "while"])
+            "function", "if", "let", "return", "set", "silent", "throw", "try", "var", "vim9script", "while"])
 
         case .Latex: .addWords([
             "\\begin", "\\chapter", "\\documentclass", "\\else", "\\end", "\\fi", "\\if",
@@ -683,7 +732,7 @@ private impl GenericLexer
             "syntax", "to", "uint32", "uint64", "weak"])
 
         case .GraphQl: .addWords([
-            "directive", "enum", "extend", "fragment", "implements", "input", "interface",
+            "directive", "enum", "extend", "false", "fragment", "implements", "input", "interface",
             "mutation", "null", "on", "query", "repeatable", "scalar", "schema", "subscription",
             "true", "type", "union"])
 
@@ -706,359 +755,6 @@ private impl GenericLexer
         }
     }
 
-    mtd isHashComment()->bool
-    {
-        switch .language
-        {
-        case .Python, .Ruby, .Shell, .PowerShell, .Perl, .R, .Yaml, .Toml, .Config, .CMake,
-             .Nim, .Elixir, .Julia, .Tcl, .Awk, .GraphQl, .Makefile, .Dockerfile, .Nix:
-            return true
-
-        default: return false
-        }
-    }
-
-    mtd isDashComment()->bool      => .language == .Sql or .language == .Lua or .language == .Haskell
-    mtd isSemicolonComment()->bool => .language == .Assembly or .language == .Clojure
-    mtd isPercentComment()->bool   => .language == .Erlang or .language == .Matlab or .language == .Latex
-    mtd isBangComment()->bool      => .language == .Fortran
-    mtd isQuoteComment()->bool     => .language == .Vim
-
-    mtd isSlashComment()->bool
-    {
-        switch .language
-        {
-        case .Python, .Ruby, .Shell, .PowerShell, .Perl, .R, .Sql, .Lua, .Yaml,
-             .Toml, .Config, .CMake, .Batch, .VisualBasic, .Xml, .Html, .Assembly,
-             .Nim, .Haskell, .Elixir, .Erlang, .Clojure, .Julia, .Fortran, .Matlab,
-             .Tcl, .Awk, .Vim, .Latex, .GraphQl, .Makefile, .Dockerfile, .Nix:
-            return false
-
-        default: return true
-        }
-    }
-
-    mtd isCaseInsensitive()->bool => .language == .Sql or
-                                     .language == .VisualBasic or
-                                     .language == .Batch or
-                                     .language == .Assembly or
-                                     .language == .Fortran or
-                                     .language == .Pascal or
-                                     .language == .Matlab or
-                                     .language == .Dockerfile
-    mtd hasBlockComment()->bool => .isSlashComment() or .language == .Sql or .language == .Css or .language == .Nix
-    #[Swag.Inline]
-    mtd hasBacktickString()->bool => .language == .JavaScript or
-                                     .language == .TypeScript or
-                                     .language == .Shell or
-                                     .language == .PowerShell
-    #[Swag.Inline]
-    mtd hasPreprocessor()->bool => .language == .C or
-                                   .language == .Cpp or
-                                   .language == .CSharp or
-                                   .language == .Shader or
-                                   .language == .ObjectiveC
-    #[Swag.Inline]
-    mtd hasDataKeys()->bool => .language == .Json or
-                               .language == .Yaml or
-                               .language == .Toml or
-                               .language == .Config or
-                               .language == .Css or
-                               .language == .GraphQl
-}
-
-private func paintRange(line: *RichEditLine, first, last: u64, style: GenericLexer.Style)
-{
-    for index in first until Math.min(last, line.length())
-    {
-        line.setStyleAt(index, cast(RichEditStyleRef, style))
-    }
-}
-
-private func matchesAt(line: *RichEditLine, at: u64, text: string)->bool
-{
-    if at + text.count > line.length()
-    {
-        return false
-    }
-
-    for value, offset in text
-    {
-        if line.runeAt(at + offset) != value
-        {
-            return false
-        }
-    }
-
-    return true
-}
-
-private func isIdentifierStart(value: rune)->bool => Unicode.isLetter(value) or value == '_' or value == '$' or value == '@' or value == '\\'
-private func isIdentifierRune(value: rune)->bool  => Unicode.isLetterOrDigit(value) or value == '_' or value == '$' or value == '@' or value == '\\'
-
-private impl GenericLexer
-{
-    // Whether a comment that runs to the end of the line starts at `seek`, whose rune is `value`.
-    mtd startsLineComment(line: *RichEditLine, seek: u64, value: rune)->bool
-    {
-        return (.isHashComment() and value == '#') or
-               (.isDashComment() and matchesAt(line, seek, "--")) or
-               (.isSemicolonComment() and value == ';') or
-               (.isPercentComment() and value == '%') or
-               (.isBangComment() and value == '!') or
-               (.isQuoteComment() and value == '"') or
-               (.language == .VisualBasic and value == '\'') or
-               (.language == .Batch and matchesAt(line, seek, "rem ")) or
-               (.isSlashComment() and matchesAt(line, seek, "//"))
-    }
-
-    // Colors the word between `first` and `seek`: a keyword, a function when a call follows, a type
-    // when it is capitalized or names a data key.
-    mtd paintWord(line: *RichEditLine, first, seek: u64)
-    {
-        let length = line.length()
-        let value  = line.runeAt(first)
-        var word: String
-        for index in first until seek
-        {
-            word += line.runeAt(index)
-        }
-
-        if .isCaseInsensitive()
-        {
-            word = word.toLower()
-        }
-
-        if .keywords.tryFind(word)
-        {
-            paintRange(line, first, seek, .Keyword)
-            return
-        }
-
-        var next = seek
-        while next < length and Unicode.isSpace(line.runeAt(next))
-        {
-            next += 1
-        }
-
-        if next < length and line.runeAt(next) == '('
-        {
-            paintRange(line, first, seek, .Function)
-        }
-        else if Latin1.isUpper(cast(u8, value))
-        {
-            paintRange(line, first, seek, .Type)
-        }
-        else if next < length and (line.runeAt(next) == ':' or line.runeAt(next) == '=') and .hasDataKeys()
-        {
-            paintRange(line, first, seek, .Type)
-        }
-    }
-
-    // Colors one line of XML or HTML from the state the previous line left, and returns its own.
-    mtd computeMarkup(line: *RichEditLine, entry: State)->State
-    {
-        let length = line.length()
-        var state  = entry
-        var seek   = 0_u64
-        while seek < length
-        {
-            if state == .MarkupComment
-            {
-                let first = seek
-                while seek < length and not matchesAt(line, seek, "-->")
-                {
-                    seek += 1
-                }
-
-                if seek < length
-                {
-                    seek  += 3
-                    state = .Default
-                }
-
-                paintRange(line, first, seek, .Comment)
-                continue
-            }
-
-            if matchesAt(line, seek, "<!--")
-            {
-                state = .MarkupComment
-                continue
-            }
-
-            if line.runeAt(seek) == '<'
-            {
-                let first = seek
-                seek += 1
-                while seek < length and line.runeAt(seek) != '>'
-                {
-                    seek += 1
-                }
-
-                if seek < length
-                {
-                    seek += 1
-                }
-
-                paintRange(line, first, seek, .Keyword)
-
-                var scan = first
-                while scan < seek
-                {
-                    if line.runeAt(scan) != '"' and line.runeAt(scan) != '\''
-                    {
-                        scan += 1
-                        continue
-                    }
-
-                    let quote       = line.runeAt(scan)
-                    let stringFirst = scan
-                    scan += 1
-                    while scan < seek and line.runeAt(scan) != quote
-                    {
-                        scan += 1
-                    }
-
-                    if scan < seek
-                    {
-                        scan += 1
-                    }
-
-                    paintRange(line, stringFirst, scan, .String)
-                }
-
-                continue
-            }
-
-            seek += 1
-        }
-
-        return state
-    }
-
-    // Colors one line of source code from the state the previous line left, and returns its own.
-    mtd computeCode(line: *RichEditLine, entry: State)->State
-    {
-        let length = line.length()
-        var state  = entry
-        var seek   = 0_u64
-        while seek < length
-        {
-            if state == .BlockComment
-            {
-                let first = seek
-                while seek < length and not matchesAt(line, seek, "*/")
-                {
-                    seek += 1
-                }
-
-                if seek < length
-                {
-                    seek  += 2
-                    state = .Default
-                }
-
-                paintRange(line, first, seek, .Comment)
-                continue
-            }
-
-            let value = line.runeAt(seek)
-            if .startsLineComment(line, seek, value)
-            {
-                paintRange(line, seek, length, .Comment)
-                seek = length
-                continue
-            }
-
-            if .hasBlockComment() and matchesAt(line, seek, "/*")
-            {
-                state = .BlockComment
-                continue
-            }
-
-            if value == '"' or value == '\'' or (value == '`' and .hasBacktickString())
-            {
-                let quote = value
-                let first = seek
-                seek += 1
-                while seek < length
-                {
-                    if line.runeAt(seek) == '\\'
-                    {
-                        seek = Math.min(seek + 2, length)
-                        continue
-                    }
-
-                    if line.runeAt(seek) == quote
-                    {
-                        seek += 1
-                        break
-                    }
-
-                    seek += 1
-                }
-
-                var style = Style.String
-                if .language == .Json and quote == '"'
-                {
-                    var next = seek
-                    while next < length and Unicode.isSpace(line.runeAt(next))
-                    {
-                        next += 1
-                    }
-
-                    if next < length and line.runeAt(next) == ':'
-                    {
-                        style = .Type
-                    }
-                }
-
-                paintRange(line, first, seek, style)
-                continue
-            }
-
-            if Unicode.isNumber(value)
-            {
-                let first = seek
-                seek += 1
-                while seek < length and
-                      (Unicode.isLetterOrDigit(line.runeAt(seek)) or
-                       line.runeAt(seek) == '.' or
-                       line.runeAt(seek) == '_')
-                {
-                    seek += 1
-                }
-
-                paintRange(line, first, seek, .Number)
-                continue
-            }
-
-            if value == '#' and .hasPreprocessor()
-            {
-                paintRange(line, seek, length, .Preprocessor)
-                seek = length
-                continue
-            }
-
-            if isIdentifierStart(value)
-            {
-                let first = seek
-                seek += 1
-                while seek < length and isIdentifierRune(line.runeAt(seek))
-                {
-                    seek += 1
-                }
-
-                .paintWord(line, first, seek)
-                continue
-            }
-
-            seek += 1
-        }
-
-        return state
-    }
 }
 
 impl IRichEditLexer for GenericLexer
@@ -1095,11 +791,9 @@ impl IRichEditLexer for GenericLexer
 
     mtd impl compute(linePrev: *RichEditLine?, line: *RichEditLine, lineNext: *RichEditLine?)
     {
-        paintRange(line, 0, line.length(), .Default)
-        let previous = linePrev ? .stateFromStorage(linePrev.lexerState()) : State.Default
-        let state    = .language == .PlainText ? State.Default :
-                       .language == .Xml or .language == .Html ? .computeMarkup(line, previous) : .computeCode(line, previous)
-        if line.setLexerState(cast(s32, state)) and lineNext
+        let previous = linePrev ? linePrev.lexerState() : 0
+        let state    = .computeLine(line, previous)
+        if line.setLexerState(state) and lineNext
         {
             lineNext.markStyleDirty()
         }

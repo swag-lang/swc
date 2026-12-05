@@ -35,14 +35,24 @@ public struct TagBin2SelectedField
 #[Swag.NoDoc]
 public struct TagBin2RecordFrame
 {
-    typeId:      Guid128
-    version:     u32
-    end:         u64
-    rangeStart:  u64
-    rangeCount:  u64
-    fieldCursor: u64
-    plan:        const *Serialization.TagBin2Plan?
-    sidecar:     *Array!{Serialization.UnknownField}?
+    typeId:            Guid128
+    version:           u32
+    end:               u64
+    rangeStart:        u64
+    rangeCount:        u64
+    fieldCursor:       u64
+    fieldCount:        u64
+    fieldsStart:       u64
+    streamRemaining:   u64
+    streamPrevious:    u64
+    streamProcessedId: u64
+    lastRequestedId:   u32
+    pendingField:      TagBin2FieldRange
+    hasRequestedId:    bool
+    hasPendingField:   bool
+    streaming:         bool
+    plan:              const *Serialization.TagBin2Plan?
+    sidecar:           *Array!{Serialization.UnknownField}?
 }
 
 // Direct cursor reader for TagBin v2. Record indexes contain only field byte ranges; values
@@ -56,6 +66,8 @@ struct TagBin2
         input:           const [..]u8?
         stream:          ByteStream
         expectedRoot:    const *Swag.TypeInfoStruct?
+        cachedPlanType:  const *Swag.TypeInfoStruct?
+        cachedPlan:      const *Serialization.TagBin2Plan?
         rootTypeId:      Guid128
         rootVersion:     u32
         rootEnd:         u64
@@ -65,6 +77,7 @@ struct TagBin2
         fieldRanges:     Array!{TagBin2FieldRange}
         selectedFields:  Array!{TagBin2SelectedField}
         sequenceCounts:  Array!{u64}
+        fieldNodeCount:  u64
         valueNodes:      u64
         allocationBytes: u64
         badValueEnd:     bool
@@ -73,6 +86,19 @@ struct TagBin2
 
 impl TagBin2
 {
+    private mtd planFor(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBin2Plan fail
+    {
+        if .cachedPlanType == type and .cachedPlan
+        {
+            return .cachedPlan
+        }
+
+        let plan       = try Serialization.tagBin2PlanFor(type)
+        .cachedPlanType = type
+        .cachedPlan     = plan
+        return plan
+    }
+
     #[Swag.NoDoc]
     public mtd chargeAllocation(requestedBytes: u64) fail
     {
@@ -154,8 +180,20 @@ impl TagBin2
     // the common static integer-array path.
     private mtd readPackedS32Varint(bytes: const [..]u8, cursor: *u64)->u32 fail
     {
-        var value = 0_u32
-        var index = 0_u32
+        if cursor[] >= bytes.count
+        {
+            fail SerializationError{"TagBin v2 varint is truncated"}
+        }
+
+        let first = bytes.buffer[cursor[]]
+        cursor[] += 1
+        if first < 0x80
+        {
+            return first
+        }
+
+        var value = cast(u32, first & 0x7F)
+        var index = 1_u32
         while index < 5
         {
             if cursor[] >= bytes.count
@@ -173,7 +211,7 @@ impl TagBin2
             value |= cast(u32, byte & 0x7F) << (index * 7)
             if byte < 0x80
             {
-                if index > 0 and byte == 0
+                if byte == 0
                 {
                     fail SerializationError{"TagBin v2 contains a noncanonical varint"}
                 }
@@ -237,7 +275,8 @@ impl TagBin2
         return null
     }
 
-    private mtd openRecord(typeId: Guid128, version: u32, end: u64)->TagBin2RecordFrame fail
+    private mtd openRecord(typeId: Guid128, version: u32, end: u64,
+                           plan: const *Serialization.TagBin2Plan)->TagBin2RecordFrame fail
     {
         let count = try .readBoundedVarint(end)
 
@@ -255,13 +294,29 @@ impl TagBin2
         record.typeId      = typeId
         record.version     = version
         record.end         = end
-        record.rangeStart  = .fieldRanges.count
-        record.rangeCount  = count
-        record.fieldCursor = 0
-        if .fieldRanges.count > Serialization.TagBin2.MaxNodes or
-           count > Serialization.TagBin2.MaxNodes - .fieldRanges.count
+        record.rangeStart        = .fieldRanges.count
+        record.rangeCount        = count
+        record.fieldCursor       = 0
+        record.fieldCount        = count
+        record.fieldsStart       = .stream.position()
+        record.streamRemaining   = count
+        record.streamPrevious    = 0
+        record.streamProcessedId = 0
+        record.lastRequestedId  = 0
+        record.hasPendingField  = false
+        record.hasRequestedId   = false
+        record.streaming        = not plan.hasISerialize
+        record.plan             = plan
+        if .fieldNodeCount > Serialization.TagBin2.MaxNodes or
+           count > Serialization.TagBin2.MaxNodes - .fieldNodeCount
         {
             fail SerializationError{"TagBin v2 node count exceeds the limit"}
+        }
+
+        .fieldNodeCount += count
+        if record.streaming
+        {
+            return record
         }
 
         try .chargeElements(count, #typeof(TagBin2FieldRange).sizeof)
@@ -292,6 +347,128 @@ impl TagBin2
         }
 
         return record
+    }
+
+    private mtd loadStreamingField(record: *TagBin2RecordFrame)->bool fail
+    {
+        if record.hasPendingField
+        {
+            return true
+        }
+
+        if not record.streamRemaining
+        {
+            return false
+        }
+
+        let id     = try .readBoundedVarint(record.end)
+        let length = try .readBoundedVarint(record.end)
+        if not id or
+           id > Swag.U32.Max or
+           id <= record.streamPrevious or
+           length > Serialization.TagBin2.MaxValueBytes or
+           length > record.end - .stream.position()
+        {
+            fail SerializationError{"TagBin v2 record field framing is invalid"}
+        }
+
+        record.streamPrevious = id
+        record.streamRemaining -= 1
+        record.pendingField = {id: cast(u32, id), start: .stream.position(),
+                               end: .stream.position() + length}
+        record.hasPendingField = true
+        return true
+    }
+
+    private mtd discardUnknownField(record: *TagBin2RecordFrame,
+                                    field: TagBin2FieldRange) fail
+    {
+        let source = unwrap .input
+        let raw    = source[field.start until field.end]
+        var value  = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw,
+                                                                               &.valueNodes,
+                                                                               &.allocationBytes,
+                                                                               .records.count)
+        if record.sidecar
+        {
+            try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
+            record.sidecar.add({id: field.id, value: #move value})
+        }
+    }
+
+    private mtd indexStreamingRecord(record: *TagBin2RecordFrame) fail
+    {
+        let savedPosition = .stream.position()
+        .stream.setPosition(record.fieldsStart)
+        try .chargeElements(record.fieldCount, #typeof(TagBin2FieldRange).sizeof)
+        .fieldRanges.reserve(.fieldRanges.count + record.fieldCount)
+
+        let plan     = unwrap record.plan
+        var previous = 0_u64
+        for record.fieldCount
+        {
+            let id     = try .readBoundedVarint(record.end)
+            let length = try .readBoundedVarint(record.end)
+            if not id or
+               id > Swag.U32.Max or
+               id <= previous or
+               length > Serialization.TagBin2.MaxValueBytes or
+               length > record.end - .stream.position()
+            {
+                fail SerializationError{"TagBin v2 record field framing is invalid"}
+            }
+
+            previous = id
+            let field = {id: cast(u32, id), start: .stream.position(),
+                         end: .stream.position() + length}
+            .fieldRanges.add(field)
+            if id > record.streamProcessedId and not plan.fieldById(field.id)
+            {
+                try .discardUnknownField(record, field)
+            }
+
+            .stream.advance(length)
+        }
+
+        if .stream.position() != record.end
+        {
+            fail SerializationError{"TagBin v2 record payload contains trailing bytes"}
+        }
+
+        .stream.setPosition(savedPosition)
+        record.streaming   = false
+        record.rangeCount = record.fieldCount
+        record.fieldCursor = 0
+    }
+
+    #[Swag.NoDoc]
+    mtd finishStruct() fail
+    {
+        if .records.isEmpty() or not .records.back().streaming
+        {
+            return
+        }
+
+        let record = .records.backPtr()
+        let plan   = unwrap record.plan
+        while try .loadStreamingField(record)
+        {
+            let field = record.pendingField
+            if not plan.fieldById(field.id)
+            {
+                try .discardUnknownField(record, field)
+            }
+
+            .stream.setPosition(field.end)
+            record.streamProcessedId = field.id
+            record.hasPendingField = false
+        }
+
+        if .stream.position() != record.end
+        {
+            fail SerializationError{"TagBin v2 record payload contains trailing bytes"}
+        }
+
     }
 
     // Exposes the current frame to the generic native reader implementation.
@@ -331,6 +508,7 @@ impl TagBin2
         .fieldRanges.clear()
         .selectedFields.clear()
         .sequenceCounts.clear()
+        .fieldNodeCount  = 0
         .valueNodes      = 0
         .allocationBytes = 0
         .rootEnd         = 0
@@ -419,7 +597,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd beginStruct(type: const *Swag.TypeInfoStruct, data: [*]u8?)->bool fail
     {
-        let plan = try Serialization.tagBin2PlanFor(type)
+        let plan = try .planFor(type)
         var record: TagBin2RecordFrame
         if .rootPending and .records.isEmpty()
         {
@@ -429,7 +607,7 @@ impl TagBin2
                 fail SerializationError{"TagBin v2 root type ID does not match the requested schema"}
             }
 
-            record = try .openRecord(.rootTypeId, .rootVersion, .rootEnd)
+            record = try .openRecord(.rootTypeId, .rootVersion, .rootEnd, plan)
         }
         else
         {
@@ -448,10 +626,8 @@ impl TagBin2
                 fail SerializationError{"TagBin v2 record type ID does not match the requested schema"}
             }
 
-            record = try .openRecord(typeId, cast(u32, version), value.end)
+            record = try .openRecord(typeId, cast(u32, version), value.end, plan)
         }
-
-        record.plan = plan
 
         let source = unwrap .input
         var sidecar: *Array!{Serialization.UnknownField}?
@@ -472,20 +648,23 @@ impl TagBin2
             }
         }
 
-        for index in record.rangeCount
+        if not record.streaming
         {
-            let field = .fieldRanges[record.rangeStart + index]
-            if plan.fieldById(field.id)
+            for index in record.rangeCount
             {
-                continue
-            }
+                let field = .fieldRanges[record.rangeStart + index]
+                if plan.fieldById(field.id)
+                {
+                    continue
+                }
 
-            let raw     = source[field.start until field.end]
-            var unknown = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes, &.allocationBytes, .records.count)
-            if sidecar
-            {
-                try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
-                sidecar.add({id: field.id, value: #move unknown})
+                let raw     = source[field.start until field.end]
+                var unknown = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes, &.allocationBytes, .records.count)
+                if sidecar
+                {
+                    try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
+                    sidecar.add({id: field.id, value: #move unknown})
+                }
             }
         }
 
@@ -501,6 +680,7 @@ impl TagBin2
             let record = .records.popBack()
             .stream.setPosition(record.end)
             .fieldRanges.count = record.rangeStart
+            .fieldNodeCount -= record.fieldCount
         }
     }
 
@@ -541,6 +721,53 @@ impl TagBin2
         }
 
         let record = .records.backPtr()
+        if record.streaming
+        {
+            if record.hasRequestedId and id <= record.lastRequestedId
+            {
+                try .indexStreamingRecord(record)
+            }
+            else
+            {
+                record.lastRequestedId = id
+                record.hasRequestedId  = true
+            }
+        }
+
+        if record.streaming
+        {
+            let plan = unwrap record.plan
+            while try .loadStreamingField(record)
+            {
+                let field = record.pendingField
+                if field.id == id
+                {
+                    record.hasPendingField = false
+                    record.streamProcessedId = field.id
+                    .stream.setPosition(field.start)
+                    .selectedFields.add({id: id, end: field.end, found: true})
+                    return true
+                }
+
+                if field.id > id
+                {
+                    break
+                }
+
+                if not plan.fieldById(field.id)
+                {
+                    try .discardUnknownField(record, field)
+                }
+
+                .stream.setPosition(field.end)
+                record.streamProcessedId = field.id
+                record.hasPendingField = false
+            }
+
+            .selectedFields.add({id: id, end: 0, found: false})
+            return false
+        }
+
         let field  = .findField(record, id)
         if not field
         {

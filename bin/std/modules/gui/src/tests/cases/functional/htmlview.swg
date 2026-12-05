@@ -680,6 +680,37 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(block.rect.width == 840)
 }
 
+// The host reading measure is a fallback: a page with its own stylesheet keeps the width it asks for.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1200, 400)
+
+    var style = HtmlStyle.theme()
+    style.maxContentWidth = 680
+
+    var authored: String = "<style>body { margin: 0 } #wide { width: min(1000px, calc(100% - 40px)); margin: 0 auto }</style>"
+    authored += "<div id=\"wide\">authored layout</div>"
+    let styled = HtmlView.createText(&host.root, authored.toString())
+    styled.setDocumentStyle(style)
+    styled.resize(1200, 400)
+    styled.applyLayout()
+    styled.rebuild()
+
+    let wide = styled.layout.constBox(styled.boxOfNode(styled.elementById("wide")))
+    Swag.require(wide.rect.width == 1000)
+    Swag.require(wide.rect.x == 100)
+
+    let plain = HtmlView.createText(&host.root, "<div id=\"text\">no stylesheet at all</div>")
+    plain.setDocumentStyle(style)
+    plain.resize(1200, 400)
+    plain.applyLayout()
+    plain.rebuild()
+
+    let text = plain.layout.constBox(plain.boxOfNode(plain.elementById("text")))
+    Swag.require(text.rect.width == 680)
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

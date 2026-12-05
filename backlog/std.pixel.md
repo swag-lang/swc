@@ -21,7 +21,8 @@ ships; history lives in Git, not here.
 - Evidence: the tessellation fallback for a PDF image clipped by two overlapping curved
   paths can fault inside `Tessellate.addEdgeEvent` after mapping the intersection into
   the image's nonuniform local coordinates. This reproduces on the Linux Release
-  baseline at `838d348519` and after adding the solid scanline clip intersection.
+  baseline at `838d348519` and at `8f3ae068e1adb6113ae2ac496b540af9391a9cbc`;
+  on the latter, the seven existing PDF clip tests pass before the reproducer faults in JIT.
 - Next: isolate the constrained-edge traversal on that contour and route failed
   sweeps to the existing slab tessellation.
 - Done when: all renderers draw the clipped image, including a fractional boundary,
@@ -180,6 +181,21 @@ ships; history lives in Git, not here.
 - Done when: OpenGL releases uploaded staging pixels without changing bitmap/MSDF output,
   fallback fonts, mipmap padding, or context/resource lifetime; CPU rendering remains unchanged
   and the measured host-memory saving justifies the additional ownership machinery.
+
+### std.pixel.045 — Every MSDF glyph update rebuilds the full atlas mip chain
+
+- Evidence: `RenderOgl` limits MSDF atlas sampling to mip level 3 but calls
+  `glGenerateMipmap` for the whole page after each dirty upload. On Mesa llvmpipe, a GLX probe
+  with a 256 × 256 RGBA texture and 400 calls per sample measured 921 µs per full mip rebuild,
+  versus 1.35 µs per 8 × 8 `glTexSubImage2D` update. The 128 × 128 and 512 × 512 pages measured
+  857 µs and 1.71 ms per rebuild. This software-renderer result needs confirmation on hardware.
+- Next: measure cold-font warm-up on a physical GPU, then compare full regeneration with rebuilding
+  only spread-aligned dirty cells at mip levels 1 through 3. Preserve the zero padding and texel
+  values sampled at each level, atlas insertion-order independence, and full reconstruction after
+  context loss; keep the existing path if per-cell work costs more.
+- Done when: a retained partial-update path reduces measured MSDF warm-up cost on a hardware GPU
+  and preserves every rendered texel across atlas orders and device recovery, or measurements show
+  full regeneration is cheaper.
 
 ### std.pixel.028 — Fallback selection does not yet preserve shaping clusters
 
@@ -508,7 +524,9 @@ ships; history lives in Git, not here.
   bytes matched the generic reference in the four benchmark workloads, including transparent
   pixels. The broader resize matrix bounds integer components to one unit and RGBAF32 to 1e-6;
   8-bit alpha remains exact. Dedicated odd-width RGBA8/BGRA8 fusion cases remain byte-exact.
-  Other formats still use the generic pixel path.
+  Other formats still use the generic pixel path. The 2D Haar transform reuses one scratch buffer
+  across rows and columns; five alternating Release native pairs of 1,000 128 × 128 transforms
+  improved from 88–97 ms to 63–67 ms with bit-exact output.
 - Next: vectorize interior convolution, horizontal/vertical resampling for remaining formats,
   integral-image box output, Sobel/normalization maps, and contiguous Haar passes while keeping
   borders and unfavorable gathers scalar.

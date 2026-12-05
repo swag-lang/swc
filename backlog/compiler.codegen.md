@@ -112,21 +112,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   worsening the affected hot paths through additional transfers or spill traffic.
 - Related: compiler.codegen.006.
 
-### compiler.codegen.010 — Retain one floating zero across unrolled arms
-
-- Evidence: a zero can serve several consecutive floating-point comparisons, as in MSVC
-  output. Swag can clear the same register again in each unrolled arm. The unroller renames
-  private temporaries in straight-line bodies. When internal labels keep the same virtual
-  register in several arms, the value may be overwritten before its next comparison.
-  Straight-line value numbering and simple per-arm renaming left those clears in place.
-- Next: inspect a control-flow-aware way to split a private zero definition across cloned
-  arms. A candidate should retain a single zero only where that saves executed clears
-  without adding copies, spills, or saved registers. Compare an unrelated unrolled floating
-  loop and a case with intervening calls before changing general value numbering or
-  allocation.
-- Done when: repeated clears disappear in unrolled floating-point arms without spills,
-  an unrelated case improves under the same rule, and native/JIT behavior remains correct.
-
 ### compiler.codegen.011 — Retain the probe mask without increasing spills
 
 - Evidence: a post-allocation rule (`PostRALoopHoist`) moves a folded bitwise memory operand
@@ -183,7 +168,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
   with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
   loading and native/JIT behavior preserved. Measure link time and memory as well as image size.
-- Related: compiler.build.120, compiler.codegen.027, compiler.optimization.119.
+- Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
 ### compiler.codegen.018 — Measure the runtime-symbol opt-out on Windows executables
 
@@ -295,7 +280,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   itself, with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
 
-### compiler.codegen.027 — Decide a compact layout for reflection descriptors
+### compiler.codegen.029 — Count a float inequality without a select chain
+
+- Evidence: each arm of an unrolled `if values[i] != 0.0 { result += 1 }` over `f32` emits
+  `setne`, `setp`, two zero extensions, `or`, a byte compare with zero, `lea` and `cmov`: eight
+  instructions after `ucomiss` to add a boolean the `or` already holds. Adding that boolean
+  (`setne`, `setp`, `or`, `movzx`, `add`) takes five. GCC -O2 vectorizes the eight-element case
+  into two `cmpneqps`.
+- Next: find where the conditional increment is formed from the unordered not-equal pair, and
+  whether instruction combine can add the materialized boolean instead of selecting `result + 1`.
+- Done when: the eight-arm count above emits at most five instructions per arm after the compare,
+  with NaN and signed zero inputs still counted as GCC counts them.
+
+### compiler.codegen.030 — Decide a compact layout for reflection descriptors
 
 - Evidence: in a Release Swag Capture, `TypeValue` (64 bytes) arrays hold 1.10 MB and
   `TypeInfoStruct` (232 bytes) payloads 0.59 MB. A `TypeValue` spends 16 bytes on an `attributes`

@@ -34,20 +34,54 @@ struct TagBin2
 {
     private
     {
-        output:      *ConcatBuffer?
-        bytes:       Array!{u8}
-        rootPlan:    const *Serialization.TagBin2Plan?
-        rootPending: bool
-        writeError:  bool
-        valueNodes:  u64
-        activeDepth: u64
-        frames:      Array!{TagBin2WriteFrame}
-        records:     Array!{TagBin2WriteRecord}
+        output:         *ConcatBuffer?
+        bytes:          Array!{u8}
+        rootPlan:       const *Serialization.TagBin2Plan?
+        cachedPlanType: const *Swag.TypeInfoStruct?
+        cachedPlan:     const *Serialization.TagBin2Plan?
+        rootPending:    bool
+        writeError:     bool
+        valueNodes:     u64
+        activeDepth:    u64
+        frames:         Array!{TagBin2WriteFrame}
+        records:        Array!{TagBin2WriteRecord}
     }
 }
 
 impl TagBin2
 {
+    #[Swag.NoDoc]
+    mtd planIfCached(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBin2Plan?
+    {
+        if .cachedPlanType == type and .cachedPlan
+        {
+            return .cachedPlan
+        }
+
+        let plan = Serialization.tagBin2PlanIfCached(type)
+        if plan
+        {
+            .cachedPlanType = type
+            .cachedPlan     = plan
+        }
+
+        return plan
+    }
+
+    #[Swag.NoDoc]
+    mtd planFor(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBin2Plan fail
+    {
+        if .cachedPlanType == type and .cachedPlan
+        {
+            return .cachedPlan
+        }
+
+        let plan       = try Serialization.tagBin2PlanFor(type)
+        .cachedPlanType = type
+        .cachedPlan     = plan
+        return plan
+    }
+
     private mtd appendVarint(value: u64)
     {
         if .writeError
@@ -199,6 +233,23 @@ impl TagBin2
             return
         }
 
+        if zigzag < 0x4000
+        {
+            .appendByte(3)
+            if zigzag < 0x80
+            {
+                .appendByte(1)
+                .appendByte(cast(u8, zigzag))
+            }
+            else
+            {
+                .appendByte(2)
+                .appendByte(cast(u8, (zigzag & 0x7F) | 0x80))
+                .appendByte(cast(u8, zigzag >> 7))
+            }
+            return
+        }
+
         .appendByte(3)
         .appendVarint(.varintWidth(zigzag))
         .appendVarint(zigzag)
@@ -218,6 +269,23 @@ impl TagBin2
 
             .appendVarint(value)
             frame.packedIndex += 1
+            return
+        }
+
+        if value < 0x4000
+        {
+            .appendByte(4)
+            if value < 0x80
+            {
+                .appendByte(1)
+                .appendByte(cast(u8, value))
+            }
+            else
+            {
+                .appendByte(2)
+                .appendByte(cast(u8, (value & 0x7F) | 0x80))
+                .appendByte(cast(u8, value >> 7))
+            }
             return
         }
 
@@ -285,7 +353,7 @@ impl TagBin2
             fail UnsupportedFormatError{"TagBin v2 compression is not implemented"}
         }
 
-        .rootPlan = try Serialization.tagBin2PlanFor(assume cast(const *Swag.TypeInfoStruct, type))
+        .rootPlan = try .planFor(assume cast(const *Swag.TypeInfoStruct, type))
     }
 
     #[Swag.NoDoc]
@@ -361,7 +429,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd beginStruct(type: const *Swag.TypeInfoStruct, data: const [*]u8?)->bool fail
     {
-        let plan = try Serialization.tagBin2PlanFor(type)
+        let plan = try .planFor(type)
         return try .beginStructWithPlan(data, plan)
     }
 

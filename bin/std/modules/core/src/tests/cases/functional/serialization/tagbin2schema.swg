@@ -1443,6 +1443,61 @@ struct TagBin2TypedCompressedRootType
 
 #test
 {
+    let future = TagBin2TypedFutureRecord{count: 27, futureText: String.from("future schema")}
+    let old    = TagBin2TypedOldReader{count: 13}
+
+    var futureBytes: ConcatBuffer
+    var oldBytes: ConcatBuffer
+    var encoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    expect encoder.writeAll(&futureBytes, future)
+    expect encoder.writeAll(&oldBytes, old)
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    let decodedFuture = expect decoder.readAll!{TagBin2TypedFutureRecord}(unwrap futureBytes.toSlice())
+    defer Memory.delete(decodedFuture)
+    let decodedOld = expect decoder.readAll!{TagBin2TypedOldReader}(unwrap oldBytes.toSlice())
+    defer Memory.delete(decodedOld)
+
+    Swag.require(decodedFuture.count == future.count and decodedFuture.futureText == future.futureText)
+    Swag.require(decodedOld.count == old.count and decodedOld.unknown.isEmpty())
+}
+
+#test
+{
+    let source = TagBin2TypedFutureRecord{count: 41, futureText: String.from("out of order")}
+    let bytes  = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2TypedFutureRecord))
+    let type   = assume cast(const *Swag.TypeInfoStruct, #typeof(TagBin2TypedFutureRecord))
+    var destination = TagBin2TypedFutureRecord{}
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    let backend = &decoder.serializer
+
+    expect backend.startRead(bytes.toSlice())
+    expect backend.setExpectedRootType(#typeof(TagBin2TypedFutureRecord))
+    expect backend.beginRoot()
+    expect backend.beginValue()
+    Swag.require(not expect backend.beginStruct(type, cast([*]u8, &destination)))
+
+    Swag.require(expect backend.beginElementId(8))
+    expect backend.beginValue()
+    destination.futureText = expect backend.readNative!{String}()
+    expect backend.endValue()
+    expect backend.endElementId()
+
+    Swag.require(expect backend.beginElementId(1))
+    expect backend.beginValue()
+    destination.count = expect backend.readNative!{u32}()
+    expect backend.endValue()
+    expect backend.endElementId()
+
+    expect backend.finishStruct()
+    expect backend.endStruct()
+    expect backend.endValue()
+    expect backend.endRoot()
+    Swag.require(destination.count == source.count and destination.futureText == source.futureText)
+}
+
+#test
+{
     // Unknown homogeneous kind-9 arrays retain their original bytes after a typed edit.
     let legacyArray = [9_u8, 4, 1, 3, 1, 2]
     var body: Array!{u8}

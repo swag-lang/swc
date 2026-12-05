@@ -70,6 +70,79 @@ using Swag, Core
     Swag.require(ed.runeAt({7, 0}).style == RichEditLexerSwag.Style.Default)
 }
 
+// Every named compiler token has a highlighting style. Operators made of punctuation are
+// deliberately outside this comparison, as are contextual identifiers handled by the parser.
+#test
+{
+    const TokenDefinitions = #include("../../../../../../../../src/Compiler/Lexer/Tokens.Def.inc")
+    var tokens: Array!{string}
+    var source: String
+    for row in Tokenize.splitLines(cast(string, TokenDefinitions)) where Utf8.startsWith(row, "SWC_TOKEN_DEF(")
+    {
+        let fields = Tokenize.split(row, '"'_u8, maxSplit: 2)
+        if fields.count != 3 or fields[1].count == 0
+        {
+            continue
+        }
+
+        let word = fields[1]
+        if not Utf8.contains(fields[2], "::Keyword") and not Utf8.contains(fields[2], "::Type") and
+           not Utf8.startsWith(word, "Swag.") and
+           not (word.count > 1 and word[0] == '#' and Latin1.isLetter(word[1]))
+        {
+            continue
+        }
+
+        tokens.add(word)
+        source += word
+        source += "\n"
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(480, 200)
+    let editor = RichEditCtrl.create(&host.root, {0, 0, 460, 180})
+    var lexer: RichEditLexerSwag
+    editor.setLexer(&lexer)
+    editor.setText(source)
+    editor.lexAll()
+
+    Swag.require(tokens.count >= 250)
+    using RichEditLexerSwag.Style
+    for word, line in tokens
+    {
+        let first = Utf8.startsWith(word, "Swag.") ? 5_u64 : 0_u64
+        let style = editor.runeAt({line, first}).style
+        Swag.require(style != Default and style != Error and style != Class, word)
+    }
+}
+
+// Raw and multiline strings use the compiler's delimiters. A broken single-line literal
+// must never hide code on the next line, and an operator must not be swallowed by a number.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 200)
+    let editor = RichEditCtrl.create(&host.root, {0, 0, 460, 180})
+    var lexer: RichEditLexerSwag
+    editor.setLexer(&lexer)
+    editor.setText("#raw /* gap\n*/ \"C:\\\" parallel\n\"\"\" // inside\n\"x\"\n\"\"\" is\n\"broken\nnot 0xFF+1 1..2 1E-3\n#raw \"\"\"\n\\\"\"\" return\n// scope\nscope")
+    editor.lexAll()
+
+    using RichEditLexerSwag.Style
+    Swag.require(editor.runeAt({1, 3}).style == String)
+    Swag.require(editor.runeAt({1, 9}).style == Control)
+    Swag.require(editor.runeAt({2, 4}).style == String)
+    Swag.require(editor.runeAt({3, 0}).style == String)
+    Swag.require(editor.runeAt({4, 4}).style == Control)
+    Swag.require(editor.runeAt({6, 0}).style == Control)
+    Swag.require(editor.runeAt({6, 8}).style == Default)
+    Swag.require(editor.runeAt({6, 12}).style == Default)
+    Swag.require(editor.runeAt({6, 17}).style == Numeric)
+    Swag.require(editor.runeAt({8, 5}).style == Control)
+    Swag.require(editor.runeAt({9, 3}).style == Comment)
+    Swag.require(editor.runeAt({10, 0}).style == Control)
+}
+
 // The default shortcut table contains one command per key/modifier pair.
 #test
 {

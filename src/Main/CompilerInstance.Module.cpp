@@ -53,11 +53,6 @@ namespace
         ownedStrings.push_back(std::move(owned));
     }
 
-    size_t pathNativeLength(const fs::path& path)
-    {
-        return path.native().size();
-    }
-
     void reapplyBuildCfgPresetOverrides(Runtime::BuildCfg& buildCfg, const Runtime::BuildCfg& explicitBuildCfg)
     {
         buildCfg.safetyGuards              = explicitBuildCfg.safetyGuards;

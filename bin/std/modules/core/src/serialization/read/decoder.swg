@@ -325,6 +325,7 @@ impl Decoder
                         fail SerializationError{"TagBin v2 rune is not a Unicode scalar value"}
                     }
                 }
+
                 cast(*u32, data)[] = value
 
             case .U64:
@@ -408,69 +409,69 @@ impl Decoder
             }
             else
             {
-            let itf = cast(*Swag.Interface, data)
+                let itf = cast(*Swag.Interface, data)
 
-            try .serializer.beginSection(.Raw)
-            defer #nofail try .serializer.endSection()
-            defer #fail catch .serializer.endSection()
+                try .serializer.beginSection(.Raw)
+                defer #nofail try .serializer.endSection()
+                defer #fail catch .serializer.endSection()
 
-            var objType, itfType: typeinfo?
-            var typeVal: TypeValue
-            typeVal.pointedType = #typeof(typeinfo?)
+                var objType, itfType: typeinfo?
+                var typeVal: TypeValue
+                typeVal.pointedType = #typeof(typeinfo?)
 
-            #static if T == Read.TagBin
-            {
-                objType = try .serializer.readInterfaceType()
-                itfType = type
-            }
-            else
-            {
-                try .readTypeValue(typeVal, &objType)
+                #static if T == Read.TagBin
+                {
+                    objType = try .serializer.readInterfaceType()
+                    itfType = type
+                }
+                else
+                {
+                    try .readTypeValue(typeVal, &objType)
+                    if objType
+                    {
+                        try .readTypeValue(typeVal, &itfType)
+                    }
+                }
+
                 if objType
                 {
-                    try .readTypeValue(typeVal, &itfType)
+                    let dynamicType = unwrap objType
+                    if not itfType
+                    {
+                        fail SerializationError{"serialized interface type is missing"}
+                    }
+
+                    if not Swag.typeCmp(unwrap itfType, type, .Strict)
+                    {
+                        fail SerializationError{"serialized interface type does not match the requested interface"}
+                    }
+
+                    if not Reflection.hasInterface(dynamicType, type)
+                    {
+                        fail SerializationError{"interface object type does not implement the requested interface"}
+                    }
+
+                    typeVal.pointedType = dynamicType
+                    let obj = Memory.new(dynamicType)
+
+                    var decoded = false
+                    defer #fail if not decoded
+                    {
+                        Memory.delete(obj, dynamicType)
+                    }
+
+                    try .readTypeValue(typeVal, obj)
+                    if .trackReadAllAllocations
+                    {
+                        .readAllAllocations.add({ptr: obj, type: dynamicType})
+                    }
+
+                    itf.itable = Swag.tableOf(dynamicType, itfType)
+                    itf.obj    = obj
+                    decoded    = true
                 }
-            }
 
-            if objType
-            {
-                let dynamicType = unwrap objType
-                if not itfType
-                {
-                    fail SerializationError{"serialized interface type is missing"}
-                }
-
-                if not Swag.typeCmp(unwrap itfType, type, .Strict)
-                {
-                    fail SerializationError{"serialized interface type does not match the requested interface"}
-                }
-
-                if not Reflection.hasInterface(dynamicType, type)
-                {
-                    fail SerializationError{"interface object type does not implement the requested interface"}
-                }
-
-                typeVal.pointedType = dynamicType
-                let obj = Memory.new(dynamicType)
-
-                var decoded = false
-                defer #fail if not decoded
-                {
-                    Memory.delete(obj, dynamicType)
-                }
-
-                try .readTypeValue(typeVal, obj)
-                if .trackReadAllAllocations
-                {
-                    .readAllAllocations.add({ptr: obj, type: dynamicType})
-                }
-
-                itf.itable = Swag.tableOf(dynamicType, itfType)
-                itf.obj    = obj
-                decoded    = true
-            }
-
-            return
+                return
             }
         }
 
@@ -550,49 +551,112 @@ impl Decoder
                 let plan = try .serializer.currentPlan()
                 for &planned in plan.fields
                 {
-                    let field = planned.value
+                    let field     = planned.value
                     let fieldData = cast([*]u8, data) + field.offset
                     if not (try .serializer.beginElementId(planned.id))
                     {
                         try .serializer.endElementId()
                         continue
                     }
+
                     scope
                     {
                         defer #fail catch .serializer.endElementId()
                         try .readTypedContent(fieldData, field.pointedType)
                     }
+
                     try .serializer.endElementId()
                 }
+
                 if itf
                 {
                     try itf.postRead(data, idecoder)
                     try validateDecodedEnumOrBooleans(type, cast([*]u8, data))
                 }
+
                 return
             }
             else
             {
-            let plan = try planFor(structType)
-            for &field, index in plan.fields
-            {
-                let fieldType = field.value.pointedType
-                let fieldData = cast([*] u8, data) + field.value.offset
-                var enumStorage: [#sizeof(string)] u8
-                var savedEnum:   const [*] u8?
-                if (.flags & .IgnoreStructFieldError) and
-                   fieldType and
-                   (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and
-                   isStringEnum(unwrap fieldType)
+                let plan = try planFor(structType)
+                for &field, index in plan.fields
                 {
-                    Memory.copy(enumStorage.buffer, fieldData, enumStorage.count)
-                    savedEnum = enumStorage.buffer
-                }
+                    let fieldType = field.value.pointedType
+                    let fieldData = cast([*] u8, data) + field.value.offset
+                    var enumStorage: [#sizeof(string)] u8
+                    var savedEnum:   const [*] u8?
+                    if (.flags & .IgnoreStructFieldError) and
+                       fieldType and
+                       (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and
+                       isStringEnum(unwrap fieldType)
+                    {
+                        Memory.copy(enumStorage.buffer, fieldData, enumStorage.count)
+                        savedEnum = enumStorage.buffer
+                    }
 
-                if itf and
-                   (try itf.readElement(field.value, fieldData, idecoder))
-                {
-                    catch validateDecodedEnumOrBooleans(fieldType, fieldData)
+                    if itf and
+                       (try itf.readElement(field.value, fieldData, idecoder))
+                    {
+                        catch validateDecodedEnumOrBooleans(fieldType, fieldData)
+                        {
+                            if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
+                            {
+                                fail Swag.err
+                            }
+
+                            #static if T == Read.TagBin
+                            {
+                                .serializer.diag.fieldErrors += 1
+                            }
+                        }
+
+                        continue
+                    }
+
+                    // A failed beginElement has already unwound itself. Pair it with
+                    // endElement only after it has returned successfully.
+                    var readField: bool
+                    catch
+                    {
+                        #static if T == Read.TagBin
+                        {
+                            readField = try .serializer.beginPlannedElement(plan, index)
+                        }
+                        else
+                        {
+                            readField = try .serializer.beginElement(field.value)
+                        }
+                    }
+                    {
+                        if not (.flags & .IgnoreStructFieldError)
+                        {
+                            fail Swag.err
+                        }
+
+                        #static if T == Read.TagBin
+                        {
+                            .serializer.diag.fieldErrors += 1
+                        }
+
+                        continue
+                    }
+
+                    if not readField
+                    {
+                        try .endStructField(field.value)
+                        continue
+                    }
+
+                    catch
+                    {
+                        scope
+                        {
+                            defer #fail catch .endStructField(field.value)
+                            try .readTypedContent(fieldData, fieldType)
+                        }
+
+                        try .endStructField(field.value)
+                    }
                     {
                         if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
                         {
@@ -602,80 +666,21 @@ impl Decoder
                         #static if T == Read.TagBin
                         {
                             .serializer.diag.fieldErrors += 1
+                            .serializer.recoverElement()
                         }
-                    }
 
-                    continue
+                        continue
+                    }
                 }
 
-                // A failed beginElement has already unwound itself. Pair it with
-                // endElement only after it has returned successfully.
-                var readField: bool
-                catch
+                // Rebuild derived state after all fields have been read.
+                if itf
                 {
-                    #static if T == Read.TagBin
-                    {
-                        readField = try .serializer.beginPlannedElement(plan, index)
-                    }
-                    else
-                    {
-                        readField = try .serializer.beginElement(field.value)
-                    }
-                }
-                {
-                    if not (.flags & .IgnoreStructFieldError)
-                    {
-                        fail Swag.err
-                    }
-
-                    #static if T == Read.TagBin
-                    {
-                        .serializer.diag.fieldErrors += 1
-                    }
-
-                    continue
+                    try itf.postRead(data, idecoder)
+                    try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
                 }
 
-                if not readField
-                {
-                    try .endStructField(field.value)
-                    continue
-                }
-
-                catch
-                {
-                    scope
-                    {
-                        defer #fail catch .endStructField(field.value)
-                        try .readTypedContent(fieldData, fieldType)
-                    }
-
-                    try .endStructField(field.value)
-                }
-                {
-                    if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
-                    {
-                        fail Swag.err
-                    }
-
-                    #static if T == Read.TagBin
-                    {
-                        .serializer.diag.fieldErrors += 1
-                        .serializer.recoverElement()
-                    }
-
-                    continue
-                }
-            }
-
-            // Rebuild derived state after all fields have been read.
-            if itf
-            {
-                try itf.postRead(data, idecoder)
-                try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
-            }
-
-            return
+                return
             }
         }
 
@@ -743,6 +748,7 @@ impl Decoder
             {
                 .serializer.setExpectedRootType(rootType)
             }
+
             try .start(input)
         }
     }

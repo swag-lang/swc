@@ -251,6 +251,10 @@ quick-style names.
 
 The same rule governs the toolkit's `Strings` and every application's reference table.
 
+Every app exposes a command to quit from its general menu or lens. If quitting also releases
+resources the user manages, name that operation in the command, as in Swag Vault's
+**Unmount and Quit**.
+
 ## Build The Standard Surface
 
 - Take every colour from the theme's roles and every number from `ThemeMetrics`. Never invent an

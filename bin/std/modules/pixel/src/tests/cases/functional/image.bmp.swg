@@ -479,7 +479,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
     let reduced = expect reader.readRegion(0, 0, 0, 2, 2, 2)
     Swag.require(reduced.width == 1 and reduced.height == 1)
     Swag.require(reduced.pixelColor(0, 0) == img.pixelColor(1, 1))
-    let outside = catch reader.readRegion(0, 1, 0, 2, 1) orelse Image{}
+    let outside  = catch reader.readRegion(0, 1, 0, 2, 1) orelse Image{}
     let zeroStep = catch reader.readRegion(0, 0, 0, 1, 1, 0) orelse Image{}
     Swag.require(not outside.isValid() and not zeroStep.isValid())
     #static if #os == Swag.TargetOs.Windows
@@ -902,7 +902,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
             }
 
             cb.makeLinear()
-            let image = expect Image.decode("indexed-rows.bmp", nnBytes(cb.toSlice()))
+            let image  = expect Image.decode("indexed-rows.bmp", nnBytes(cb.toSlice()))
             let reader = expect ImageReader.decode("indexed-rows.bmp", nnBytes(cb.toSlice()))
             let region = expect reader.readRegion(0, 2, 3, 31, 14, 4)
             Swag.require(region.width == 8 and region.height == 4)
@@ -915,6 +915,7 @@ private func requireBmpDecodeFails(bytes: const [..] u8)
                     Swag.require(region.pixelColor(column, row) == image.pixelColor(x, y))
                 }
             }
+
             for y in Height
             {
                 for x in Width

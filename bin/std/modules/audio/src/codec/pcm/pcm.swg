@@ -127,8 +127,8 @@ private func(SampleBytes: s32, SourceEncoding: SoundFileEncoding) convertSamples
     case .Float64:
         const MagnitudeMask = 0x7FFF_FFFF_FFFF_FFFF_u64
         const Unity         = 0x3FF0_0000_0000_0000_u64
-        let unityMagnitude  = Simd.splat(Unity)
-        let magnitudeMask   = Simd.splat(MagnitudeMask)
+        let unityMagnitude = Simd.splat(Unity)
+        let magnitudeMask  = Simd.splat(MagnitudeMask)
         while remainingSamples >= 2
         {
             let sourceWords = cast(const [*] u64, sourceBytes)

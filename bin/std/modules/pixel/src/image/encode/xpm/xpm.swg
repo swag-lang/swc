@@ -11,7 +11,7 @@ private const SymbolAlphabet = "!#$%&'()*+,-./0123456789:;<=>@ABCDEFGHIJKLMNOPQR
 private struct Color
 {
     red, green, blue: u8
-    transparent: bool
+    transparent:      bool
 }
 
 internal struct Encoder {}
@@ -23,9 +23,9 @@ private func colorKey(format: PixelFormat, pixel: const [*] u8)->u32 fail
     switch format
     {
     case .Gray8:
-        red = pixel[0]
+        red   = pixel[0]
         green = pixel[0]
-        blue = pixel[0]
+        blue  = pixel[0]
 
     case .GrayAlpha8:
         if pixel[1] != 0 and pixel[1] != 255
@@ -33,20 +33,20 @@ private func colorKey(format: PixelFormat, pixel: const [*] u8)->u32 fail
             fail UnsupportedFormatError{"XPM supports only fully opaque or fully transparent pixels"}
         }
 
-        red = pixel[0]
-        green = pixel[0]
-        blue = pixel[0]
+        red         = pixel[0]
+        green       = pixel[0]
+        blue        = pixel[0]
         transparent = pixel[1] == 0
 
     case .RGB8:
-        red = pixel[0]
+        red   = pixel[0]
         green = pixel[1]
-        blue = pixel[2]
+        blue  = pixel[2]
 
     case .BGR8:
-        red = pixel[2]
+        red   = pixel[2]
         green = pixel[1]
-        blue = pixel[0]
+        blue  = pixel[0]
 
     case .RGBA8:
         if pixel[3] != 0 and pixel[3] != 255
@@ -54,9 +54,9 @@ private func colorKey(format: PixelFormat, pixel: const [*] u8)->u32 fail
             fail UnsupportedFormatError{"XPM supports only fully opaque or fully transparent pixels"}
         }
 
-        red = pixel[0]
-        green = pixel[1]
-        blue = pixel[2]
+        red         = pixel[0]
+        green       = pixel[1]
+        blue        = pixel[2]
         transparent = pixel[3] == 0
 
     case .BGRA8:
@@ -65,9 +65,9 @@ private func colorKey(format: PixelFormat, pixel: const [*] u8)->u32 fail
             fail UnsupportedFormatError{"XPM supports only fully opaque or fully transparent pixels"}
         }
 
-        red = pixel[2]
-        green = pixel[1]
-        blue = pixel[0]
+        red         = pixel[2]
+        green       = pixel[1]
+        blue        = pixel[0]
         transparent = pixel[3] == 0
 
     default:
@@ -132,9 +132,9 @@ private func writeCode(result: *ConcatBuffer, index: u32, symbols: u32)
     var value = index
     for digit in symbols
     {
-        let at       = symbols - digit - 1
-        digits[at]   = SymbolAlphabet.buffer[value % cast(u32, SymbolAlphabet.count)]
-        value       /= cast(u32, SymbolAlphabet.count)
+        let at = symbols - digit - 1
+        digits[at] = SymbolAlphabet.buffer[value % cast(u32, SymbolAlphabet.count)]
+        value      /= cast(u32, SymbolAlphabet.count)
     }
 
     result.addBytes(Swag.makeSlice(digits.buffer, symbols))
@@ -174,18 +174,22 @@ internal impl IImageEncoder for Encoder
         }
 
         let format = image.pixelFormat
-        if format != .Gray8 and format != .GrayAlpha8 and format != .RGB8 and format != .BGR8 and
-           format != .RGBA8 and format != .BGRA8
+        if format != .Gray8 and
+           format != .GrayAlpha8 and
+           format != .RGB8 and
+           format != .BGR8 and
+           format != .RGBA8 and
+           format != .BGRA8
         {
             fail UnsupportedFormatError{"XPM supports Gray8, GrayAlpha8, RGB8, BGR8, RGBA8, and BGRA8 pixels"}
         }
 
-        let width         = cast(u64, image.width)
-        let height        = cast(u64, image.height)
-        let channels      = cast(u64, image.bytesPerPixel)
-        let rowBytes      = width * channels
-        let stride        = cast(u64, image.rowStride)
-        let storageBytes  = stride * height
+        let width        = cast(u64, image.width)
+        let height       = cast(u64, image.height)
+        let channels     = cast(u64, image.bytesPerPixel)
+        let rowBytes     = width * channels
+        let stride       = cast(u64, image.rowStride)
+        let storageBytes = stride * height
         if stride < rowBytes or image.pixels.count < storageBytes
         {
             fail InvalidFormatError{"image pixel storage is shorter than its XPM raster"}
@@ -224,7 +228,7 @@ internal impl IImageEncoder for Encoder
             fail InvalidFormatError{"XPM image has no pixels"}
         }
 
-        var symbols = 1_u32
+        var symbols  = 1_u32
         var capacity = cast(u64, SymbolAlphabet.count)
         while capacity < colors.count
         {
@@ -234,7 +238,7 @@ internal impl IImageEncoder for Encoder
             }
 
             capacity *= SymbolAlphabet.count
-            symbols += 1
+            symbols  += 1
         }
 
         result.addBytes("/* XPM */\nstatic const char *image[] = {\n")

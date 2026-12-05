@@ -1780,12 +1780,13 @@ impl IWnd for InlineView
 
             if atom.imageLoaded
             {
-                let scale   = .surface != null ? .surface.dpiScale : 1
+                let scale  = .surface != null ? .surface.dpiScale : 1
                 let source = atom.imageSource.toString()
                 if .images.paintImage(painter, source, atom.position, scale, Color.fromArgb(Argb.White))
                 {
                     continue
                 }
+
                 if .images.asynchronous and .images.fetch(source) != null
                 {
                     .images.paintLoading(me, painter, atom.position)

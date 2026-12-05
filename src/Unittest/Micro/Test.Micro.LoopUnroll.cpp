@@ -879,12 +879,12 @@ SWC_TEST_BEGIN(LoopUnroll_TableDispatch_UnrollsOnlyLoopsTheTableCannotEnter)
     constexpr MicroReg table   = MicroReg::virtualIntReg(3);
     for (uint32_t variant = 0; variant < 4; ++variant)
     {
-        MicroBuilder  builder(ctx);
-        const auto    header     = builder.createLabel();
-        const auto    latch      = builder.createLabel();
-        const auto    tableLabel = builder.createLabel();
-        const auto    other      = builder.createLabel();
-        const auto    emitTable  = [&](const MicroLabelRef first, const MicroLabelRef second) {
+        MicroBuilder builder(ctx);
+        const auto   header     = builder.createLabel();
+        const auto   latch      = builder.createLabel();
+        const auto   tableLabel = builder.createLabel();
+        const auto   other      = builder.createLabel();
+        const auto   emitTable  = [&](const MicroLabelRef first, const MicroLabelRef second) {
             const MicroLabelRef targets[] = {first, second};
             builder.emitLoadLabelAddress(table, tableLabel);
             builder.emitJumpReg(table, targets);
@@ -1311,7 +1311,8 @@ SWC_TEST_BEGIN(LoopUnroll_ConstantCountUp_FlattensTopTestedLoop)
         constexpr MicroReg  sum       = MicroReg::virtualIntReg(3);
         constexpr MicroReg  other     = MicroReg::virtualIntReg(4);
         const bool          stepCopy  = variant == 1 || variant == 2;
-        const uint64_t      start     = variant == 4 ? 5 : variant == 6 ? ~0ull : 1;
+        const uint64_t      start     = variant == 4 ? 5 : variant == 6 ? ~0ull
+                                                                        : 1;
         const uint64_t      step      = variant == 5 ? 3 : 1;
         MicroBuilder        builder(ctx);
         const MicroLabelRef header = builder.createLabel();

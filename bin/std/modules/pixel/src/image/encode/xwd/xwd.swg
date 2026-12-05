@@ -21,10 +21,12 @@ internal impl IImageEncoder for Encoder
         {
             fail BadParameterError{"XWD encoder does not take options"}
         }
+
         if image.width <= 0 or image.height <= 0 or not image.isValid()
         {
             fail InvalidFormatError{"XWD encoding requires a valid image"}
         }
+
         if image.pixelFormat != .Gray8 and image.pixelFormat != .RGB8 and image.pixelFormat != .BGR8
         {
             fail UnsupportedFormatError{"XWD encoding accepts Gray8, RGB8, and BGR8; alpha and indexed formats are unsupported"}
@@ -42,6 +44,7 @@ internal impl IImageEncoder for Encoder
         {
             fail UnsupportedFormatError{"XWD raster exceeds the 32-bit file size limit"}
         }
+
         let rasterBytes = stride * height
         result.grow(OutputHeaderSize + rasterBytes)
 
@@ -75,10 +78,10 @@ internal impl IImageEncoder for Encoder
             for x in width
             {
                 let sourcePixel = src + x * sourceBytes
-                let red   = gray ? sourcePixel[0] : sourcePixel[bgr ? 2 : 0]
-                let green = gray ? sourcePixel[0] : sourcePixel[1]
-                let blue  = gray ? sourcePixel[0] : sourcePixel[bgr ? 0 : 2]
-                let pixel = dst + x * 4
+                let red         = gray ? sourcePixel[0] : sourcePixel[bgr ? 2 : 0]
+                let green       = gray ? sourcePixel[0] : sourcePixel[1]
+                let blue        = gray ? sourcePixel[0] : sourcePixel[bgr ? 0 : 2]
+                let pixel       = dst + x * 4
                 pixel[0] = blue
                 pixel[1] = green
                 pixel[2] = red

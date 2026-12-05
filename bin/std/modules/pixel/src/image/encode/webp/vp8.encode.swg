@@ -22,7 +22,7 @@ private func makeVp8ControlSteps()->[128] Vp8ControlStep
     {
         let lower = vp8BoolSplit(width[], probability)
         let shift = Math.leadingZeros(lower) - 24
-        width[]       = lower << shift
+        width[]      = lower << shift
         totalShift[] += shift
     }
 
@@ -36,6 +36,7 @@ private func makeVp8ControlSteps()->[128] Vp8ControlStep
         {
             appendZero(&width, &shift, VP8_PRED_PROB[0])     // DC luma predictors.
         }
+
         appendZero(&width, &shift, 142)     // DC chroma predictor.
         Swag.require(shift < 8)
         result[i] = {cast(u8, width), cast(u8, shift)}
@@ -119,8 +120,8 @@ impl Vp8BoolWriter
         let step = Vp8ControlSteps[.width - 128]
 
         // Zero decisions only shift the lower endpoint. This sequence emits at most one byte.
-        .width       = step.width
-        .lower     <<= step.shift
+        .width      = step.width
+        .lower      <<= step.shift
         .outputBits += cast(s32, step.shift)
         if .outputBits >= 0
         {
@@ -553,13 +554,17 @@ private func vp8EncodeQuantizer(step: s32)->Vp8EncodeQuantizer
     return {step, reciprocal: ((1 << 22) + step - 1) / step}
 }
 
-private func(FastPath: bool, TrackShortcuts: bool) encodeVp8Plane(
-    writer: *Vp8BoolWriter!{TrackShortcuts},
-    decoder: *Vp8Decoder,
-    source: const [*] u8,
-    dc, ac: Vp8EncodeQuantizer,
-    mbX, startY, startX, blocks, maskOffset: s32,
-    luma: bool)
+private func(FastPath: bool, TrackShortcuts: bool) encodeVp8Plane(writer: *Vp8BoolWriter!{TrackShortcuts},
+                                                                  decoder: *Vp8Decoder,
+                                                                  source: const [*] u8,
+                                                                  dc,
+                                                                  ac: Vp8EncodeQuantizer,
+                                                                  mbX,
+                                                                  startY,
+                                                                  startX,
+                                                                  blocks,
+                                                                  maskOffset: s32,
+                                                                  luma: bool)
 {
     using Math.Simd
 
@@ -592,8 +597,8 @@ private func(FastPath: bool, TrackShortcuts: bool) encodeVp8Plane(
                 vp8Predict4(decoder, y, x, VP8_PRED_DC)
             }
 
-            let original    = source + row * 4 * stride + column * 4
-            let predictor   = cast(const [*] u8, &decoder.ybr[y][x])
+            let original  = source + row * 4 * stride + column * 4
+            let predictor = cast(const [*] u8, &decoder.ybr[y][x])
 
             #static if FastPath
             {
@@ -767,10 +772,9 @@ private func reserveVp8WithAlpha(result: *ConcatBuffer, image: const *Image, vp8
     return Encoder.writeRiffChunkHeader(alphaChunk + Encoder.riffChunkSize(alphaBytes), WEBP_FOURCC_VP8, vp8Bytes)
 }
 
-func(FastPath: bool, TrackShortcuts: bool) encodeLossyVp8Core(
-    result: *ConcatBuffer,
-    image: const *Image,
-    quality: u8)->u64 fail
+func(FastPath: bool, TrackShortcuts: bool) encodeLossyVp8Core(result: *ConcatBuffer,
+                                                              image: const *Image,
+                                                              quality: u8)->u64 fail
 {
     if image.pixelFormat != .RGB8 and
        image.pixelFormat != .BGR8 and

@@ -302,7 +302,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     view.tileRender.task.wait()
     discard host.render(&host.root)
     view.tileRender.task.wait()
-    let settled = host.render(&host.root)
+    let settled     = host.render(&host.root)
     let restoredInk = settled.pixelColor(1270, 426)
     Swag.require(restoredInk.b > restoredInk.r)
     Swag.require(view.tileRender.previous.tiles.count() == 0)
@@ -319,7 +319,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
         """
     var host: Testing.HeadlessHost
     host.setup(470, 160, dpiScale: 1.5)
-    let view = ImageView.create(&host.root, {10, 10, 450, 140})
+    let view    = ImageView.create(&host.root, {10, 10, 450, 140})
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     view.setDrawing(#move drawing)
     view.setZoom(ImageView.MaxZoom)
@@ -338,7 +338,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Swag.require(view.tileRender.current.tiles.count() == cached)
 
     let tileBounds = Math.Rectangle{4608, 4608, 512, 512}
-    let handle = (unwrap view.tileRender.current.tiles.find(tileBounds)).texture.handle
+    let handle     = (unwrap view.tileRender.current.tiles.find(tileBounds)).texture.handle
     view.setPanOffset({12, 0})
     let panned = host.render(&host.root)
     Swag.require(panned.pixelColor(360, 120).argb == Argb.Red)
@@ -357,7 +357,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
 {
     var host: Testing.HeadlessHost
     host.setup(320, 160)
-    let view = ImageView.create(&host.root, {0, 0, 320, 160})
+    let view   = ImageView.create(&host.root, {0, 0, 320, 160})
     var source = Image.create(1280, 640, .BGRA8)
     source.visitPixels()
     {

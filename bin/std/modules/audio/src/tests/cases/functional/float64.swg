@@ -49,9 +49,9 @@ using Swag, Core
 #test
 {
     var source: [9] f64 = [-2.0_f64, -1.0, -0.5, -0.000030517578125, -0.1, 0.0, 0.1, 0.5, 2.0]
-    let decoded = expect audioDecodePcmToPcm16(.Float64,
-                                               cast([..] u8, source),
-                                               source.count * #sizeof(s16))
+    let decoded         = expect audioDecodePcmToPcm16(.Float64,
+                                                       cast([..] u8, source),
+                                                       source.count * #sizeof(s16))
     Swag.require(decoded.progress.bytesWritten == source.count * #sizeof(s16))
     Swag.require(decoded.progress.bytesRead == source.count * #sizeof(f64))
     audioAssertSamples(decoded.destination.toSlice(), [

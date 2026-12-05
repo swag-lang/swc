@@ -1162,7 +1162,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 
         let img = expect Image.decode("memory.tga", bytes, {})
         let expectedFormat: PixelFormat = pixelFormat == .Gray8 or pixelFormat == .BGR8 or pixelFormat == .RGB8 ?
-                                           .BGR8 : .BGRA8
+                                          .BGR8 : .BGRA8
         Swag.require(img.pixelFormat == expectedFormat)
         for i in img.pixels.count
         {
@@ -1334,7 +1334,7 @@ private func requireTgaDecodeFails(bytes: const [..] u8, options: DecodeOptions)
 {
     const Width  = 5
     const Height = 2
-    var image    = Image.create(Width, Height, .Gray8)
+    var image = Image.create(Width, Height, .Gray8)
     const Values: [Width * Height] u8 = [7, 7, 7, 18, 29, 42, 43, 44, 44, 44]
     for i in Values.count
     {

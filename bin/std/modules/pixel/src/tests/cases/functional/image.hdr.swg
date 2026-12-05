@@ -154,7 +154,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
     var source = Image.create(2, 2, .RGBF32)
     let pixels = cast([*] f32, source.pixels.storage())
     const Values: [12] f32 = [0, 0, 0, 0.5, 0.25, 0.125,
-                               1, 0.5, 0.25, 2, 1, 0.5]
+                              1, 0.5, 0.25, 2, 1, 0.5]
     for i in Values.count
     {
         pixels[i] = Values[i]
@@ -162,7 +162,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 
     const ExpectedHeader = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"
     const ExpectedPixels: [16] u8 = [128, 64, 32, 129, 128, 64, 32, 130,
-                                    0, 0, 0, 0, 128, 64, 32, 128]
+                                     0, 0, 0, 0, 128, 64, 32, 128]
     Swag.require(Image.canSave("out.hdr") and Image.canSave("out.rgbe"))
     let encoded = expect source.encodeToBytes("out.hdr")
     Swag.require(encoded.count == cast(u64, ExpectedHeader.count) + ExpectedPixels.count)
@@ -182,7 +182,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 #test
 {
     let source = Image.create(8, 1, .GrayF32)
-    let gray = cast([*] f32, source.pixels.storage())
+    let gray   = cast([*] f32, source.pixels.storage())
     for i in 8
     {
         gray[i] = 1
@@ -208,7 +208,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 #test
 {
     const Samples: [7] u32 = [0x0020_0000, 0x007F_FFFF, 0x0080_0000,
-                               0x3F7F_FFFF, 0x3F80_0000, 0x3F80_0001, 0x7EFF_FFFF]
+                              0x3F7F_FFFF, 0x3F80_0000, 0x3F80_0001, 0x7EFF_FFFF]
     const Expected: [28] u8 = [128, 0, 0, 1, 255, 0, 0, 2, 128, 0, 0, 3,
                                255, 0, 0, 128, 128, 0, 0, 129, 128, 0, 0, 129, 255, 0, 0, 255]
     const Header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 7\n"
@@ -231,7 +231,7 @@ func imageBytes(header: string, pixels: const [..] u8, resolution: string = "")-
 {
     func rejected(value: f32)
     {
-        var image = Image.create(1, 1, .RGBF32)
+        var image  = Image.create(1, 1, .RGBF32)
         let pixels = cast([*] f32, image.pixels.storage())
         pixels[0] = value
         pixels[1] = 0

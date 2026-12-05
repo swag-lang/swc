@@ -13,7 +13,7 @@ using Swag, Core
 
     for littleEndian in [true, false]
     {
-        let bytes = buildTiff(littleEndian, 3, 5, 3, 2, 1, 2, 8, rgb, null, false)
+        let bytes  = buildTiff(littleEndian, 3, 5, 3, 2, 1, 2, 8, rgb, null, false)
         var reader = expect ImageReader.decode("strips.tiff", bytes.toSlice())
         Swag.require(reader.canReadRegion(0))
         let full = expect reader.read(0)
@@ -37,14 +37,14 @@ using Swag, Core
         }
 
         let truncated = expect ImageReader.decode("strips.tiff", bytes.toSlice()[until bytes.count - 1])
-        let early = expect truncated.readRegion(0, 0, 0, 1, 1)
+        let early     = expect truncated.readRegion(0, 0, 0, 1, 1)
         Swag.require(early.pixelColor(0, 0) == full.pixelColor(0, 0))
         let missing = catch truncated.readRegion(0, 2, 4, 1, 1) orelse Image{}
         Swag.require(not missing.isValid())
     }
 
     let predicted = buildTiff(true, 3, 5, 3, 2, 1, 2, 8, rgb, null, false, predictor: 2)
-    let fallback = expect ImageReader.decode("predicted.tiff", predicted.toSlice())
+    let fallback  = expect ImageReader.decode("predicted.tiff", predicted.toSlice())
     Swag.require(not fallback.canReadRegion(0))
 }
 

@@ -101,6 +101,7 @@ private func readEncoderInfo(frame: const [..] u8, header: const *FrameHeader)->
     {
         result.delayFrames = encoderDelay + DecoderDelay
     }
+
     result.paddingFrames = encoderPadding
 
     return result
@@ -284,6 +285,7 @@ internal func openFile(path: string)->SoundFile fail
     {
         paddingFrames = 0
     }
+
     if paddingFrames >= totalFrames - trimFrames
     {
         paddingFrames = 0

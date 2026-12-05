@@ -291,9 +291,15 @@ impl Encoder
             let target = output + 1
             switch filter
             {
-            case .None: convert16Samples(source, target, rowBytes / 2)
-            case .Sub:  filterSubRow!{true}(source, target, rowBytes, .bytesPerPixel)
-            case .Up:   filterUpRow!{true}(source, unwrap .prevScanline, target, rowBytes)
+            case .None:
+                convert16Samples(source, target, rowBytes / 2)
+
+            case .Sub:
+                filterSubRow!{true}(source, target, rowBytes, .bytesPerPixel)
+
+            case .Up:
+                filterUpRow!{true}(source, unwrap .prevScanline, target, rowBytes)
+
             default:
                 .filterScanline(target, rowBytes, filter)
                 convert16Samples(target, target, rowBytes / 2)

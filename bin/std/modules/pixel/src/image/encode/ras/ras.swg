@@ -65,10 +65,10 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"Sun Raster encoding accepts Gray8, RGB8, and BGR8; alpha and indexed formats are unsupported"}
         }
 
-        let channels = grayscale ? 1_u64 : 3_u64
-        let rowBytes = cast(u64, image.width) * channels
+        let channels  = grayscale ? 1_u64 : 3_u64
+        let rowBytes  = cast(u64, image.width) * channels
         let rowStride = (rowBytes + 1) & ~1_u64
-        let height = cast(u64, image.height)
+        let height    = cast(u64, image.height)
         if rowStride > cast(u64, Swag.U32.Max) or height > cast(u64, Swag.U32.Max) / rowStride
         {
             fail UnsupportedFormatError{"Sun Raster image exceeds the 32-bit data length"}
@@ -76,8 +76,12 @@ internal impl IImageEncoder for Encoder
 
         let rasterBytes = rowStride * height
         result.grow(EncoderHeaderSize + rasterBytes)
-        writeHeader(result, cast(u32, image.width), cast(u32, image.height), grayscale ? 8_u32 : 24_u32,
-                    cast(u32, rasterBytes), grayscale ? 1_u32 : 3_u32)
+        writeHeader(result,
+                    cast(u32, image.width),
+                    cast(u32, image.height),
+                    grayscale ? 8_u32 : 24_u32,
+                    cast(u32, rasterBytes),
+                    grayscale ? 1_u32 : 3_u32)
 
         let target = result.reserveInPlace(rasterBytes)
         Memory.set(target, 0, rasterBytes)

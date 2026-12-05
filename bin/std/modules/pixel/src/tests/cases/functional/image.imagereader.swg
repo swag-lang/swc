@@ -490,7 +490,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
             {
                 let foregroundWeight = (source[x] >> 24) * 255
                 let backgroundWeight = (behind[x] >> 24) * (255 - (source[x] >> 24))
-                let weight           = foregroundWeight + backgroundWeight
+                let weight = foregroundWeight + backgroundWeight
                 expected[x] = 0
                 if not weight
                 {

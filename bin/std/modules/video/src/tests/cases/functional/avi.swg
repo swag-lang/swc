@@ -244,8 +244,8 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
 // FFprobe reports AVI frame PTS from strh.dwStart: (2 + rank) / 25 for this six-frame stream.
 #test
 {
-    var bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-rawvideo-bgr24.avi"))
-    let raw   = bytes.toSlice()
+    var bytes        = expect File.readAllBytes(videoFixturePath("ffmpeg-rawvideo-bgr24.avi"))
+    let raw          = bytes.toSlice()
     let streamHeader = Slice.findSubslice(raw, "strh")
     Swag.require(streamHeader < raw.count and streamHeader + 8 + 56 <= raw.count)
     Swag.require(aviHasId(raw, streamHeader + 8, "vids"))
@@ -333,8 +333,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     const Files      = ["synthetic-rgb565-bitfields-odd-bottom-up.avi",
                         "synthetic-rgb565-bitfields-v2-odd-bottom-up.avi"]
 
-    let reference = expect File.readAllBytes(
-        videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.rgb").toString())
+    let reference = expect File.readAllBytes(videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.rgb").toString())
     Swag.require(reference.count == FrameBytes * FrameCount)
 
     for file in Files
@@ -371,8 +370,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
     const FrameBytes = cast(u64, Width * Height * 3)
     const Ranks      = [2_u64, 0, 1]
 
-    let reference = expect File.readAllBytes(
-        videoFixturePath("synthetic-rgb555-bitfields-odd-bottom-up.rgb").toString())
+    let reference = expect File.readAllBytes(videoFixturePath("synthetic-rgb555-bitfields-odd-bottom-up.rgb").toString())
     Swag.require(reference.count == FrameBytes * FrameCount)
 
     var reader = expect Reader.open(videoFixturePath("synthetic-rgb555-bitfields-odd-bottom-up.avi"))
@@ -402,7 +400,7 @@ func aviAssertProbes(fileName: string, probes: const [..] AviProbe, tolerance: s
 {
     const BitmapHeaderBytes = 40_u64
 
-    var bytes = expect File.readAllBytes(videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.avi"))
+    var bytes  = expect File.readAllBytes(videoFixturePath("synthetic-rgb565-bitfields-odd-bottom-up.avi"))
     let format = Slice.findSubslice(bytes.toSlice(), "strf")
     Swag.require(format < bytes.count and format + 8 + BitmapHeaderBytes + 12 <= bytes.count)
     let masks = format + 8 + BitmapHeaderBytes

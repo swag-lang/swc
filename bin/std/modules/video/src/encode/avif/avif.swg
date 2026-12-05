@@ -50,7 +50,7 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"AVIF still encoding requires untagged Gray8, Gray16 or RGB8 samples"}
         }
 
-        var compact = false
+        var compact   = false
         var grayDepth = 10_u8
         if options
         {

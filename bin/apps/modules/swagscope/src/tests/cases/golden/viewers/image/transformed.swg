@@ -56,6 +56,7 @@ private func assertTransformedImageReading(light: bool, golden: string)
     view.imageView.setZoom(3)
 
     window.applyLayout()
+
     // Let the zoomed tiles replace the overview before capturing the transformed drawing.
     host.paint(window)
     Swag.drainWork()

@@ -33,17 +33,17 @@ const MaxFormCacheRefresh = 3
 // [Capture.pruneFormCaches] before the form's memory can be recycled.
 struct FormCache
 {
-    form:        IForm?           // The rendered form; the key of this entry. Set at creation.
-    layer:       Layer            // Retained sharp content at the current view zoom.
-    shadow:      Layer            // Blurred mask retained across view zooms.
-    shadowScale: f32              // Capture-to-mask scale used for the shadow bake.
-    zoom:        f32              // View zoom the content was rendered at.
-    scale:       f32              // Painter content scale the content was rendered at.
-    samples:     s32              // Samples per pixel the content was rendered with.
-    dirty:       bool = true      // The content changed; re-render before the next draw.
-    clipped:     bool             // The retained layer covers the view rather than the whole form.
-    origin:      Math.Vector2     // Layer origin relative to the capture rectangle when clipped.
-    formBounds:  Math.Rectangle   // Form geometry used by the clipped layer, in capture units.
+    form:        IForm?             // The rendered form; the key of this entry. Set at creation.
+    layer:       Layer              // Retained sharp content at the current view zoom.
+    shadow:      Layer              // Blurred mask retained across view zooms.
+    shadowScale: f32                // Capture-to-mask scale used for the shadow bake.
+    zoom:        f32                // View zoom the content was rendered at.
+    scale:       f32                // Painter content scale the content was rendered at.
+    samples:     s32                // Samples per pixel the content was rendered with.
+    dirty:       bool = true        // The content changed; re-render before the next draw.
+    clipped:     bool               // The retained layer covers the view rather than the whole form.
+    origin:      Math.Vector2       // Layer origin relative to the capture rectangle when clipped.
+    formBounds:  Math.Rectangle     // Form geometry used by the clipped layer, in capture units.
 }
 
 impl FormCache

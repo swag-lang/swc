@@ -530,9 +530,9 @@ private func colorKeyCmyk8(destination: [*] u8, source: const [*] u8, count: u64
     let high = cast(U8x16, [
         upper[0], upper[1], upper[2], upper[3], upper[0], upper[1], upper[2], upper[3],
         upper[0], upper[1], upper[2], upper[3], upper[0], upper[1], upper[2], upper[3]])
-    var src      = source
-    var dst      = destination
-    var left     = count
+    var src  = source
+    var dst  = destination
+    var left = count
     while left >= 4
     {
         let samples = load(src)
@@ -4392,7 +4392,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             switch jpegColor
             {
             case "DeviceGray": keyComponents = 1
-            case "DeviceRGB" where supportedRgbDecode: keyComponents = 3
+            case "DeviceRGB" where supportedRgbDecode:         keyComponents = 3
             case "DeviceCMYK" where parameters == InvalidNode: keyComponents = 4
             }
         }
@@ -4550,12 +4550,12 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
             return cacheDecodedImage(parser, nodeId, resourcesId, deviceOnly, #move result)
         }
 
-        var retainedMask: EncodedSoftMask
-        var pairChannels: u8
+        var retainedMask:     EncodedSoftMask
+        var pairChannels:     u8
         var fractionalDecode: DeviceDecodeRanges
         var canRetainFractionalDecode = false
         var primaryIntent = InvalidNode
-        let jpegChannels = jpegColor == "DeviceGray" ? 1_u8 : (jpegColor == "DeviceRGB" ? 3_u8 : 0_u8)
+        let jpegChannels  = jpegColor == "DeviceGray" ? 1_u8 : (jpegColor == "DeviceRGB" ? 3_u8 : 0_u8)
         if parser.retainEncodedStreams and
            jpegChannels and
            decodeId != InvalidNode and
@@ -4568,10 +4568,11 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                not ranges.identity and
                not ranges.canonical
             {
-                fractionalDecode            = ranges
+                fractionalDecode = ranges
                 canRetainFractionalDecode = true
             }
         }
+
         if parser.retainEncodedStreams and
            not stencil and
            explicitMask == InvalidNode and
@@ -4614,9 +4615,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
                 if retainedMask.bytes.count and retainSoftMaskMatte(parser, maskId, pairChannels, composed.width, composed.height, &retainedMask)
                 {
                     let retainedInverted = canRetainFractionalDecode ? 0_u8 : invertedSamples
-                    var encoded = #move retainedJpegDescriptor(
-                        parser, nodeId, decodeId, pairChannels, retainedInverted, retainedTransform,
-                        preserveOptional: true)
+                    var encoded = #move retainedJpegDescriptor(parser, nodeId, decodeId, pairChannels, retainedInverted, retainedTransform, preserveOptional: true)
                     if canRetainFractionalDecode
                     {
                         for channel in pairChannels

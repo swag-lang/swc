@@ -274,8 +274,7 @@ func assertBlake3OutputDigest(output: const [..] u8, expected: Hash.Sha256.Diges
         "617bc07849ec7c0754fa07c2834cbf7c5cdfed49d7c75193dd5a8bb0d2cc5a97c537cf7673c6a75f79c96c4d68ae5e68a005b7c068e8a3421aa231a2a558b6aa",
         "dd376ebdc5a062e93c5ec440f0bba09789ad2351ed31fafb75629fa9c1caffef8f513a68330e2f9dd274c73c4f0ea88ead4f7cefffad9ef499e9f067d2619975",
         "2b3bfae27cda7edebeb9c3212e6a9916e7d1a2f2d173fce6427629e5bf614dd15fa0f234148079ffd5d1a0db4fd99d69f0462ec2254524ea509cdd9cd09e15eb",
-        "c1"
-    ]
+        "c1"]
 
     const DerivedXof = [
         "af1e0346e389b17c23200270a64aa4e1ead98c61695d917de7d5b00491c9b0f12f20a01d6d622edf3de026a4db4e4526225debb93c1237934d71c7340bb59161",
@@ -290,8 +289,7 @@ func assertBlake3OutputDigest(output: const [..] u8, expected: Hash.Sha256.Diges
         "a1cc966d25f39c9a901406d81bf82c762213dfa09c422821684a4c62d691c8b532f75906eda6231755ff2b206dbc7173185353141b4dff971c9775fbd49f257b",
         "7bba93f7741ecc22bf54b623b13f8f47c2c0254e3b431f412081913508bc68b01fbe4454e5853a8e64100ccf25b4ad9aaa617f0dd7050ea267dc6a5a0b039c4b",
         "29a1042394de0c5d4bc94f16d06a616d39273fe58243362f109ccb66f178699138220d8c7aa5752b60ae7cbf55564d67ba35a20f3c0f0ab450fa20c369b2c343",
-        "df"
-    ]
+        "df"]
 
     for length in [512_u64, 513, 769]
     {
@@ -307,7 +305,7 @@ func assertBlake3OutputDigest(output: const [..] u8, expected: Hash.Sha256.Diges
         streamStorage[0] = 0xA5
         streamStorage[length + 1] = 0x5A
         let streamOutput = streamStorage[1 until length + 1]
-        var hash = expect Hash.Blake3.createKeyed(key)
+        var hash         = expect Hash.Blake3.createKeyed(key)
         hash.update(input.toSlice()[until 4096])
         hash.update(input.toSlice()[4096 to])
         expect hash.finalize(streamOutput)
@@ -360,17 +358,15 @@ func assertBlake3OutputDigest(output: const [..] u8, expected: Hash.Sha256.Diges
 #test
 {
     // Cover both sides of the keyed XOF SIMD8 cutoff and its first complete wide batch.
-    const Lengths = [1023_u64, 1024, 1025]
+    const Lengths         = [1023_u64, 1024, 1025]
     const KeyedXofDigests = [
         [0x518D437F_u32, 0xAD2D1880, 0xA829FBFB, 0x6578F4ED, 0xB694406B, 0x2E386680, 0x6156EB69, 0xAA6B6577],
         [0xA98EE55D_u32, 0x2349C6DE, 0xAD50E162, 0xA1C2E80A, 0x2F18ADB3, 0xE9D6C43E, 0x515EBEE1, 0xE6367A5C],
-        [0x507C282D_u32, 0xB07A6232, 0xFC56BFDC, 0x6A55B895, 0x9F7DEA1A, 0xC2DB8312, 0xA6DFFBD7, 0x5A79E7ED]
-    ]
+        [0x507C282D_u32, 0xB07A6232, 0xFC56BFDC, 0x6A55B895, 0x9F7DEA1A, 0xC2DB8312, 0xA6DFFBD7, 0x5A79E7ED]]
     const DerivedXofDigests = [
         [0x941AF01A_u32, 0xFE8837CC, 0x8FF6458F, 0x3B953AB3, 0xE011E916, 0xD5DFC147, 0x71F589F0, 0xE694FF8B],
         [0x91FACE7C_u32, 0xF5426B93, 0xBEA97EB3, 0xDEC24C1A, 0x20728B0C, 0xCB4D1052, 0xD98A3A98, 0x394A6AA3],
-        [0x25DCDF0E_u32, 0x7B726E0B, 0x6CF60B2B, 0x61C05AE3, 0xE786B63D, 0xBCDCE229, 0x5CF5FCED, 0x8FDB496C]
-    ]
+        [0x25DCDF0E_u32, 0x7B726E0B, 0x6CF60B2B, 0x61C05AE3, 0xE786B63D, 0xBCDCE229, 0x5CF5FCED, 0x8FDB496C]]
 
     let input   = blake3Pattern(8193)
     let key     = "whats the Elvish word for friend"

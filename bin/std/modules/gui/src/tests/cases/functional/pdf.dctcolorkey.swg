@@ -28,15 +28,17 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask
         raw.add(cast(u8, sample))
     }
 
-    var zlib: Compress.ZLib
+    var zlib:    Compress.ZLib
     let compressed = #move expect zlib.compress(raw.toSlice())
     var objects: Array!{u8}
     var dictionary = Format.toString("/Type /XObject /Subtype /Image /Width % /Height % /ColorSpace /DeviceCMYK /BitsPerComponent 16 /Filter /FlateDecode /Decode [1 0 0 1 0.25 0.75 1 0]",
-                                     width, height)
+                                     width,
+                                     height)
     if mask.count
     {
         dictionary += Format.toString(" /Mask [%]", mask)
     }
+
     addStreamObject(&objects, 5, dictionary.toString(), compressed.toSlice())
     let content = cast(const [..] u8, "q 5 0 0 2 0 0 cm /Im0 Do Q")
     return expect Document.decode(singlePagePdf("/XObject << /Im0 5 0 R >>", content, objects.toSlice(), "[0 0 5 2]").toSlice())
@@ -127,7 +129,7 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask
 // DeviceCMYK keys compare the ink samples before the PDF Decode ranges are applied.
 #test
 {
-    let jpeg = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
+    let jpeg   = expect File.readAllBytes(guiTestDataPath("cmyk-subsampled-11x13.jpg"))
     let ranges: [4] Math.Vector2 = [{1, 0}, {0, 1}, {0.3, 0.7}, {1, 0}]
     let mapped = expect Jpg.decodeCmyk(jpeg.toSlice(), ranges)
     let key    = "20 20 80 80 140 140 50 50"
@@ -202,8 +204,7 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask
         0, 65535, 0, 65535,
         1999, 3999, 5999, 7999,
         2001, 4000, 5000, 7000,
-        1000, 3000, 6000, 7000
-    ]
+        1000, 3000, 6000, 7000]
     let ranges  = "1000 2000 3000 4000 5000 6000 7000 8000"
     let keyed   = cmyk16ColorKeyPdf(5, 2, Samples, ranges)
     let unkeyed = cmyk16ColorKeyPdf(5, 2, Samples, "")
@@ -214,8 +215,8 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask
         var matches = true
         for component in 4
         {
-            let raw = Samples[pixel * 4 + component]
-            let low = cast(u16, 1000 + component * 2000)
+            let raw  = Samples[pixel * 4 + component]
+            let low  = cast(u16, 1000 + component * 2000)
             let high = low + 1000
             if raw < low or raw > high
             {
@@ -223,9 +224,9 @@ private func cmyk16ColorKeyPdf(width, height: s32, samples: const [..] u16, mask
             }
         }
 
-        let x = cast(s32, pixel % 5)
-        let y = cast(s32, pixel / 5)
-        let actual = image.pixelColor(x, y)
+        let x        = cast(s32, pixel % 5)
+        let y        = cast(s32, pixel / 5)
+        let actual   = image.pixelColor(x, y)
         let expected = base.pixelColor(x, y)
         Swag.require(actual.r == expected.r and actual.g == expected.g and actual.b == expected.b)
         Swag.require(actual.a == (matches ? 0_u8 : 255_u8))

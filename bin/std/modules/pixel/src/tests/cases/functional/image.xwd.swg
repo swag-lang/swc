@@ -140,8 +140,9 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
 // XWD output uses a fixed big-endian header and little-endian 32-bit BGR pixels.
 #test
 {
-    var image = Image.create(1, 2, .RGB8)
+    var image  = Image.create(1, 2, .RGB8)
     let pixels = image.pixels.storage()
+
     // Image storage is bottom-up; serialized XWD rows are top-down.
     pixels[0] = 10
     pixels[1] = 20
@@ -160,6 +161,7 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
     {
         storeXwdWord(expected.toSlice(), cast(u64, index) * 4, ExpectedWords[index])
     }
+
     expected[100] = 0
     const Raster: [8] u8 = [60, 50, 40, 0, 30, 20, 10, 0]
     for index in Raster.count
@@ -181,7 +183,7 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
     let gray = Image.create(2, 1, .Gray8)
     gray.pixels[0] = 17
     gray.pixels[1] = 201
-    let grayBytes = expect gray.encodeToBytes("gray.xwd")
+    let grayBytes   = expect gray.encodeToBytes("gray.xwd")
     let decodedGray = expect Image.decode("gray.xwd", grayBytes.toSlice())
     Swag.require(decodedGray.pixelFormat == .RGB8)
     Swag.require(decodedGray.pixels[0] == 17 and decodedGray.pixels[1] == 17 and decodedGray.pixels[2] == 17)
@@ -194,7 +196,7 @@ private func requireXwdFailure(bytes: const [..] u8, options: DecodeOptions = {}
     bgr.pixels[3] = 60
     bgr.pixels[4] = 50
     bgr.pixels[5] = 40
-    let bgrBytes = expect bgr.encodeToBytes("bgr.xwd")
+    let bgrBytes   = expect bgr.encodeToBytes("bgr.xwd")
     let decodedBgr = expect Image.decode("bgr.xwd", bgrBytes.toSlice())
     const BgrExpected: [6] u8 = [10, 20, 30, 40, 50, 60]
     Swag.require(Memory.compare(decodedBgr.pixels.storage(), BgrExpected.buffer, BgrExpected.count) == 0)

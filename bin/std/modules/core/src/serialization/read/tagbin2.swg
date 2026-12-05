@@ -35,14 +35,14 @@ public struct TagBin2SelectedField
 #[Swag.NoDoc]
 public struct TagBin2RecordFrame
 {
-    typeId:     Guid128
-    version:    u32
-    end:        u64
-    rangeStart: u64
-    rangeCount: u64
+    typeId:      Guid128
+    version:     u32
+    end:         u64
+    rangeStart:  u64
+    rangeCount:  u64
     fieldCursor: u64
-    plan:       const *Serialization.TagBin2Plan?
-    sidecar:    *Array!{Serialization.UnknownField}?
+    plan:        const *Serialization.TagBin2Plan?
+    sidecar:     *Array!{Serialization.UnknownField}?
 }
 
 // Direct cursor reader for TagBin v2. Record indexes contain only field byte ranges; values
@@ -53,21 +53,21 @@ struct TagBin2
 {
     private
     {
-        input:          const [..]u8?
-        stream:         ByteStream
-        expectedRoot:   const *Swag.TypeInfoStruct?
-        rootTypeId:     Guid128
-        rootVersion:    u32
-        rootEnd:        u64
-        rootPending:    bool
-        values:         Array!{TagBin2ValueFrame}
-        records:        Array!{TagBin2RecordFrame}
-        fieldRanges:    Array!{TagBin2FieldRange}
-        selectedFields: Array!{TagBin2SelectedField}
-        sequenceCounts: Array!{u64}
-        valueNodes:     u64
+        input:           const [..]u8?
+        stream:          ByteStream
+        expectedRoot:    const *Swag.TypeInfoStruct?
+        rootTypeId:      Guid128
+        rootVersion:     u32
+        rootEnd:         u64
+        rootPending:     bool
+        values:          Array!{TagBin2ValueFrame}
+        records:         Array!{TagBin2RecordFrame}
+        fieldRanges:     Array!{TagBin2FieldRange}
+        selectedFields:  Array!{TagBin2SelectedField}
+        sequenceCounts:  Array!{u64}
+        valueNodes:      u64
         allocationBytes: u64
-        badValueEnd:    bool
+        badValueEnd:     bool
     }
 }
 
@@ -240,6 +240,7 @@ impl TagBin2
     private mtd openRecord(typeId: Guid128, version: u32, end: u64)->TagBin2RecordFrame fail
     {
         let count = try .readBoundedVarint(end)
+
         // A field needs at least four bytes: a one-byte ID, one-byte frame length,
         // and a minimum two-byte encoded value (kind plus its payload length).
         if count > Serialization.TagBin2.MaxItems or count > (end - .stream.position()) / 4
@@ -251,11 +252,11 @@ impl TagBin2
         }
 
         var record: TagBin2RecordFrame
-        record.typeId  = typeId
-        record.version = version
-        record.end     = end
-        record.rangeStart = .fieldRanges.count
-        record.rangeCount = count
+        record.typeId      = typeId
+        record.version     = version
+        record.end         = end
+        record.rangeStart  = .fieldRanges.count
+        record.rangeCount  = count
         record.fieldCursor = 0
         if .fieldRanges.count > Serialization.TagBin2.MaxNodes or
            count > Serialization.TagBin2.MaxNodes - .fieldRanges.count
@@ -330,11 +331,11 @@ impl TagBin2
         .fieldRanges.clear()
         .selectedFields.clear()
         .sequenceCounts.clear()
-        .valueNodes  = 0
+        .valueNodes      = 0
         .allocationBytes = 0
-        .rootEnd     = 0
-        .rootPending = false
-        .badValueEnd = false
+        .rootEnd         = 0
+        .rootPending     = false
+        .badValueEnd     = false
     }
 
     #[Swag.NoDoc]
@@ -358,6 +359,7 @@ impl TagBin2
         let major = try .stream.readLittleEndian!{u16}()
         let minor = try .stream.readLittleEndian!{u16}()
         let flags = try .stream.readLittleEndian!{u32}()
+
         // Major-2 minor versions are additive-only and retain this core framing grammar.
         // Unknown header flags remain reserved and invalid for major 2.
         discard minor
@@ -412,7 +414,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd isTextual()->bool => false
     #[Swag.NoDoc]
-    mtd version()->u32    => .records.isEmpty() ? .rootVersion : .records.back().version
+    mtd version()->u32 => .records.isEmpty() ? .rootVersion : .records.back().version
 
     #[Swag.NoDoc]
     mtd beginStruct(type: const *Swag.TypeInfoStruct, data: [*]u8?)->bool fail
@@ -448,6 +450,7 @@ impl TagBin2
 
             record = try .openRecord(typeId, cast(u32, version), value.end)
         }
+
         record.plan = plan
 
         let source = unwrap .input
@@ -718,7 +721,7 @@ impl TagBin2
         let sidecar = record.sidecar
         let fieldId = .selectedFields.back().id
         try .chargeAllocation(count)
-        var owner   = String.from(cast(string, bytes))
+        var owner = String.from(cast(string, bytes))
         owner.reserve(Math.max(owner.count + 1, 17))
         try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
         sidecar.add({id: fieldId, value: Serialization.Value.nullValue(),
@@ -752,11 +755,11 @@ impl TagBin2
             fail SerializationError{"TagBin v2 sequence is missing an element type"}
         }
 
-        let type           = Reflection.resolveAliases(typeElem)
-        let dynamicElement = Reflection.dynamicArrayElementType(type)
+        let type                = Reflection.resolveAliases(typeElem)
+        let dynamicElement      = Reflection.dynamicArrayElementType(type)
         let declaredElementType = dynamicElement ? dynamicElement : type
-        let isEnum            = Reflection.isEnum(declaredElementType)
-        let elementType        = Reflection.enumUnderlyingType(declaredElementType)
+        let isEnum              = Reflection.isEnum(declaredElementType)
+        let elementType         = Reflection.enumUnderlyingType(declaredElementType)
         if Reflection.isString(declaredElementType) and not isEnum
         {
             fail UnsupportedFormatError{"TagBin v2 borrowed string arrays are unsupported; use Array!{Core.String}"}
@@ -783,7 +786,11 @@ impl TagBin2
             {
                 expected = Serialization.TagBin2.PackedSigned
             }
-            else if elementType == #typeof(u16) or elementType == #typeof(u32) or elementType == #typeof(u64) or elementType == #typeof(rune) or (isEnum and elementType == #typeof(u8))
+            else if elementType == #typeof(u16) or
+                    elementType == #typeof(u32) or
+                    elementType == #typeof(u64) or
+                    elementType == #typeof(rune) or
+                    (isEnum and elementType == #typeof(u8))
             {
                 expected = Serialization.TagBin2.PackedUnsigned
             }
@@ -829,7 +836,7 @@ impl TagBin2
                 if count % 8
                 {
                     .stream.setPosition(frame.end - 1)
-                    let lastByte  = .stream.readU8()
+                    let lastByte = .stream.readU8()
                     .stream.setPosition(packedStart)
                     let validBits = cast(u8, (1_u32 << cast(u32, count % 8)) - 1)
                     if lastByte & (0xFF_u8 ^ validBits)
@@ -865,7 +872,8 @@ impl TagBin2
             // same canonical varint/range checks while avoiding reflected dispatch and
             // per-element frame pushes for every score.
             if subtype == Serialization.TagBin2.PackedSigned and
-               not isEnum and elementType == #typeof(s32)
+               not isEnum and
+               elementType == #typeof(s32)
             {
                 if .values.count > Serialization.TagBin2.MaxDepth
                 {
@@ -876,17 +884,18 @@ impl TagBin2
                 {
                     Reflection.clearDynamicArray(data, elementType)
                     Reflection.reserveDynamicArray(data, elementType, count)
-                    let array = assume cast(*Array!{u8}, data)
-                    var values = cast([*]s32, array.storage())
+                    let array     = assume cast(*Array!{u8}, data)
+                    var values    = cast([*]s32, array.storage())
                     let remaining = .stream.remainingBytes()
-                    let payload = Swag.makeSlice(remaining.buffer, frame.end - .stream.position())
-                    var cursor = 0_u64
+                    let payload   = Swag.makeSlice(remaining.buffer, frame.end - .stream.position())
+                    var cursor    = 0_u64
                     for count
                     {
                         let encoded = try .readPackedS32Varint(payload, &cursor)
                         values[] = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
-                        values += 1
+                        values   += 1
                     }
+
                     .stream.advance(cursor)
                     array.count = count
                 }
@@ -897,16 +906,17 @@ impl TagBin2
                         fail SerializationError{"TagBin v2 static array destination is null"}
                     }
 
-                    var values = cast([*]s32, data)
+                    var values    = cast([*]s32, data)
                     let remaining = .stream.remainingBytes()
-                    let payload = Swag.makeSlice(remaining.buffer, frame.end - .stream.position())
-                    var cursor = 0_u64
+                    let payload   = Swag.makeSlice(remaining.buffer, frame.end - .stream.position())
+                    var cursor    = 0_u64
                     for count
                     {
                         let encoded = try .readPackedS32Varint(payload, &cursor)
                         values[] = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
-                        values += 1
+                        values   += 1
                     }
+
                     .stream.advance(cursor)
                 }
 
@@ -919,6 +929,7 @@ impl TagBin2
                 .values.backPtr().packedIndex = count
                 return true
             }
+
             return false
         }
 
@@ -1384,27 +1395,27 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd readBool()->bool fail     => try .readNative!{bool}()
+    mtd readBool()->bool fail => try .readNative!{bool}()
     #[Swag.NoDoc]
-    mtd readS8()->s8 fail         => try .readNative!{s8}()
+    mtd readS8()->s8 fail => try .readNative!{s8}()
     #[Swag.NoDoc]
-    mtd readS16()->s16 fail       => try .readNative!{s16}()
+    mtd readS16()->s16 fail => try .readNative!{s16}()
     #[Swag.NoDoc]
-    mtd readS32()->s32 fail       => try .readNative!{s32}()
+    mtd readS32()->s32 fail => try .readNative!{s32}()
     #[Swag.NoDoc]
-    mtd readS64()->s64 fail       => try .readNative!{s64}()
+    mtd readS64()->s64 fail => try .readNative!{s64}()
     #[Swag.NoDoc]
-    mtd readU8()->u8 fail         => try .readNative!{u8}()
+    mtd readU8()->u8 fail => try .readNative!{u8}()
     #[Swag.NoDoc]
-    mtd readU16()->u16 fail       => try .readNative!{u16}()
+    mtd readU16()->u16 fail => try .readNative!{u16}()
     #[Swag.NoDoc]
-    mtd readU32()->u32 fail       => try .readNative!{u32}()
+    mtd readU32()->u32 fail => try .readNative!{u32}()
     #[Swag.NoDoc]
-    mtd readU64()->u64 fail       => try .readNative!{u64}()
+    mtd readU64()->u64 fail => try .readNative!{u64}()
     #[Swag.NoDoc]
-    mtd readF32()->f32 fail       => try .readNative!{f32}()
+    mtd readF32()->f32 fail => try .readNative!{f32}()
     #[Swag.NoDoc]
-    mtd readF64()->f64 fail       => try .readNative!{f64}()
+    mtd readF64()->f64 fail => try .readNative!{f64}()
     #[Swag.NoDoc]
     mtd readString()->String fail => try .readNative!{String}()
 }

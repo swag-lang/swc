@@ -64,6 +64,7 @@ impl ViewerWindow
                     MessageDlg.error(owner, Gui.strings().print_InvalidPage, Swag.err)
                     return
                 }
+
                 if display.isMirrored
                 {
                     image.mirror()

@@ -169,8 +169,8 @@ public func decodeSymbolDictionary(segment: const [..] u8, pixelBudget: *u64)->A
 
             remaining -= area
             let bitmap = bitmaps.emplaceInitAddress()
-            bitmap.width   = cast(u32, width)
-            bitmap.height  = cast(u32, height)
+            bitmap.width  = cast(u32, width)
+            bitmap.height = cast(u32, height)
             if template == 0
             {
                 bitmap.samples = #move decodeStandardBitmap!{0}(&coder, bitmapContexts.toSlice(), bitmap.width, bitmap.height, false)

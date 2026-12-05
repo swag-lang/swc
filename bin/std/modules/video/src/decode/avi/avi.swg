@@ -468,15 +468,15 @@ private impl Layout
                     let redMask   = try source.readLittleEndian!{u32}()
                     let greenMask = try source.readLittleEndian!{u32}()
                     let blueMask  = try source.readLittleEndian!{u32}()
-                    let isRgb555 = redMask == 0x7C00 and greenMask == 0x03E0 and blueMask == 0x001F
-                    let isRgb565 = redMask == 0xF800 and greenMask == 0x07E0 and blueMask == 0x001F
+                    let isRgb555  = redMask == 0x7C00 and greenMask == 0x03E0 and blueMask == 0x001F
+                    let isRgb565  = redMask == 0xF800 and greenMask == 0x07E0 and blueMask == 0x001F
                     if not isRgb555 and not isRgb565
                     {
                         fail UnsupportedFormatError{"AVI decoder only supports RGB555 or RGB565 BI_BITFIELDS masks"}
                     }
 
                     .isRgb555Bitfields = isRgb555
-                    .isRgb565          = isRgb565
+                    .isRgb565 = isRgb565
                 }
 
                 .format      = format
@@ -589,20 +589,20 @@ struct Decoder
 {
     internal
     {
-        info:          StreamInfo             // What the container headers described.
-        frames:        Array!{FrameEntry}     // Where every frame of the video stream lies.
-        payload:       Array!{u8}             // Scratch storage of one encoded frame.
-        soundTracks:   Array!{SoundFile}      // Tracks streamed from the AVI file.
-        bytesPerPixel: u64                    // Source bytes of one pixel of an uncompressed frame.
-        rowBytes:      u64                    // Padded length of one row of an uncompressed frame.
-        streamStartTime: f64                  // The video stream's initial time, in seconds.
-        nextIndex:     u64                    // Index of the frame the decoder is positioned on.
-        pictures:      Mpeg4.Mpeg4Stream      // Coded pictures, when frames are a coded stream.
-        isTopDown:     bool                   // Whether uncompressed rows start with the top one.
-        isJpeg:        bool                   // Whether frames are complete JPEG images.
-        isCoded:       bool                   // Whether frames are planes of a coded picture stream.
-        pictureOnly:   bool                   // Whether the reader opens without sound tracks.
-        isRgb565:      bool                   // Whether uncompressed rows use explicit RGB565 masks.
+        info:            StreamInfo             // What the container headers described.
+        frames:          Array!{FrameEntry}     // Where every frame of the video stream lies.
+        payload:         Array!{u8}             // Scratch storage of one encoded frame.
+        soundTracks:     Array!{SoundFile}      // Tracks streamed from the AVI file.
+        bytesPerPixel:   u64                    // Source bytes of one pixel of an uncompressed frame.
+        rowBytes:        u64                    // Padded length of one row of an uncompressed frame.
+        streamStartTime: f64                    // The video stream's initial time, in seconds.
+        nextIndex:       u64                    // Index of the frame the decoder is positioned on.
+        pictures:        Mpeg4.Mpeg4Stream      // Coded pictures, when frames are a coded stream.
+        isTopDown:       bool                   // Whether uncompressed rows start with the top one.
+        isJpeg:          bool                   // Whether frames are complete JPEG images.
+        isCoded:         bool                   // Whether frames are planes of a coded picture stream.
+        pictureOnly:     bool                   // Whether the reader opens without sound tracks.
+        isRgb565:        bool                   // Whether uncompressed rows use explicit RGB565 masks.
     }
 }
 
@@ -1659,8 +1659,10 @@ private func storeRgb5658(target: [*] u8, pixels: Math.Simd.U16x8)
 private func(PIXEL_BYTES: u64) copyBitmapRows(pixels: const [*] u8,
                                               target: *Image,
                                               sourceStride: u64,
-                                              topDown, isRgb565: bool,
-                                              firstRow, rows: u64)
+                                              topDown,
+                                              isRgb565: bool,
+                                              firstRow,
+                                              rows: u64)
 {
     let targetStride = cast(u64, target.rowStride)
     let output       = target.pixels.storage() + firstRow * targetStride

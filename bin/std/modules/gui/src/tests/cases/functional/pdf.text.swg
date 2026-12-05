@@ -32,25 +32,41 @@ using Core, Core.Math, Pdf
     let document = expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice()).toSlice())
     let items    = document.pages[0].items
     Swag.require(items.count == 8)
-    Swag.require(items[0].textRenderMode == 0 and items[0].hasFill and not items[0].hasStroke and not items[0].invisibleText)
-    Swag.require(items[1].textRenderMode == 1 and not items[1].hasFill and items[1].hasStroke and not items[1].invisibleText)
-    Swag.require(items[2].textRenderMode == 2 and items[2].hasFill and items[2].hasStroke and not items[2].invisibleText)
+    Swag.require(items[0].textRenderMode == 0 and
+                 items[0].hasFill and
+                 not items[0].hasStroke and
+                 not items[0].invisibleText)
+    Swag.require(items[1].textRenderMode == 1 and
+                 not items[1].hasFill and
+                 items[1].hasStroke and
+                 not items[1].invisibleText)
+    Swag.require(items[2].textRenderMode == 2 and
+                 items[2].hasFill and
+                 items[2].hasStroke and
+                 not items[2].invisibleText)
     Swag.require(items[1].strokeWidth == 2 and items[1].strokeColor.r > 0.99 and items[1].strokeColor.g < 0.01)
     Swag.require(items[3].textRenderMode == 3 and items[3].invisibleText and not items[3].textClips)
-    Swag.require(items[4].textRenderMode == 4 and items[4].textClips and items[4].hasFill and not items[4].hasStroke)
-    Swag.require(items[5].textRenderMode == 5 and items[5].textClips and not items[5].hasFill and items[5].hasStroke)
+    Swag.require(items[4].textRenderMode == 4 and
+                 items[4].textClips and
+                 items[4].hasFill and
+                 not items[4].hasStroke)
+    Swag.require(items[5].textRenderMode == 5 and
+                 items[5].textClips and
+                 not items[5].hasFill and
+                 items[5].hasStroke)
     Swag.require(items[6].textRenderMode == 6 and items[6].textClips and items[6].hasFill and items[6].hasStroke)
     Swag.require(not items[4].invisibleText and not items[5].invisibleText and not items[6].invisibleText)
     Swag.require(items[7].textRenderMode == 7 and items[7].textClips and items[7].invisibleText)
     Swag.require(not items[7].hasFill and not items[7].hasStroke)
 
-    let saved = #move expect Document.decode((expect document.encode()).toSlice())
+    let saved     = #move expect Document.decode((expect document.encode()).toSlice())
     let roundtrip = saved.pages[0].items
     Swag.require(roundtrip.count == 8)
     Swag.require(roundtrip[0].textRenderMode == 0 and roundtrip[0].hasFill)
     Swag.require(roundtrip[1].textRenderMode == 1 and roundtrip[1].hasStroke and not roundtrip[1].hasFill)
     Swag.require(roundtrip[2].textRenderMode == 2 and roundtrip[2].hasFill and roundtrip[2].hasStroke)
     Swag.require(roundtrip[3].textRenderMode == 3 and roundtrip[3].invisibleText)
+
     // Clip modes currently use the decoder's visible-fill / invisible fallbacks on save.
     Swag.require(roundtrip[4].textRenderMode == 0 and roundtrip[4].hasFill)
     Swag.require(roundtrip[5].textRenderMode == 0 and roundtrip[5].hasFill)
@@ -93,13 +109,13 @@ using Core, Core.Math, Pdf
 
     var objects: Array!{u8}
     addObject(&objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /FirstChar 72 /LastChar 72 /Widths [743.1640625] >>")
-    let content = "BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 0 d 1 Tr 20 100 Td (H) Tj ET BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 1 d 1 Tr 370 100 Td (H) Tj ET"
+    let content  = "BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 0 d 1 Tr 20 100 Td (H) Tj ET BT /F0 300 Tf 1 0 0 RG 1 w [4 4] 1 d 1 Tr 370 100 Td (H) Tj ET"
     let document = #move expect Document.decode(singlePagePdf("/Font << /F0 5 0 R >>", cast(const [..] u8, content), objects.toSlice(), "[0 0 720 700]").toSlice())
     Swag.require(document.pages[0].items.count == 2)
     Swag.require(document.pages[0].items[0].hasStroke and not document.pages[0].items[0].textStrokeFallback)
     Swag.require(document.pages[0].items[1].hasStroke and not document.pages[0].items[1].textStrokeFallback)
-    let image    = expect document.editPage(0).render({fallbackFontFile: fontPath.toString()})
-    var stemX: u64
+    let image = expect document.editPage(0).render({fallbackFontFile: fontPath.toString()})
+    var stemX:    u64
     var mostRuns: u64
     for x in image.width
     {
@@ -108,7 +124,7 @@ using Core, Core.Math, Pdf
             continue
         }
 
-        var runs: u64
+        var runs:  u64
         var inRun: bool
         for y in image.height
         {
@@ -145,8 +161,8 @@ using Core, Core.Math, Pdf
                 continue
             }
 
-            let first  = image.pixelColor(cast(s32, stemX), cast(s32, y))
-            let second = image.pixelColor(cast(s32, stemX + 350), otherY)
+            let first     = image.pixelColor(cast(s32, stemX), cast(s32, y))
+            let second    = image.pixelColor(cast(s32, stemX + 350), otherY)
             let firstRed  = first.r > first.g and first.r > first.b
             let secondRed = second.r > second.g and second.r > second.b
             if firstRed != secondRed
@@ -160,6 +176,7 @@ using Core, Core.Math, Pdf
             bestMismatch = mismatch
             bestOffset   = offset
         }
+
         if offset == 0
         {
             zeroMismatch = mismatch

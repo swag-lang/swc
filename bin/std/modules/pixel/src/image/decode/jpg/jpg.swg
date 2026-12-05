@@ -244,20 +244,20 @@ internal struct Decoder
         realDestBytesPerScanLine: s32
         destBytesPerScanLine:     s32
 
-        acceptMetadata:  bool
-        progressiveFlag: bool
-        hasAdobeMarker:  bool
-        scanHeaderReady: bool
-        mapCmyk:         bool
-        simpleCmyk:      bool
-        cmykMasks:       [4] u8
-        cmykSamples:     [4][256] u8
-        hasCmykColorKey: bool
+        acceptMetadata:       bool
+        progressiveFlag:      bool
+        hasAdobeMarker:       bool
+        scanHeaderReady:      bool
+        mapCmyk:              bool
+        simpleCmyk:           bool
+        cmykMasks:            [4] u8
+        cmykSamples:          [4][256] u8
+        hasCmykColorKey:      bool
         cmykColorKeyCanMatch: bool
-        cmykColorKeyMinimum: [4] u8
-        cmykColorKeyMaximum: [4] u8
-        hasJfifMarker:   bool
-        adobeTransform:  u8
+        cmykColorKeyMinimum:  [4] u8
+        cmykColorKeyMaximum:  [4] u8
+        hasJfifMarker:        bool
+        adobeTransform:       u8
 
         inBuf:       [PushbackBytes + InBufSize + 128] u8
         compSampH:   [MaxComponents] s32
@@ -481,7 +481,7 @@ private func decodeCmykImage(bytes: const [..] u8, ranges: [4] Math.Vector2, col
     decoder.simpleCmyk = true
     if hasColorKey
     {
-        decoder.hasCmykColorKey       = true
+        decoder.hasCmykColorKey      = true
         decoder.cmykColorKeyCanMatch = true
         for component in 4
         {

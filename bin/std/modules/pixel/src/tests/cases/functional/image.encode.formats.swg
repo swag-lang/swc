@@ -95,7 +95,7 @@ func makeMalformedImage()->Image
     Swag.require(tiffErrorOutcome.value() != null)
 }
 
-// BMP and TGA only encode the four documented 8-bit RGB/BGR layouts.
+// BMP rejects grayscale, while TGA accepts 8-bit grayscale alongside its color layouts.
 #test
 {
     let formats = [PixelFormat.Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16, .GrayF16, .GrayAlphaF16, .GrayF32, .GrayAlphaF32, .RGB16, .RGBA16, .RGBF16, .RGBAF16, .RGBF32, .RGBAF32]
@@ -107,13 +107,16 @@ func makeMalformedImage()->Image
         discard catch image.encode("image.bmp") as bmpErrorOutcome
         let bmpError = bmpErrorOutcome.value()
         Swag.require(bmpError != null)
-        var tgaErrorOutcome: Swag.Error
-        discard catch image.encode("image.tga") as tgaErrorOutcome
-        let tgaError = tgaErrorOutcome.value()
-        Swag.require(tgaError != null)
-        var rleErrorOutcome: Swag.Error
-        discard catch image.encode("image.tga", Tga.EncodeOptions{rle: true}) as rleErrorOutcome
-        let rleError = rleErrorOutcome.value()
-        Swag.require(rleError != null)
+        if format != .Gray8
+        {
+            var tgaErrorOutcome: Swag.Error
+            discard catch image.encode("image.tga") as tgaErrorOutcome
+            let tgaError = tgaErrorOutcome.value()
+            Swag.require(tgaError != null)
+            var rleErrorOutcome: Swag.Error
+            discard catch image.encode("image.tga", Tga.EncodeOptions{rle: true}) as rleErrorOutcome
+            let rleError = rleErrorOutcome.value()
+            Swag.require(rleError != null)
+        }
     }
 }

@@ -1044,17 +1044,17 @@ private func appendPositionedStandardText(result: *String, font: const *FontReso
 
 private func pageContent(page: const *Page, images: const [..] ImageObject, fonts: const [..] StandardFont, cidFonts: *Array!{CidFontUse}, paints: *PaintStates)->String fail
 {
-    var result:        #returntype
+    var result:          #returntype
     var imageIndex = 0_u32
-    var textOpen:      bool
-    var lastRenderMode: u8
-    var lastTextRgb:   u32
-    var lastStrokeRgb: u32
+    var textOpen:        bool
+    var lastRenderMode:  u8
+    var lastTextRgb:     u32
+    var lastStrokeRgb:   u32
     var lastStrokeWidth: f32
     var lastStrokeStyle: const *Item?
-    var lastFontSlot:  u64
-    var lastFontSize:  f32
-    var lastComposite: bool
+    var lastFontSlot:    u64
+    var lastFontSize:    f32
+    var lastComposite:   bool
 
     // Text writes fill paint, and image transforms restore their graphics state.
     var previousStroke: const *Item?
@@ -1107,24 +1107,25 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
         switch item.kind
         {
         case .Text:
+
             // Text clipping is not represented by Items yet. Preserve the supported
             // paint modes 0–3; lower the visible clipping modes to the reader's fill
             // fallback and mode 7 to invisible text.
             let renderMode = item.invisibleText ? 3_u8 : item.textRenderMode <= 3 ? item.textRenderMode : 0_u8
             let fillRgb    = item.fillColor.argb & 0x00FF_FFFF_u32
             let strokeRgb  = item.strokeColor.argb & 0x00FF_FFFF_u32
-            let baseline  = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
-            let cidFont   = cidFontSlot(page, item, cidFonts)
-            let composite = cidFont != InvalidCidFont
-            let slot      = composite ? cidFont : fontSlot(fonts, item.standardFont)
+            let baseline   = item.transform.transformPoint(Math.Vector2{0, item.fontSize})
+            let cidFont    = cidFontSlot(page, item, cidFonts)
+            let composite  = cidFont != InvalidCidFont
+            let slot       = composite ? cidFont : fontSlot(fonts, item.standardFont)
             if not textOpen or
                renderMode != lastRenderMode or
                fillRgb != lastTextRgb or
                strokeRgb != lastStrokeRgb or
                (renderMode == 1 or renderMode == 2) and
-                 (item.strokeWidth != lastStrokeWidth or
-                  not lastStrokeStyle or
-                  not sameStrokeStyle(&lastStrokeStyle.strokeStyle, &item.strokeStyle)) or
+               (item.strokeWidth != lastStrokeWidth or
+                not lastStrokeStyle or
+                not sameStrokeStyle(&lastStrokeStyle.strokeStyle, &item.strokeStyle)) or
                slot != lastFontSlot or
                composite != lastComposite or
                item.fontSize != lastFontSize
@@ -1138,6 +1139,7 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
                 {
                     appendColor(&result, item.fillColor, false)
                 }
+
                 if renderMode == 1 or renderMode == 2
                 {
                     appendColor(&result, item.strokeColor, true)
@@ -1155,15 +1157,15 @@ private func pageContent(page: const *Page, images: const [..] ImageObject, font
                     result += " Tr\n"
                 }
 
-                textOpen      = true
-                lastRenderMode = renderMode
-                lastTextRgb   = fillRgb
-                lastStrokeRgb = strokeRgb
+                textOpen        = true
+                lastRenderMode  = renderMode
+                lastTextRgb     = fillRgb
+                lastStrokeRgb   = strokeRgb
                 lastStrokeWidth = item.strokeWidth
                 lastStrokeStyle = page.items.storage() + index
-                lastFontSlot  = slot
-                lastFontSize  = item.fontSize
-                lastComposite = composite
+                lastFontSlot    = slot
+                lastFontSize    = item.fontSize
+                lastComposite   = composite
             }
 
             // Each run supplies its own absolute text matrix, even in a shared text object.

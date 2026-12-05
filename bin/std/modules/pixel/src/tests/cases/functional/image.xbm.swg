@@ -55,8 +55,8 @@ using Swag, Core, Core.Errors
     }
 
     // Image storage is bottom-up; the serialized XBM rows are top-down.
-    image.pixels[0] = 0
-    image.pixels[8] = 0
+    image.pixels[0]  = 0
+    image.pixels[8]  = 0
     image.pixels[10] = 127
     image.pixels[11] = 128
     image.pixels[17] = 0
@@ -78,15 +78,15 @@ using Swag, Core, Core.Errors
 // Widths around byte boundaries keep unused high bits clear and roundtrip all pixels.
 #test
 {
-    const Widths: [3] s32 = [1, 8, 9]
+    const Widths:   [3] s32    = [1, 8, 9]
     const Expected: [3] string = [
         "#define swag_width 1\n#define swag_height 1\nstatic unsigned char swag_bits[] = {\n    1,\n};\n",
         "#define swag_width 8\n#define swag_height 1\nstatic unsigned char swag_bits[] = {\n    255,\n};\n",
         "#define swag_width 9\n#define swag_height 1\nstatic unsigned char swag_bits[] = {\n    255, 1,\n};\n"]
     for index in Widths.count
     {
-        let width   = Widths[index]
-        var image   = Image.create(width, 1, .Gray8)
+        let width = Widths[index]
+        var image = Image.create(width, 1, .Gray8)
         for pixel in image.pixels.count
         {
             image.pixels[pixel] = 0

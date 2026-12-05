@@ -7722,7 +7722,9 @@ SWC_TEST_BEGIN(InstCombine_PacksMatchingLaneTreesUnderAnInterleave)
         config.vectorize  = variant != 3;
         builder.setBackendBuildCfg(config);
 
-        const auto reg = [](uint32_t index) { return MicroReg::virtualFloatReg(index); };
+        const auto reg = [](uint32_t index) {
+            return MicroReg::virtualFloatReg(index);
+        };
         builder.emitLoadRegMem(reg(1), base, 0, MicroOpBits::B64);
         builder.emitLoadRegMem(reg(2), base, 8, MicroOpBits::B64);
         builder.emitLoadRegMem(reg(3), base, 16, MicroOpBits::B64);

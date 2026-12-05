@@ -129,8 +129,8 @@ private func initializeJbig2Bitmap(bitmap: *Array!{u8}, count: u64, black: bool)
 private struct Jbig2PatternDictionary
 {
     width, height, count: u32
-    stride:               u64
-    bitmap:               Array!{u8}
+    stride: u64
+    bitmap: Array!{u8}
 }
 
 private func decodeMmrPatternDictionary(body: *ByteStream, pixelBudget: *u64)->Jbig2PatternDictionary fail
@@ -145,10 +145,10 @@ private func decodeMmrPatternDictionary(body: *ByteStream, pixelBudget: *u64)->J
         fail UnsupportedFormatError{"JBIG2 pattern dictionary needs MMR coding"}
     }
 
-    let width      = cast(u32, body.readU8())
-    let height     = cast(u32, body.readU8())
-    let count      = cast(u64, try body.readBigEndian!{u32}()) + 1
-    let columns    = count * width
+    let width   = cast(u32, body.readU8())
+    let height  = cast(u32, body.readU8())
+    let count   = cast(u64, try body.readBigEndian!{u32}()) + 1
+    let columns = count * width
     if not width or not height or columns > Swag.U32.Max
     {
         fail InvalidFormatError{"JBIG2 pattern dictionary dimensions are invalid"}
@@ -171,8 +171,7 @@ private func decodeMmrPatternDictionary(body: *ByteStream, pixelBudget: *u64)->J
 }
 
 // A pattern can straddle the clipped edge of the halftone region.
-private func placeJbig2Pattern(target: [*] u8, stride: u64, width, height: u32,
-                               dictionary: const *Jbig2PatternDictionary, index: u32, x, y: s64)
+private func placeJbig2Pattern(target: [*] u8, stride: u64, width, height: u32, dictionary: const *Jbig2PatternDictionary, index: u32, x, y: s64)
 {
     let left   = Math.max(0_s64, -x)
     let top    = Math.max(0_s64, -y)
@@ -200,8 +199,7 @@ private func placeJbig2Pattern(target: [*] u8, stride: u64, width, height: u32,
     }
 }
 
-private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32,
-                                    dictionary: const *Jbig2PatternDictionary, pixelBudget: *u64)->Array!{u8} fail
+private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dictionary: const *Jbig2PatternDictionary, pixelBudget: *u64)->Array!{u8} fail
 {
     if body.remainingBytes().count < 21
     {
@@ -340,7 +338,7 @@ internal func decodeJbig2Bitmap(data: const [..] u8, width, height: s64, globals
     var pageFlags:                     u8
     var ended, striped, unknownHeight: bool
     var dictionaries = #move try decodeGlobalDictionaries(globals, &remainingPixels)
-    var patterns: HashTable!{u32, Jbig2PatternDictionary}
+    var patterns:                      HashTable!{u32, Jbig2PatternDictionary}
     while input.remainingBytes().count
     {
         let segment = try readJbig2Segment(&input)

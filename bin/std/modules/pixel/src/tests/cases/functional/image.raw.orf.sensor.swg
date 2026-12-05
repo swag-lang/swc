@@ -13,12 +13,12 @@ func writeOrfSensorEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
 
 func makeOm1PredictiveFixture(magic: u16 = 0x5352)->Array!{u8}
 {
-    const Entries = 14_u16
-    const Make = 182_u32
-    const Model = Make + 8
-    const Exif = Model + 8
-    const Pattern = Exif + 18
-    const Strip = Pattern + 8
+    const Entries    = 14_u16
+    const Make       = 182_u32
+    const Model      = Make + 8
+    const Exif       = Model + 8
+    const Pattern    = Exif + 18
+    const Strip      = Pattern + 8
     const StripBytes = 25_u32
 
     var bytes: Array!{u8}
@@ -42,7 +42,7 @@ func makeOm1PredictiveFixture(magic: u16 = 0x5352)->Array!{u8}
     writeOrfSensorEntry(&writer, 284, 3, 1, 1)
     writeOrfSensorEntry(&writer, 34665, 4, 1, Exif)
     writer.writeLittleEndian(0_u32)
-    const MakeText: [8] u8 = ['O', 'L', 'Y', 'M', 'P', 'U', 'S', 0]
+    const MakeText:  [8] u8 = ['O', 'L', 'Y', 'M', 'P', 'U', 'S', 0]
     const ModelText: [8] u8 = ['O', 'M', '-', '1', 0, 0, 0, 0]
     writer.writeBytes(MakeText)
     writer.writeBytes(ModelText)
@@ -61,7 +61,7 @@ func makeOm1PredictiveFixture(magic: u16 = 0x5352)->Array!{u8}
     for sample in 16_u32
     {
         let bit = sample * 8 + 3
-        let at = Strip + 7 + (bit >> 3)
+        let at  = Strip + 7 + (bit >> 3)
         bytes[at] |= cast(u8, 1 << (7 - (bit & 7)))
     }
 
@@ -188,7 +188,7 @@ func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!
 #test
 {
     let bytes = makeOm1PredictiveFixture()
-    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-sensor-%.orf", Guid128.random()))
+    let path  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-sensor-%.orf", Guid128.random()))
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -203,7 +203,7 @@ func makeOrfSensorFixture(thumb: const [..] u8, malformedSensor = false)->Array!
     }
 
     let standardMagicBytes = makeOm1PredictiveFixture(0x4F52)
-    let standardMagicPath = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-standard-magic-%.orf", Guid128.random()))
+    let standardMagicPath  = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-om1-standard-magic-%.orf", Guid128.random()))
     defer discard catch File.delete(standardMagicPath)
     expect File.writeAllBytes(standardMagicPath, standardMagicBytes.toSlice())
     let standardMagicSensor = expect Raw.loadOlympusSensor(standardMagicPath)

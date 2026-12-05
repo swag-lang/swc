@@ -193,9 +193,9 @@ func writeTgaRle(result: *ConcatBuffer, image: Image)
             switch image.pixelFormat
             {
             case .Gray8, .BGR8, .BGRA8: Memory.copy(target, rawSource, rawSize)
-            case .RGB8:         PackedPixel.swapRedBlue24Row(rawSource, target, rawCount)
-            case .RGBA8:        PackedPixel.swapRedBlue32Row(rawSource, target, rawCount)
-            default:            unreachable
+            case .RGB8:  PackedPixel.swapRedBlue24Row(rawSource, target, rawCount)
+            case .RGBA8: PackedPixel.swapRedBlue32Row(rawSource, target, rawCount)
+            default:     unreachable
             }
         }
     }
@@ -244,9 +244,10 @@ internal impl IImageEncoder for Encoder
 
         with var header: Header
         {
-            .imageTypeCode  = cast(u8, image.pixelFormat == .Gray8 ?
-                                   (userOptions.rle ? TYPE_RLE_MONO : TYPE_MONO) :
-                                   (userOptions.rle ? TYPE_RLE_RGB : TYPE_RGB))
+            .imageTypeCode = cast(u8,
+                                  image.pixelFormat == .Gray8 ?
+                                  (userOptions.rle ? TYPE_RLE_MONO : TYPE_MONO) :
+                                  (userOptions.rle ? TYPE_RLE_RGB : TYPE_RGB))
             .width          = cast(u16, image.width)
             .height         = cast(u16, image.height)
             .bitsPerPixel   = image.bitsPerPixel

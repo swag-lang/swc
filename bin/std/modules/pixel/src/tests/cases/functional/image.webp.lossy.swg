@@ -241,15 +241,15 @@ using Swag, Core, Core.Errors
     {
         for alpha in [false, true]
         {
-            var gray  = Image.create(size.width, size.height, alpha ? .GrayAlpha8 : .Gray8)
-            var color = Image.create(size.width, size.height, alpha ? .RGBA8 : .RGB8)
+            var gray          = Image.create(size.width, size.height, alpha ? .GrayAlpha8 : .Gray8)
+            var color         = Image.create(size.width, size.height, alpha ? .RGBA8 : .RGB8)
             let grayChannels  = gray.bytesPerPixel
             let colorChannels = color.bytesPerPixel
             for i in cast(u64, size.width * size.height)
             {
-                let value    = cast #wrap(u8, i)
-                let grayAt   = i * grayChannels
-                let colorAt  = i * colorChannels
+                let value   = cast #wrap(u8, i)
+                let grayAt  = i * grayChannels
+                let colorAt = i * colorChannels
                 gray.pixels[grayAt] = value
                 for channel in 3
                 {
@@ -259,7 +259,7 @@ using Swag, Core, Core.Errors
                 if alpha
                 {
                     let opacity = cast #wrap(u8, 73 * i + 11)
-                    gray.pixels[grayAt + 1] = opacity
+                    gray.pixels[grayAt + 1]   = opacity
                     color.pixels[colorAt + 3] = opacity
                 }
             }

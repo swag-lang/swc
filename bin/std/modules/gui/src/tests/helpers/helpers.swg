@@ -28,8 +28,7 @@ func addStreamObject(bytes: *Array!{u8}, number: u32, dictionary: string, stream
 //
 // Objects 1 to 4 are the catalog, the page tree, the page, and the content stream, so a test
 // numbers its own objects from 5 up and names them from `resources`.
-func singlePagePdf(resources: string, content: const [..] u8, extra: const [..] u8,
-                   mediaBox = "[0 0 200 100]", pageDictionary = "")->Array!{u8}
+func singlePagePdf(resources: string, content: const [..] u8, extra: const [..] u8, mediaBox = "[0 0 200 100]", pageDictionary = "")->Array!{u8}
 {
     var result: #returntype
     result.add(cast(const [..] u8, "%PDF-1.7\n"))

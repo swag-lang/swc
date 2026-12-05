@@ -17,11 +17,11 @@ func pictureModeTitle(mode: PictureComparisonMode)->string
 
 struct ComparedDrawing
 {
-    source:  *ImageView?
+    source:   *ImageView?
     overview: Texture
     pixels:   const *u8?
-    image:   Image
-    texture: Texture
+    image:    Image
+    texture:  Texture
 }
 
 impl SceneComparison
@@ -47,8 +47,10 @@ impl SceneComparison
             }
 
             // Pixel alignment in comparison uses the full source grid.
-            if cached.source != view or cached.overview.handle != raster.handle or
-               cached.pixels != picture.pixels.buffer or not cached.texture.isValid()
+            if cached.source != view or
+               cached.overview.handle != raster.handle or
+               cached.pixels != picture.pixels.buffer or
+               not cached.texture.isValid()
             {
                 .app().renderer.removeTexture(&cached.texture)
                 cached.source   = view
@@ -61,7 +63,9 @@ impl SceneComparison
             return cached.texture.isValid() ? cached.texture : raster
         }
 
-        if cached.source != view or cached.overview.handle != raster.handle or not cached.image.isValid()
+        if cached.source != view or
+           cached.overview.handle != raster.handle or
+           not cached.image.isValid()
         {
             var image: Image
             if view.hasPicture()
@@ -72,6 +76,7 @@ impl SceneComparison
             {
                 image = view.rasterizeDrawing(2048)
             }
+
             if not image.isValid()
             {
                 return raster

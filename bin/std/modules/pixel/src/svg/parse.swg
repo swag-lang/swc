@@ -197,8 +197,8 @@ struct Drawing
         height: f32     // View-box height, in user units.
     }
 
-    shapes:          Array!{Shape}                    // Parsed vector shapes, including hidden definitions.
-    imageSize:       Vector2                          // Absolute root dimensions in CSS pixels, independent of view-box units.
+    shapes:          Array!{Shape}     // Parsed vector shapes, including hidden definitions.
+    imageSize:       Vector2           // Absolute root dimensions in CSS pixels, independent of view-box units.
     rasterAspect:    ViewBoxAspect
     hasRasterAspect: bool
     texts:           Array!{SvgText}                  // Parsed text blocks referenced by the paint-order list.
@@ -453,21 +453,21 @@ private struct GroupState
     // somewhere it was never meant to be.
     transform: Math.Transform2 = Math.Transform2.Identity
 
-    fillColor:            Color  = Color.fromArgb(Argb.Black)     // Inherited fill color.
-    fillPaintId:          string = ""       // Inherited fill paint server.
-    fillOpacity:          f32    = 1        // Inherited fill-only opacity.
-    hasFill:              bool   = true     // Whether fill is enabled.
-    evenOdd:              bool              // Inherited fill rule.
+    fillColor:   Color  = Color.fromArgb(Argb.Black)     // Inherited fill color.
+    fillPaintId: string = ""       // Inherited fill paint server.
+    fillOpacity: f32    = 1        // Inherited fill-only opacity.
+    hasFill:     bool   = true     // Whether fill is enabled.
+    evenOdd:     bool              // Inherited fill rule.
     fillUsesCurrentColor: bool
 
-    strokeColor:   Color                    // Inherited stroke color.
-    strokePaintId: string       = ""        // Inherited stroke paint server.
-    strokeOpacity: f32          = 1         // Inherited stroke-only opacity.
-    strokeWidth:   f32          = 1         // Inherited stroke width, in user units.
-    strokePattern: string       = ""        // Inherited authored dash and gap lengths.
-    strokeOffset:  SvgLength                // Inherited offset into the dash sequence.
-    strokeMiter:   f32          = 3         // Inherited miter limit.
-    hasStroke:     bool                     // Whether stroke is enabled.
+    strokeColor:   Color                 // Inherited stroke color.
+    strokePaintId: string       = ""     // Inherited stroke paint server.
+    strokeOpacity: f32          = 1      // Inherited stroke-only opacity.
+    strokeWidth:   f32          = 1      // Inherited stroke width, in user units.
+    strokePattern: string       = ""     // Inherited authored dash and gap lengths.
+    strokeOffset:  SvgLength             // Inherited offset into the dash sequence.
+    strokeMiter:   f32          = 3      // Inherited miter limit.
+    hasStroke:     bool                  // Whether stroke is enabled.
     strokeUsesCurrentColor: bool
     capStyle:      LineCapStyle = None      // Inherited stroke cap.
     joinStyle:     JoinStyle    = Miter     // Inherited stroke join.
@@ -789,17 +789,39 @@ private func parseViewBoxAspect(aspect: string)->ViewBoxAspect
 
     switch align
     {
-    case "none":     result.fit = .Stretch; return result
-    case "xMinYMin": result.fraction = {0, 0}
-    case "xMidYMin": result.fraction = {0.5, 0}
-    case "xMaxYMin": result.fraction = {1, 0}
-    case "xMinYMid": result.fraction = {0, 0.5}
-    case "xMidYMid": break
-    case "xMaxYMid": result.fraction = {1, 0.5}
-    case "xMinYMax": result.fraction = {0, 1}
-    case "xMidYMax": result.fraction = {0.5, 1}
-    case "xMaxYMax": result.fraction = {1, 1}
-    default:         return result
+    case "none":
+        result.fit = .Stretch
+        return result
+
+    case "xMinYMin":
+        result.fraction = {0, 0}
+
+    case "xMidYMin":
+        result.fraction = {0.5, 0}
+
+    case "xMaxYMin":
+        result.fraction = {1, 0}
+
+    case "xMinYMid":
+        result.fraction = {0, 0.5}
+
+    case "xMidYMid":
+        break
+
+    case "xMaxYMid":
+        result.fraction = {1, 0.5}
+
+    case "xMinYMax":
+        result.fraction = {0, 1}
+
+    case "xMidYMax":
+        result.fraction = {0.5, 1}
+
+    case "xMaxYMax":
+        result.fraction = {1, 1}
+
+    default:
+        return result
     }
 
     if slice
@@ -814,8 +836,8 @@ private func fitViewBox(viewport: Rectangle, sourceWidth, sourceHeight: f64, asp
 {
     let viewportWidth  = cast(f64, viewport.width)
     let viewportHeight = cast(f64, viewport.height)
-    let scaleX = viewportWidth / sourceWidth
-    let scaleY = viewportHeight / sourceHeight
+    let scaleX         = viewportWidth / sourceWidth
+    let scaleY         = viewportHeight / sourceHeight
     if aspect.fit == .Stretch
     {
         return {rect: viewport, scaleX: cast(f32, scaleX), scaleY: cast(f32, scaleY)}
@@ -1251,7 +1273,7 @@ private func parseFontFamily(value: string)->{ kind: FontFamilyKind, matched: bo
 
 private struct FontSpacing
 {
-    value:          f32
+    value: f32
     relativeToFont: bool
 }
 
@@ -1639,16 +1661,16 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     {
     case "fill":
         let paint = readStylePaint(value, state.fillColor)
-        state.fillPaintId          = paint.id
-        state.fillColor            = paint.color
-        state.hasFill              = paint.enabled
+        state.fillPaintId = paint.id
+        state.fillColor   = paint.color
+        state.hasFill     = paint.enabled
         state.fillUsesCurrentColor = paint.usesCurrentColor
 
     case "stroke":
         let paint = readStylePaint(value, state.strokeColor)
-        state.strokePaintId          = paint.id
-        state.strokeColor            = paint.color
-        state.hasStroke              = paint.enabled
+        state.strokePaintId = paint.id
+        state.strokeColor   = paint.color
+        state.hasStroke     = paint.enabled
         state.strokeUsesCurrentColor = paint.usesCurrentColor
 
     case "color":
@@ -3620,7 +3642,7 @@ private impl Parser
     // At the byte after '<', consumes a comment or processing instruction.
     mtd skipCommentOrInstruction()->bool
     {
-        let remaining = .text[.pos to]
+        let remaining    = .text[.pos to]
         var openerLength = 1_u64
         var terminator   = "?>"
         if remaining[0] != '?'
@@ -3696,7 +3718,7 @@ private impl Parser
         const CloseTag   = "</style"
         const CDataStart = "<![CDATA["
         const CDataEnd   = "]]>"
-        let len = (.text).count
+        let len   = (.text).count
         var start = .pos
         while .pos < len
         {
@@ -3729,7 +3751,9 @@ private impl Parser
             }
 
             .pos += 1
-            if end + 1 < len and (.text[.pos] == '!' or .text[.pos] == '?') and .skipCommentOrInstruction()
+            if end + 1 < len and
+               (.text[.pos] == '!' or .text[.pos] == '?') and
+               .skipCommentOrInstruction()
             {
                 parseRules(&.styles, .text[start until end])
                 start = .pos
@@ -3933,14 +3957,9 @@ private impl Parser
             let kind = attributeKind(name)
             switch kind
             {
-            case .Unknown:
-                applyAttribute(state, name, value)
-
-            case .Transform:
-                .applyTransform(state, value)
-
-            default:
-                geo.add(kind, value)
+            case .Unknown:   applyAttribute(state, name, value)
+            case .Transform: .applyTransform(state, value)
+            default:         geo.add(kind, value)
             }
         }
 
@@ -4512,7 +4531,7 @@ private impl Parser
             let length = parseImageLength(authored.value) * state.transform.axisScale().x
             if length > 0 and Math.isFinite(length)
             {
-                let adjust        = geo.tryFind(.LengthAdjust)
+                let adjust = geo.tryFind(.LengthAdjust)
                 run.textLength    = length
                 run.stretchGlyphs = adjust and Latin1.trim(adjust.value) == "spacingAndGlyphs"
             }
@@ -4525,8 +4544,8 @@ private impl Parser
         const CDataStart = "![CDATA["
         const CDataEnd   = "]]>"
         var result: #returntype
-        let drawable = state.isDisplayed and state.isVisible and state.hasFill
-        let len      = (.text).count
+        let drawable     = state.isDisplayed and state.isVisible and state.hasFill
+        let len          = (.text).count
         var pendingSpace = false
         while true
         {
@@ -4924,14 +4943,15 @@ private impl Parser
 
                         let size = .drawing.imageSize
                         .drawing.hasRasterAspect = aspect or
-                                                   (size.x > 0 and size.y > 0 and
+                                                   (size.x > 0 and
+                                                    size.y > 0 and
                                                     cast(f64, size.x) * cast(f64, .drawing.height) !=
                                                     cast(f64, size.y) * cast(f64, .drawing.width))
                     }
                     else
                     {
                         // Without a view box, user units are CSS pixels.
-                        let size        = .drawing.imageSize
+                        let size = .drawing.imageSize
                         .drawing.width  = size.x > 0 ? size.x : .geoNumber(&geo, .Width)
                         .drawing.height = size.y > 0 ? size.y : .geoNumber(&geo, .Height)
                     }
@@ -7509,8 +7529,10 @@ impl Drawing
     // invalid dimensions or on allocation failure.
     mtd const rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
     {
-        if viewport.x <= 0 or viewport.y <= 0 or
-           not Math.isFinite(viewport.x) or not Math.isFinite(viewport.y)
+        if viewport.x <= 0 or
+           viewport.y <= 0 or
+           not Math.isFinite(viewport.x) or
+           not Math.isFinite(viewport.y)
         {
             return {}
         }
@@ -7523,9 +7545,14 @@ impl Drawing
 
     private mtd const rasterizeRegionTransformed(width, height: s32, transform: Transform2)->Image
     {
-        if width <= 0 or height <= 0 or transform.m11 <= 0 or transform.m22 <= 0 or
-           not Math.isFinite(transform.tx) or not Math.isFinite(transform.ty) or
-           not Math.isFinite(transform.m11) or not Math.isFinite(transform.m22)
+        if width <= 0 or
+           height <= 0 or
+           transform.m11 <= 0 or
+           transform.m22 <= 0 or
+           not Math.isFinite(transform.tx) or
+           not Math.isFinite(transform.ty) or
+           not Math.isFinite(transform.m11) or
+           not Math.isFinite(transform.m22)
         {
             return {}
         }
@@ -7553,7 +7580,7 @@ impl Drawing
         }
 
         let viewport = Rectangle{0, 0, width, height}
-        let fit = fitViewBox(viewport, cast(f64, .width), cast(f64, .height), .rasterAspect)
+        let fit      = fitViewBox(viewport, cast(f64, .width), cast(f64, .height), .rasterAspect)
         return Transform2{fit.scaleX, 0, 0, fit.scaleY, fit.rect.x, fit.rect.y}
     }
 
@@ -7698,6 +7725,7 @@ impl Drawing
                         .paintImpl(&painter, 0, 0, transform.m11)
                         painter.setTransform(Transform2.Identity)
                     }
+
                     painter.popClippingRect()
 
                     if ss > 1
@@ -8131,7 +8159,7 @@ impl Drawing
         let visible = Rectangle{0, 0, cast(f32, width), cast(f32, height)}
         var candidates: Array!{u32}
         var selected:   Array!{DrawingItem}
-        var items = .items.toSlice()
+        var items   = .items.toSlice()
         if .collectPaintCandidates(transform, visible, true, &candidates)
         {
             selected.reserve(candidates.count)

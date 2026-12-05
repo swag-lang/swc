@@ -21,16 +21,16 @@ internal enum PageDecode
 // spaces rather than pointing at them.
 private struct GraphicsState
 {
-    ctm:         Transform2 = Transform2.Identity
-    fillColor:   Color      = Color.fromArgb(Argb.Black)
-    strokeColor: Color      = Color.fromArgb(Argb.Black)
-    strokeWidth: f32        = 1
-    strokeStyle: PathStrokeStyle
-    fillSpace:   ImageSpace
-    strokeSpace: ImageSpace
+    ctm:                 Transform2 = Transform2.Identity
+    fillColor:           Color      = Color.fromArgb(Argb.Black)
+    strokeColor:         Color      = Color.fromArgb(Argb.Black)
+    strokeWidth:         f32        = 1
+    strokeStyle:         PathStrokeStyle
+    fillSpace:           ImageSpace
+    strokeSpace:         ImageSpace
     coloredPatternSpace: bool
-    patternComponents: u32
-    fillPattern: u32 = InvalidNode
+    patternComponents:   u32
+    fillPattern:         u32        = InvalidNode
 
     fontName:    String
     fontSize:    f32 = 12
@@ -495,13 +495,13 @@ private func appendPathItem(parser: *PdfParser, page: *Page, path: *LinePathList
 
 private struct RectangularTilingPattern
 {
-    mark:        Math.Rectangle
-    secondMark:  Math.Rectangle
-    extent:      Math.Rectangle
-    markCount:   u32
+    mark:         Math.Rectangle
+    secondMark:   Math.Rectangle
+    extent:       Math.Rectangle
+    markCount:    u32
     xStep, yStep: f64
-    color:       Color
-    uncolored:   bool
+    color:        Color
+    uncolored:    bool
 }
 
 private func patternBaseComponents(parser: *PdfParser, resourcesId: u32, name: string)->u32
@@ -520,12 +520,9 @@ private func patternBaseComponents(parser: *PdfParser, resourcesId: u32, name: s
 
     switch parser.name(values[1])
     {
-    case "DeviceGray":
-        return 1
-    case "DeviceRGB":
-        return 3
-    default:
-        return 0
+    case "DeviceGray": return 1
+    case "DeviceRGB":  return 3
+    default: return 0
     }
 }
 
@@ -561,7 +558,7 @@ private struct TilingCell
 
 private func placeTilingMark(matrix: Transform2, rect: Math.Rectangle, pageHeight: f32)->Math.Rectangle
 {
-    let topLeft = matrix.transformPoint({rect.x, rect.bottom()})
+    let topLeft     = matrix.transformPoint({rect.x, rect.bottom()})
     let bottomRight = matrix.transformPoint({rect.right(), rect.y})
     return {topLeft.x, pageHeight - topLeft.y, bottomRight.x - topLeft.x, topLeft.y - bottomRight.y}
 }
@@ -571,10 +568,10 @@ private func placeTilingMark(matrix: Transform2, rect: Math.Rectangle, pageHeigh
 private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
 {
     var content = PdfParser{bytes: bytes}
-    var values: [4] f32
-    var count: u64
-    var rectCount: u32
-    var awaitingFill: bool
+    var values:        [4] f32
+    var count:         u64
+    var rectCount:     u32
+    var awaitingFill:  bool
     var first, second: Math.Rectangle
     for
     {
@@ -604,14 +601,16 @@ private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
             }
 
             let value = parseContentNumber(&content)
-            if digit >= content.pos or not isDigit(bytes[digit]) or not Math.isFinite(value) or
+            if digit >= content.pos or
+               not isDigit(bytes[digit]) or
+               not Math.isFinite(value) or
                (content.pos < bytes.count and not isDelimiter(bytes[content.pos]))
             {
                 return {}
             }
 
             values[count] = value
-            count += 1
+            count         += 1
             continue
         }
 
@@ -624,7 +623,7 @@ private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
             }
 
             awaitingFill = false
-            rectCount += 1
+            rectCount    += 1
             continue
         }
 
@@ -648,7 +647,7 @@ private func readUncoloredTilingCell(bytes: const [..] u8)->TilingCell
             second = rect
         }
 
-        count = 0
+        count        = 0
         awaitingFill = true
     }
 }
@@ -659,10 +658,10 @@ private func readTilingCell(bytes: const [..] u8)->TilingCell
 {
     var content = PdfParser{bytes: bytes}
     var values: [4] f32
-    var count:   u64
-    var phase:   u32
-    var rect:    Math.Rectangle
-    var color:   Color
+    var count:  u64
+    var phase:  u32
+    var rect:   Math.Rectangle
+    var color:  Color
     for
     {
         content.skip()
@@ -691,14 +690,16 @@ private func readTilingCell(bytes: const [..] u8)->TilingCell
             }
 
             let value = parseContentNumber(&content)
-            if digit >= content.pos or not isDigit(bytes[digit]) or not Math.isFinite(value) or
+            if digit >= content.pos or
+               not isDigit(bytes[digit]) or
+               not Math.isFinite(value) or
                (content.pos < bytes.count and not isDelimiter(bytes[content.pos]))
             {
                 return {}
             }
 
             values[count] = value
-            count += 1
+            count         += 1
             continue
         }
 
@@ -779,13 +780,17 @@ private func readRectangularTilingPattern(parser: *PdfParser, id: u32, base: Tra
     let bbox  = Math.Rectangle{edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1]}
     let xStep = parser.number(parser.dict(id, "XStep"))
     let yStep = parser.number(parser.dict(id, "YStep"))
-    if bbox.width <= 0 or bbox.height <= 0 or not Math.isFinite(xStep) or not Math.isFinite(yStep) or
-       xStep < bbox.width or yStep < bbox.height
+    if bbox.width <= 0 or
+       bbox.height <= 0 or
+       not Math.isFinite(xStep) or
+       not Math.isFinite(yStep) or
+       xStep < bbox.width or
+       yStep < bbox.height
     {
         return {}
     }
 
-    var matrix = Transform2.Identity
+    var matrix    = Transform2.Identity
     let transform = parser.dict(id, "Matrix")
     if transform != InvalidNode
     {
@@ -821,8 +826,10 @@ private func readRectangularTilingPattern(parser: *PdfParser, id: u32, base: Tra
 
     let scaledXStep = xStep * matrix.m11
     let scaledYStep = yStep * matrix.m22
-    if not Math.isFinite(scaledXStep) or not Math.isFinite(scaledYStep) or
-       scaledXStep < Swag.F64.MinNormal or scaledYStep < Swag.F64.MinNormal
+    if not Math.isFinite(scaledXStep) or
+       not Math.isFinite(scaledYStep) or
+       scaledXStep < Swag.F64.MinNormal or
+       scaledYStep < Swag.F64.MinNormal
     {
         return {}
     }
@@ -861,7 +868,9 @@ private func readRectangularTilingPattern(parser: *PdfParser, id: u32, base: Tra
     {
         secondMark = Math.Rectangle.intersect(cell.secondRect, bbox)
     }
-    if mark.width <= 0 or mark.height <= 0 or
+
+    if mark.width <= 0 or
+       mark.height <= 0 or
        (cell.rectCount == 2 and (secondMark.width <= 0 or secondMark.height <= 0))
     {
         return {}
@@ -871,22 +880,27 @@ private func readRectangularTilingPattern(parser: *PdfParser, id: u32, base: Tra
     if cell.rectCount == 2
     {
         let left = Math.min(mark.x, secondMark.x)
-        let top = Math.min(mark.y, secondMark.y)
+        let top  = Math.min(mark.y, secondMark.y)
         extent = {left, top, Math.max(mark.right(), secondMark.right()) - left,
                   Math.max(mark.bottom(), secondMark.bottom()) - top}
     }
 
-    let placed        = placeTilingMark(matrix, mark, pageHeight)
-    let placedSecond  = cell.rectCount == 2 ? placeTilingMark(matrix, secondMark, pageHeight) : Math.Rectangle{}
-    let placedExtent  = placeTilingMark(matrix, extent, pageHeight)
-    if not Math.isFinite(placed.x) or not Math.isFinite(placed.y) or
-       not Math.isFinite(placed.right()) or not Math.isFinite(placed.bottom()) or
-       not Math.isFinite(placedExtent.x) or not Math.isFinite(placedExtent.y) or
-       not Math.isFinite(placedExtent.right()) or not Math.isFinite(placedExtent.bottom()) or
-       placed.width <= 0 or placed.height <= 0 or placedExtent.width <= 0 or placedExtent.height <= 0 or
-       (cell.rectCount == 2 and (not Math.isFinite(placedSecond.x) or not Math.isFinite(placedSecond.y) or
-        not Math.isFinite(placedSecond.right()) or not Math.isFinite(placedSecond.bottom()) or
-        placedSecond.width <= 0 or placedSecond.height <= 0))
+    let placed       = placeTilingMark(matrix, mark, pageHeight)
+    let placedSecond = cell.rectCount == 2 ? placeTilingMark(matrix, secondMark, pageHeight) : Math.Rectangle{}
+    let placedExtent = placeTilingMark(matrix, extent, pageHeight)
+    if not Math.isFinite(placed.x) or
+       not Math.isFinite(placed.y) or
+       not Math.isFinite(placed.right()) or
+       not Math.isFinite(placed.bottom()) or
+       not Math.isFinite(placedExtent.x) or
+       not Math.isFinite(placedExtent.y) or
+       not Math.isFinite(placedExtent.right()) or
+       not Math.isFinite(placedExtent.bottom()) or
+       placed.width <= 0 or
+       placed.height <= 0 or
+       placedExtent.width <= 0 or
+       placedExtent.height <= 0 or
+       (cell.rectCount == 2 and (not Math.isFinite(placedSecond.x) or not Math.isFinite(placedSecond.y) or not Math.isFinite(placedSecond.right()) or not Math.isFinite(placedSecond.bottom()) or placedSecond.width <= 0 or placedSecond.height <= 0))
     {
         return {}
     }
@@ -894,12 +908,14 @@ private func readRectangularTilingPattern(parser: *PdfParser, id: u32, base: Tra
     return {placed, placedSecond, placedExtent, cell.rectCount, scaledXStep, scaledYStep, cell.color, paintType == 2}
 }
 
-private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: const *GraphicsState,
-                                   base: Transform2, path: const *LinePathList,
-                                   cache: *HashTable!{u32, RectangularTilingPattern}, remaining: *u64)
+private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: const *GraphicsState, base: Transform2, path: const *LinePathList, cache: *HashTable!{u32, RectangularTilingPattern}, remaining: *u64)
 {
-    if state.fillAlpha != 1 or state.blend != .Alpha or state.softMask.isActive() or
-       state.clipPath != InvalidClipPath or not remaining[] or not isAxisAlignedRectangle(path)
+    if state.fillAlpha != 1 or
+       state.blend != .Alpha or
+       state.softMask.isActive() or
+       state.clipPath != InvalidClipPath or
+       not remaining[] or
+       not isAxisAlignedRectangle(path)
     {
         return
     }
@@ -942,8 +958,7 @@ private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: con
     let bottom = Math.ceil((cast(f64, clip.bottom()) - mark.y) / pattern.yStep)
     const MaxTileIndex = 1_000_000_000.0
     const MaxFillTiles = 512_u64
-    if not (left >= -MaxTileIndex and top >= -MaxTileIndex and
-            right <= MaxTileIndex and bottom <= MaxTileIndex and left < right and top < bottom) or
+    if not (left >= -MaxTileIndex and top >= -MaxTileIndex and right <= MaxTileIndex and bottom <= MaxTileIndex and left < right and top < bottom) or
        (right - left) * (bottom - top) > Math.min(MaxFillTiles, remaining[])
     {
         return
@@ -959,11 +974,13 @@ private func appendRectangularTiling(parser: *PdfParser, page: *Page, state: con
             for markIndex in pattern.markCount
             {
                 let source = markIndex == 0 ? pattern.mark : pattern.secondMark
-                var tile = source
+                var tile   = source
                 tile.x = cast(f32, cast(f64, source.x) + x * pattern.xStep)
                 tile.y = cast(f32, cast(f64, source.y) + y * pattern.yStep)
-                if not Math.isFinite(tile.x) or not Math.isFinite(tile.y) or
-                   not Math.isFinite(tile.right()) or not Math.isFinite(tile.bottom())
+                if not Math.isFinite(tile.x) or
+                   not Math.isFinite(tile.y) or
+                   not Math.isFinite(tile.right()) or
+                   not Math.isFinite(tile.bottom())
                 {
                     return
                 }
@@ -1428,14 +1445,13 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         item.text = #move Text.decode(cast(const [..] u8, bytes), .Windows1252)
     }
 
+    // Type 3 glyph programs supply their own paint. Only mode 3 suppresses them (ISO 32000-1, 9.3.6).
+    let type3        = font and font.type3CharProcs != InvalidNode
+    let renderMode   = type3 and state.renderMode != 3 ? 0 : state.renderMode
     var paintedType3 = false
-    if decode == .Complete and
-       font and
-       font.type3CharProcs != InvalidNode and
-       state.renderMode < 3 and
-       item.textCodes.count
+    if decode == .Complete and type3 and renderMode == 0 and item.textCodes.count
     {
-        catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, font, &item, depth) }
+        catch { paintedType3 = try appendSimpleType3(parser, page, resourcesId, state, unwrap font, &item, depth) }
     }
 
     let vertical     = font and font.usesVerticalText()
@@ -1458,23 +1474,23 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         // Keep the run for search and selection after its Type3 glyphs have been painted.
         // Preserve the existing paint fallback for clipping modes while retaining the flag that
         // says their glyph outlines still need to join the page clip.
-        item.invisibleText = paintedType3 or state.renderMode == 3 or state.renderMode == 7
-        item.textRenderMode = cast(u8, state.renderMode)
-        item.textClips      = state.renderMode >= 4
-        item.hasFill        = state.renderMode == 0 or state.renderMode == 2 or state.renderMode == 4 or state.renderMode == 6
-        item.hasStroke      = state.renderMode == 1 or state.renderMode == 2 or state.renderMode == 5 or state.renderMode == 6
+        item.invisibleText      = paintedType3 or renderMode == 3 or renderMode == 7
+        item.textRenderMode     = cast(u8, renderMode)
+        item.textClips          = renderMode >= 4
+        item.hasFill            = renderMode == 0 or renderMode == 2 or renderMode == 4 or renderMode == 6
+        item.hasStroke          = renderMode == 1 or renderMode == 2 or renderMode == 5 or renderMode == 6
         item.textStrokeFallback = item.textClips or
                                   (item.hasStroke and (vertical or not font or not font.hasStandard))
-        item.fontSize      = state.fontSize
-        item.fillColor     = dimmed(state.fillColor, state.fillAlpha)
-        item.strokeColor   = dimmed(state.strokeColor, state.strokeAlpha)
-        item.strokeWidth   = state.strokeWidth
-        item.strokeStyle   = state.strokeStyle
-        item.fontIndex     = index
-        item.transform     = Transform2{combined.m11, -combined.m12, m21, m22, baseline.x - state.fontSize * m21, baselineY - state.fontSize * m22}
-        item.clip          = state.clip
-        item.hasClip       = state.hasClip
-        item.clipPath      = state.clipPath
+        item.fontSize    = state.fontSize
+        item.fillColor   = dimmed(state.fillColor, state.fillAlpha)
+        item.strokeColor = dimmed(state.strokeColor, state.strokeAlpha)
+        item.strokeWidth = state.strokeWidth
+        item.strokeStyle = state.strokeStyle
+        item.fontIndex   = index
+        item.transform   = Transform2{combined.m11, -combined.m12, m21, m22, baseline.x - state.fontSize * m21, baselineY - state.fontSize * m22}
+        item.clip        = state.clip
+        item.hasClip     = state.hasClip
+        item.clipPath    = state.clipPath
         if font and font.hasStandard
         {
             item.standardFont = font.standard
@@ -2432,20 +2448,20 @@ private func applyGroupTransparency(parser: *PdfParser, page: *Page, first: u64,
 
 private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Page, resourcesId: u32, bytes: const [..] u8, decode: PageDecode, initialState: const *GraphicsState?, depth: u32, syntax: const *FormSyntax?) fail
 {
-    var content = PdfParser{bytes: bytes}
-    var operands: Array!{ContentOperand}
-    var state   = initialState ? initialState[] : {}
-    var stack:    Array!{GraphicsState}
-    var path:     LinePathList
-    var current:  *LinePath?
-    var jpeg    = InlineJpegCache{bytes: [], image: {}}
-    var xobjects: XObjectLookup
+    var content        = PdfParser{bytes: bytes}
+    var operands:       Array!{ContentOperand}
+    var state          = initialState ? initialState[] : {}
+    var stack:          Array!{GraphicsState}
+    var path:           LinePathList
+    var current:        *LinePath?
+    var jpeg           = InlineJpegCache{bytes: [], image: {}}
+    var xobjects:       XObjectLookup
     var tilingPatterns: HashTable!{u32, RectangularTilingPattern}
     var remainingTiles = 4096_u64
-    let patternCtm = state.ctm
+    let patternCtm     = state.ctm
     state.coloredPatternSpace = false
-    state.patternComponents = 0
-    state.fillPattern = InvalidNode
+    state.patternComponents   = 0
+    state.fillPattern         = InvalidNode
     let opaquePatternBase = state.fillAlpha == 1 and state.blend == .Alpha and not state.softMask.isActive()
 
     // A `W` operator names the path under construction as the next clip, and the painting
@@ -2621,11 +2637,11 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if ops.count
             {
                 state.fillSpace.palette.free()
-                state.fillSpace = deviceSpace(.Gray, 1)
+                state.fillSpace           = deviceSpace(.Gray, 1)
                 state.coloredPatternSpace = false
-                state.patternComponents = 0
+                state.patternComponents   = 0
                 state.fillPattern         = InvalidNode
-                state.fillColor = grayColor(operandNumber(&content, ops, ops.count - 1))
+                state.fillColor           = grayColor(operandNumber(&content, ops, ops.count - 1))
             }
 
         case "G":
@@ -2640,11 +2656,11 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if ops.count >= 3
             {
                 state.fillSpace.palette.free()
-                state.fillSpace = deviceSpace(.Rgb, 3)
+                state.fillSpace           = deviceSpace(.Rgb, 3)
                 state.coloredPatternSpace = false
-                state.patternComponents = 0
+                state.patternComponents   = 0
                 state.fillPattern         = InvalidNode
-                state.fillColor = rgbColor(operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                state.fillColor           = rgbColor(operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
             }
 
         case "RG":
@@ -2659,11 +2675,11 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
             if ops.count >= 4
             {
                 state.fillSpace.palette.free()
-                state.fillSpace = deviceSpace(.Cmyk, 4)
+                state.fillSpace           = deviceSpace(.Cmyk, 4)
                 state.coloredPatternSpace = false
-                state.patternComponents = 0
+                state.patternComponents   = 0
                 state.fillPattern         = InvalidNode
-                state.fillColor = cmykColor(operandNumber(&content, ops, ops.count - 4), operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
+                state.fillColor           = cmykColor(operandNumber(&content, ops, ops.count - 4), operandNumber(&content, ops, ops.count - 3), operandNumber(&content, ops, ops.count - 2), operandNumber(&content, ops, ops.count - 1))
             }
 
         case "K":
@@ -2695,11 +2711,12 @@ private func(const Replay: bool) interpretContent(parser: *PdfParser, page: *Pag
 
                 if op == "cs"
                 {
-                    state.coloredPatternSpace = picked.unsupported and decode == .Complete and
+                    state.coloredPatternSpace = picked.unsupported and
+                                                decode == .Complete and
                                                 isColoredPatternSpace(parser, resourcesId, content.name(ops[ops.count - 1].node))
                     state.patternComponents = decode == .Complete ? patternBaseComponents(parser, resourcesId, content.name(ops[ops.count - 1].node)) : 0
-                    state.fillPattern = InvalidNode
-                    state.fillColor   = initialSpaceColor(&picked)
+                    state.fillPattern       = InvalidNode
+                    state.fillColor         = initialSpaceColor(&picked)
                     state.fillSpace.palette.free()
                     state.fillSpace = #move picked
                 }
@@ -3181,8 +3198,7 @@ internal func pageBoxSize(parser: *PdfParser, pageId, inheritedMediaBox, inherit
 // Appends a bounded subset of normal annotation appearances after the page content.
 // The appearance Form's transformed BBox is fitted to the annotation's Rect before the
 // page crop and rotation are applied.
-private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId, resourcesId: u32,
-                                         pageCtm: Transform2, decode: PageDecode) fail
+private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId, resourcesId: u32, pageCtm: Transform2, decode: PageDecode) fail
 {
     if decode != .Complete
     {
@@ -3203,6 +3219,7 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
         {
             break
         }
+
         count += 1
 
         let flags = parser.integer(parser.dict(annotation, "F"))
@@ -3212,10 +3229,13 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
         }
 
         let rectId = parser.dict(annotation, "Rect")
-        if rectId == InvalidNode or parser.nodes[rectId].kind != .Array or parser.nodes[rectId].values.count != 4
+        if rectId == InvalidNode or
+           parser.nodes[rectId].kind != .Array or
+           parser.nodes[rectId].values.count != 4
         {
             continue
         }
+
         let rectValues = parser.nodes[rectId].values
 
         var rectEdges: [4] f32
@@ -3229,19 +3249,24 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
                 break
             }
         }
+
         if not validRect
         {
             continue
         }
+
         let rect = Math.Rectangle{Math.min(rectEdges[0], rectEdges[2]), Math.min(rectEdges[1], rectEdges[3]),
                                   Math.abs(rectEdges[2] - rectEdges[0]), Math.abs(rectEdges[3] - rectEdges[1])}
-        if rect.width <= 0 or rect.height <= 0 or not Math.isFinite(rect.right()) or not Math.isFinite(rect.bottom())
+        if rect.width <= 0 or
+           rect.height <= 0 or
+           not Math.isFinite(rect.right()) or
+           not Math.isFinite(rect.bottom())
         {
             continue
         }
 
         let appearanceNormal = parser.dict(parser.dict(annotation, "AP"), "N")
-        var appearance = appearanceNormal
+        var appearance       = appearanceNormal
         if appearanceNormal != InvalidNode and parser.name(parser.dict(appearanceNormal, "Subtype")) != "Form"
         {
             let appearanceState = parser.name(parser.dict(annotation, "AS"))
@@ -3250,7 +3275,9 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
                 appearance = parser.dict(appearanceNormal, appearanceState)
             }
         }
-        if appearance == InvalidNode or parser.nodes[appearance].kind != .Dictionary or
+
+        if appearance == InvalidNode or
+           parser.nodes[appearance].kind != .Dictionary or
            parser.name(parser.dict(appearance, "Subtype")) != "Form" or
            parser.dict(appearance, "Length") == InvalidNode
         {
@@ -3259,10 +3286,13 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
         }
 
         let boxId = parser.dict(appearance, "BBox")
-        if boxId == InvalidNode or parser.nodes[boxId].kind != .Array or parser.nodes[boxId].values.count != 4
+        if boxId == InvalidNode or
+           parser.nodes[boxId].kind != .Array or
+           parser.nodes[boxId].values.count != 4
         {
             continue
         }
+
         var boxEdges: [4] f32
         var validBox = true
         for value, index in parser.nodes[boxId].values where index < boxEdges.count
@@ -3274,12 +3304,13 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
                 break
             }
         }
+
         if not validBox or boxEdges[2] <= boxEdges[0] or boxEdges[3] <= boxEdges[1]
         {
             continue
         }
 
-        var matrix = Transform2.Identity
+        var matrix   = Transform2.Identity
         let matrixId = parser.dict(appearance, "Matrix")
         if matrixId != InvalidNode
         {
@@ -3287,6 +3318,7 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
             {
                 continue
             }
+
             var m: [6] f32
             var validMatrix = true
             for value, index in parser.nodes[matrixId].values where index < m.count
@@ -3298,23 +3330,29 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
                     break
                 }
             }
+
             if not validMatrix
             {
                 continue
             }
+
             matrix = {m[0], m[1], m[2], m[3], m[4], m[5]}
         }
 
-        let p0 = matrix.transformPoint({boxEdges[0], boxEdges[1]})
-        let p1 = matrix.transformPoint({boxEdges[0], boxEdges[3]})
-        let p2 = matrix.transformPoint({boxEdges[2], boxEdges[1]})
-        let p3 = matrix.transformPoint({boxEdges[2], boxEdges[3]})
+        let p0   = matrix.transformPoint({boxEdges[0], boxEdges[1]})
+        let p1   = matrix.transformPoint({boxEdges[0], boxEdges[3]})
+        let p2   = matrix.transformPoint({boxEdges[2], boxEdges[1]})
+        let p3   = matrix.transformPoint({boxEdges[2], boxEdges[3]})
         let minX = Math.min(Math.min(p0.x, p1.x), Math.min(p2.x, p3.x))
         let maxX = Math.max(Math.max(p0.x, p1.x), Math.max(p2.x, p3.x))
         let minY = Math.min(Math.min(p0.y, p1.y), Math.min(p2.y, p3.y))
         let maxY = Math.max(Math.max(p0.y, p1.y), Math.max(p2.y, p3.y))
-        if not Math.isFinite(minX) or not Math.isFinite(maxX) or not Math.isFinite(minY) or not Math.isFinite(maxY) or
-           maxX <= minX or maxY <= minY
+        if not Math.isFinite(minX) or
+           not Math.isFinite(maxX) or
+           not Math.isFinite(minY) or
+           not Math.isFinite(maxY) or
+           maxX <= minX or
+           maxY <= minY
         {
             continue
         }
@@ -3325,14 +3363,19 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
         {
             continue
         }
+
         var fit = Transform2{scaleX, 0, 0, scaleY, rect.x - minX * scaleX, rect.y - minY * scaleY}
         fit.multiply(pageCtm)
-        if not Math.isFinite(fit.m11) or not Math.isFinite(fit.m12) or
-           not Math.isFinite(fit.m21) or not Math.isFinite(fit.m22) or
-           not Math.isFinite(fit.tx) or not Math.isFinite(fit.ty)
+        if not Math.isFinite(fit.m11) or
+           not Math.isFinite(fit.m12) or
+           not Math.isFinite(fit.m21) or
+           not Math.isFinite(fit.m22) or
+           not Math.isFinite(fit.tx) or
+           not Math.isFinite(fit.ty)
         {
             continue
         }
+
         var appearanceState: GraphicsState
         appearanceState.ctm = fit
         try appendForm(parser, page, resourcesId, &appearanceState, appearance, 0, decode)
@@ -3372,6 +3415,7 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     case 270: pageState.ctm.multiply(Transform2{0, 1, -1, 0, mediaHeight, 0})
     default:  break
     }
+
     let pageCtm = pageState.ctm
 
     let contents = parser.dict(pageId, "Contents")

@@ -25,7 +25,7 @@ using Core, Pixel, Gui, Viewers
         var host: Testing.HeadlessHost
         host.setup(820, 520)
         var session = openTestViewer(Picture.viewerPlugin(), &host.root, file, commandParent: &host.root, actionParent: &host.root)
-        let view = assume cast(*Picture.Panel, unwrap session.view)
+        let view    = assume cast(*Picture.Panel, unwrap session.view)
         completeViewerBackgroundLoad(&host, &view.load)
         Swag.require(view.failureReason.isEmpty() and view.imageView.hasPicture() and not view.imageView.picture())
         Swag.require(view.imageView.pictureHasAlpha() == alpha)
@@ -52,7 +52,7 @@ using Core, Pixel, Gui, Viewers
 
         if alpha
         {
-            let rows = view.information.rows.count
+            let rows  = view.information.rows.count
             let sheet = InfoSheet.create(&host.root)
             view.describeInformation(sheet)
             view.describeInformation(sheet)

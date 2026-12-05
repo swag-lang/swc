@@ -22,7 +22,6 @@ impl PdfPageTile
             .renderer.releaseRenderTarget(.target)
         }
     }
-
 }
 
 impl PdfResidentPage

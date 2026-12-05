@@ -211,8 +211,8 @@ impl Capture
             return width <= limit and height <= limit
         }
 
-        let scale = painter.contentScale()
-        let view  = unwrap .editView
+        let scale    = painter.contentScale()
+        let view     = unwrap .editView
         var viewport = view.clientRect()
         viewport.offset(view.scrollPos)
 
@@ -258,12 +258,17 @@ impl Capture
             entry.form = f
         }
 
-        if clipped and entry.clipped and not entry.dirty and
-           entry.layer.contentTarget != null and entry.zoom == zoom and
-           entry.scale == scale and entry.formBounds == boundRect and formContentFresh(f)
+        if clipped and
+           entry.clipped and
+           not entry.dirty and
+           entry.layer.contentTarget != null and
+           entry.zoom == zoom and
+           entry.scale == scale and
+           entry.formBounds == boundRect and
+           formContentFresh(f)
         {
             let retained = Math.Rectangle{rect.x + entry.origin.x, rect.y + entry.origin.y,
-                                           entry.layer.width, entry.layer.height}
+                                          entry.layer.width, entry.layer.height}
             let visible = Math.Rectangle.intersect(viewport, pos)
             if retained.contains(visible)
             {
@@ -391,14 +396,14 @@ impl Capture
             }
 
             entry.layer.end()
-            entry.zoom    = zoom
-            entry.scale   = scale
-            entry.samples = textSuperSample
-            entry.dirty   = false
-            entry.clipped = clipped
-            entry.origin  = origin
+            entry.zoom       = zoom
+            entry.scale      = scale
+            entry.samples    = textSuperSample
+            entry.dirty      = false
+            entry.clipped    = clipped
+            entry.origin     = origin
             entry.formBounds = boundRect
-            sharp         = true
+            sharp            = true
         }
 
         if base.paintShadow and shadowDirty

@@ -361,7 +361,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd beginStruct(type: const *Swag.TypeInfoStruct, data: const [*]u8?)->bool fail
     {
-        let plan   = try Serialization.tagBin2PlanFor(type)
+        let plan = try Serialization.tagBin2PlanFor(type)
         return try .beginStructWithPlan(data, plan)
     }
 
@@ -622,7 +622,11 @@ impl TagBin2
             {
                 subtype = Serialization.TagBin2.PackedSigned
             }
-            else if elementType == #typeof(u16) or elementType == #typeof(u32) or elementType == #typeof(u64) or elementType == #typeof(rune) or (isEnum and elementType == #typeof(u8))
+            else if elementType == #typeof(u16) or
+                    elementType == #typeof(u32) or
+                    elementType == #typeof(u64) or
+                    elementType == #typeof(rune) or
+                    (isEnum and elementType == #typeof(u8))
             {
                 subtype = Serialization.TagBin2.PackedUnsigned
             }
@@ -657,17 +661,19 @@ impl TagBin2
             .frames.add({lengthOffset: lengthOffset, payloadStart: payloadStart, field: false,
                          packedCode: subtype, packedCount: count, packedIndex: 0,
                          packedStart: .bytes.count})
+
             // s32 is the dominant homogeneous numeric array in static workloads. Encode
             // its packed varints here to avoid a reflected writeValue dispatch per item.
             let fastSequenceType = Reflection.resolveAliases(unwrap typeElem)
-            let fastDynamicType = Reflection.dynamicArrayElementType(fastSequenceType)
+            let fastDynamicType  = Reflection.dynamicArrayElementType(fastSequenceType)
             let fastDeclaredType = fastDynamicType ? fastDynamicType : fastSequenceType
             if subtype == Serialization.TagBin2.PackedSigned and
                not Reflection.isEnum(fastDeclaredType) and
                Reflection.enumUnderlyingType(fastDeclaredType) == #typeof(s32)
             {
                 if .activeDepth > Serialization.TagBin2.MaxDepth or
-                   not data or .valueNodes > Serialization.TagBin2.MaxNodes or
+                   not data or
+                   .valueNodes > Serialization.TagBin2.MaxNodes or
                    count > Serialization.TagBin2.MaxNodes - .valueNodes
                 {
                     .writeError = true
@@ -698,30 +704,32 @@ impl TagBin2
                 let start  = .bytes.count
                 var cursor = 0_u64
                 var output = .bytes.storage() + start
-                var frame = .frames.backPtr()
+                var frame  = .frames.backPtr()
                 for count
                 {
                     // ZigZag in u32 bits is sufficient for every s32 value and avoids
                     // widening, sign branching, per-byte bounds checks, and per-element
                     // packed-frame bookkeeping.
-                    let raw = cast #wrap (u32, values[])
-                    let zigzag = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
+                    let raw     = cast #wrap (u32, values[])
+                    let zigzag  = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
                     var encoded = zigzag
                     while encoded >= 0x80
                     {
                         output[cursor] = cast(u8, (encoded & 0x7F) | 0x80)
-                        cursor += 1
-                        encoded >>= 7
+                        cursor         += 1
+                        encoded        >>= 7
                     }
 
                     output[cursor] = cast(u8, encoded)
-                    cursor += 1
-                    values += 1
+                    cursor         += 1
+                    values         += 1
                 }
-                .bytes.count += cursor
+
+                .bytes.count      += cursor
                 frame.packedIndex = count
                 return true
             }
+
             return false
         }
 
@@ -857,7 +865,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd writeS8(value: s8)   => .writeSigned(value)
+    mtd writeS8(value: s8) => .writeSigned(value)
     #[Swag.NoDoc]
     mtd writeS16(value: s16) => .writeSigned(value)
     #[Swag.NoDoc]
@@ -865,7 +873,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd writeS64(value: s64) => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeU8(value: u8)   => .writeUnsigned(value)
+    mtd writeU8(value: u8) => .writeUnsigned(value)
     #[Swag.NoDoc]
     mtd writeU16(value: u16) => .writeUnsigned(value)
     #[Swag.NoDoc]

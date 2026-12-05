@@ -218,7 +218,7 @@ private impl BitReader
         let packed = .readAligned!{Guarded}(first + second)
         var result: [2] s32
         result[0] = cast #bit(s32, (packed >> (32 - first)) << (32 - first)) >> (32 - first)
-        let next  = packed << first
+        let next = packed << first
         result[1] = cast #bit(s32, (next >> (32 - second)) << (32 - second)) >> (32 - second)
         return result
     }
@@ -1421,7 +1421,7 @@ private func(Guarded: bool, WideDither: bool, Dither: bool) readChannelMantissas
                 let values = mantissas.readSignedPair!{Guarded}(firstBits, secondBits)
                 output[bin]     = cast(f64, values[0]) * gains[bin]
                 output[bin + 1] = cast(f64, values[1]) * gains[bin + 1]
-                bin += 2
+                bin             += 2
                 continue
             }
         }

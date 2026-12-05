@@ -9,7 +9,6 @@ DrawTriangles n=6 bbox=(0,0)-(240,120) colors=[FF1F2026] cov=solid
 SetClippingRect 0 0 240 120
 Transform 1 0 0 1 0 0
 SetBlendingMode Alpha
-ColorMask rgb-
 SetClippingRect 0 0 240 120
 Transform 1 0 0 1 10 10
 SetClippingRect 10 10 100 30
@@ -42,13 +41,11 @@ EndFont
 SetClippingRect 10 10 100 30
 Transform 1 0 0 1 10 10
 SetBlendingMode Alpha
-ColorMask rgb-
 SetClippingRect 10 10 100 30
 Transform 1 0 0 1 10 10
 SetClippingRect 0 0 240 120
 Transform 1 0 0 1 0 0
 SetBlendingMode Alpha
-ColorMask rgb-
 SetClippingRect 0 0 240 120
 Transform 1 0 0 1 10 50
 SetClippingRect 10 50 100 30
@@ -72,7 +69,6 @@ BindTexture0 Texture uv=FillSubRect interp=Linear tex#0 bound=(93,23)-(100,30) s
 DrawTriangles n=6 bbox=(93,23)-(100,30) colors=[FF33353D] cov=solid
 SetClippingRect 15 55 90 20
 StartFont
-UpdateFont font#0
 ResetTexture0
 BindTextureFont font#0 atlas=0
 DrawTriangles n=6 bbox=(46,10)-(54,21) colors=[FFECEDF0] cov=solid
@@ -81,18 +77,15 @@ EndFont
 SetClippingRect 10 50 100 30
 Transform 1 0 0 1 10 50
 SetBlendingMode Alpha
-ColorMask rgb-
 SetClippingRect 10 50 100 30
 Transform 1 0 0 1 10 50
 SetClippingRect 0 0 240 120
 Transform 1 0 0 1 0 0
 SetBlendingMode Alpha
-ColorMask rgb-
 SetClippingRect 0 0 240 120
 Transform 1 0 0 1 130 10
 SetClippingRect 130 10 100 30
 StartFont
-UpdateFont font#0
 ResetTexture0
 BindTextureFont font#0 atlas=0
 DrawTriangles n=6 bbox=(46,10)-(55,21) colors=[FFECEDF0] cov=solid
@@ -100,12 +93,10 @@ ResetTextureFont
 EndFont
 Transform 1 0 0 1 130 10
 SetBlendingMode Alpha
-ColorMask rgb-
 SetClippingRect 130 10 100 30
 Transform 1 0 0 1 130 10
 SetClippingRect 0 0 240 120
 Transform 1 0 0 1 0 0
 SetBlendingMode Alpha
-ColorMask rgb-
 SetClippingRect 0 0 240 120
 ResetClippingRect

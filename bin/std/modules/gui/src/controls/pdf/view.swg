@@ -905,8 +905,8 @@ internal impl PdfView
 
         let devicePerPoint = scale * .deviceScale()
         let wantedFlatten  = Painter.quantizeFlattenScale(devicePerPoint)
-        let base = painter.transform()
-        let viewport = .viewportSize()
+        let base           = painter.transform()
+        let viewport       = .viewportSize()
 
         for index in range.first to range.last
         {
@@ -950,8 +950,8 @@ internal impl PdfView
             // The widget's base transform only translates, so composing the page scale under it
             // keeps item clips axis-aligned.
             let pageToSurface = Math.Transform2{scale, 0, 0, scale, base.tx + box.x, base.ty + box.y}
-            let renderer = painter.renderer()
-            let textures = func|entry, renderer|(item: const *Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
+            let renderer      = painter.renderer()
+            let textures      = func|entry, renderer|(item: const *Pdf.Item, slot: u64)->Texture => entry!.textureFor(renderer, item, slot)
             .pageLock.lock()
             var pageErrorOutcome: Swag.Error
             catch

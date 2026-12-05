@@ -21,8 +21,8 @@
 #include "Main/CompilerInstance.h"
 #include "Main/Global.h"
 #include "Main/Stats.h"
-#include "Support/Report/Assert.h"
 #include "Support/Core/PointerSet.h"
+#include "Support/Report/Assert.h"
 #include "Support/Thread/JobManager.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -2141,10 +2141,10 @@ namespace
 
 bool Sema::scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
 {
-    CompilerInstance&           compiler = ctx.compiler();
-    JobManager&                 jobMgr   = ctx.global().jobMgr();
-    PointerSet<SymbolFunction>  scheduled;
-    bool                        any = false;
+    CompilerInstance&          compiler = ctx.compiler();
+    JobManager&                jobMgr   = ctx.global().jobMgr();
+    PointerSet<SymbolFunction> scheduled;
+    bool                       any = false;
     for (const SymbolFunction* function : functions)
     {
         if (!function || function->isSemaCompleted() || function->isIgnored())

@@ -21,7 +21,9 @@ using Swag, Core, Core.Errors
     let encoded = expect image.encodeToBytes("picture.xpm")
     Swag.require(Slice.equals(encoded.toSlice(), cast(const [..] u8, Expected)))
     let decoded = expect Image.decode("picture.xpm", encoded.toSlice())
-    Swag.require(decoded.width == image.width and decoded.height == image.height and decoded.pixelFormat == .RGBA8)
+    Swag.require(decoded.width == image.width and
+                 decoded.height == image.height and
+                 decoded.pixelFormat == .RGBA8)
     let rgba = image.convertedTo(.RGBA8)
     Swag.require(Memory.compare(decoded.pixels.storage(), rgba.pixels.storage(), rgba.byteCount) == 0)
 }

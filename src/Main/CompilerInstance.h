@@ -289,18 +289,18 @@ public:
     bool                         setMainFunc(AstCompilerFunc* node);
     AstCompilerFunc*             mainFunc() const { return mainFunc_.load(std::memory_order_acquire); }
 
-    bool                                           registerForeignLib(std::string_view name);
-    const std::vector<Utf8>&                       foreignLibs() const { return foreignLibs_; }
-    const CompilerTag*                             findCompilerTag(std::string_view name) const;
-    const std::vector<CompilerTag>&                compilerTags() const { return compilerTags_.all(); }
-    void                                           registerRuntimeFunctionSymbol(IdentifierRef idRef, SymbolFunction* symbol);
-    SymbolFunction*                                runtimeFunctionSymbol(IdentifierRef idRef) const;
-    SymbolFunction*                                runtimeFunctionSymbol(IdentifierManager::RuntimeFunctionKind kind) const;
-    bool                                           registerReportedDiagnostic(bool& outExpected, const TaskContext& ctx, const Diagnostic& diagnostic, std::string_view message);
-    bool                                           hasErrorDiagnostic() const { return hasErrorDiagnostic_.load(std::memory_order_acquire); }
-    void                                           recordErrorDiagnostic() { hasErrorDiagnostic_.store(true, std::memory_order_release); }
-    void                                           addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check);
-    std::vector<SemaEscapeDeferredCheck>           takeDeferredEscapeChecks();
+    bool                                 registerForeignLib(std::string_view name);
+    const std::vector<Utf8>&             foreignLibs() const { return foreignLibs_; }
+    const CompilerTag*                   findCompilerTag(std::string_view name) const;
+    const std::vector<CompilerTag>&      compilerTags() const { return compilerTags_.all(); }
+    void                                 registerRuntimeFunctionSymbol(IdentifierRef idRef, SymbolFunction* symbol);
+    SymbolFunction*                      runtimeFunctionSymbol(IdentifierRef idRef) const;
+    SymbolFunction*                      runtimeFunctionSymbol(IdentifierManager::RuntimeFunctionKind kind) const;
+    bool                                 registerReportedDiagnostic(bool& outExpected, const TaskContext& ctx, const Diagnostic& diagnostic, std::string_view message);
+    bool                                 hasErrorDiagnostic() const { return hasErrorDiagnostic_.load(std::memory_order_acquire); }
+    void                                 recordErrorDiagnostic() { hasErrorDiagnostic_.store(true, std::memory_order_release); }
+    void                                 addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check);
+    std::vector<SemaEscapeDeferredCheck> takeDeferredEscapeChecks();
     // The callees whose final borrow summaries the recorded escape checks and summary edges read.
     void                                           appendEscapeSummaryCallees(std::vector<const SymbolFunction*>& outCallees) const;
     void                                           addEscapeSummaryEdge(const SemaEscapeSummaryEdge& edge);

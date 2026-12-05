@@ -231,14 +231,15 @@ func makeTrianglePath()->LinePath
 #test
 {
     const Contour = "M0 0L10 0L5 8L0 0Z"
-    var paths: LinePathList
+    var paths:    LinePathList
     var expected: String = "<path fill=\"#010203\" fill-rule=\"evenodd\" fill-opacity=\"0.502\" d=\""
     for 128
     {
         let path = paths.newPath()
-        path[] = makeTrianglePath()
+        path[]   = makeTrianglePath()
         expected += Contour
     }
+
     expected += "\"/>\n"
     expected += "<path fill=\"#000000\" d=\"M0 0L10 0L5 8L0 0Z\"/>\n"
 

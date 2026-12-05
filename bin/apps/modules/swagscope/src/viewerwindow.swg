@@ -196,7 +196,7 @@ struct ViewerWindow
     resumePoints:              Array!{ViewerResumePoint}     // Where the files of the history were left, most recent first.
     exploredFolders:           Array!{String}     // Directories explored lately, most recent first.
     folderViews:               Array!{ExplorerFolderState}
-    systemPlaces:              Array!{String}     // The system's own folders a first launch offers to explore.
+    systemPlaces:              Array!{String}     // Known paths in ViewerHomeFolders.SystemPlaceKinds order.
     fileViewerChoices:         Array!{ViewerFileChoice}
     musicChoices:              Array!{MusicChoice}
     onlineMovies:              bool = true
@@ -1140,7 +1140,7 @@ impl ViewerWindow
         .upCaptionButton.enable(selected and .explorer.canGoUp())
     }
 
-    // Lays the home out again for the history, the theme or the language in force.
+    // Lays the home out again for the history or theme in force.
     private mtd refreshHome()
     {
         if .home.isVisible()
@@ -2034,9 +2034,9 @@ impl ViewerWindow
             assume cast(*ViewerErrorView, instance.view).retranslate()
         }
 
-        if .currentFile.isEmpty()
+        if .currentFile.isEmpty() and .home.isVisible()
         {
-            .refreshHome()
+            .home.retranslate()
         }
 
         if .infoSheet.isLocallyVisible()

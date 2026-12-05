@@ -99,16 +99,16 @@ struct Item
 
     internal
     {
-        text:          String
-        textCodes:     Array!{u32}
-        textAdvances:  Array!{f32}
-        invisibleText: bool
-        textRenderMode: u8
-        textClips:      bool
+        text:               String
+        textCodes:          Array!{u32}
+        textAdvances:       Array!{f32}
+        invisibleText:      bool
+        textRenderMode:     u8
+        textClips:          bool
         textStrokeFallback: bool
-        path:          LinePathList
-        image:         ImageReference
-        transform:     Transform2 = Transform2.Identity
+        path:               LinePathList
+        image:              ImageReference
+        transform:          Transform2 = Transform2.Identity
 
         // An unclipped Type3 stencil shares immutable glyph geometry. The page separately
         // owns the mutable outline caches used by its painter.
@@ -437,7 +437,7 @@ internal impl Item
     func createText()->Item
     {
         var result: #returntype
-        result.kind = .Text
+        result.kind    = .Text
         result.hasFill = true
         return result
     }

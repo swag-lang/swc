@@ -32,7 +32,7 @@ struct Channel
 
 struct TileDescription
 {
-    width, height: u32
+    width, height:  u32
     mode, rounding: u8
 }
 
@@ -415,7 +415,7 @@ func(T) writePackedColorChunk(image: *Image, offsets: [4] u64, source: const [..
     let sourceStride = width * cast(u64, image.bytesPerPixel)
     let targetX      = cast(u64, firstX) * cast(u64, image.bytesPerPixel)
     let targetStride = cast(u64, image.rowStride)
-    let hasAlpha = image.bytesPerPixel == 4 * #sizeof(T)
+    let hasAlpha     = image.bytesPerPixel == 4 * #sizeof(T)
     for row in rowCount
     {
         let targetY = image.height - firstRow - row - 1
@@ -607,13 +607,13 @@ func(ALPHA: bool) writeGrayHalfRow(source: const [*] u8, target: [*] u8, width: 
 func writeGrayZipHalfChunk(image: *Image, source: [..] u8, firstX, firstRow, sourceWidth, rows: s32)
 {
     restoreZipPlanes(source)
-    let width       = cast(u64, sourceWidth)
-    let planeBytes  = source.count / 2
-    let low         = source.buffer
-    let high        = low + planeBytes
-    let targetX     = cast(u64, firstX) * cast(u64, image.bytesPerPixel) / 2
+    let width        = cast(u64, sourceWidth)
+    let planeBytes   = source.count / 2
+    let low          = source.buffer
+    let high         = low + planeBytes
+    let targetX      = cast(u64, firstX) * cast(u64, image.bytesPerPixel) / 2
     let targetStride = cast(u64, image.rowStride) / 2
-    let destination = cast([*] u16, image.pixels.storage())
+    let destination  = cast([*] u16, image.pixels.storage())
     for row in rows
     {
         let targetY = image.height - firstRow - row - 1
@@ -641,12 +641,12 @@ func writeGrayZipHalfChunk(image: *Image, source: [..] u8, firstX, firstRow, sou
 
 func writeGrayHalfChunk(image: *Image, source: const [..] u8, firstX, firstRow, sourceWidth, rows: s32, alphaFirst: bool)
 {
-    let width       = cast(u64, sourceWidth)
-    let pixelBytes  = cast(u64, image.bytesPerPixel)
+    let width        = cast(u64, sourceWidth)
+    let pixelBytes   = cast(u64, image.bytesPerPixel)
     let sourceStride = width * pixelBytes
-    let targetX     = cast(u64, firstX) * pixelBytes
+    let targetX      = cast(u64, firstX) * pixelBytes
     let targetStride = cast(u64, image.rowStride)
-    let hasAlpha = image.pixelFormat == .GrayAlphaF16
+    let hasAlpha     = image.pixelFormat == .GrayAlphaF16
     for row in rows
     {
         let targetY = image.height - firstRow - row - 1
@@ -805,15 +805,15 @@ struct ScanlineScratch
 
 struct Part
 {
-    channels:    Array!{Channel}
-    compression: u8
-    info:        ImageFrameInfo
-    yMin:        s32
-    rowBytes:    u64
-    chunkCount:  u64
-    tableOffset: u64
-    tiled:       bool
-    tile:        TileDescription
+    channels:       Array!{Channel}
+    compression:    u8
+    info:           ImageFrameInfo
+    yMin:           s32
+    rowBytes:       u64
+    chunkCount:     u64
+    tableOffset:    u64
+    tiled:          bool
+    tile:           TileDescription
     tilesX, tilesY: u64
 }
 
@@ -824,11 +824,11 @@ impl Part
         var result: #returntype
         result.compression = 255
         var xMin, yMin, xMax, yMax: s32
-        var hasDataWindow = false
+        var hasDataWindow      = false
         var declaredChunks:         u32
-        var hasChunkCount = false
-        var partType      = ""
-        var tileDescription: TileDescription
+        var hasChunkCount      = false
+        var partType           = ""
+        var tileDescription:        TileDescription
         var hasTileDescription = false
         while offset[] < buffer.count and buffer[offset[]]
         {
@@ -898,10 +898,10 @@ impl Part
                     fail InvalidFormatError{"OpenEXR tile description has an invalid size"}
                 }
 
-                tileDescription.width     = readU32(payload.buffer)
-                tileDescription.height    = readU32(payload.buffer + 4)
-                tileDescription.mode      = payload[8] & 3
-                tileDescription.rounding  = (payload[8] >> 2) & 1
+                tileDescription.width    = readU32(payload.buffer)
+                tileDescription.height   = readU32(payload.buffer + 4)
+                tileDescription.mode     = payload[8] & 3
+                tileDescription.rounding = (payload[8] >> 2) & 1
                 if not tileDescription.width or not tileDescription.height or payload[8] & 0xF8
                 {
                     fail InvalidFormatError{"OpenEXR tile description is invalid"}
@@ -925,7 +925,10 @@ impl Part
         }
 
         result.tiled = multipart ? partType == "tiledimage" : tiledVersion
-        if multipart and (not hasChunkCount or not result.info.name.count or (partType != "scanlineimage" and partType != "tiledimage"))
+        if multipart and
+           (not hasChunkCount or
+            not result.info.name.count or
+            (partType != "scanlineimage" and partType != "tiledimage"))
         {
             fail UnsupportedFormatError{"OpenEXR parts require a name, chunk count, and supported image type"}
         }
@@ -1019,7 +1022,7 @@ impl Part
         try options.checkImage(result.info.width, result.info.height, format)
         if result.tiled
         {
-            result.tile = tileDescription
+            result.tile   = tileDescription
             result.tilesX = (cast(u64, width) + tileDescription.width - 1) / tileDescription.width
             result.tilesY = (cast(u64, height) + tileDescription.height - 1) / tileDescription.height
             if result.tilesX and result.tilesY > Swag.U64.Max / result.tilesX
@@ -1146,10 +1149,10 @@ impl Part
             chunkOffset += 4
         }
 
-        let tileX   = cast(u64, readU32(buffer.buffer + chunkOffset))
-        let tileY   = cast(u64, readU32(buffer.buffer + chunkOffset + 4))
-        let levelX  = readU32(buffer.buffer + chunkOffset + 8)
-        let levelY  = readU32(buffer.buffer + chunkOffset + 12)
+        let tileX      = cast(u64, readU32(buffer.buffer + chunkOffset))
+        let tileY      = cast(u64, readU32(buffer.buffer + chunkOffset + 4))
+        let levelX     = readU32(buffer.buffer + chunkOffset + 8)
+        let levelY     = readU32(buffer.buffer + chunkOffset + 12)
         let packedSize = cast(u64, readU32(buffer.buffer + chunkOffset + 16))
         chunkOffset += 20
         if tileX >= .tilesX or tileY >= .tilesY
@@ -1297,7 +1300,7 @@ impl Part
         }
         else
         {
-            var offsets = layout.channelOffsets
+            var offsets        = layout.channelOffsets
             let sourceRowBytes = .rowBytes / cast(u64, .info.width) * cast(u64, chunk.width)
             if chunk.width != .info.width
             {
@@ -1307,7 +1310,7 @@ impl Part
                     let component = cast(u64, channelComponent(channel.name))
                     let bytes     = channel.pixelType == 1 ? 2_u64 : 4_u64
                     offsets[component] = sourceOffset
-                    sourceOffset += cast(u64, chunk.width) * bytes
+                    sourceOffset       += cast(u64, chunk.width) * bytes
                 }
             }
 
@@ -1633,9 +1636,9 @@ impl IImageSetDecoder for Decoder
     mtd impl open(buffer: const [..] u8, options: DecodeOptions)->ImageSetInfo fail
     {
         let version = try readVersion(buffer)
-        .multipart = (version & 0x1000) != 0
+        .multipart    = (version & 0x1000) != 0
         .tiledVersion = (version & 0x200) != 0
-        .bytes     = buffer
+        .bytes        = buffer
         .parts.clear()
         var offset = 8_u64
         var result: #returntype

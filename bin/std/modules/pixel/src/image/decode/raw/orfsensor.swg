@@ -50,11 +50,14 @@ private func readOlympusCfa(reader: *Reader, root: const *Directory)->[4] u8 fai
         fail UnsupportedFormatError{"Olympus sensor has no Exif CFA pattern"}
     }
 
-    let exif = try DngSensorIfd.open(reader, exifOffset)
+    let exif    = try DngSensorIfd.open(reader, exifOffset)
     let pattern = try exif.field(0xA302)
-    if pattern.kind != 7 or pattern.count != 8 or
-       reader.bytes[pattern.data] != 2 or reader.bytes[pattern.data + 1] != 0 or
-       reader.bytes[pattern.data + 2] != 2 or reader.bytes[pattern.data + 3] != 0
+    if pattern.kind != 7 or
+       pattern.count != 8 or
+       reader.bytes[pattern.data] != 2 or
+       reader.bytes[pattern.data + 1] != 0 or
+       reader.bytes[pattern.data + 2] != 2 or
+       reader.bytes[pattern.data + 3] != 0
     {
         fail UnsupportedFormatError{"Olympus sensor needs a 2 by 2 Bayer CFA pattern"}
     }
@@ -98,6 +101,7 @@ private func readOlympusHuffman(reader: *OlympusBitReader, table: const [4096] u
     for index in 12_u32
     {
         let at = reader.bit + index
+
         // LibRaw's bit reader pads its final 12-bit lookup with zeroes at EOF;
         // the selected code still has to fit in the remaining input bits.
         prefix <<= 1
@@ -114,15 +118,15 @@ private func readOlympusHuffman(reader: *OlympusBitReader, table: const [4096] u
 
 private struct OlympusCarryState
 {
-    residual: u32
+    residual:   u32
     correction: s32
-    count: u32
+    count:      u32
 }
 
 #[Swag.Inline]
 private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [4096] u16, state: *OlympusCarryState, rowLine, northLine: [*] u16, row, col: u32) fail
 {
-    let i = state[].count < 3 ? 2_u32 : 0_u32
+    let i     = state[].count < 3 ? 2_u32 : 0_u32
     var nbits = 2 + i
     while cast(u16, state[].residual) >> (nbits + i)
     {
@@ -130,9 +134,9 @@ private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [
     }
 
     let signBits = try readOlympusBits(reader, 3)
-    let low = signBits & 3
-    let sign = cast(s32, signBits << 29) >> 31
-    var high = try readOlympusHuffman(reader, table)
+    let low      = signBits & 3
+    let sign     = cast(s32, signBits << 29) >> 31
+    var high     = try readOlympusHuffman(reader, table)
     if high == 12
     {
         high = try readOlympusBits(reader, 16 - nbits) >> 1
@@ -141,7 +145,7 @@ private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [
     state[].residual = (high << nbits) | try readOlympusBits(reader, nbits)
     let diff = (state[].residual ^ cast(u32, sign)) + cast(u32, state[].correction)
     state[].correction = cast(s32, (cast(s32, diff) * 3 + state[].correction) >> 5)
-    state[].count = state[].residual > 16 ? 0 : state[].count + 1
+    state[].count      = state[].residual > 16 ? 0 : state[].count + 1
 
     var predictor: s32
     if row < 2 and col < 2
@@ -158,8 +162,8 @@ private func decodeOlympusParitySample(reader: *OlympusBitReader, table: const [
     }
     else
     {
-        let west = cast(s32, rowLine[col - 2])
-        let north = cast(s32, northLine[col])
+        let west      = cast(s32, rowLine[col - 2])
+        let north     = cast(s32, northLine[col])
         let northwest = cast(s32, northLine[col - 2])
         if (west < northwest and northwest < north) or (north < northwest and northwest < west)
         {
@@ -190,7 +194,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     }
 
     var reader = Reader{bytes: bytes, littleEndian: bytes[0] == 'I'}
-    let magic = reader.read16(2)
+    let magic  = reader.read16(2)
     if magic != 0x5352 and magic != 0x4F52
     {
         fail UnsupportedFormatError{"Olympus sensor needs an ORF container"}
@@ -199,8 +203,8 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     let root = try reader.readDirectory(reader.read32(4))
     let make = try readTiffRawText(&reader, root.make)
     if
-       (not Utf8.startsWith(make, "OLYMP", .Latin1NoCase) and
-        not Utf8.startsWith(make, "OM DIGITAL", .Latin1NoCase))
+        (not Utf8.startsWith(make, "OLYMP", .Latin1NoCase) and
+         not Utf8.startsWith(make, "OM DIGITAL", .Latin1NoCase))
     {
         fail UnsupportedFormatError{"TIFF container has no supported Olympus sensor"}
     }
@@ -225,9 +229,9 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     let pixelWidth  = cast(s32, width)
     let pixelHeight = cast(s32, height)
     try options.checkImage(pixelWidth, pixelHeight, .Gray16)
-    let cfa = try readOlympusCfa(&reader, &root)
+    let cfa         = try readOlympusCfa(&reader, &root)
     let orientation = try reader.orientationOf(root)
-    var result = OlympusSensor{width: pixelWidth, height: pixelHeight, bits: 12, orientation: orientation ? orientation : 1, cfa: cfa}
+    var result      = OlympusSensor{width: pixelWidth, height: pixelHeight, bits: 12, orientation: orientation ? orientation : 1, cfa: cfa}
 
     let offsets = try fields.field(273)
     let lengths = try fields.field(279)
@@ -261,7 +265,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
         let i = 12 - n
         for 2048_u32 >> i
         {
-            entry += 1
+            entry        += 1
             table[entry] = cast(u16, ((i + 1) << 8) | i)
         }
     }
@@ -269,10 +273,10 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
     var bits = OlympusBitReader{bytes: source, bit: 56}
     for row in height
     {
-        let rowLine = target + cast(u64, row) * width
+        let rowLine   = target + cast(u64, row) * width
         let northLine = row >= 2 ? rowLine - cast(u64, 2) * width : target
         var carryEven = OlympusCarryState{}
-        var carryOdd = OlympusCarryState{}
+        var carryOdd  = OlympusCarryState{}
         for pair in width >> 1
         {
             let evenCol = pair * 2
@@ -280,6 +284,7 @@ private func decodeOlympusSensor(bytes: const [..] u8, options: DecodeOptions)->
             let oddCol = evenCol + 1
             try decodeOlympusParitySample(&bits, table, &carryOdd, rowLine, northLine, row, oddCol)
         }
+
         if width & 1
         {
             let tailCol = width - 1

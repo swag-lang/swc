@@ -381,8 +381,8 @@ private impl StripReader
         let width    = region.sampleWidth()
         let height   = region.sampleHeight()
         let grayMask = .photometric == PHOTO_WHITE_IS_ZERO ? 255_u8 : 0_u8
-        var strip = .base
-        var current = Swag.U32.Max
+        var strip    = .base
+        var current  = Swag.U32.Max
         for y in height
         {
             let sourceY = cast(u32, region.sampleY(y))
@@ -535,8 +535,7 @@ private impl StripReader
 
 impl Decoder
 {
-    mtd const decodePage(buffer: const [..] u8, options: DecodeOptions, directory: u32 = 0, applyOrientation = true,
-                         region: const *ImageRegion? = null, supportsRegion: *bool? = null)->Image fail
+    mtd const decodePage(buffer: const [..] u8, options: DecodeOptions, directory: u32 = 0, applyOrientation = true, region: const *ImageRegion? = null, supportsRegion: *bool? = null)->Image fail
     {
         let base    = buffer.buffer
         let countof = buffer.count
@@ -890,9 +889,9 @@ impl IImageSetDecoder for Decoder
         var probe  = try .decodePage(buffer, probeOptions, supportsRegion: &supportsRegion)
         let le     = buffer[0] == 0x49
         var offset = rd32(buffer.buffer + 4, le)
-        var result:        #returntype
-        var visited:       HashSet!{u32}
-        var largestOffset: u32
+        var result:         #returntype
+        var visited:        HashSet!{u32}
+        var largestOffset:  u32
         while offset
         {
             try options.checkFrameCount(.directories.count + 1)

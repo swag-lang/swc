@@ -1129,10 +1129,10 @@ namespace InstructionCombine
             {
                 ++tree.nodes;
                 LaneTreeEntry node;
-                node.op       = packedOp;
-                node.lowDef   = lowDef.instRef;
-                node.highDef  = highDef.instRef;
-                node.left     = collectLaneTree(ctx, tree, unpackRef, lowOps[1].reg, lowDef.instRef, highOps[1].reg, highDef.instRef);
+                node.op      = packedOp;
+                node.lowDef  = lowDef.instRef;
+                node.highDef = highDef.instRef;
+                node.left    = collectLaneTree(ctx, tree, unpackRef, lowOps[1].reg, lowDef.instRef, highOps[1].reg, highDef.instRef);
                 if (node.left == K_NO_LANE_ENTRY)
                     return K_NO_LANE_ENTRY;
                 node.right = collectLaneTree(ctx, tree, unpackRef, lowOps[2].reg, lowDef.instRef, highOps[2].reg, highDef.instRef);

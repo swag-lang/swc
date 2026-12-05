@@ -156,8 +156,11 @@ impl HtmlImageCache
         let extent   = renderer.targetSize()
         let width    = frame.width * density
         let height   = frame.height * density
-        if extent.width > 0 and extent.height > 0 and width * height > 2.0_f32 * extent.width * extent.height and
-           painter.hasClippingRect() and painter.transform().isTranslationOnly()
+        if extent.width > 0 and
+           extent.height > 0 and
+           width * height > 2.0_f32 * extent.width * extent.height and
+           painter.hasClippingRect() and
+           painter.transform().isTranslationOnly()
         {
             .finishParsing()
             if let entry = .fetch(source) where entry.isVector
@@ -204,7 +207,7 @@ impl HtmlImageCache
         let scale = Math.Vector2{size.x / frame.width, size.y / frame.height}
         let area  = Math.Rectangle{(visible.x - frame.x) * scale.x, (visible.y - frame.y) * scale.y,
                                    visible.width * scale.x, visible.height * scale.y}
-        let grid  = ViewportTileGrid.create({size.x, size.y}, area)
+        let grid = ViewportTileGrid.create({size.x, size.y}, area)
         let interpolation = painter.interpolationMode()
         painter.setInterpolationMode(.Linear)
         defer painter.setInterpolationMode(interpolation)
@@ -214,6 +217,7 @@ impl HtmlImageCache
             {
                 let bounds  = grid.bounds(column, row)
                 var samples = bounds
+
                 // Bilinear sampling needs the adjacent texel at each shared edge.
                 samples.inflate(1)
                 samples.intersect({0, 0, size.x, size.y})
@@ -227,7 +231,7 @@ impl HtmlImageCache
                     }
 
                     let renderer = painter.renderer()
-                    var stored = ViewportImageTile{renderer, renderer.addImage(image)}
+                    var stored   = ViewportImageTile{renderer, renderer.addImage(image)}
                     if tile
                     {
                         tile[] = #move stored
@@ -243,7 +247,9 @@ impl HtmlImageCache
                     painter.pushClippingRect({frame.x + bounds.x / scale.x, frame.y + bounds.y / scale.y,
                                               bounds.width / scale.x, bounds.height / scale.y})
                     painter.drawTexture({frame.x + samples.x / scale.x, frame.y + samples.y / scale.y,
-                                         samples.width / scale.x, samples.height / scale.y}, tile.texture, tint)
+                                         samples.width / scale.x, samples.height / scale.y},
+                                        tile.texture,
+                                        tint)
                     painter.popClippingRect()
                 }
             }

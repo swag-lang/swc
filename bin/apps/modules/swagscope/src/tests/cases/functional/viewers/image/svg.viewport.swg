@@ -23,7 +23,7 @@ using Core, Gui, Viewers
     Swag.require(reference.pixelColor(4, 4).a == 0)
     Swag.require(reference.pixelColor(30, 4).argb == 0xFF2468AC)
 
-    let image = expect Picture.loadViewerImage(fileName)
+    let image     = expect Picture.loadViewerImage(fileName)
     let thumbnail = expect Picture.loadThumbnail(fileName, 48)
     Swag.require(image.width == 96 and image.height == 48)
     Swag.require(thumbnail.width == 48 and thumbnail.height == 24)
@@ -52,8 +52,7 @@ using Core, Gui, Viewers
     Swag.require(view.failureReason.isEmpty() and view.facts.vector)
     let texture = view.imageView.presentationTexture()
     Swag.require(texture.isValid() and texture.width <= 640 and texture.height <= 420)
-    let cachePath = expect ViewerDisplayCache.key(fileName, "image", ".svg",
-                                                  Format.toString("fit-%×%", texture.width, texture.height), "svg-overview-v3")
+    let cachePath = expect ViewerDisplayCache.key(fileName, "image", ".svg", Format.toString("fit-%×%", texture.width, texture.height), "svg-overview-v3")
     defer discard catch File.delete(cachePath)
     Swag.require(ViewerDisplayCache.read(cachePath).isValid())
     view.imageView.actualSize()

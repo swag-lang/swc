@@ -15,7 +15,7 @@ private func integerSize(value: u32)->u64
     while remaining >= 0x80
     {
         remaining >>= 7
-        result += 1
+        result    += 1
     }
 
     return result
@@ -29,8 +29,8 @@ private func writeInteger(result: *ConcatBuffer, value: u32)
     while true
     {
         groups[count] = cast(u8, remaining & 0x7F)
-        count += 1
-        remaining >>= 7
+        count         += 1
+        remaining     >>= 7
         if not remaining
         {
             break
@@ -60,8 +60,11 @@ internal impl IImageEncoder for Encoder
             fail BadParameterError{"WBMP encoder does not take options"}
         }
 
-        if image.width <= 0 or image.height <= 0 or not image.pixels.buffer or
-           image.rowStride < image.width or image.pixels.count < image.byteCount
+        if image.width <= 0 or
+           image.height <= 0 or
+           not image.pixels.buffer or
+           image.rowStride < image.width or
+           image.pixels.count < image.byteCount
         {
             fail InvalidFormatError{"WBMP encoding requires a valid Gray8 image"}
         }

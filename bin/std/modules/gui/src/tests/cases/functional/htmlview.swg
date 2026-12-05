@@ -165,7 +165,7 @@ using Core, Pixel
     let entry = &view.images.entries[0]
     Swag.require(first.pixelColor(120, 80).argb == 0xFF285078)
     Swag.require(entry.tiles.count() == 1 and not entry.image.isValid())
-    let bounds = Math.Rectangle{0, 0, 260, 512}
+    let bounds  = Math.Rectangle{0, 0, 260, 512}
     let texture = (unwrap entry.tiles.find(bounds)).texture.handle
 
     view.scroll.setScrollPos(0, 480)

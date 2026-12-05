@@ -43,11 +43,11 @@ using Swag, Core, Core.Errors
 {
     // White is a set bit, black is clear, and each row starts on a fresh byte boundary.
     var image = Image.create(9, 2, .Gray8)
-    const Top: [9] u8 = [0, 255, 0, 255, 0, 255, 0, 255, 0]
+    const Top:    [9] u8 = [0, 255, 0, 255, 0, 255, 0, 255, 0]
     const Bottom: [9] u8 = [255, 0, 255, 0, 255, 0, 255, 0, 255]
     for x in 9
     {
-        image.pixels[x] = Bottom[x]
+        image.pixels[x]     = Bottom[x]
         image.pixels[9 + x] = Top[x]
     }
 
@@ -70,7 +70,7 @@ using Swag, Core, Core.Errors
             image.pixels[i] = 255
         }
 
-        let bytes = expect image.encodeToBytes("padding.wbmp")
+        let bytes      = expect image.encodeToBytes("padding.wbmp")
         let headerSize = width < 128 ? 4_u64 : width == 16_384 ? 6_u64 : 5_u64
         Swag.require(bytes[0] == 0 and bytes[1] == 0)
         if width < 128

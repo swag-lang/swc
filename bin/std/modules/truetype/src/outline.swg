@@ -271,7 +271,6 @@ func buildOutlineCommandsInto(outline: const *Outline, commands: *Array!{Outline
 
         contourStart = contourEnd + 1
     }
-
 }
 
 func buildOutlineCommands(outline: const *Outline)->Array!{OutlineCommand}

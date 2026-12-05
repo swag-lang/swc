@@ -286,7 +286,7 @@ impl SoundFile
                 break
             }
 
-            var input:   const [..] u8
+            var input: const [..] u8
             if preloaded
             {
                 if byteOffset >= .dataSize or wantedBytes > .dataSize - byteOffset
@@ -307,15 +307,15 @@ impl SoundFile
                 input = read
             }
 
-            let samples      = input.count / bytesPerSample
-            let outputBytes  = samples * #sizeof(s16)
-            let progress     = try decoder.decode(cast([*] void, destination.buffer + destinationSampleOffset), outputBytes, input.buffer, input.count)
+            let samples     = input.count / bytesPerSample
+            let outputBytes = samples * #sizeof(s16)
+            let progress    = try decoder.decode(cast([*] void, destination.buffer + destinationSampleOffset), outputBytes, input.buffer, input.count)
             if progress.bytesRead != input.count or progress.bytesWritten != outputBytes
             {
                 fail InvalidFormatError{"sound payload decoded to an unexpected size"}
             }
 
-            byteOffset              += wantedBytes
+            byteOffset += wantedBytes
             destinationSampleOffset += samples
         }
     }

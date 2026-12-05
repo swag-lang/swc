@@ -883,9 +883,7 @@ private impl Eac3Codec
                 switch .channels
                 {
                 case 3: .surroundImdct.processMapped!{3}(&.imdct, &.coefficients[0, 0], &.block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-
                 case 4: .surroundImdct.processMapped!{4}(&.imdct, &.coefficients[0, 0], &.block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-
                 case 5: .surroundImdct.processMapped!{5}(&.imdct, &.coefficients[0, 0], &.block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
                 }
 

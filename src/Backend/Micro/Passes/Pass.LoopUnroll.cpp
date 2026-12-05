@@ -1598,8 +1598,8 @@ namespace
         const uint64_t      singleTest  = builder.createLabel().get();
         const uint64_t      tailTest    = builder.createLabel().get();
         const uint64_t      doneId      = builder.createLabel().get();
-        const MicroInstrRef headerRef  = order[header];
-        const MicroInstrRef afterRef   = order[jump + 1];
+        const MicroInstrRef headerRef   = order[header];
+        const MicroInstrRef afterRef    = order[jump + 1];
 
         // Inserting instructions can move the operand storage: keep copies of what is reused.
         MicroInstrOperand accessB[7] = {};
@@ -1681,10 +1681,10 @@ namespace
         const auto emitAccess = [&](MicroInstrOpcode opcode, const MicroInstrOperand* access, MicroReg reg, uint64_t offset) {
             MicroInstrOperand args[7] = {};
             std::copy_n(access, 7, args);
-            const bool load = opcode == MicroInstrOpcode::LoadAmcRegMem;
-            args[load ? 0 : 2].reg     = reg;
-            args[load ? 3 : 4].opBits  = vectorBits;
-            args[6].valueU64           = access[6].valueU64 + offset;
+            const bool load           = opcode == MicroInstrOpcode::LoadAmcRegMem;
+            args[load ? 0 : 2].reg    = reg;
+            args[load ? 3 : 4].opBits = vectorBits;
+            args[6].valueU64          = access[6].valueU64 + offset;
             emit(opcode, args);
         };
         // One pass over `count` registers: all loads, then the operations, then the stores.

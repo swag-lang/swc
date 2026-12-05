@@ -841,7 +841,7 @@ private impl Codec
                 target[index + 1] = sample1
                 target[index + 2] = sample2
                 target[index + 3] = sample3
-                index += 4
+                index             += 4
             }
 
             for tail in index until blockSize
@@ -861,7 +861,7 @@ private impl Codec
                 target[index + 1] = sample1
                 target[index + 2] = sample2
                 target[index + 3] = sample3
-                index += 4
+                index             += 4
             }
 
             for tail in index until blockSize
@@ -884,7 +884,7 @@ private impl Codec
                 target[index + 1] = sample1
                 target[index + 2] = sample2
                 target[index + 3] = sample3
-                index += 4
+                index             += 4
             }
 
             for tail in index until blockSize
@@ -909,7 +909,7 @@ private impl Codec
                 target[index + 1] = sample1
                 target[index + 2] = sample2
                 target[index + 3] = sample3
-                index += 4
+                index             += 4
             }
 
             for tail in index until blockSize

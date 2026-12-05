@@ -354,16 +354,16 @@ private func poly44ReduceQuad(state, factor: const *Poly44WideLimbs, scaled: con
 #[Swag.Inline]
 private func poly44QuadStep(state: *Poly44WideLimbs, message: const *Poly44WideLimbs, factor: const *Poly44WideLimbs, scaled: const *[2] Poly44Wide)
 {
-    let a0 = state[][0] + message[][0]
-    let a1 = state[][1] + message[][1]
-    let a2 = state[][2] + message[][2]
-    let p0 = poly44WideDot!{false}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
-    let h0 = poly44WideDot!{true}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
-    let d1 = poly44WideDot!{false}(a0, factor[][1], a1, factor[][0], a2, scaled[][1]) + (h0 << 8)
-    let h1 = poly44WideDot!{true}(a0, factor[][1], a1, factor[][0], a2, scaled[][1])
-    let d2 = poly44WideDot!{false}(a0, factor[][2], a1, factor[][1], a2, factor[][0]) + (h1 << 8)
+    let a0   = state[][0] + message[][0]
+    let a1   = state[][1] + message[][1]
+    let a2   = state[][2] + message[][2]
+    let p0   = poly44WideDot!{false}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
+    let h0   = poly44WideDot!{true}(a0, factor[][0], a1, scaled[][1], a2, scaled[][0])
+    let d1   = poly44WideDot!{false}(a0, factor[][1], a1, factor[][0], a2, scaled[][1]) + (h0 << 8)
+    let h1   = poly44WideDot!{true}(a0, factor[][1], a1, factor[][0], a2, scaled[][1])
+    let d2   = poly44WideDot!{false}(a0, factor[][2], a1, factor[][1], a2, factor[][0]) + (h1 << 8)
     let wrap = (d2 >> 42) + (poly44WideDot!{true}(a0, factor[][2], a1, factor[][1], a2, factor[][0]) << 10)
-    let d0 = (p0 & WideLimb44Mask) + wrap + (wrap << 2)
+    let d0   = (p0 & WideLimb44Mask) + wrap + (wrap << 2)
 
     state[][0] = d0 & WideLimb44Mask
     state[][1] = (d1 & WideLimb44Mask) + (p0 >> 44) + (d0 >> 44)
@@ -963,11 +963,11 @@ public impl Poly1305
         // Keep both four-lane streams independent across eight-block groups.
         var scratch: struct
         {
-            powers:                                      [9][5] u64
-            widePowers:                                  [9][3] u64
-            uniform, firstFinal, secondFinal:            Poly44WideLimbs
+            powers:                                   [9][5] u64
+            widePowers:                               [9][3] u64
+            uniform, firstFinal, secondFinal:         Poly44WideLimbs
             firstState, secondState, firstMessage, secondMessage: Poly44WideLimbs
-            uniformScaled, firstScaled, secondScaled:    [2] Poly44Wide
+            uniformScaled, firstScaled, secondScaled: [2] Poly44Wide
             initial, firstLow, firstHigh, secondLow, secondHigh, low, high, reduced: [3] u64
         }
 
@@ -989,12 +989,12 @@ public impl Poly1305
             for limb in 3
             {
                 let power8 = .widePowers[8][limb]
-                .uniform[limb]     = cast(Poly44Wide, [power8, power8, power8, power8])
-                .firstFinal[limb]  = cast(Poly44Wide, [.widePowers[8][limb], .widePowers[6][limb],
-                                                       .widePowers[7][limb], .widePowers[5][limb]])
+                .uniform[limb]    = cast(Poly44Wide, [power8, power8, power8, power8])
+                .firstFinal[limb] = cast(Poly44Wide, [.widePowers[8][limb], .widePowers[6][limb],
+                                                      .widePowers[7][limb], .widePowers[5][limb]])
                 .secondFinal[limb] = cast(Poly44Wide, [.widePowers[4][limb], .widePowers[2][limb],
                                                        .widePowers[3][limb], .widePowers[1][limb]])
-                .firstState[limb]  = cast(Poly44Wide, [.initial[limb], 0_u64, 0, 0])
+                .firstState[limb] = cast(Poly44Wide, [.initial[limb], 0_u64, 0, 0])
             }
 
             poly44ScaleWide(&.uniform, &.uniformScaled)

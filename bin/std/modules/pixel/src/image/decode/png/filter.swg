@@ -499,9 +499,9 @@ func(PIXEL_BYTES: u64) scatterAdam7Row(source: const [*] u8, target: [*] u8, wid
             dst[targetStep]     = src[1]
             dst[2 * targetStep] = src[2]
             dst[3 * targetStep] = src[3]
-            src       += BatchPixels
-            dst       += BatchPixels * targetStep
-            remaining -= BatchPixels
+            src                 += BatchPixels
+            dst                 += BatchPixels * targetStep
+            remaining           -= BatchPixels
         }
     }
 

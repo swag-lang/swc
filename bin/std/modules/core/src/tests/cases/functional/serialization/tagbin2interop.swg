@@ -562,6 +562,26 @@ struct TagBin2VarintFramingBounds
 
 #test
 {
+    // Two-byte packed s32 values use the fast path, which must still reject an
+    // overlong representation after the document checksum has been recomputed.
+    var scores: Array!{s32}
+    scores.add(64) // ZigZag value 128 is canonically encoded as 0x80, 0x01.
+    let source    = TagBin2BulkScores{scores: scores}
+    var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    Swag.require(malformed[malformed.count - 2] == 0x80 and malformed[malformed.count - 1] == 0x01)
+    malformed[malformed.count - 1] = 0
+    var header = ByteStream.openWrite(&malformed)
+    header.setPosition(44)
+    header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var error:   Swag.Error
+    discard catch decoder.readAll!{TagBin2BulkScores}(malformed.toSlice()) as error
+    Swag.require(error.value() is Errors.SerializationError)
+}
+
+#test
+{
     // Enum<u8> arrays are packed unsigned values; raw Bytes kind 8 is not an alias.
     let source    = TagBin2PackedEnumOnly{modes: [.Off, .Fast, .Exact]}
     var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2PackedEnumOnly))

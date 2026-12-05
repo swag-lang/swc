@@ -956,6 +956,20 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   this entry records it.
 - Related: compiler.optimization.144, compiler.optimization.149.
 
+### compiler.optimization.162 — Reclaim the stack slots of fully inlined expansions
+
+- Evidence: `blake2bRounds` in
+  [blake2b.swg](../bin/std/modules/core/src/crypto/blake2b.swg) expands 48 inline
+  `loadWords!{Group}` calls through twelve `runRound!{Round}` mixins. After optimization only
+  about 0x200 bytes of spills and callee-saved vector saves remain, but the frame keeps the
+  0x9C10 bytes that codegen gave each expansion's locals and return values, so every call
+  probes ten stack pages and the spills sit 39 KB away from the stack pointer.
+- Next: after `mem-to-reg`, drop the frame slots that no instruction addresses any more and
+  let `frame-compact` pack the rest; check `--print-micro blake2bRounds` for a frame near the
+  size of its live slots.
+- Done when: a C++ test with several inlined expansions whose locals all become registers keeps
+  no frame for them, and `blake2bRounds` allocates under 1 KB of stack.
+
 ### compiler.optimization.156 — Close the Life step's phase-neutral gap to gcc -O2
 
 - Evidence: the gap is not line phase. Over six bench3 builds shifting benchLife by 64-byte

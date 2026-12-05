@@ -86,14 +86,14 @@ private func sha512RoundFirst(e, f, g, h, scheduled: u64)->u64
 {
     let sum    = Swag.ror(e, 14_u8) ^ Swag.ror(e, 18_u8) ^ Swag.ror(e, 41_u8)
     let choice = (e & f) ^ (~e & g)
-    return h + sum + choice + scheduled
+    return h + scheduled + choice + sum
 }
 
 #[Swag.Inline]
 private func sha512RoundSecond(a, b, c: u64)->u64
 {
     let sum      = Swag.ror(a, 28_u8) ^ Swag.ror(a, 34_u8) ^ Swag.ror(a, 39_u8)
-    let majority = (a & b) ^ (a & c) ^ (b & c)
+    let majority = b ^ ((a ^ b) & (b ^ c))
     return sum + majority
 }
 

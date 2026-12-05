@@ -2488,6 +2488,62 @@ namespace
                             outHandled = true;
                             return Result::Continue;
                         }
+
+                        // A source no lane reads needs no permutation, nor does one whose lanes
+                        // all stay in place. vpermd reads the low three bits of each index, so
+                        // the pattern itself permutes either source.
+                        bool    usesFirst      = false;
+                        bool    usesSecond     = false;
+                        bool    firstInPlace   = true;
+                        bool    secondInPlace  = true;
+                        uint8_t secondLaneMask = 0;
+                        for (uint32_t lane = 0; lane < 8; ++lane)
+                        {
+                            const bool fromSecond = laneIndices[lane] >= 8;
+                            usesFirst |= !fromSecond;
+                            usesSecond |= fromSecond;
+                            firstInPlace &= fromSecond || laneIndices[lane] == lane;
+                            secondInPlace &= !fromSecond || laneIndices[lane] == lane + 8;
+                            secondLaneMask |= static_cast<uint8_t>(fromSecond ? 1u << lane : 0u);
+                        }
+
+                        const auto permuteSource = [&](MicroReg sourceReg, bool inPlace) {
+                            if (inPlace)
+                                return sourceReg;
+                            uint8_t control = 0;
+                            bool    same128 = true;
+                            for (uint32_t lane = 0; lane < 4; ++lane)
+                            {
+                                const uint32_t low  = laneIndices[lane] & 7u;
+                                const uint32_t high = laneIndices[lane + 4] & 7u;
+                                same128 &= low < 4 && high == low + 4;
+                                control |= static_cast<uint8_t>(low << (lane * 2));
+                            }
+                            const MicroReg permuted = codeGen.nextVirtualFloatRegister();
+                            if (same128)
+                                builder.emitVecShuffleRegRegImm(permuted, sourceReg, control, vectorBits);
+                            else
+                                builder.emitOpBinaryRegRegReg(permuted, loadArg(patternArg), sourceReg, MicroOp::VecPermD32, vectorBits);
+                            return permuted;
+                        };
+
+                        if (!usesFirst || !usesSecond)
+                        {
+                            const MicroReg sourceReg = usesFirst ? firstReg : secondReg;
+                            const MicroReg permuted  = permuteSource(sourceReg, usesFirst ? firstInPlace : secondInPlace);
+                            builder.emitLoadRegReg(result.reg, permuted, vectorBits);
+                            outHandled = true;
+                            return Result::Continue;
+                        }
+
+                        if (firstInPlace || secondInPlace)
+                        {
+                            const MicroReg firstPart  = permuteSource(firstReg, firstInPlace);
+                            const MicroReg secondPart = permuteSource(secondReg, secondInPlace);
+                            builder.emitOpTernaryRegRegRegImm(result.reg, firstPart, secondPart, secondLaneMask, MicroOp::VecBlend32, vectorBits);
+                            outHandled = true;
+                            return Result::Continue;
+                        }
                     }
 
                     const MicroReg index  = loadArg(patternArg);

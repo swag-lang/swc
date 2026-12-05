@@ -35,9 +35,9 @@ private alias Blake2bShuffle = #simd [8] u32
 
 private struct Blake2bWordSelection
 {
-    indices:              Blake2bShuffle
-    lowerMask, upperMask: Blake2bShuffle
-    lower, upper:         bool
+    indices:      Blake2bShuffle     // Lanes of the source pair each word comes from
+    merge:        Blake2bShuffle     // Keeps each word from the lower or the upper pair
+    lower, upper: bool     // Whether any word comes from the lower or the upper pair
 }
 
 private func planBlake2bSelections()->[48] Blake2bWordSelection
@@ -47,31 +47,30 @@ private func planBlake2bSelections()->[48] Blake2bWordSelection
     {
         let round = group / 4
         let slot  = group & 3
-        var indices, lower, upper: [8] u32
+        var indices, merge: [8] u32
         for lane in 4
         {
             let ordered   = (lane + (slot >= 2 ? 3_u64 : 0_u64)) & 3
             let word      = cast(u32, Sigma[round * 16 + (slot & 2) * 4 + ordered * 2 + (slot & 1)])
             let localWord = word & 7
+            let fromUpper = word >= 8
+            let mergeBase = fromUpper ? 8_u32 : 0_u32
             indices[lane * 2]     = localWord * 2
             indices[lane * 2 + 1] = localWord * 2 + 1
-            if word < 8
+            merge[lane * 2]       = mergeBase + cast(u32, lane * 2)
+            merge[lane * 2 + 1]   = mergeBase + cast(u32, lane * 2 + 1)
+            if fromUpper
             {
-                result[group].lower = true
-                lower[lane * 2]     = Swag.U32.Max
-                lower[lane * 2 + 1] = Swag.U32.Max
+                result[group].upper = true
             }
             else
             {
-                result[group].upper = true
-                upper[lane * 2]     = Swag.U32.Max
-                upper[lane * 2 + 1] = Swag.U32.Max
+                result[group].lower = true
             }
         }
 
-        result[group].indices   = cast #bit(Blake2bShuffle, indices)
-        result[group].lowerMask = cast #bit(Blake2bShuffle, lower)
-        result[group].upperMask = cast #bit(Blake2bShuffle, upper)
+        result[group].indices = cast #bit(Blake2bShuffle, indices)
+        result[group].merge   = cast #bit(Blake2bShuffle, merge)
     }
 
     return result
@@ -116,39 +115,56 @@ private func blake2bRounds(message: const [*] u64, state: *[4] Blake2bRow)
 
     let blocks = cast(const [*] Blake2bShuffle, message)
 
+    // Each selection plan is a compile-time constant, so a group gathers its words with
+    // constant permutations and only the sources it actually reads.
     #[Swag.Inline]
-    func loadWords(blocks: const [*] Blake2bShuffle, plan: const *Blake2bWordSelection)->Blake2bRow
+    func(Group: u64) loadWords(blocks: const [*] Blake2bShuffle)->Blake2bRow
     {
-        if not plan.lower
+        const Plan = Blake2bSelections[Group]
+        #static if not Plan.lower
         {
-            return cast #bit(Blake2bRow, Swag.vecShuffle2(blocks[2], blocks[3], plan.indices))
+            return cast #bit(Blake2bRow, Swag.vecShuffle2(blocks[2], blocks[3], Plan.indices))
         }
 
-        let low = Swag.vecShuffle2(blocks[0], blocks[1], plan.indices)
-        if not plan.upper
+        #static if not Plan.upper
         {
-            return cast #bit(Blake2bRow, low)
+            return cast #bit(Blake2bRow, Swag.vecShuffle2(blocks[0], blocks[1], Plan.indices))
         }
 
-        let high = Swag.vecShuffle2(blocks[2], blocks[3], plan.indices)
-        return cast #bit(Blake2bRow, (low & plan.lowerMask) | (high & plan.upperMask))
+        let low  = Swag.vecShuffle2(blocks[0], blocks[1], Plan.indices)
+        let high = Swag.vecShuffle2(blocks[2], blocks[3], Plan.indices)
+        return cast #bit(Blake2bRow, Swag.vecShuffle2(low, high, Plan.merge))
     }
 
     const Left   = cast(Blake2bShuffle, [2, 3, 4, 5, 6, 7, 0, 1])
     const Across = cast(Blake2bShuffle, [4, 5, 6, 7, 0, 1, 2, 3])
     const Right  = cast(Blake2bShuffle, [6, 7, 0, 1, 2, 3, 4, 5])
-    for round in 12
+
+    #[Swag.Mixin]
+    func(Round: u64) runRound()
     {
-        let plans = Blake2bSelections.buffer + round * 4
-        mix(loadWords(blocks, plans), loadWords(blocks, plans + 1))
+        mix(loadWords!{Round * 4}(blocks), loadWords!{Round * 4 + 1}(blocks))
         a = shuffle(a, Right)
         c = shuffle(c, Left)
         d = shuffle(d, Across)
-        mix(loadWords(blocks, plans + 2), loadWords(blocks, plans + 3))
+        mix(loadWords!{Round * 4 + 2}(blocks), loadWords!{Round * 4 + 3}(blocks))
         a = shuffle(a, Left)
         c = shuffle(c, Right)
         d = shuffle(d, Across)
     }
+
+    runRound!{0}()
+    runRound!{1}()
+    runRound!{2}()
+    runRound!{3}()
+    runRound!{4}()
+    runRound!{5}()
+    runRound!{6}()
+    runRound!{7}()
+    runRound!{8}()
+    runRound!{9}()
+    runRound!{10}()
+    runRound!{11}()
 
     state[][0] = a
     state[][1] = b

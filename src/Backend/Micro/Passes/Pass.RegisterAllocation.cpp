@@ -4852,7 +4852,7 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
 
     // The gated interval path replaces everything below when it
     // succeeds; any bail falls back to the existing allocator untouched.
-    if ((!context.usesWideVectorValues || callPositions_.empty()) && runIntervalAllocation())
+    if (runIntervalAllocation())
     {
         flushQueuedErasures();
         insertSpillFrame();

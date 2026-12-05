@@ -12,6 +12,7 @@
 #include "Backend/Micro/Passes/Pass.DeadCodeElimination.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilog.h"
 #include "Backend/Micro/Passes/Pass.RegisterAllocation.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
 
@@ -930,6 +931,87 @@ SWC_TEST_BEGIN(RegAlloc_PrefersPersistentOwnerOverFreeRegisterEndingAtCall)
     if (!passCtx.intervalAllocated || !currentInst || currentInst->op != MicroInstrOpcode::LoadRegImm ||
         currentInst->ops(builder.operands())[0].reg != r12)
         return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// No vector register keeps its upper half across a call. Nine 256-bit values live
+// together before a call, more than the caller-saved registers the call's arguments
+// leave free, must still reach the callee-saved registers without a spill, and the
+// one 256-bit value crossing the call must be reloaded after it rather than left in
+// any vector register, even when the call records that it clobbers nothing. Only the
+// conventions with callee-saved vector registers have the first question to answer.
+SWC_TEST_BEGIN(RegAlloc_WideValuesBeforeCallKeepCalleeSavedRegisters)
+{
+    constexpr uint32_t K_WIDE_COUNT = 8;
+    SymbolFunction     callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    for (const auto [callConvKind, preciseClobbers] : {std::pair{CallConvKind::WindowsX64, false}, std::pair{CallConvKind::Swag, false}, std::pair{CallConvKind::Swag, true}})
+    {
+        const CallConv&    conv    = CallConv::get(callConvKind);
+        constexpr MicroReg base    = MicroReg::virtualIntReg(9000);
+        constexpr MicroReg crossed = MicroReg::virtualFloatReg(9100);
+        MicroBuilder       builder(ctx);
+        builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+        builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadVecRegMem(crossed, base, 0x400, MicroOpBits::B256);
+        for (uint32_t i = 0; i < K_WIDE_COUNT; ++i)
+            builder.emitLoadVecRegMem(MicroReg::virtualFloatReg(9000 + i), base, 32ull * i, MicroOpBits::B256);
+        for (uint32_t i = 0; i < K_WIDE_COUNT; ++i)
+            builder.emitStoreVecMemReg(base, 32ull * i, MicroReg::virtualFloatReg(9000 + K_WIDE_COUNT - 1 - i), MicroOpBits::B256);
+        if (preciseClobbers)
+        {
+            builder.emitCallLocal(&callee, callConvKind, 0, 0);
+            builder.instructions().ptr(builder.instructions().lastInstructionRef())->setCallClobbers(builder.operands(), 0);
+        }
+        else
+        {
+            builder.emitCallReg(MicroReg::intReg(0), callConvKind);
+        }
+        const MicroInstrRef callRef = builder.instructions().lastInstructionRef();
+        builder.emitStoreVecMemReg(base, 0x400, crossed, MicroOpBits::B256);
+        const MicroInstrRef crossedUse = builder.instructions().lastInstructionRef();
+        builder.emitRet();
+
+        MicroRegisterAllocationPass pass;
+        MicroPassContext            passCtx;
+        passCtx.taskContext  = &ctx;
+        passCtx.builder      = &builder;
+        passCtx.instructions = &builder.instructions();
+        passCtx.operands     = &builder.operands();
+        passCtx.callConvKind = callConvKind;
+        SWC_RESULT(pass.run(passCtx));
+        SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+        SWC_RESULT(verifyCallConvConformity(builder, conv));
+        if (!passCtx.intervalAllocated)
+            return Result::Error;
+
+        // Only the crossing value touches the frame: one store before the call, one load after it.
+        const auto& operands    = builder.operands();
+        uint32_t    frameAccess = 0;
+        bool        afterCall   = false;
+        bool        reloaded    = false;
+        MicroReg    crossedReg  = MicroReg::invalid();
+        if (const MicroInstr* use = builder.instructions().ptr(crossedUse))
+            crossedReg = use->ops(operands)[1].reg;
+        for (auto it = builder.instructions().view().begin(); it != builder.instructions().view().end(); ++it)
+        {
+            const MicroInstr&        inst = *it;
+            const MicroInstrOperand* ops  = inst.ops(operands);
+            if ((inst.op == MicroInstrOpcode::LoadRegMem && ops[1].reg == conv.stackPointer) ||
+                (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == conv.stackPointer))
+                ++frameAccess;
+            if (it.current == crossedUse)
+                break;
+            if (afterCall && inst.op == MicroInstrOpcode::LoadRegMem && ops[0].reg == crossedReg && ops[1].reg == conv.stackPointer)
+                reloaded = true;
+            if (it.current == callRef)
+                afterCall = true;
+        }
+
+        if (frameAccess != 2 || !reloaded)
+            return Result::Error;
+    }
+
     return Result::Continue;
 }
 SWC_TEST_END()

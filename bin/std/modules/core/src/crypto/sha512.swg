@@ -491,8 +491,8 @@ impl Sha512Core
         using Math
 
         // Whole pairs of blocks share one quad-wide schedule; an odd last block uses the window below.
-        // The second block of a pair runs from here because a call inside `compressBlockPair` would
-        // keep its quad window out of the callee-saved vector registers.
+        // The second block of a pair runs from here because a call at the end of `compressBlockPair`
+        // would keep its frame from compacting.
         let pairedCount = blockCount & ~1_u64
         if pairedCount
         {

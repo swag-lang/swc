@@ -663,6 +663,41 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
     buildFixedIntervals(fixed, out.poolRegs);
     const auto& poolRegs = out.poolRegs;
 
+    // No vector register keeps its upper half across a call: a callee saves only the
+    // low 128 bits of a nonvolatile one, and a function that uses wide values clears
+    // the upper state before it returns (MicroEmitPass::usesUpperVectorState), whatever
+    // clobber mask its direct callers record. Every vector register gets a second fixed
+    // interval with the calls added, consulted for 256-bit values only: every other
+    // value, and a 256-bit value that does not cross a call, still sees the whole pool.
+    std::vector<LiveInterval> wideFixed;
+    if (context_->usesWideVectorValues && !callPositions_.empty())
+    {
+        wideFixed.resize(poolRegs.size());
+        for (size_t poolIndex = 0; poolIndex < poolRegs.size(); ++poolIndex)
+        {
+            if (!poolRegs[poolIndex].isFloat())
+                continue;
+
+            LiveInterval& merged = wideFixed[poolIndex];
+            auto          claim  = fixed[poolIndex].ranges.begin();
+            const auto    append = [&](const IntervalRange range) {
+                if (!merged.ranges.empty() && merged.ranges.back().to >= range.from)
+                    merged.ranges.back().to = std::max(merged.ranges.back().to, range.to);
+                else
+                    merged.ranges.push_back(range);
+            };
+            for (const uint32_t idx : callPositions_)
+            {
+                const IntervalRange clobber{idx * 2 + 1, idx * 2 + 2};
+                for (; claim != fixed[poolIndex].ranges.end() && claim->from <= clobber.from; ++claim)
+                    append(*claim);
+                append(clobber);
+            }
+            for (; claim != fixed[poolIndex].ranges.end(); ++claim)
+                append(*claim);
+        }
+    }
+
     out.nodes = std::move(intervals);
 
     // The loops, from the back-edges of the instruction CFG, for the
@@ -768,6 +803,10 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
         const uint32_t position       = out.nodes[currentIndex].start();
         const MicroReg currentVirtual = denseVirtualRegs_.regs()[out.nodes[currentIndex].denseIndex];
         const bool     isFloat        = currentVirtual.isAnyFloat();
+        const bool     wideCurrent    = !wideFixed.empty() && isFloat && states_[out.nodes[currentIndex].denseIndex].floatBits == MicroOpBits::B256;
+        const auto     fixedFor       = [&](const size_t poolIndex) -> const LiveInterval& {
+            return wideCurrent && !wideFixed[poolIndex].ranges.empty() ? wideFixed[poolIndex] : fixed[poolIndex];
+        };
 
         // The registers the lowering forbade for this value (an argument
         // register a value must stay out of while the arguments are being
@@ -836,9 +875,9 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
         for (size_t i = 0; i < poolCount; ++i)
         {
             uint32_t fixedClash = std::numeric_limits<uint32_t>::max();
-            if (freeUntilPos[i] && !fixed[i].ranges.empty())
+            if (freeUntilPos[i] && !fixedFor(i).ranges.empty())
             {
-                fixedClash      = fixed[i].nextIntersection(out.nodes[currentIndex], position);
+                fixedClash      = fixedFor(i).nextIntersection(out.nodes[currentIndex], position);
                 freeUntilPos[i] = std::min(freeUntilPos[i], fixedClash);
             }
             if (freeUntilPos[i] && (bestFree == poolCount || freeUntilPos[i] > freeUntilPos[bestFree]))
@@ -896,7 +935,7 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
         const bool     freeServesWhole = bestFree < poolCount && bestFreeUntil >= out.nodes[currentIndex].end();
         const bool     freeSplittable  = bestFree < poolCount && (bestFreeUntil & ~1u) > position;
         bool           freeEndsAtCall  = false;
-        if (freeSplittable && !freeServesWhole && !fixed[bestFree].ranges.empty())
+        if (freeSplittable && !freeServesWhole && !fixedFor(bestFree).ranges.empty())
         {
             const uint32_t    blockIndex = bestFreeUntil / 2;
             const MicroInstr* blockInst  = instructions_->ptr(controlFlowGraph_->instructionRefs()[blockIndex]);
@@ -953,9 +992,9 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
         // same way a competitor's next use does.
         for (size_t i = 0; i < poolCount; ++i)
         {
-            if (!nextUsePos[i] || fixed[i].ranges.empty())
+            if (!nextUsePos[i] || fixedFor(i).ranges.empty())
                 continue;
-            const uint32_t clash = fixed[i].nextIntersection(out.nodes[currentIndex], position);
+            const uint32_t clash = fixedFor(i).nextIntersection(out.nodes[currentIndex], position);
             if (clash != std::numeric_limits<uint32_t>::max())
                 nextUsePos[i] = std::min(nextUsePos[i], clash);
         }
@@ -1076,9 +1115,9 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
         }
         if (walk.failed)
             break;
-        if (!fixed[chosen].ranges.empty())
+        if (!fixedFor(chosen).ranges.empty())
         {
-            const uint32_t fixedClash = fixed[chosen].nextIntersection(out.nodes[currentIndex], position);
+            const uint32_t fixedClash = fixedFor(chosen).nextIntersection(out.nodes[currentIndex], position);
             if (fixedClash != std::numeric_limits<uint32_t>::max())
             {
                 // A claim that only defines the register clashes at an output

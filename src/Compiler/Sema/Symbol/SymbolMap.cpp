@@ -469,6 +469,16 @@ void SymbolMap::getAllFunctions(std::vector<const Symbol*>& out, bool includeIgn
     sortSymbolsByDeclaration(out, ordered);
 }
 
+void SymbolMap::getAllFunctions(SmallVector<const Symbol*, 4>& out, bool includeIgnored) const
+{
+    SmallVector<SymbolSortEntry, 4> ordered;
+    const uint32_t                  symbolCount = count();
+    if (symbolCount > ordered.capacity())
+        ordered.reserve(symbolCount);
+    forEachPublishedHead([&](Symbol* head) { appendSymbolsForSort<SymbolKind::Function>(ordered, head, includeIgnored); });
+    sortSymbolsByDeclaration(out, ordered);
+}
+
 uint64_t SymbolMap::countSymbols(SymbolKind kind) const
 {
     // Counting visible symbols needs neither declaration metadata nor a sorted snapshot.

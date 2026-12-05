@@ -1782,12 +1782,20 @@ namespace
         return Result::Continue;
     }
 
+    // One file an entry must hold, named relative to the directory it was copied from.
+    struct DependencyCacheFile
+    {
+        fs::path  relativePath;
+        uintmax_t size = 0;
+    };
+
     // Cache identity describes the bytes and their paths, not where one workspace happened to
     // build them or when it did so.
-    bool tryCollectDependencyCacheSignature(Utf8& outSignature, const fs::path& srcDir, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
+    bool tryCollectDependencyCacheSignature(Utf8& outSignature, std::vector<DependencyCacheFile>& outFiles, const fs::path& srcDir, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
     {
         std::vector<Utf8> entries;
         std::error_code   ec;
+        outFiles.clear();
         for (fs::recursive_directory_iterator it(srcDir, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec))
         {
             if (ec)
@@ -1806,17 +1814,21 @@ namespace
             if (FileSystem::readBinaryFile(it->path(), content, ioError) != Result::Continue)
                 return false;
 
-            const auto digest = sha256(std::as_bytes(std::span{content.data(), content.size()}));
-            entries.emplace_back(std::format("{}\t{}\t{}", Utf8(it->path().lexically_relative(srcDir)).c_str(), content.size(), Utf8Helper::toLowerHex(digest).c_str()));
+            const fs::path relativePath = it->path().lexically_relative(srcDir);
+            const auto     digest       = sha256(std::as_bytes(std::span{content.data(), content.size()}));
+            entries.emplace_back(std::format("{}\t{}\t{}", Utf8(relativePath).c_str(), content.size(), Utf8Helper::toLowerHex(digest).c_str()));
+            outFiles.push_back({.relativePath = relativePath, .size = content.size()});
         }
 
         if (apiSnapshot)
         {
             for (const ModuleApi::SourceSnapshot& file : *apiSnapshot)
             {
-                const std::string_view content = file.content->view();
-                const auto             digest  = sha256(std::span{reinterpret_cast<const std::byte*>(content.data()), content.size()});
-                entries.emplace_back(std::format("{}\t{}\t{}", Utf8(file.path.lexically_relative(srcDir)).c_str(), content.size(), Utf8Helper::toLowerHex(digest).c_str()));
+                const std::string_view content      = file.content->view();
+                const fs::path         relativePath = file.path.lexically_relative(srcDir);
+                const auto             digest       = sha256(std::span{reinterpret_cast<const std::byte*>(content.data()), content.size()});
+                entries.emplace_back(std::format("{}\t{}\t{}", Utf8(relativePath).c_str(), content.size(), Utf8Helper::toLowerHex(digest).c_str()));
+                outFiles.push_back({.relativePath = relativePath, .size = content.size()});
             }
         }
 
@@ -1860,6 +1872,48 @@ namespace
         return reportWorkspaceDependencySyncFailure(ctx, markerPath, FileSystem::describeIoFailure(ioError));
     }
 
+    // Moves an entry out of the cache, then removes it. The rename is what makes the entry stop
+    // existing for everyone else; a removal that stops halfway only leaves debris in staging.
+    bool retireDependencyCacheEntry(const fs::path& entryDir)
+    {
+        const Utf8     retiredName = std::format("{}.retired.{}", entryDir.filename().string(), Os::currentProcessId());
+        const fs::path retiredDir  = (WorkspaceLayout::dependencyCacheStagingRoot() / fs::path(retiredName.c_str())).lexically_normal();
+
+        std::error_code ec;
+        fs::remove_all(retiredDir, ec);
+        ec.clear();
+        fs::create_directories(retiredDir.parent_path(), ec);
+        ec.clear();
+        fs::rename(entryDir, retiredDir, ec);
+        if (ec)
+            return false;
+
+        ec.clear();
+        fs::remove_all(retiredDir, ec);
+        return true;
+    }
+
+    // A published entry is never rewritten, but nothing stops something outside the compiler from
+    // removing part of it: an age-based sweep of the temporary directory deletes the old copied
+    // files and keeps the marker every use re-dates, leaving a directory that only looks like an
+    // entry. Every file the name stands for must still be there, at its size.
+    bool isCompleteDependencyCacheEntry(const fs::path& mirroredDir, std::span<const DependencyCacheFile> files)
+    {
+        std::error_code ec;
+        if (!fs::is_directory(mirroredDir, ec) || ec)
+            return false;
+
+        for (const DependencyCacheFile& file : files)
+        {
+            ec.clear();
+            const uintmax_t size = fs::file_size(mirroredDir / file.relativePath, ec);
+            if (ec || size != file.size)
+                return false;
+        }
+
+        return true;
+    }
+
     // Days a copy may go unused before a newly published one takes it. Long enough that a
     // configuration returned to after a weekend is still there, short enough that a week of
     // rebuilding the library does not keep every intermediate state of it.
@@ -1883,20 +1937,8 @@ namespace
         if (!scanned)
             return;
 
-        std::error_code ec;
         for (const fs::path& entryDir : unusedEntryDirs)
-        {
-            const Utf8     retiredName = std::format("{}.retired.{}", entryDir.filename().string(), Os::currentProcessId());
-            const fs::path retiredDir  = (WorkspaceLayout::dependencyCacheStagingRoot() / fs::path(retiredName.c_str())).lexically_normal();
-
-            ec.clear();
-            fs::rename(entryDir, retiredDir, ec);
-            if (ec)
-                continue;
-
-            ec.clear();
-            fs::remove_all(retiredDir, ec);
-        }
+            retireDependencyCacheEntry(entryDir);
     }
 
     Result copyDependencyCacheTree(TaskContext& ctx, const fs::path& srcDir, const fs::path& dstDir, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
@@ -2002,17 +2044,28 @@ namespace
     // dependency lands in a new entry beside the one a running compiler is still reading.
     Result resolveDependencyCacheEntry(fs::path& outMirroredDir, TaskContext& ctx, const fs::path& srcDir, const fs::path& relativePath, const std::vector<ModuleApi::SourceSnapshot>* apiSnapshot)
     {
-        Utf8 signature;
-        if (!tryCollectDependencyCacheSignature(signature, srcDir, apiSnapshot))
+        Utf8                             signature;
+        std::vector<DependencyCacheFile> files;
+        if (!tryCollectDependencyCacheSignature(signature, files, srcDir, apiSnapshot))
             return reportWorkspaceDependencySyncFailure(ctx, srcDir, "cannot read what the dependency holds");
 
-        const fs::path  entryDir = dependencyCacheEntryDirectory(relativePath, signature);
+        const fs::path  entryDir    = dependencyCacheEntryDirectory(relativePath, signature);
+        const fs::path  mirroredDir = (entryDir / relativePath).lexically_normal();
         std::error_code ec;
+        if (fs::is_directory(entryDir, ec) && !isCompleteDependencyCacheEntry(mirroredDir, files))
+        {
+            // A damaged entry is replaced by a fresh copy under the same name. Another compiler
+            // repairing it at the same moment publishes the same bytes, so whichever copy ends up
+            // under that name holds what this one would have.
+            retireDependencyCacheEntry(entryDir);
+        }
+
+        ec.clear();
         if (!fs::is_directory(entryDir, ec))
             SWC_RESULT(publishDependencyCacheEntry(ctx, entryDir, srcDir, relativePath, apiSnapshot));
 
         touchDependencyCacheEntry(entryDir);
-        outMirroredDir = (entryDir / relativePath).lexically_normal();
+        outMirroredDir = mirroredDir;
         return Result::Continue;
     }
 

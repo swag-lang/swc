@@ -9,6 +9,7 @@
 #include "Main/Command/CommandLineParser.h"
 #include "Main/CompilerInstance.h"
 #include "Main/FileSystem.h"
+#include "Main/WorkspaceLayout.h"
 #include "Support/Os/Os.h"
 #include "Unittest/Compiler/CompilerTestFile.h"
 #include "Unittest/Unittest.h"
@@ -1090,6 +1091,54 @@ SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_ScriptCacheDistinguishesEqualSizeAndTimestam
     FileSystem::IoErrorInfo ioError;
     SWC_RESULT(FileSystem::readTextFile(firstPath, firstContent, ioError));
     if (firstContent != API_SOURCE)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_ScriptCacheRepublishesDamagedEntry)
+{
+    ApiPublicationTestDirectory directory("ScriptCacheDamaged");
+    const fs::path              source = directory.apiDirectory() / "value.swg";
+    const fs::path              script = directory.path() / "consumer.swgs";
+
+    // The value names this process, so the cache entry is this run's own: damaging it cannot
+    // disturb another compiler sharing the cache.
+    const std::string apiSource = std::format("#global public\nconst PublicationValue = {}\n", Os::currentProcessId());
+    SWC_RESULT(CompilerTestFile::writeText(source, apiSource));
+    SWC_RESULT(CompilerTestFile::writeText(script, "#import(\"dep\", location: \".\")\n#main {}\n"));
+
+    fs::path    firstPath;
+    std::string firstContent;
+    SWC_RESULT(loadScriptCachedApi(firstPath, firstContent, ctx, script));
+    if (firstContent != apiSource)
+        return Result::Error;
+
+    const fs::path cacheRoot     = WorkspaceLayout::dependencyCacheRoot();
+    const fs::path relativeEntry = firstPath.lexically_relative(cacheRoot);
+    if (relativeEntry.empty() || *relativeEntry.begin() == "..")
+        return Result::Error;
+    const fs::path entryDir = cacheRoot / *relativeEntry.begin();
+
+    // An age-based sweep of the temporary directory removes the copied files and keeps the
+    // marker that every use re-dates. The entry still exists, and must not be trusted.
+    std::error_code       ec;
+    std::vector<fs::path> copied;
+    for (const fs::directory_entry& child : fs::directory_iterator(entryDir, ec))
+    {
+        if (child.path().filename() != WorkspaceLayout::DEPENDENCY_CACHE_USED_MARKER)
+            copied.push_back(child.path());
+    }
+    for (const fs::path& path : copied)
+        fs::remove_all(path, ec);
+    if (fs::exists(firstPath) || !fs::exists(WorkspaceLayout::dependencyCacheUsedMarkerPath(entryDir)))
+        return Result::Error;
+
+    fs::path     secondPath;
+    std::string  secondContent;
+    const Result reloaded = loadScriptCachedApi(secondPath, secondContent, ctx, script);
+    fs::remove_all(entryDir, ec);
+    SWC_RESULT(reloaded);
+    if (secondPath != firstPath || secondContent != apiSource)
         return Result::Error;
 }
 SWC_TEST_END()

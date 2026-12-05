@@ -348,9 +348,18 @@ ms with a maximum per-sample difference of one level.
   all 456 pictures and 7,920 bit-reader comparisons. Fifteen triplets confirm a 3.3%
   paired CPU reduction on textured intra, with A/A at 0.3%. FFmpeg 9.1 remains
   1.89 to 2.37 times faster across the five fixture medians.
+- Evidence: a first-P QPEL probe covers the four luma blocks of macroblock `(0,2)`.
+  Swag motion vectors match FFmpeg's, and its pre-residual predictions differ by at
+  most one sample across all 256 samples. The four CAVLC bit ranges are contiguous:
+  `[5024,5830)`, `[5830,6590)`, no bits for the uncoded block, and `[6590,6597)`.
+  Swag residual reconstruction differs from an FFmpeg-derived residual in all four
+  blocks, reaching 39/64 changed samples in block 0 and 26/64 in block 3 (maximum
+  absolute difference 32). This does not distinguish an offset before the macroblock
+  from coefficient parsing, scan placement, dequantization or inverse transform.
 - Next: profile the remaining coefficient and inverse-transform cost on the textured intra
-  and predicted streams. Measure any more compact representation against the same
-  sample-error bounds.
+  and predicted streams. For the QPEL fixture, compare coefficient events with an FFmpeg
+  block trace before changing motion compensation; add a B-picture QPEL fixture. Measure
+  any more compact representation against the same sample-error bounds.
 - Done when: the same fixtures approach the single-threaded FFmpeg time while preserving
   the measured sample-error bounds and the MPEG-4 conformance tests.
 
@@ -1165,7 +1174,14 @@ ms with a maximum per-sample difference of one level.
 - Landed: MMCO 5 restarts AVC picture order for progressive POC type 2. The
   reset picture still decodes from its preceding IDR. A 12-picture FFmpeg 9.1
   oracle covers three resets, nonmonotone seeks and an independent second IDR.
-- Next: extend indexing across other parameter changes and AVC POC type 0 or 1
-  resets while preserving seek setup.
+- Landed: the same Annex B reset and seek behavior covers progressive POC type 1.
+  A second SPS-edited 12-picture fixture uses a nonempty `[+2]` POC cycle and
+  reuses the type-2 FFmpeg plane hashes. Sequential and nonmonotone reads, fresh
+  seeks on and after all three reset pictures, and an independent cut at the
+  second IDR preserve display ranks. Type-1 POC computation also applies offsets
+  when its cycle is empty.
+- Next: implement AVC POC type 0 MMCO 5 semantics around the top-field-order
+  reset, and extend Annex B indexing across other parameter changes while
+  preserving seek setup.
 - Done when: these access points and configuration changes preserve stable
   display numbering and decode and seek against bounded reference fixtures.

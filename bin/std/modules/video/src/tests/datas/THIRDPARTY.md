@@ -159,10 +159,18 @@ decodes the same final six pictures from the independent IDR cut. The per-pictur
 SHA-256 hashes cover Y, Cb and Cr in display order. These fixtures use the same
 license as the repository.
 
+`ffmpeg-h264-annexb-mmco5-poc1.h264` is the same twelve-picture sequence with
+both repeated SPS units changed to POC type 1, a one-entry `[+2]` POC cycle and
+`delta_pic_order_always_zero_flag`. The PPS, slices, MMCO 5 operations and
+picture payloads are unchanged. FFmpeg 7.1.5 decodes all twelve pictures to the
+same hashes and decodes the final six from the second IDR cut. The second GOP
+starts at byte 6,812. Its displayed ranks remain 0 through 11.
+
 | Local file | Size in bytes | SHA-256 |
 | --- | ---: | --- |
 | `ffmpeg-h264-annexb-mmco5-poc2.h264` | 13,077 | `35260db91183c59e1ed88bdf679e8fd0cbe42648feea514e189d09c3699209f1` |
 | `ffmpeg-h264-annexb-mmco5-poc2.sha256` | 384 | `a63e70016dbf7b46e98e0c4ebf5ada723e58a222cb9869acaf4445b23afca616` |
+| `ffmpeg-h264-annexb-mmco5-poc1.h264` | 13,079 | `191071e0c0820016fde33c65d6f9ead735f80c38c9c2650c4b3b53b493652e1d` |
 
 ### H.264 transform bypass
 

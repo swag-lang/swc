@@ -306,45 +306,73 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Related: compiler.optimization.109, compiler.optimization.112, compiler.optimization.120,
   platform.portability.103.
 
-### compiler.optimization.106 — Resolve local implementations and optimization boundaries
+### compiler.optimization.106 — Publish analyzed bodies at module boundaries by default
 
-- Evidence: `shouldAutoInline` in
-  [SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp) rejects another module namespace.
-  [ModuleApiExport.Generate.cpp](../src/Compiler/ModuleApi/ModuleApiExport.Generate.cpp) normally
-  publishes ordinary functions as `Foreign` declarations and preserves explicit inline bodies.
-  A source installation alone therefore does not supply an optimization body.
-- Resolution seam: `DependencyPlanBuilder::resolveNode` in
-  [CompilerInstance.Module.cpp](../src/Main/CompilerInstance.Module.cpp) already captures API bytes
-  under `ModuleApi::DirectoryAccess`, retains original artifact paths in `sourcePaths`, and records
-  consumer mirror paths separately. `ModuleSetupInputApplier` selects static/shared linkage for
-  the actual closure. Extend that resolved graph rather than adding a second module search.
-- Next: prototype a provider mapping the selected module/function identity to its exact immutable
-  implementation and build contract. Compare in-process handoff for sibling modules with a
-  published descriptor/body store for independently built packages. Prove both through two local
-  workspaces and an unannotated scalar helper before expanding the supported body shapes.
-- Publication: `exportModuleApi` publishes before native generation; deferred linking can overlap
-  compilation of the next module. Freeze the API/body generation together, then certify its match
-  to the selected artifact at native publication/link consumption. A later reread of a source path,
-  a matching module name, or unchanged size/timestamps is insufficient. Do not introduce a mandatory
-  native-link barrier before consumers can analyze bodies; final binding must validate assumptions
-  or discard/recompile affected variants before emitting the image.
-- Scope: track source/IR availability, implementation identity, binding stability, external visibility,
-  address escape, and whether all callers are known as separate facts. Distinguish a Swag import
-  lowered through `Foreign` from an opaque external implementation without changing its ABI.
-  Cover transitive imports, overrides, multiple versions, generated sources, and read-only packages.
-  Resolve the dependency selected by the build; do not scan unrelated files or fetch missing source.
-- Fallback: absent/incompatible optional optimization material keeps the ordinary verified artifact
-  path. A source/binary mismatch must never optimize one implementation while linking another;
-  use normal rebuild policy or decline the optimization.
-- Regression matrix: source/API/artifact edits with preserved sizes and timestamps; interrupted and
-  concurrent publication; original versus mirrored dependency paths; relocated read-only packages;
-  the same module name at different versions; and shared/static alternatives of one dependency.
-  Capture generated and compile-time-dependent implementation context through the build model;
-  source-file hashes alone cannot reconstruct a resolved body or authorize its reuse.
-- Done when: equivalent local, vendored, and third-party implementations expose equivalent
-  eligible bodies; mismatched and opaque imports stay correct; shared exports retain their required
-  binding; decision records identify the exact eligibility reason.
-- Related: compiler.optimization.107, compiler.optimization.109.
+- Model: a module boundary bounds build and native-code reuse, not visibility. Every exported
+  function keeps its canonical symbol in the artifact; its analyzed body is also published in the
+  module interface by default. A consumer materializes a body only when the optimizer selects it for
+  inlining, constant cloning, or propagation; otherwise the call stays an ordinary call. A published
+  body never changes source validity, overload resolution, or diagnostics; absent or invalid
+  material falls back to the call.
+- Evidence: [ModuleApiExport.Generate.cpp](../src/Compiler/ModuleApi/ModuleApiExport.Generate.cpp)
+  (`exportsForeignDeclaration`) publishes 1,779 of core's 2,443 public non-generic functions as
+  bodyless `Foreign` declarations; 664 carry a hand-written `Inline` to cross the boundary.
+  `canInlineCall` rejects `Foreign` callees, and `shouldAutoInline` in
+  [SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp) also rejects another module
+  namespace. Each consumer still re-lexes, re-parses and re-analyzes the textual API: importing
+  core and linux into an empty consumer costs 4.01G of its 4.66G instructions under callgrind
+  (+110 MB RSS), 85% of it semantic analysis (compiler.build.120).
+- Evidence: under the unchanged public policy (leaf, at most 128 tokens, scalar signature) 207 core
+  functions would be eligible, 4,187 tokens or 2% of the API. Measured consumers (bench `swag`,
+  `aoc2024`, std `truetype`) reach them at 10-15 static sites each; their frequent core calls are
+  excluded by policy, not by the boundary: the parser leaves `String.opEquals` unmeasured (37-48
+  sites), `Guid128.opEquals` takes an aggregate (21), `StrConv.toS32` is fallible. At run time
+  `aoc2024` spends 1.4% of its instructions in `core.a` against 16.9% in std generics already
+  compiled locally; forcing `Inline` on its hottest `String` callees saved 0.0008%. Among the 19
+  bench kernels only `murmur` makes a hot cross-module call (compiler.optimization.112).
+- Identity: std qualifies through its provider, not its name. `prepareDependencyPlan` builds the
+  std artifact and its interface in-process before the consumer, and a compiler change already
+  rebuilds std, so recording that build generation in the interface and checking it at link is the
+  whole proof. A workspace module records its published artifact generation and revalidates it at
+  link consumption; a reread path, module name, size or timestamp is never proof. An external or
+  replaceable shared dependency uses declarations only unless it is linked statically. Without proof
+  the call stays a call; never optimize one implementation while linking another.
+- Invalidation: fingerprint declarations and each body separately. A consumer module records the
+  imported bodies it materialized with their fingerprints, so a private body edit rebuilds only the
+  consumers that used it and relinks the rest. Per-function records follow compiler.optimization.109
+  and compiler.build.119. `MachineCodeCache` already keys native code by input Micro, which contains
+  inlined code.
+- Opt-out: a function attribute (working name `Swag.Opaque`) keeps a body unpublished while still
+  inlinable inside its module, for hot-patch points, behavior that must follow a loaded shared
+  library, or constant-time code; a module `BuildCfg` field does the same for ABI-stable plugin
+  libraries. Explicit `Inline` keeps its forced-expansion meaning.
+- Debug and JIT: inlined foreign code keeps the producer's source provenance and safety mask; with
+  the binary interface, lines point to the shipped std source instead of the copied API file
+  (`.output/...` or `/tmp/swag-0/dep/...` today). Optional imported bodies never emit diagnostics.
+  The JIT keeps calling canonical symbols, and importing a body never replays module setup or
+  compile-time side effects.
+- Next: when std exports a module, publish the body of every `Foreign` function that passes the
+  public `shouldAutoInline` policy, marked "body available" rather than `Inline`, and skip without
+  error a body that references a symbol the API does not expose. Delay its semantic analysis in the
+  consumer (`canDelayImportedOrRuntimeFunctionBody`, extended to methods as compiler.build.120
+  requires), lift the namespace guard only for such bodies bound through the std provider, and call
+  the canonical symbol otherwise. Prove it with a workspace test where a consumer inlines
+  `ByteStream.position` unannotated.
+- Then: widen the cross-module policy (compiler.optimization.111) and retire hand-written std
+  `Inline` marks one by one where the heuristic matches them, since forced expansion costs about
+  1.5G instructions of cloning at each import. Extend publication to workspace modules with the
+  regression matrix below. Constant cloning across the boundary is compiler.optimization.112; the
+  binary interface that carries bodies without re-analysis is compiler.build.120.
+- Regression matrix: source, API and artifact edits with preserved sizes and timestamps;
+  interrupted and concurrent publication; original versus mirrored dependency paths; relocated
+  read-only packages; the same module name at different versions; shared and static alternatives
+  of one dependency; transitive imports and overrides.
+- Done when: unannotated eligible std and workspace bodies inline or clone across modules with a
+  recorded identity, external shared and opted-out bodies stay calls, a private body edit
+  reanalyzes only the consumers that used it, decision records name the exact eligibility reason,
+  and the std step keeps core API growth within 3% and empty-consumer sema within 1%.
+- Related: compiler.optimization.107, compiler.optimization.109, compiler.optimization.111,
+  compiler.optimization.112, compiler.build.119, compiler.build.120.
 
 ### compiler.optimization.108 — Build a bounded global call index and optimization driver
 
@@ -431,9 +459,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the namespace guard in `shouldAutoInline` in `SemaInline.cpp` prevents automatic
   intermodule inlining. Its signature/body exclusions are correctness boundaries; deleting the guard
   or marking every export `Inline` does not implement general importing.
-- Next: inline resolved unannotated scalar/pointer direct callees from any eligible module using
-  typed bodies. Fold caller constants and simplify immediately, then expand supported shapes with
-  focused regression coverage.
+- Next: once std publishes leaf bodies under the unchanged public policy
+  (compiler.optimization.106), widen the cross-module policy on measured cases: implicit-member
+  methods the parser leaves unmeasured (`String.opEquals`, 37-48 sites a consumer), receivers
+  passed by address (`Guid128.opEquals`, 21), and the in-loop wrapper bonus. Then inline resolved
+  unannotated callees from any eligible module through typed bodies, folding caller constants
+  immediately, and expand supported shapes with focused regression coverage.
 - Cost model: estimate residual work after substitution, loop depth/frequency, duplicated code,
   register pressure, frame growth, and downstream vectorization. Bound total caller growth,
   recursion, imported bytes, and compilation work. A single-caller bonus requires proof that the
@@ -458,18 +489,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the `swag` bench `murmur` calls core `Hash.murmur3` with `13 + (off & 31)`. The
   caller's Micro passes already prove 13: the call site is `mov $0xd, %edx`. A `NoInline` local copy
   with `len = 13` set on entry runs 34 instructions a hash against 50 for the general body
-  (cachegrind; Micro 76 to 34), 76-93% of what inlining saves. A bench iteration runs 65
-  instructions, 44 with core `murmur3` marked `Inline`, 36 under gcc -O2, which inlines its static
-  copy. The consumer sees `murmur3` as a bodyless `Foreign` declaration
-  (compiler.optimization.106), so no mechanism reaches it today.
+  (cachegrind; Micro 76 to 34), 76-93% of what inlining saves. Marking core `murmur3` `Inline`
+  saves 18.0 instructions a hash over the whole program (386.9M to 368.0M, 4.9%); gcc -O2 runs 36
+  an iteration against Swag's 65. `murmur3` is a 284-token body with a call, so it exceeds the
+  automatic inline size even once bodies are visible (compiler.optimization.106).
 - Evidence: one `swag` build (core, runtime, bench; throwaway sema instrumentation) has 16,393
   residual direct calls (not inlined, not intrinsic). 2,602 (15.9%) pass a sema constant, 108 of
-  them across modules: integers 1,148, strings 592, bools 354, slices 267, enums 160, pointers 159,
-  known callbacks 5. In the final binaries, 173 of 2,786 direct calls in `swag` pass an immediate.
-  Most of these constants are data (allocation alignment, messages, syscall numbers, serialization
-  ids) and gain nothing; the control uses are mode flags on cold paths (`addBytes(contiguous)`,
-  `compress(last)`, `seek(origin)`, `typeCmp(flags)`). Of the 19 bench kernels, only `murmur` has a
-  hot call with a constant argument.
+  them across modules. Most constants are data (allocation alignment, messages, syscall numbers,
+  serialization ids) and gain nothing; the control uses are mode flags on cold paths
+  (`addBytes(contiguous)`, `compress(last)`, `seek(origin)`, `typeCmp(flags)`). Of the 19 bench
+  kernels, only `murmur` has a hot call with a constant argument.
 - Evidence: a sema clone is the wrong level. Sema never sees murmur's constant, and binding `len`
   to 13 makes `13 * m` raise a compile-time `integer overflow` that the general body never reports.
 - Next: specialize after the caller's Micro passes, within one module. Trigger on a direct call
@@ -479,11 +508,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `(callee, position, value)` only when it saves at least 15% and 8 instructions, and redirect the
   call to it. Prove it on a local copy of `murmur3` (76 to at most 36 Micro instructions), with no
   variant kept for `realloc(alignment)`.
-- Then: add an opt-in export attribute whose body travels in the API like `Inline`, while expansion
-  stays optional and the canonical symbol stays exported. The consumer compiles a private copy that
-  the inliner and the cloner may use, starting with `Hash.murmur3`; target bench `murmur` at no
-  more than 50 instructions an iteration with the clone, 44 inlined. Fold the proven one-trip block
-  loop and the immediate-by-immediate `imul` that the variant still keeps.
+- Then: clone across modules from the bodies compiler.optimization.106 publishes by default, with
+  no opt-in export attribute. The producer marks a leaf body of up to about 512 tokens as clonable
+  when a parameter reaches a control use and publishes it beside the auto-inline bodies, std first.
+  The consumer clones a private variant; the canonical symbol stays called when no variant wins.
+  Target bench `murmur` at no more than 50 instructions an iteration with the clone and 47 inlined.
+  Fold the proven one-trip block loop and the immediate-by-immediate `imul` that the variant keeps.
 - Deferred: constant propagation without cloning waits for compiler.optimization.108 and for a
   decision on whether `NoInline` also forbids it (bench kernels receive their sizes from `main`).
   A parameter-level "constant if known" attribute waits for a case that needs a compile-time
@@ -492,9 +522,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Policy: at most 4 variants a callee and 3% more code a module, charged to the budgets shared
   with inlining and unrolling. Never for the JIT, below `-O2`, or for bodies with `global` or `tls`.
   `MachineCodeCache` keys each variant by its input IR; panic-only paths do not count as gain.
+  Cross-module variants require the identity proof of compiler.optimization.106.
 - Done when: the Micro cloner keeps only variants that measure faster, with code growth within 1%
-  and compile time within 2% on core and the benches; the opt-in export brings bench `murmur`
-  within 15% of gcc; data and cold constants produce no variant; and general callers stay correct.
+  and compile time within 2% on core and the benches; bench `murmur` comes within 15% of gcc
+  through a published std body with no annotation; data and cold constants produce no variant;
+  and general callers stay correct.
 - Related: compiler.optimization.106, compiler.optimization.107, compiler.optimization.108,
   compiler.optimization.109, compiler.optimization.111, compiler.optimization.113,
   compiler.optimization.120.

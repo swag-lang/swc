@@ -914,24 +914,23 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   bench3 `vec3` runs no slower than gcc -O2, with nbody, bench2 and the other bench3 cases flat.
 - Related: compiler.optimization.107, compiler.optimization.144, compiler.optimization.150.
 
-### compiler.optimization.150 — Carry the last `Vec3` lane and the element pointer in `benchVec3`
+### compiler.optimization.150 — Carry the last `Vec3` lane in `benchVec3` without copies
 
-- Evidence: `LoopLoadForward` now carries `pts[i + 1].y` and `.z` of bench3 `benchVec3` into
+- Evidence: `LoopLoadForward` carries `pts[i + 1].y` and `.z` of bench3 `benchVec3` into
   the next trip as `pts[i].y` and `.z`, but its register guard rejects `.x`: the body already
   holds 15 float registers and a value whose consumer reads it before the producer's load costs
   two. The carried values also replace memory operands that the post-RA peephole had folded
-  into multiplies, so the loop gains five `movaps` copies (`xmm9 = xmm7`, ...) and cachegrind
-  counts 1.9 % more instructions, although the loop is 15 % faster through its contraction.
-  Each trip still computes `pts + i * 24` twice through `lea [r9 + r9 * 2]` then
-  `lea [r10 + r11 * 8 (+ 0x18)]`, because legalization splits every 0x18-scale address on its
-  own.
-- Next: carry `pts + i * 24` as a pointer stepped by 24, which removes the `lea` pairs and the
-  index scaling; let the carried register stand in a memory operand's place only where the
-  reader can take a register operand without a copy; then retry the `.x` lane with the pressure
-  this leaves.
-- Done when: `benchVec3` computes no `[r9 + r9 * 2]` address, loads each lane of
-  `pts[i + 1]` once per trip and nothing of `pts[i]`, with no added copy, and bench, bench2 and
-  the other bench3 cases are flat.
+  into multiplies, so the loop gains five `movaps` copies (`xmm9 = xmm7`, ...). The element
+  pointer is now carried (late `iv-reduce`, one `lea r10, [r10 + 0x18]` per trip, no index
+  scaling), which takes integer registers only: it leaves the float pressure as it was.
+- Evidence (failed attempt): lifting the guard for `.x` carries it but spills one float register
+  per trip, and the post-RA contraction then fuses all three `dot` products on the `acc.x`
+  recurrence: `vec3` runs 105 ms against 76 (min of 11, interleaved, `chrt -f 50`).
+- Next: let the carried register stand in a memory operand's place only where the reader can
+  take a register operand without a copy, which frees float registers; then retry the `.x` lane
+  with the pressure this leaves, keeping the `dot` contraction off the `acc.x` chain.
+- Done when: `benchVec3` loads each lane of `pts[i + 1]` once per trip and nothing of `pts[i]`,
+  with no added copy, and bench, bench2 and the other bench3 cases are flat.
 - Related: compiler.optimization.149.
 
 ### compiler.optimization.156 — Close the Life step's phase-neutral gap to gcc -O2

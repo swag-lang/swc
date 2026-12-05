@@ -1,6 +1,6 @@
 # Build Swag from source
 
-`swc` is a C++ application with no LLVM inside, and it builds in a few minutes on
+`swc` is a C++ application with no LLVM inside, and it builds on
 either supported host: Windows first, then Linux below. On Windows, MSBuild and `swc.sln` are the maintained path. On
 Linux, a script generates a GNU Make build from the same source list. Once built, the
 compiler needs nothing from the toolchain that produced it.

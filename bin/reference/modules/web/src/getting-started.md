@@ -1,6 +1,6 @@
 # Getting started
 
-You will have a Swag program running in a few minutes. First you get `swc`, the
+You will have a Swag program running soon. First you get `swc`, the
 compiler. Then you run a script, which is the fastest way to try the language, and
 grow it into a project when you need one.
 

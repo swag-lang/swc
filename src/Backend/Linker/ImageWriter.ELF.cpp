@@ -9,7 +9,6 @@
 #include "Backend/Linker/Reader.ELF.h"
 #include "Backend/Native/NativeNames.h"
 #include "Backend/RuntimeName.h"
-#include "Backend/RuntimeTypeInfo.h"
 #include "Main/FileSystem.h"
 #include "Support/Math/Hash.h"
 #include "Support/Os/Os.h"
@@ -1135,11 +1134,7 @@ namespace
         }
     }
 
-    // Every module compiles its own descriptor of a type it reflects, from its own view of the
-    // type: an importer sees neither private fields nor every implementation, so the copies
-    // are not identical and content folding keeps them all. An executable needs one. Copies
-    // are recognized by the identity the runtime itself compares (kind, flags, size, stable
-    // hash and full name), and the richest one stands for the others.
+    // An executable keeps one descriptor per type: see unifyTypeDescriptors.
     bool ElfImageLink::unifyTypeDescriptors()
     {
         if (shared_)
@@ -1151,175 +1146,90 @@ namespace
             ELF::Section*      section = nullptr;
             const ELF::Symbol* symbol  = nullptr;
         };
-        std::vector<Allocation>                      allocations;
-        std::unordered_map<std::string_view, size_t> byName;
+        std::vector<Allocation> allocations;
         for (const auto& file : objects_)
         {
             Allocation allocation{.file = file.get()};
-            if (contentUnit(*file, allocation.section, allocation.symbol) != ContentUnitKind::Constant || foldedSections_.contains(allocation.section))
-                continue;
-            byName.emplace(allocation.symbol->name, allocations.size());
-            allocations.push_back(allocation);
+            if (contentUnit(*file, allocation.section, allocation.symbol) == ContentUnitKind::Constant && !foldedSections_.contains(allocation.section))
+                allocations.push_back(allocation);
         }
 
-        const auto relocationAt = [](const Allocation& allocation, const uint64_t offset) -> const ELF::Relocation* {
-            for (const ELF::Relocation& relocation : allocation.file->relocations)
-                if (&allocation.file->sections[relocation.section] == allocation.section && relocation.offset == offset)
-                    return &relocation;
-            return nullptr;
+        const auto name = [&](const size_t index) {
+            return std::string_view{allocations[index].symbol->name};
         };
-        const auto targetOf = [&](const Allocation& allocation, const ELF::Relocation* relocation) {
-            if (!relocation)
-                return SIZE_MAX;
-            const auto found = byName.find(survivingContentName(allocation.file->symbols[relocation->symbol].name, contentAliases_));
-            return found == byName.end() ? SIZE_MAX : found->second;
+        const auto fold = [&](const size_t index, const size_t survivor) {
+            const Allocation& copy = allocations[index];
+            foldedSections_.emplace(copy.section, allocations[survivor].section);
+            contentAliases_.emplace(copy.symbol->name, allocations[survivor].symbol->name);
+            std::erase_if(copy.file->relocations, [&](const ELF::Relocation& relocation) { return &copy.file->sections[relocation.section] == copy.section; });
         };
-        const auto bytesOf = [](const Allocation& allocation) {
-            if (allocation.section->type != ELF::SHT_PROGBITS)
-                return std::span<const std::byte>{};
-            return allocation.file->bytes.span().subspan(allocation.section->offset, allocation.section->size);
-        };
-        const auto readLe64 = [](const std::span<const std::byte> bytes, const size_t offset) {
-            uint64_t value = 0;
-            std::memcpy(&value, bytes.data() + offset, sizeof(value));
-            return value;
-        };
-
-        // A sealed identity names the descriptor it belongs to; that is what tells a descriptor
-        // from the arrays and strings it owns. The map orders the groups by key, so the result
-        // does not depend on hashing.
-        std::map<std::string, std::vector<size_t>> groups;
-        for (const Allocation& identity : allocations)
-        {
-            if (!identity.symbol->name.starts_with(K_TYPE_IDENTITY_SYMBOL_PREFIX))
-                continue;
-            const size_t descriptorIndex = targetOf(identity, relocationAt(identity, offsetof(Runtime::DynamicStructInfo, runtimeType)));
-            if (descriptorIndex == SIZE_MAX)
-                continue;
-            const Allocation& descriptor = allocations[descriptorIndex];
-            const auto        bytes      = bytesOf(descriptor);
-            if (bytes.size() < sizeof(Runtime::TypeInfo))
-                continue;
-            const ELF::Relocation* nameRelocation = relocationAt(descriptor, offsetof(Runtime::TypeInfo, fullname));
-            const size_t           nameIndex      = targetOf(descriptor, nameRelocation);
-            if (nameIndex == SIZE_MAX)
-                continue;
-            const auto     nameBytes  = bytesOf(allocations[nameIndex]);
-            const uint64_t nameLength = readLe64(bytes, offsetof(Runtime::TypeInfo, fullname) + sizeof(void*));
-            if (nameRelocation->addend < 0 || static_cast<uint64_t>(nameRelocation->addend) > nameBytes.size() || nameLength > nameBytes.size() - nameRelocation->addend)
-                continue;
-
-            constexpr size_t identityBegin = offsetof(Runtime::TypeInfo, sizeofType);
-            constexpr size_t identityEnd   = offsetof(Runtime::TypeInfo, kind) + sizeof(Runtime::TypeInfoKind);
-            std::string      key(reinterpret_cast<const char*>(bytes.data()) + identityBegin, identityEnd - identityBegin);
-            key += std::format("|{}|", bytes.size());
-            key.append(reinterpret_cast<const char*>(nameBytes.data()) + nameRelocation->addend, nameLength);
-            groups[std::move(key)].push_back(descriptorIndex);
-        }
-
-        // The defining module lists every field, interface and method; an importer lists those
-        // it can see. Ties keep the first input, which is the executable's own.
-        const auto richness = [&](const size_t index) {
-            const auto bytes = bytesOf(allocations[index]);
-            if (static_cast<Runtime::TypeInfoKind>(bytes[offsetof(Runtime::TypeInfo, kind)]) != Runtime::TypeInfoKind::Struct || bytes.size() < sizeof(Runtime::TypeInfoStruct))
-                return std::tuple<uint64_t, uint64_t, uint64_t>{};
-            const auto count = [&](const size_t slice) {
-                return readLe64(bytes, slice + sizeof(void*));
-            };
-            return std::tuple{count(offsetof(Runtime::TypeInfoStruct, interfaces)), count(offsetof(Runtime::TypeInfoStruct, fields)), count(offsetof(Runtime::TypeInfoStruct, methods))};
-        };
-
-        bool unified = false;
-        for (auto& [_, members] : groups)
-        {
-            if (members.size() < 2)
-                continue;
-            std::ranges::sort(members);
-            members.erase(std::ranges::unique(members).begin(), members.end());
-            size_t survivor = members.front();
-            for (const size_t member : members)
-                if (richness(member) > richness(survivor))
-                    survivor = member;
-            for (const size_t member : members)
-            {
-                if (member == survivor)
-                    continue;
-                const Allocation& copy = allocations[member];
-                foldedSections_.emplace(copy.section, allocations[survivor].section);
-                contentAliases_.emplace(copy.symbol->name, allocations[survivor].symbol->name);
-                std::erase_if(copy.file->relocations, [&](const ELF::Relocation& relocation) { return &copy.file->sections[relocation.section] == copy.section; });
-                unified = true;
-            }
-        }
-        return unified;
+        return swc::unifyTypeDescriptors(allocations.size(), name, fold);
     }
 
-    // An archive member is pulled for a reference that folding or descriptor unification may
-    // since have redirected. What nothing reaches any more is left out of the image.
+    // What nothing reaches any more is left out of the image: see reachContent.
     void ElfImageLink::discardUnreachableContent()
     {
         if (shared_ || archiveObjects_.empty())
             return;
 
-        std::unordered_map<const ELF::Section*, ELF::File*> units;
-        std::unordered_set<const ELF::File*>                unitFiles;
+        std::vector<ELF::File*>                         units;
+        std::unordered_map<const ELF::Section*, size_t> unitBySection;
+        std::unordered_set<const ELF::File*>            unitFiles;
         for (const auto& file : objects_)
         {
             ELF::Section*      section = nullptr;
             const ELF::Symbol* symbol  = nullptr;
             if (!archiveObjects_.contains(file.get()) || contentUnit(*file, section, symbol) == ContentUnitKind::None || foldedSections_.contains(section))
                 continue;
-            units.emplace(section, file.get());
+            unitBySection.emplace(section, units.size());
+            units.push_back(file.get());
             unitFiles.insert(file.get());
         }
 
-        std::unordered_set<const ELF::Section*> reached;
-        std::vector<ELF::File*>                 pending;
-        const auto                              reachSection = [&](const ELF::Section* section) {
+        const auto unitOf = [&](const ELF::Section* section) {
             for (auto folded = foldedSections_.find(const_cast<ELF::Section*>(section)); folded != foldedSections_.end(); folded = foldedSections_.find(const_cast<ELF::Section*>(section)))
                 section = folded->second;
-            const auto unit = units.find(section);
-            if (unit != units.end() && reached.insert(section).second)
-                pending.push_back(unit->second);
+            const auto unit = unitBySection.find(section);
+            return unit == unitBySection.end() ? SIZE_MAX : unit->second;
         };
-        const auto reachSymbol = [&](const ELF::File& file, const ELF::Symbol& symbol) {
+        const auto unitOfSymbol = [&](const ELF::File& file, const ELF::Symbol& symbol) {
             if (symbol.section && symbol.section < file.sections.size())
-                return reachSection(&file.sections[symbol.section]);
+                return unitOf(&file.sections[symbol.section]);
             const auto global = globals_.find(symbol.name);
             if (symbol.section || global == globals_.end())
-                return;
+                return SIZE_MAX;
             const ELF::File&   definer    = *global->second.definition.file;
             const ELF::Symbol& definition = global->second.definition.symbol();
-            if (definition.section && definition.section < definer.sections.size())
-                reachSection(&definer.sections[definition.section]);
+            return definition.section && definition.section < definer.sections.size() ? unitOf(&definer.sections[definition.section]) : SIZE_MAX;
         };
-        const auto reachFrom = [&](const ELF::File& file) {
+        const auto visitTargets = [&](const ELF::File& file, const auto& visit) {
             for (const ELF::Relocation& relocation : file.relocations)
                 if (relocation.type)
-                    reachSymbol(file, file.symbols[relocation.symbol]);
+                    if (const size_t unit = unitOfSymbol(file, file.symbols[relocation.symbol]); unit != SIZE_MAX)
+                        visit(unit);
         };
 
+        std::vector<size_t> roots;
+        const auto          addRoot = [&](const size_t unit) {
+            roots.push_back(unit);
+        };
         for (const auto& file : objects_)
             if (!unitFiles.contains(file.get()))
-                reachFrom(*file);
+                visitTargets(*file, addRoot);
         for (const auto& library : libraries_)
             for (const ELF::Symbol& symbol : library->symbols)
                 if (!symbol.section && symbol.binding())
-                    reachSymbol(*library, symbol);
-        while (!pending.empty())
-        {
-            const ELF::File* file = pending.back();
-            pending.pop_back();
-            reachFrom(*file);
-        }
+                    if (const size_t unit = unitOfSymbol(*library, symbol); unit != SIZE_MAX)
+                        roots.push_back(unit);
 
-        for (const auto& [section, file] : units)
+        const std::vector<bool> reached = reachContent(units.size(), roots, [&](const size_t unit, const auto& visit) { visitTargets(*units[unit], visit); });
+        for (size_t unit = 0; unit < units.size(); ++unit)
         {
-            if (reached.contains(section))
+            if (reached[unit])
                 continue;
-            for (ELF::Section& input : file->sections)
+            for (ELF::Section& input : units[unit]->sections)
                 discardedSections_.insert(&input);
-            file->relocations.clear();
+            units[unit]->relocations.clear();
         }
     }
 

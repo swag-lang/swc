@@ -29,6 +29,7 @@ public:
 
 #if SWC_HAS_UNITTEST
     static void foldIdenticalContentForTest(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases, const LinkImage& image);
+    static void reduceArchiveContentForTest(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases, const LinkImage& image);
 #endif
 
 private:

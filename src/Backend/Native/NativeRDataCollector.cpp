@@ -195,6 +195,7 @@ Result NativeRDataCollector::emitReachableAllocations()
         mapEntry.emittedOffset = emittedOffset;
         mapEntry.zeroFilled    = zeroFilled;
         mapEntry.kind          = allocation.kind;
+        mapEntry.identity      = segment.allocationIdentity(allocation.offset);
         builder_->mergedRData.requireAlignment(mapEntry.align);
 
         entry.allocation->emittedIndex = static_cast<uint32_t>(builder_->rdataAllocations.size());

@@ -164,28 +164,33 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   - About 1,500 other duplicate descriptors differ in content. An importer does not see private
     fields or every `impl`, so `fields`, `interfaces` and anonymous-tuple `crc` values diverge,
     and every descriptor that reaches such a type differs with it.
-- Evidence: a prototype in the ELF linker keeps one descriptor per type in an executable. It
-  groups descriptors by what the runtime compares (kind, flags, size, stable hash, full name),
-  keeps the copy that lists the most interfaces, fields and methods, then leaves out the archive
-  members nothing reaches any more. Release Linux images: Swag Capture 23,166,256 to 21,815,416
-  bytes (5.8%), `gui1` 12,750,560 to 12,263,864 (3.8%), `aoc2024` 619,280 to 602,816 (2.7%).
-  Removing unreachable members without the grouping saves 8 KB on Swag Capture. Workspace,
-  native, dynamic-library, core, gui and pixel suites behave as before.
+- Evidence: both linkers keep one descriptor per type among the content units of an executable.
+  The compiler names the type in the descriptor symbol: a 64-bit key over what the runtime compares
+  (kind, flags, size, stable hash, full name) and a rank that puts the declaring module first, then
+  the copy listing the most interfaces, fields and methods. The grouping and the reachability walk
+  that leaves out what nothing reaches any more are format-independent
+  (`unifyTypeDescriptors`, `reachContent`); each linker only maps its own objects onto them.
+  Release Linux Swag Capture: 23,182,432 bytes without the grouping, 22,016,448 with it (5.0%),
+  5,505 descriptors for 3,583 types among its inputs. Workspace, native, dynamic-library, core,
+  gui and pixel suites behave as before. The PE path is covered by linker unit tests only; no
+  Windows image has been measured.
+- Evidence: a content unit is an archive member holding one function or one read-only allocation.
+  A Linux executable splits its own code and read-only data the same way, so its descriptors take
+  part. A Windows executable merges its own into image sections, so on Windows only the copies
+  coming from static dependencies are unified, and the executable's own copy stays beside the
+  survivor.
 - Evidence: pruning by type is not available soundly. Fields connect the type graph into one
   component: treating descriptors rooted only by an interface table as identity-only frees 37 of
   2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
   metadata, struct payloads 0.59 MB, pointer descriptors 0.15 MB, sealed identities 0.13 MB.
-- Decisions: what names a type at link time. The prototype trusts a 32-bit stable hash and the
-  full name read from the descriptor; a key issued by the compiler in the symbol name would not
-  depend on the descriptor layout and could not collide. Which copy stands for the others: the
-  richest one is the defining module's in practice, but a count is not a proof that it lists
-  everything another copy does, for instance when an importer implements an interface for a type
-  it does not define.
-- Next: have the compiler name the type and the owning module in the descriptor symbol, and make
-  the survivor the union or the owner's copy. Port the grouping and the removal of unreachable
-  members to the PE linker, which also needs the executable's own functions and read-only
-  allocations split per object when it links static dependencies, as the Linux executable does.
-  Extend the cyclic fold to classes that mix functions and type metadata, in both linkers.
+- Decisions: which copy stands for the others. The declaring module's copy wins, then the richest
+  one; neither is a proof that it lists everything another copy does, for instance when an importer
+  implements an interface for a type it does not define. A union of the copies would be.
+- Next: split a Windows executable's own functions and read-only allocations per object when it
+  links static dependencies, then measure a Windows image. Compare the 64-bit key against the
+  earlier byte-read grouping, which freed 185 KB more on the same image, to see which copies the
+  key keeps apart. Extend the cyclic fold to classes that mix functions and type metadata, in the
+  shared code.
 - Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
   with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
   loading and native/JIT behavior preserved. Measure link time and memory as well as image size.

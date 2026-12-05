@@ -982,7 +982,7 @@ Result NativeArtifactBuilder::partitionArchiveObjects() const
     for (uint32_t allocationIndex = 0; allocationIndex < allocations.size(); ++allocationIndex)
     {
         NativeRDataAllocationMapEntry& allocation = allocations[allocationIndex];
-        allocation.symbolName                     = nativeScopedRDataAllocationSymbol(scopeHash, allocation.emittedOffset, allocation.kind);
+        allocation.symbolName                     = nativeScopedRDataAllocationSymbol(scopeHash, allocation.emittedOffset, allocation.kind, allocation.identity);
 
         if (allocationIndex % batchSize == 0)
         {
@@ -996,7 +996,7 @@ Result NativeArtifactBuilder::partitionArchiveObjects() const
     for (auto& mappings : builder_->rdataAllocationMap)
     {
         for (NativeRDataAllocationMapEntry& mapping : mappings)
-            mapping.symbolName = nativeScopedRDataAllocationSymbol(scopeHash, mapping.emittedOffset, mapping.kind);
+            mapping.symbolName = nativeScopedRDataAllocationSymbol(scopeHash, mapping.emittedOffset, mapping.kind, mapping.identity);
     }
 
     SWC_ASSERT(objIndex == numObjects);

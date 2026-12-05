@@ -1157,6 +1157,50 @@ SWC_TEST_BEGIN(PeLinker_ContentFoldsReachAFixedPointAcrossConstantsAndFunctions)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PeLinker_KeepsOneDescriptorPerTypeAndDropsWhatItNoLongerReaches)
+{
+    // Two artifacts describe one type and the second view is the most complete. The first
+    // descriptor owns a constant and, through it, a function that nothing else reaches.
+    constexpr std::string_view first    = "__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_00000001";
+    constexpr std::string_view second   = "__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_80000002";
+    constexpr std::string_view other    = "__swc_rdata_type_aaaaaaaa_00000040_00000000000000c3_00000001";
+    constexpr std::string_view function = "__swc_fn_aaaaaaaa_000001_11111111";
+    std::string_view           type;
+    uint32_t                   rank = 0;
+    if (!typeDescriptorIdentity(type, rank, second) || type != "00000000000000a1" || rank != 0x80000002 || typeDescriptorIdentity(type, rank, "__swc_rdata_type_aaaaaaaa_00000000") ||
+        typeDescriptorIdentity(type, rank, "__swc_rdata_type_identity_0e_aaaaaaaa_00000000_00000000000000a1"))
+        return Result::Error;
+
+    for (const bool reverse : {false, true})
+    {
+        std::vector<CoffObject> objects = {
+            makeReadOnlyAllocation(first, 1, "__swc_rdata_aaaaaaaa_1"),
+            makeReadOnlyAllocation(second, 2, "__swc_rdata_bbbbbbbb_1"),
+            makeReadOnlyAllocation(other, 3),
+            makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_1", 4, Utf8(function)),
+            makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_1", 5),
+            makeFoldableFunction(function),
+        };
+        if (reverse)
+            std::ranges::reverse(objects);
+        LinkImage   image;
+        LinkSection data;
+        data.name = ".rdata";
+        data.bytes.resize(24);
+        data.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(first)}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(second)}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(other)}};
+        image.sections.push_back(std::move(data));
+        std::unordered_map<Utf8, Utf8> aliases;
+        PELinker::reduceArchiveContentForTest(objects, aliases, image);
+        if (liveObjectCount(objects) != 3 || aliases.size() != 1 || !aliases.contains(Utf8(first)) || aliases.at(Utf8(first)).view() != second)
+            return Result::Error;
+        for (const CoffObject& object : objects)
+            for (const CoffInputSymbol& symbol : object.definedSymbols)
+                if (symbol.name.view() == "__swc_rdata_aaaaaaaa_1" || symbol.name.view() == function)
+                    return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PeLinker_FunctionSelfKeysCannotCollideWithForeignSymbols)
 {
     std::vector<CoffObject> objects = {
@@ -1821,8 +1865,8 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_ExecutesProcessEntryAndEagerLibcImports)
 SWC_TEST_END()
 SWC_FILESYSTEM_TEST_BEGIN(ELFImage_KeepsOneDescriptorPerTypeInAnExecutable)
 {
-    // Two modules describe one struct, the second from a view that lists more fields, and a
-    // third descriptor has the same name under another stable hash.
+    // Two modules describe one struct, the second from the more complete view, and a third
+    // descriptor describes another type.
     const auto makeObject = [](LinkArchiveMember& member, const std::string_view name, ByteArray bytes, std::vector<LinkReloc> relocs) {
         LinkImage   image;
         LinkSection section;
@@ -1857,7 +1901,8 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_KeepsOneDescriptorPerTypeInAnExecutable)
     roots.name  = ".data";
     roots.flags = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write;
     roots.bytes.resize(24);
-    roots.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_rdata_type_aaaaaaaa_0"}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_rdata_type_bbbbbbbb_0"}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = "__swc_rdata_type_cccccccc_0"}};
+    constexpr std::array<std::string_view, 3> types = {"__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_00000001", "__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_80000002", "__swc_rdata_type_cccccccc_00000000_00000000000000c3_00000003"};
+    roots.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[0])}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[1])}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[2])}};
     image.sections.push_back(std::move(roots));
     image.symbols = {{.name = "main"}};
 
@@ -1872,7 +1917,7 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_KeepsOneDescriptorPerTypeInAnExecutable)
     size_t next = 1;
     for (const auto& [scope, crc, fields] : {std::tuple{"aaaaaaaa", 7u, 1ull}, std::tuple{"bbbbbbbb", 7u, 2ull}, std::tuple{"cccccccc", 9u, 3ull}})
     {
-        const Utf8 type     = std::format("__swc_rdata_type_{}_0", scope);
+        const Utf8 type     = types[fields - 1];
         const Utf8 name     = std::format("__swc_rdata_{}_1", scope);
         const Utf8 identity = std::format("__swc_rdata_type_identity_0e_{}_2", scope);
         ByteArray  text;

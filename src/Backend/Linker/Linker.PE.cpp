@@ -460,6 +460,117 @@ namespace
                 target = *canonical;
     }
 
+    std::vector<ReadOnlyDataFoldCandidate> collectReadOnlyData(const std::vector<CoffObject>& objects)
+    {
+        std::vector<ReadOnlyDataFoldCandidate> candidates;
+        for (size_t index = 0; index < objects.size(); ++index)
+        {
+            uint32_t sectionIndex;
+            Utf8     symbolName;
+            if (tryGetFoldableReadOnlyData(sectionIndex, symbolName, objects[index]))
+                candidates.push_back({.objectIndex = index, .sectionIndex = sectionIndex, .symbolName = std::move(symbolName)});
+        }
+        return candidates;
+    }
+
+    // An image keeps one descriptor per type: see unifyTypeDescriptors.
+    bool unifyArchiveTypeDescriptors(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& ioAliases)
+    {
+        const std::vector<ReadOnlyDataFoldCandidate> candidates = collectReadOnlyData(objects);
+        const auto                                   name       = [&](const size_t index) { return candidates[index].symbolName.view(); };
+        const auto                                   fold       = [&](const size_t index, const size_t survivor) {
+            ioAliases.emplace(candidates[index].symbolName, candidates[survivor].symbolName);
+            objects[candidates[index].objectIndex] = {};
+        };
+        return unifyTypeDescriptors(candidates.size(), name, fold);
+    }
+
+    // What nothing reaches any more is left out of the image: see reachContent. A unit is a
+    // pulled member that holds one function or one constant; the image and every other member
+    // are roots. 'ioAliases' must name survivors only.
+    void discardUnreachableContent(std::vector<CoffObject>& objects, const std::vector<FunctionFoldCandidate>& functionCandidates, const LinkImage& image, std::unordered_map<Utf8, Utf8>& ioAliases, std::unordered_set<std::string_view>& outDroppedFunctions)
+    {
+        struct Unit
+        {
+            size_t      objectIndex = 0;
+            const Utf8* name        = nullptr;
+            bool        function    = false;
+        };
+        const std::vector<ReadOnlyDataFoldCandidate> constants = collectReadOnlyData(objects);
+        std::vector<Unit>                            units;
+        units.reserve(constants.size() + functionCandidates.size());
+        for (const ReadOnlyDataFoldCandidate& constant : constants)
+            units.push_back({.objectIndex = constant.objectIndex, .name = &constant.symbolName});
+        for (const FunctionFoldCandidate& function : functionCandidates)
+            if (!objects[function.objectIndex].sections.empty())
+                units.push_back({.objectIndex = function.objectIndex, .name = &function.symbolName, .function = true});
+        if (units.empty())
+            return;
+
+        std::unordered_map<std::string_view, size_t> unitByName;
+        std::vector<bool>                            isUnit(objects.size());
+        unitByName.reserve(units.size());
+        for (size_t index = 0; index < units.size(); ++index)
+        {
+            unitByName.emplace(units[index].name->view(), index);
+            isUnit[units[index].objectIndex] = true;
+        }
+
+        const auto visitName = [&](const Utf8& name, const auto& visit) {
+            const auto alias = ioAliases.find(name);
+            const auto unit  = unitByName.find(alias == ioAliases.end() ? name.view() : alias->second.view());
+            if (unit != unitByName.end())
+                visit(unit->second);
+        };
+        const auto visitObject = [&](const CoffObject& object, const auto& visit) {
+            for (const CoffInputSection& section : object.sections)
+                for (const CoffInputReloc& relocation : section.relocs)
+                    visitName(relocation.symbolName, visit);
+        };
+
+        std::vector<size_t> roots;
+        const auto          addRoot = [&](const size_t unit) { roots.push_back(unit); };
+        for (size_t index = 0; index < objects.size(); ++index)
+            if (!isUnit[index])
+                visitObject(objects[index], addRoot);
+        for (const LinkSection& section : image.sections)
+            for (const LinkReloc& relocation : section.relocs)
+                visitName(relocation.symbolName, addRoot);
+        for (const LinkExport& exported : image.exports)
+            visitName(exported.symbolName, addRoot);
+        visitName(image.entrySymbol, addRoot);
+
+        const std::vector<bool>              reached = reachContent(units.size(), roots, [&](const size_t unit, const auto& visit) { visitObject(objects[units[unit].objectIndex], visit); });
+        std::unordered_set<std::string_view> dropped;
+        for (size_t index = 0; index < units.size(); ++index)
+        {
+            if (reached[index])
+                continue;
+            dropped.insert(units[index].name->view());
+            if (units[index].function)
+                outDroppedFunctions.insert(units[index].name->view());
+        }
+        if (dropped.empty())
+            return;
+
+        // An alias of a dropped unit names nothing any more, and nothing refers to it either.
+        std::erase_if(ioAliases, [&](const auto& alias) { return dropped.contains(alias.second.view()); });
+        for (size_t index = 0; index < units.size(); ++index)
+            if (!reached[index])
+                objects[units[index].objectIndex] = {};
+    }
+
+    // Everything the link does to the content of pulled archive members before they merge into
+    // the image: fold what is identical, keep one descriptor per type, then leave out what the
+    // image no longer reaches. Each alias names the survivor of a symbol that was folded away.
+    void reduceArchiveContent(std::vector<CoffObject>& objects, const std::vector<FunctionFoldCandidate>& functionCandidates, const LinkImage& image, std::unordered_map<Utf8, Utf8>& outAliases, std::unordered_set<std::string_view>& outDroppedFunctions)
+    {
+        foldIdenticalContent(objects, functionCandidates, image, outAliases, outDroppedFunctions);
+        if (unifyArchiveTypeDescriptors(objects, outAliases))
+            foldIdenticalContent(objects, functionCandidates, image, outAliases, outDroppedFunctions);
+        discardUnreachableContent(objects, functionCandidates, image, outAliases, outDroppedFunctions);
+    }
+
     // Folded names resolve to the surviving function. Drop their debug records so
     // debuggers and stack traces cannot pick conflicting descriptions of that address.
     void dropFoldedFunctions(LinkDebugInfo& debugInfo, std::vector<SymbolTable::Entry>& symbols, const std::unordered_set<std::string_view>& foldedSymbols)
@@ -752,14 +863,7 @@ Result PELinker::appendIncrementalFunctionArchive(std::vector<Archive>& outArchi
 
 void PELinker::foldReadOnlyData(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases)
 {
-    std::vector<ReadOnlyDataFoldCandidate> candidates;
-    for (size_t index = 0; index < objects.size(); ++index)
-    {
-        uint32_t sectionIndex;
-        Utf8     symbolName;
-        if (tryGetFoldableReadOnlyData(sectionIndex, symbolName, objects[index]))
-            candidates.push_back({.objectIndex = index, .sectionIndex = sectionIndex, .symbolName = std::move(symbolName)});
-    }
+    const std::vector<ReadOnlyDataFoldCandidate> candidates = collectReadOnlyData(objects);
     if (candidates.size() < 2)
         return;
 
@@ -840,6 +944,24 @@ void PELinker::foldIdenticalContentForTest(std::vector<CoffObject>& objects, std
     }
     std::unordered_set<std::string_view> folded;
     foldIdenticalContent(objects, candidates, image, outAliases, folded);
+}
+
+void PELinker::reduceArchiveContentForTest(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases, const LinkImage& image)
+{
+    DefinedNames                       defined;
+    std::unordered_set<Utf8>           undefined;
+    std::vector<FunctionFoldCandidate> candidates;
+    for (size_t index = 0; index < objects.size(); ++index)
+    {
+        FunctionFoldCandidate candidate;
+        collectUndefinedAndFunctionCandidate(undefined, objects[index], defined, candidate);
+        if (candidate.symbolName.empty())
+            continue;
+        candidate.objectIndex = index;
+        candidates.push_back(std::move(candidate));
+    }
+    std::unordered_set<std::string_view> dropped;
+    reduceArchiveContent(objects, candidates, image, outAliases, dropped);
 }
 #endif
 
@@ -931,7 +1053,7 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
 
     std::unordered_map<Utf8, Utf8>       aliasMap;
     std::unordered_set<std::string_view> foldedFunctionSymbols;
-    foldIdenticalContent(pulledObjects, functionCandidates, image, aliasMap, foldedFunctionSymbols);
+    reduceArchiveContent(pulledObjects, functionCandidates, image, aliasMap, foldedFunctionSymbols);
 
     std::vector<LinkSymbolAlias> aliases;
     aliases.reserve(aliasMap.size());

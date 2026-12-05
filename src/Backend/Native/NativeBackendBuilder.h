@@ -87,6 +87,8 @@ struct NativeRDataAllocationMapEntry
     bool                      zeroFilled    = false;
     DataSegmentAllocationKind kind          = DataSegmentAllocationKind::Constant;
 
+    DataSegmentAllocationIdentity identity;
+
     // Cached during archive partitioning, when relocations name each allocation.
     // Other layouts leave this empty and compute the name when needed.
     Utf8 symbolName;

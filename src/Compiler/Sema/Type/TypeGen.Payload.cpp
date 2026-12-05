@@ -19,6 +19,8 @@
 #include "Compiler/Sema/Symbol/SymbolOrder.h"
 #include "Compiler/Sema/Type/TypeGenGenericArg.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
+#include "Compiler/SourceFile.h"
+#include "Main/CompilerInstance.h"
 #include "Main/TaskContext.h"
 #include "Support/Core/DataSegment.h"
 #include "Support/Core/PointerSet.h"
@@ -318,6 +320,51 @@ namespace
         flags.canCopy     = structDeclaresCopy(symStruct) && flags.canCopy;
 
         return flags;
+    }
+
+    // Every module that reflects a type emits its own descriptor of it, from its own view: an
+    // importer sees neither the private fields nor every implementation. The key says which type
+    // a descriptor describes, with what the runtime itself compares, and the rank says how
+    // complete the view is, so a link can keep one descriptor per type and choose the best.
+    DataSegmentAllocationIdentity descriptorIdentity(const TaskContext& ctx, const DataSegment& storage, const TypeGen::TypeGenCache::Entry& entry, const TypeInfo& type)
+    {
+        const auto&           payload = *storage.ptr<Runtime::TypeInfo>(entry.offset);
+        DataSegmentAllocation allocation;
+        SWC_INTERNAL_CHECK(storage.findAllocation(allocation, entry.offset));
+
+        const std::array<uint32_t, 5> shape = {static_cast<uint32_t>(payload.kind), static_cast<uint32_t>(payload.flags), payload.sizeofType, payload.crc, allocation.size};
+        const std::string_view        name{payload.fullname.ptr, payload.fullname.length};
+        const uint32_t                low  = Math::hashCombine(Math::hash(std::as_bytes(std::span{shape})), Math::hash(name));
+        const uint32_t                high = Math::hashCombine(Math::hash(name, 0x9e3779b97f4a7c15ull), Math::hash(std::as_bytes(std::span{shape}), 0xc2b2ae3d27d4eb4full));
+
+        DataSegmentAllocationIdentity identity;
+        identity.key = uint64_t{high} << 32 | low;
+        if (!identity.key)
+            identity.key = 1;
+
+        const Symbol* symbol = nullptr;
+        if (type.isStruct())
+            symbol = &type.payloadSymStruct();
+        else if (type.isEnum())
+            symbol = &type.payloadSymEnum();
+        else if (type.isInterface())
+            symbol = &type.payloadSymInterface();
+        else if (type.isAlias())
+            symbol = &type.payloadSymAlias();
+
+        // The module that declares a type sees all of it. Among importers, the one that lists the
+        // most implementations, then fields, then methods, comes first.
+        constexpr uint32_t maxCount = (1u << 10) - 1;
+        const auto         count    = [](const uint32_t value) { return value < maxCount ? value : maxCount; };
+        identity.rank               = count(entry.structInterfacesCount) << 20 | count(entry.structFieldsCount) << 10 | count(entry.structMethodsCount);
+        if (symbol && symbol->decl())
+        {
+            const SourceFile* file = ctx.compiler().srcView(symbol->srcViewRef()).file();
+            if (file && !file->isImportedApi())
+                identity.rank |= 1u << 31;
+        }
+
+        return identity;
     }
 
     template<typename T>
@@ -1237,6 +1284,7 @@ void TypeGen::wireRelocations(Sema& sema, const TypeGenCache& cache, DataSegment
     storage.addRelocation(identityOffset + offsetof(Runtime::DynamicStructInfo, type), metadataEntry.offset);
     storage.addRelocation(identityOffset + offsetof(Runtime::DynamicStructInfo, runtimeType), entry.offset);
     storage.addRelocation(entry.offset + offsetof(Runtime::TypeInfo, dynamicIdentity), identityOffset);
+    storage.setAllocationIdentity(entry.offset, descriptorIdentity(ctx, storage, entry, keyType));
 
     switch (kind)
     {

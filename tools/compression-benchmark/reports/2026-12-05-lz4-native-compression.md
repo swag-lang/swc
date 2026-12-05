@@ -60,3 +60,21 @@ On the full corpus, Swag Default produces slightly smaller output than liblz4 de
 liblz4 encodes 1.7x faster. Swag Fast gives a 3.55-point size advantage over liblz4 acceleration
 4, while liblz4 is 1.8x faster. Swag Compact encodes about 4x faster than HC level 9, at a cost
 of 3.91 percentage points in packed size.
+
+## Full-corpus decode
+
+Swag produced all 12 Silesia input blocks for each preset. Swag and liblz4 both decoded the same
+blocks into preallocated output buffers. Each block was repeated until each decoder had processed
+just under 1 GiB for that file, totaling 11.89 GiB per preset. All 36 Swag outputs and native
+decodes matched their original files. The rates below are aggregate decoded bytes divided by summed
+in-memory decode time.
+
+| Preset | Swag decode MiB/s | liblz4 decode MiB/s | liblz4 speedup |
+| --- | ---: | ---: | ---: |
+| Default | 2,837 | 3,798 | 1.34x |
+| Fast | 2,990 | 4,130 | 1.38x |
+| Compact | 3,030 | 3,993 | 1.32x |
+
+Across the corpus, the Swag decoder is 32–38% slower than liblz4 on these Swag-produced blocks.
+This aggregate gap is smaller than the Webster-specific result, while confirming the X-Ray Fast
+near-parity case is not representative of the whole corpus.

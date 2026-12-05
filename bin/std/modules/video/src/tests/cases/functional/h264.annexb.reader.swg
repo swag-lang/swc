@@ -141,6 +141,65 @@ func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8,
     }
 }
 
+// The second IDR selects PPS 2. A fresh seek to the third IDR inherits it from the second GOP.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-pps-ids.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-pps-ids.sha256"))
+    for start in [6_u64, 12]
+    {
+        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var reader:  H264.AnnexBReader
+        let decoder: IDecoder       = &reader
+        let planar:  IPlanarDecoder = &reader
+        let info = expect decoder.open(&source)
+        Swag.require(info.frameCount == 18)
+        expect decoder.seekFrame(&source, start)
+        Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
+
+        var picture: PlanarFrame
+        for rank in start until start + 6
+        {
+            expect planar.decodeFramePlanes(&source, &picture)
+            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+        }
+    }
+}
+
+// A fourth IDR returns to PPS 1 with or without sending another copy of that PPS.
+#test
+{
+    let input  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-pps-ids.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-pps-ids.sha256"))
+    const FirstPpsStart = 35_u64
+    const FirstPpsEnd   = 45_u64
+    const FirstGopEnd   = 6168_u64
+    for repeatPps in [true, false]
+    {
+        var bytes: Array!{u8}
+        bytes.add(input.toSlice())
+        let prefixEnd = repeatPps ? FirstPpsEnd : FirstPpsStart
+        bytes.add(input.toSlice()[until prefixEnd])
+        bytes.add(input.toSlice()[FirstPpsEnd until FirstGopEnd])
+        var reader = expect Reader.openMemory("restore-pps-id.h264", bytes.toSlice())
+        Swag.require(reader.frameCount() == 24)
+        Swag.require(reader.syncFrameAt(1) == 6 and reader.syncFrameAt(7) == 12 and reader.syncFrameAt(13) == 18)
+        Swag.require(reader.frameRate() == expect FrameRate.create(24, 1))
+
+        var picture: PlanarFrame
+        for rank in reader.frameCount()
+        {
+            expect reader.decodeFramePlanesInto(&picture, rank)
+            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank % 18)
+        }
+        for rank in [18_u64, 23, 12, 4, 20, 6, 0]
+        {
+            expect reader.decodeFramePlanesInto(&picture, rank)
+            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank % 18)
+        }
+    }
+}
+
 // A new weighted-P flag leaves this B picture unchanged. The reader limits PPS renewal to IDRs.
 #test
 {

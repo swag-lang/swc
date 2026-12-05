@@ -122,6 +122,25 @@ continuous decode when supplied with the effective PPS. These fixtures use the s
 | `ffmpeg-h264-annexb-renewed-pps.h264` | 18,000 | `a2b4350f8631b27cd336ca3718ee799c9993be1d117fe0d9bee8350fa5a80ab0` |
 | `ffmpeg-h264-annexb-renewed-pps.sha256` | 576 | `2d059e98211c1a61bd0ead1e4c211f1ccc82a5384c2288db0014d83b6f5aabc9` |
 
+`ffmpeg-h264-annexb-pps-ids.h264` uses the same procedural sources, slice setup,
+and closed GOPs, with `sps-id=1` and `weightp=0` throughout. The SPS carries ID 1.
+The first GOP uses PPS ID 1. In the twelve following pictures, change the
+`pic_parameter_set_id` Exp-Golomb value from `010` to `011` in each PPS and VCL
+header, leaving every other RBSP bit intact, then apply emulation prevention.
+Omit the repeated PPS at the last IDR, so it inherits PPS 2. FFmpeg 9.1 decodes
+all 18 pictures identically to the original x264 streams. The three closed GOPs
+use two slices per picture. The first GOP ends at byte 6,168 and its PPS occupies
+bytes 35–44, including the start code. Appending this GOP with or without its PPS
+restores ID 1 and reproduces the first six planes exactly. Independent FFmpeg
+starts at the second and third IDRs reproduce 12 and six exact pictures, with
+the PPS for ID 2 supplied for each cut. The per-picture SHA-256 hashes cover
+Y, Cb and Cr in display order. These fixtures use the same license as the repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-annexb-pps-ids.h264` | 17,907 | `6e21f86d04b934f3ffdf95865e14ff2ad5b098525d3918dc0010e58876f4c028` |
+| `ffmpeg-h264-annexb-pps-ids.sha256` | 576 | `e90f2a666c0fd146f1696a4a8306186ef3e235b78bdd3211437716631b47ccdf` |
+
 ### H.264 transform bypass
 
 The transform-bypass streams are generated from `h264-transform-bypass.nv12`, a synthetic

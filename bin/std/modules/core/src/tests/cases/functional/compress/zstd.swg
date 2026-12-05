@@ -115,9 +115,13 @@ func fillLetters(output: [..] u8)
         input[index] = Math.byteAt(random, 0)
     }
 
-    let packed  = Zstd.compress(input, .Fast)
-    let decoded = expect Zstd.decompress(packed.toSlice(), input.count)
-    Swag.require(Slice.equals(decoded.toSlice(), input))
+    for size in [511_u64, 512, 513, 520, 1023, 1024, 1025, 4096, cast(u64, input.count)]
+    {
+        let source  = input[until size]
+        let packed  = Zstd.compress(source, .Fast)
+        let decoded = expect Zstd.decompress(packed.toSlice(), size)
+        Swag.require(Slice.equals(decoded.toSlice(), source))
+    }
 }
 
 #test

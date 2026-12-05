@@ -897,6 +897,11 @@ void MicroBuilder::emitLoadRegDataSegmentReloc(MicroReg reg, const DataSegmentKi
     ops[1].opBits          = MicroOpBits::B64;
     ops[2].valueU64        = offset;
 
+    // Compiler-segment addresses are resolved from the compiler instance's data segment
+    // and offset. A source symbol describes runtime globals/functions only.
+    if (kind == DataSegmentKind::Compiler)
+        targetSymbol = nullptr;
+
     addRelocation({
         .kind           = dataSegmentRelocationKind(kind),
         .privateGlobal  = privateGlobal,

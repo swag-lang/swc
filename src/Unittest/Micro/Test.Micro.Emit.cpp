@@ -9,6 +9,7 @@
 #include "Backend/Micro/Passes/Pass.Emit.h"
 #include "Backend/Micro/Passes/Pass.Legalize.h"
 #include "Backend/Micro/Passes/Pass.RegisterAllocation.h"
+#include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Unittest/Unittest.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -259,6 +260,20 @@ namespace
 
 // The closing cmp/jb would straddle the 32-byte boundary in both loops.
 // The shorter body fits in the first window without its header padding.
+SWC_TEST_BEGIN(MicroEmit_CompilerSegmentRelocationDropsRuntimeSymbol)
+{
+    auto* variable = Symbol::make<SymbolVariable>(ctx, nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifier("compilerGlobal"), SymbolFlagsE::Typed);
+    MicroBuilder builder(ctx);
+    builder.emitLoadRegDataSegmentReloc(MicroReg::virtualIntReg(0), DataSegmentKind::Compiler, 16, false, variable);
+
+    const auto& relocations = builder.codeRelocations();
+    if (relocations.size() != 1 || relocations.front().targetSymbol || relocations.front().targetAddress != 16)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MicroEmit_LoopBranchGroupAvoidsBoundary)
 {
     EmittedLoop loop;

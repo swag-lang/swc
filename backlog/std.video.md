@@ -204,6 +204,12 @@ ms with a maximum per-sample difference of one level.
   A/B/A triplets give a -6.52% median candidate change, with six wins; however,
   median absolute A/A drift is 11.10% (range -17.3% to +25.9%). The apparent
   improvement is below the run noise, so reject this candidate.
+- Experiment: packing the 8×8 CABAC significance and last-context indexes
+  into one u16 per scan position preserves all 120 High pictures exactly
+  against the baseline and FFmpeg 7.1.5. On Release compiler `ec60a15a`, seven
+  one-worker A/B/A triplets put the candidate 0.28% slower at the median, with
+  three wins; median absolute A/A drift is 9.13% (range -28.0% to +22.5%).
+  Reject this candidate as indistinguishable from noise.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.
@@ -255,6 +261,12 @@ ms with a maximum per-sample difference of one level.
   on Release compiler `16e74cfb` put the candidate at +0.83% slower for intra and
   +1.90% slower for motion, with four and five gains respectively. Median absolute
   A/A variation is 2.52% for intra and 11.15% for motion. Reject this candidate.
+- Experiment: skipping `substituteReference` scans when the corner, top and left
+  HEVC intra references are all available preserves all 25 Main/Main10/Annex-B
+  reference cases. Seven one-worker A/B/A triplets on Release compiler
+  `ba10a24b` show a 1.13% intra slowdown (two wins) and an effectively neutral
+  motion result (0.01% faster, four wins); median absolute A/A variation is
+  3.99% and 5.05%. No gain is established, so reject this candidate.
 - Landed: signed SIMD angular prediction for 12-bit samples matches all
   298,598,400 native samples across the all-intra and I/P/B camera clips.
   In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.
@@ -929,6 +941,13 @@ ms with a maximum per-sample difference of one level.
   against FFmpeg 7.1.5. Seven one-worker 1080p QP 25 A/B/A triplets put the
   candidate at +1.93% median encode time, slower in four of seven; median
   absolute A/A variation is 3.20%. Reject this reset-elision candidate.
+- Experiment: reusing the already measured zero-vector SAD for the first
+  H.264 motion-search candidate preserves all 21 MP4 output hashes, packet
+  CRCs and Reader Y/U/V CRCs across seven 1080p QP 25 A/B/A triplets. FFmpeg
+  7.1.5 confirms the same decoded planes on all 60 pictures. The candidate is
+  0.52% slower at the paired median, with four wins; median absolute A/A
+  variation is 1.90% and two baseline pairs drift by 12.74% and 18.93%.
+  Reject this candidate as indistinguishable from noise.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   The matched camera4K profile attributes 3.7% to `Core.Array.resize`; first evaluate reusing
@@ -1095,9 +1114,9 @@ ms with a maximum per-sample difference of one level.
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS. `.hevc`
   and `.h265` index progressive Main and Main 10 HEVC with a stable VPS and SPS.
-  Both accept replacement of the same PPS identifier before IDR. HEVC also accepts it before CRA or BLA
-  following EOS.
-  Later access points can inherit that replacement on direct seek.
+  AVC IDRs can use a replacement PPS, including a different ID, or select a previously received PPS.
+  HEVC accepts replacement of the same PPS identifier before IDR and before CRA or BLA following EOS.
+  Both retain the active PPS on direct seek.
   Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons

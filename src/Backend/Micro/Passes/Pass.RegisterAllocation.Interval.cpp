@@ -52,7 +52,11 @@ void MicroRegisterAllocationPass::buildLiveIntervals(std::vector<LiveInterval>& 
     out.resize(virtualCount);
 
     for (uint32_t denseIndex = 0; denseIndex < virtualCount; ++denseIndex)
+    {
         out[denseIndex].denseIndex = denseIndex;
+        out[denseIndex].usePositions.reserve(usePositionsByDenseVirtual_[denseIndex].size());
+        out[denseIndex].defPositions.reserve(definitionCounts_[denseIndex]);
+    }
 
     // Per-position events first: use and def positions per value, and copy
     // hints - a value born from a register copy prefers its source's
@@ -346,7 +350,7 @@ namespace
     struct WalkState
     {
         std::vector<MicroRegisterAllocationPass::LiveInterval>* nodes = nullptr;
-        std::vector<uint32_t>                                   unhandled; // node indices, sorted by start DESCENDING
+        std::vector<uint32_t>                                   unhandled; // node indices, smallest start at the heap front
         SmallVector<uint32_t, 32>                               active;
         std::vector<uint32_t>                                   inactive;
         const std::vector<uint32_t>*                            loopDepth  = nullptr;
@@ -389,10 +393,13 @@ namespace
 
     void pushUnhandled(WalkState& walk, const uint32_t nodeIndex)
     {
-        const auto& nodes = *walk.nodes;
-        const auto  pos   = std::ranges::upper_bound(walk.unhandled, nodes[nodeIndex].start(),
-                                                     [&](const uint32_t start, const uint32_t idx) { return start > nodes[idx].start(); });
-        walk.unhandled.insert(pos, nodeIndex);
+        const auto compare = [&](const uint32_t a, const uint32_t b) {
+            const uint32_t startA = (*walk.nodes)[a].start();
+            const uint32_t startB = (*walk.nodes)[b].start();
+            return startA != startB ? startA > startB : a < b;
+        };
+        walk.unhandled.push_back(nodeIndex);
+        std::push_heap(walk.unhandled.begin(), walk.unhandled.end(), compare);
     }
 
     // Split `nodeIndex` at even position `pos` (strictly inside it): the node
@@ -773,13 +780,14 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
         if (!out.nodes[nodeIndex].ranges.empty() && nodeIndex != pinnedIndex)
             walk.unhandled.push_back(nodeIndex);
     }
-    // Repeated ordered insertion shifts the initial queue for every interval.
-    // Dense-index ties preserve the order upper_bound gave those insertions.
-    std::ranges::sort(walk.unhandled, [&](const uint32_t a, const uint32_t b) {
+    // The heap processes the same smallest-start node as the ordered vector.
+    // Split nodes have increasing indices, so index ties retain insertion-after-equals order.
+    const auto compareUnhandled = [&](const uint32_t a, const uint32_t b) {
         const uint32_t startA = out.nodes[a].start();
         const uint32_t startB = out.nodes[b].start();
         return startA != startB ? startA > startB : a < b;
-    });
+    };
+    std::make_heap(walk.unhandled.begin(), walk.unhandled.end(), compareUnhandled);
 
     SmallVector<uint32_t, 32> electionPositions(poolCount);
     const auto&               forbiddenRegsByVirtual = context_->builder->virtualRegForbiddenPhysRegs();
@@ -798,6 +806,7 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
             walk.failReason = "walk iteration budget exhausted";
             break;
         }
+        std::pop_heap(walk.unhandled.begin(), walk.unhandled.end(), compareUnhandled);
         const uint32_t currentIndex = walk.unhandled.back();
         walk.unhandled.pop_back();
         const uint32_t position       = out.nodes[currentIndex].start();

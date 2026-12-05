@@ -1036,6 +1036,15 @@ body {
 
 /* ------------------------------------------------------------- callouts --- */
 
+.site-banner {
+    padding: 8px 20px;
+    text-align: center;
+    font-size: 0.9em;
+    color: var(--swag-ink);
+    background: color-mix(in srgb, #d97706 14%, var(--swag-bg));
+    border-bottom: 1px solid color-mix(in srgb, #d97706 45%, var(--swag-bg));
+}
+
 .blockquote {
     margin: 20px 0;
     padding: 13px 16px;

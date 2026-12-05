@@ -563,12 +563,15 @@ namespace
                                    size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
     {
         bool changed = false;
+        SmallVector<SymbolFunction*> deps;
         for (; nextFunctionIndex < functions.size(); ++nextFunctionIndex)
         {
             const SymbolFunction* function = functions[nextFunctionIndex];
             SWC_ASSERT(function != nullptr);
 
-            SmallVector<SymbolFunction*> deps;
+            // Reuse storage across functions so large dependency lists do not
+            // allocate and release a buffer once per function.
+            deps.clear();
             function->appendCallDependencies(deps);
             for (SymbolFunction* dep : deps)
             {

@@ -241,8 +241,6 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     explorer.entries.add({name: "Notes.txt", path: "Notes.txt", attempted: true})
     showBoard(&host, window, "Projects", "Documents")
     assertScopeAnchoredMenu(&host, window, explorer.modeMenu, "menus.explorer.mode")
-    assertScopeAnchoredMenu(&host, window, explorer.sortMenu, "menus.explorer.sort")
-    assertScopeAnchoredMenu(&host, window, explorer.kindMenu, "menus.explorer.kind")
 }
 
 #[Swag.TestTag("golden")]

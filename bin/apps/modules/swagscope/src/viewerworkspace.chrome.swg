@@ -520,9 +520,7 @@ impl ViewerWorkspace
         }
 
         let primary = .primary
-        for button in [primary.returnExplorerCaptionButton, primary.backCaptionButton,
-                       primary.forwardCaptionButton, primary.upCaptionButton,
-                       primary.refreshCaptionButton, primary.outlineCaptionButton,
+        for button in [primary.returnExplorerCaptionButton, primary.outlineCaptionButton,
                        primary.informationCaptionButton, primary.viewerCaptionButton,
                        .mediaPlayPause, .mediaLinks]
         {

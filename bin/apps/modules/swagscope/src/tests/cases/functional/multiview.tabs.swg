@@ -350,20 +350,16 @@ using Core, Gui, Pixel
     let reader   = unwrap scene.views[1].document
     completeExplorer(&host, unwrap explorer.explorer)
 
-    let up           = explorer.upCaptionButton
     let choices      = reader.viewerCaptionButton
     let layout       = workspace.mediaTransport
     let newTab       = workspace.newTabButton
     let start        = layout.position.x
     let startNewTab  = newTab.position.x
-    Swag.require(up.isVisible() and not choices.isVisible())
-    var oldUp = up.surfaceRect().center()
-    host.surface.surfaceToScreen(&oldUp)
+    Swag.require(not choices.isVisible())
     host.setReducedMotion(false)
     host.clickWnd(reader.cellCaption.title)
     Swag.require(workspace.activeDocument() == reader)
-    Swag.require(not up.isVisible() and choices.isVisible())
-    Swag.require(host.mouseTargetAt(oldUp) != up)
+    Swag.require(choices.isVisible())
     let target = layout.position.x
     Swag.require(target < start and newTab.position.x < startNewTab)
     for action in [layout, newTab, choices]
@@ -375,9 +371,8 @@ using Core, Gui, Pixel
 
     host.clickWnd(explorer.documentPanel)
     Swag.require(workspace.activeDocument() == explorer)
-    Swag.require(up.isVisible() and not choices.isVisible())
+    Swag.require(not choices.isVisible())
     Swag.require(layout.presentationRect().x == start and newTab.presentationRect().x == startNewTab)
-    Swag.require(host.mouseTargetAt(oldUp) == up)
 }
 
 // The tabs share the strip with the commands and the actions and never leave it. Past what fits,

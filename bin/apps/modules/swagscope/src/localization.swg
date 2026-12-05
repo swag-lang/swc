@@ -180,6 +180,10 @@ struct AppStrings
     explore_NoMatches:         string = "No files match this filter."             // Empty filtered folder.
     explore_OneItem:           string = "1 item"                                  // Exploration control or status.
     explore_Count:             string = "% items"                                 // Exploration control or status.
+    explore_OfItems:           string = "% of % items"                            // Foot of a filtered listing: how many items pass, of how many the folder holds.
+    explore_Selected:          string = "% selected"                              // Foot of a listing: how many items are chosen.
+    explore_SelectedSize:      string = "% selected, %"                           // Foot of a listing: how many files are chosen and what they weigh.
+    explore_ClearFilter:       string = "Clear this filter"                       // Tooltip of a chip standing for a filter of the listing.
     explore_ArchiveSummary:    string = "% · % compressed · % once extracted"     // Contents of an archive: its count, its packed and its extracted weight.
     explore_Compression:       string = "Compression"                             // Reading of how an archive member was packed.
     explore_Archive:           string = "Archive"                                 // Section of the sheet describing how an archive member is stored.

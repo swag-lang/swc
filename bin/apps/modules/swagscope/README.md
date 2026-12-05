@@ -27,10 +27,14 @@ information sheet.
 
 ## Explore folders and archives
 
-Opening a folder, or choosing Explore Folder (`Ctrl+E`), shows its path, filter and quiet layout
-menus in one row. The menus choose the order and presentation: names, sortable details, or
-small, medium and large thumbnails. ZIP files use the same navigation.
-Click the current folder in the title bar or press Ctrl+L to edit the location. Enter opens the
+Opening a folder, or choosing Explore Folder (`Ctrl+E`), shows one header line in the cell: its
+own Back, Forward and Parent Folder buttons, the breadcrumb, a search glyph, a chip for each
+filter in force, and one View button that names the way the listing is shown: names, sortable
+details, or small, medium and large thumbnails. The View button opens a sheet with the view mode,
+sort order, filter by type, search options, and, depending on the mode, Extract All for an archive,
+Organization, Framing, Artwork and Captions for thumbnails, the Columns of Details, and Refresh.
+ZIP files use the same navigation.
+Click the breadcrumb or press Ctrl+L to edit the location. Enter opens the
 typed path and Escape restores the breadcrumbs. A missing location leaves the field open for
 correction. The folder button at the start of the breadcrumbs lists any hidden ancestors and
 offers **Select Folder…** to open the folder picker at the current location. From inside an
@@ -40,9 +44,11 @@ manager. For entries inside an archive, the menu copies their archive path and c
 archive on disk.
 Every tile has the same size and the grid fills the page: a mixed folder shows each file on a
 tile a little wider than tall, a folder of films its posters upright, with the name and one mono
-line of facts under each. A slash or Ctrl+F opens the search strip above the page. The filename
-filter stays in effect when the strip closes, after navigating, and after opening a file and
-returning to the explorer; clearing its field restores all files.
+line of facts under each. The search glyph, a slash or Ctrl+F opens the filename field in place on the header line. The
+filter stays in effect when the field closes, as a chip, after navigating, and after opening a
+file and returning to the explorer; pressing its chip or clearing the field restores all files.
+A single foot line under the listing gives the item count, the selection and, while filtering, how
+many items pass ("N of M items"); with several files chosen it offers Open and Compare.
 The item chosen is ringed in Arc and described in the information sheet (`I`). An archive offers
 Extract All… on its title line and Extract… in the sheet: the files go into a folder the reader
 chooses, a file already there is kept, and a toast says how it went. Double-click or press Enter to open an item; closing its viewer returns to the
@@ -51,7 +57,11 @@ opens its viewer without requiring exploration. The lens lists recent files, nei
 and recently viewed folders. Alt+Left/Right navigate history, Alt+Up or Backspace goes up, and
 F5 refreshes the location.
 
-In a grid, click an empty cell or move to it with Alt and an arrow key. Ctrl+O opens a file
+In a grid, click an empty cell or move to it with Alt and an arrow key. A vacant cell of a tiled
+scene shows a short sentence above Open File� and Explore Folder. Side-by-side and stacked scenes
+accept three views. With Link Explorer to Content, a file chosen in an explorer opens in the next
+cell, and a folder selected in an explorer navigates a following explorer, so an explorer, a second
+explorer and a viewer can chain. Ctrl+O opens a file
 there and Ctrl+E opens a folder. Dropping one file into the cell also opens it in place.
 Ctrl+W leaves an empty cell or closes the selected document. Closing down to one document
 returns it to the full window. Drag a row or column divider to resize its cells, or
@@ -410,8 +420,8 @@ The viewer's outline or inspector can stand beside the document when requested. 
 neighboring files and folder history are available in the lens (`Ctrl+Space`, then `/`);
 the home keeps recent files and explored folders at hand.
 
-The explorer keeps Back, Forward, Parent Folder and Refresh in the window chrome, with the path
-beside Filter Files, sort, kind and view in one compact row. The view menu and the lens
+Each explorer cell keeps Back, Forward and Parent Folder at the start of its header line, with the
+path beside them; Refresh stands at the foot of the View sheet. The View sheet and the lens
 share the same choices and checked state, including automatic layout, grid, covers and posters.
 Each thumbnail caption places a small type icon beside the filename. Show thumbnail captions
 switches the entire caption on or off. Under Framing, Crop by Attention centers the crop on

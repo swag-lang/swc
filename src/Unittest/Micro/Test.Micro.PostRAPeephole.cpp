@@ -4006,6 +4006,91 @@ SWC_TEST_BEGIN(PostRAPeephole_CopySourceNotForwardedIntoMemoryExchange)
 }
 SWC_TEST_END()
 
+// `a + b + K`, the step of every round of MD5 and SHA: the constant add after
+// an add or lea, with an unrelated instruction between, becomes that lea's
+// displacement. A 32-bit sum takes any 32-bit constant, since the lea wraps.
+// The second input stays live, so its load is not folded into the add.
+SWC_TEST_BEGIN(PostRAPeephole_FoldsOffsetIntoPriorSum)
+{
+    const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg sum   = MicroReg::intReg(8);
+    constexpr MicroReg other = MicroReg::intReg(9);
+    constexpr MicroReg spare = MicroReg::intReg(10);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (const bool viaLea : {false, true})
+        {
+            for (const bool optimize : {false, true})
+            {
+                MicroBuilder builder(ctx);
+                builder.emitLoadRegMem(sum, base, 0, MicroOpBits::B64);
+                builder.emitLoadRegMem(other, base, 8, MicroOpBits::B64);
+                builder.emitLoadRegMem(spare, base, 24, MicroOpBits::B64);
+                if (viaLea)
+                    builder.emitLoadAddressAmcRegMem(sum, bits, sum, other, 4, 0x10, MicroOpBits::B64);
+                else
+                    builder.emitOpBinaryRegReg(sum, other, MicroOp::Add, bits);
+                builder.emitOpBinaryRegImm(spare, ApInt(3, 64), MicroOp::Xor, MicroOpBits::B64);
+                if (bits == MicroOpBits::B32)
+                    builder.emitOpBinaryRegImm(sum, ApInt(0xD76AA478, 64), MicroOp::Add, bits);
+                else
+                    builder.emitOpBinaryRegImm(sum, ApInt(0x30, 64), MicroOp::Subtract, bits);
+                builder.emitLoadMemReg(base, 16, sum, MicroOpBits::B64);
+                builder.emitLoadMemReg(base, 24, spare, MicroOpBits::B64);
+                builder.emitLoadMemReg(base, 8, other, MicroOpBits::B64);
+                builder.emitRet();
+
+                uint64_t values[] = {0x89ABCDEF12345678ull, 0x0123456700FEDCBAull, 0, 0x55};
+                SWC_RESULT(executeForwardingCase(ctx, builder, values, optimize));
+                const uint64_t scaled   = viaLea ? 0x0123456700FEDCBAull * 4 + 0x10 : 0x0123456700FEDCBAull;
+                const uint64_t constant = bits == MicroOpBits::B32 ? 0xD76AA478ull : 0ull - 0x30;
+                const uint64_t expected = (0x89ABCDEF12345678ull + scaled + constant) & getBitsMask(bits);
+                if (values[2] != expected || values[3] != 0x56)
+                    return Result::Error;
+                if (optimize && (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 1 ||
+                                 Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrAmcRegMem) != 1))
+                    return Result::Error;
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The sum stays an add when something between reads it, when the flags of
+// the constant add are tested, or when a 64-bit displacement would overflow.
+SWC_TEST_BEGIN(PostRAPeephole_FoldOffsetIntoPriorSumKeepsObservedSums)
+{
+    const auto&        conv  = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg sum   = MicroReg::intReg(8);
+    constexpr MicroReg other = MicroReg::intReg(9);
+    constexpr MicroReg copy  = MicroReg::intReg(10);
+    for (int shape = 0; shape < 3; ++shape)
+    {
+        MicroBuilder builder(ctx);
+        const auto   label = builder.createLabel();
+        if (shape == 2)
+            builder.emitLoadAddressAmcRegMem(sum, MicroOpBits::B64, other, other, 1, 0x7FFFFFF0, MicroOpBits::B64);
+        else
+            builder.emitOpBinaryRegReg(sum, other, MicroOp::Add, MicroOpBits::B64);
+        if (shape == 0)
+            builder.emitLoadRegReg(copy, sum, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(sum, ApInt(0x100, 64), MicroOp::Add, MicroOpBits::B64);
+        if (shape == 1)
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, label);
+        builder.emitLoadRegReg(conv.intReturn, sum, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(conv.intReturn, copy, MicroOp::Add, MicroOpBits::B64);
+        builder.placeLabel(label);
+        builder.emitRet();
+        SWC_RESULT(runPostRaPeepholePass(builder));
+
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // `mov r, a; add r, b; cmp r, 0; je` - either the compare goes and the add
 // keeps setting the flags, or the add becomes a flag-free `lea` and the
 // compare stays. Never both in one sweep.
@@ -10767,6 +10852,129 @@ SWC_TEST_BEGIN(PostRAPeephole_NarrowCopyKeepsRegistersLiveAcrossReturn)
     SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
     if (hasNarrowCopy(builder, MicroReg::intReg(10)) || !hasNarrowCopy(builder, conv.intReturn))
         return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Two arms compare against one zero register. The second arm's clear rebuilds
+// what both paths into it already left there, unless something wrote the
+// register in between.
+SWC_TEST_BEGIN(PostRAPeephole_ErasesClearOfKnownFloatZero)
+{
+    for (uint32_t variant = 0; variant < 3; ++variant)
+    {
+        MicroBuilder   builder(ctx);
+        const MicroReg zero  = MicroReg::floatReg(0);
+        const MicroReg value = MicroReg::floatReg(1);
+        const MicroReg base  = MicroReg::intReg(7);
+        const auto     skip  = builder.createLabel();
+        builder.emitClearReg(zero, MicroOpBits::B32);
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B32);
+        builder.emitCmpRegReg(value, zero, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, skip);
+        if (variant == 1)
+            builder.emitLoadRegMem(zero, base, 8, MicroOpBits::B32);
+        builder.emitLoadMemReg(base, 16, zero, MicroOpBits::B32);
+        builder.placeLabel(skip);
+        if (variant == 2)
+            builder.emitLoadRegMem(zero, base, 8, MicroOpBits::B32);
+        builder.emitClearReg(zero, MicroOpBits::B32);
+        builder.emitLoadRegMem(value, base, 4, MicroOpBits::B32);
+        builder.emitCmpRegReg(value, zero, MicroOpBits::B32);
+        builder.emitSetCondReg(MicroReg::intReg(0), MicroCond::Above);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+        const uint32_t clears = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::ClearReg);
+        if (clears != (variant == 0 ? 1u : 2u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// An integer clear also writes the flags: a repeated one goes only where
+// nothing reads them.
+SWC_TEST_BEGIN(PostRAPeephole_ErasesClearOfKnownIntegerZeroOnlyWithDeadFlags)
+{
+    for (uint32_t variant = 0; variant < 2; ++variant)
+    {
+        MicroBuilder   builder(ctx);
+        const MicroReg zero = MicroReg::intReg(1);
+        const MicroReg base = MicroReg::intReg(7);
+        const auto     done = builder.createLabel();
+        builder.emitClearReg(zero, MicroOpBits::B32);
+        builder.emitLoadMemReg(base, 0, zero, MicroOpBits::B64);
+        builder.emitCmpRegImm(base, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitClearReg(zero, MicroOpBits::B64);
+        if (variant == 1)
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, done);
+        builder.emitLoadMemReg(base, 8, zero, MicroOpBits::B64);
+        builder.placeLabel(done);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::ClearReg) != (variant == 0 ? 1u : 2u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A loop that rebuilds a float zero on every iteration, in a register nothing
+// else in the loop writes or reads on entry, builds it once before the loop.
+SWC_TEST_BEGIN(PostRAPeephole_HoistsLoopFloatZeroToEntryEdge)
+{
+    for (uint32_t variant = 0; variant < 5; ++variant)
+    {
+        MicroBuilder   builder(ctx);
+        const MicroReg zero  = MicroReg::floatReg(0);
+        const MicroReg value = MicroReg::floatReg(1);
+        const MicroReg base  = MicroReg::intReg(7);
+        const MicroReg end   = MicroReg::intReg(8);
+        const auto     loop  = builder.createLabel();
+        const auto     skip  = builder.createLabel();
+        builder.emitLoadRegImm(MicroReg::intReg(0), ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(loop);
+        if (variant == 1)
+            builder.emitLoadMemReg(base, 8, zero, MicroOpBits::B32);
+        if (variant == 3)
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skip);
+        builder.emitClearReg(zero, MicroOpBits::B32);
+        builder.placeLabel(skip);
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B32);
+        if (variant == 4)
+            builder.emitOpBinaryRegReg(value, zero, MicroOp::FloatAdd, MicroOpBits::B32);
+        builder.emitCmpRegReg(value, zero, MicroOpBits::B32);
+        if (variant == 2)
+            builder.emitLoadRegMem(zero, base, 8, MicroOpBits::B32);
+        builder.emitSetCondReg(MicroReg::intReg(1), MicroCond::Above);
+        builder.emitOpBinaryRegReg(MicroReg::intReg(0), MicroReg::intReg(1), MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(base, ApInt(4, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(base, end, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, loop);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholeSweeps(ctx, builder));
+
+        // Hoisted, the clear stands before the loop label.
+        bool clearBeforeLoop = false;
+        bool clearInLoop     = false;
+        bool inLoop          = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op == MicroInstrOpcode::Label && !inLoop)
+                inLoop = true;
+            else if (inst.op == MicroInstrOpcode::ClearReg && inst.ops(builder.operands())[0].reg == zero)
+                (inLoop ? clearInLoop : clearBeforeLoop) = true;
+        }
+
+        // A read of the register before its clear, a write of something else
+        // into it, or a clear that some iterations skip keeps it in the loop.
+        const bool hoisted = variant == 0 || variant == 4;
+        if (clearBeforeLoop != hoisted || clearInLoop == hoisted)
+            return Result::Error;
+    }
     return Result::Continue;
 }
 SWC_TEST_END()

@@ -13,6 +13,7 @@ SWC_BEGIN_NAMESPACE();
 namespace PostRaPeephole
 {
     using MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_CARRY_PATTERN_WINDOW;
+    using MicroOptimizationLimits::PostRAPeepholeFlags::K_PRIOR_SUM_WINDOW;
 
     // Integer comparisons produce whole zero or all-one lanes. Their byte
     // mask, and the odd bits of a word mask, are nonzero iff the vector is.
@@ -2009,6 +2010,142 @@ namespace PostRaPeephole
         add[2].opBits            = ops[3].opBits;
         add[3].microOp           = MicroOp::Add;
         ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, add);
+        return true;
+    }
+
+    // Fold a constant added to the result of an earlier add or lea into that
+    // instruction's displacement, as GCC and LLVM do for `a + b + K`:
+    //
+    //     add R, S                           lea R, [R + S + K]
+    //     ...               ->               ...
+    //     add R, K
+    //
+    // The earlier instruction becomes a lea that computes the final value, and
+    // the later add goes. Nothing in between may read or write R, and the flags
+    // both adds wrote must be unobserved, since the lea writes none. A 32-bit
+    // lea truncates its 64-bit sum, so every 32-bit constant fits there; a
+    // 64-bit result needs the combined displacement to fit in 32 signed bits.
+    bool tryFoldOffsetIntoPriorSum(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
+    {
+        if (ctx.isClaimed(ref) || !ctx.encoder)
+            return false;
+        const auto* ops = inst.ops(*ctx.operands);
+        if (!ops)
+            return false;
+
+        MicroReg    result;
+        MicroOpBits bits;
+        int64_t     offset = 0;
+        switch (inst.op)
+        {
+            case MicroInstrOpcode::OpBinaryRegImm:
+                if ((ops[2].microOp != MicroOp::Add && ops[2].microOp != MicroOp::Subtract) || ops[3].hasWideImmediateValue())
+                    return false;
+                result = ops[0].reg;
+                bits   = ops[1].opBits;
+                offset = static_cast<int64_t>(ops[3].valueU64);
+                if (ops[2].microOp == MicroOp::Subtract)
+                    offset = static_cast<int64_t>(0 - ops[3].valueU64);
+                break;
+            case MicroInstrOpcode::OpUnaryReg:
+                if (ops[2].microOp != MicroOp::Add && ops[2].microOp != MicroOp::Subtract)
+                    return false;
+                result = ops[0].reg;
+                bits   = ops[1].opBits;
+                offset = ops[2].microOp == MicroOp::Add ? 1 : -1;
+                break;
+            case MicroInstrOpcode::LoadAddrRegMem:
+                if (ops[0].reg != ops[1].reg)
+                    return false;
+                result = ops[0].reg;
+                bits   = ops[2].opBits;
+                offset = static_cast<int64_t>(ops[3].valueU64);
+                break;
+            default:
+                return false;
+        }
+        if (!result.isInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64) || ctx.isPrivateFrameBase(result))
+            return false;
+
+        // The instruction that last wrote R, with nothing in between reading it.
+        MicroInstrRef defRef = MicroInstrRef::invalid();
+        MicroInstrRef cursor = ctx.previousRef(ref);
+        for (uint32_t step = 0; step < K_PRIOR_SUM_WINDOW && cursor.isValid(); ++step)
+        {
+            const MicroInstr* current = ctx.instruction(cursor);
+            if (!current || current->op == MicroInstrOpcode::Label)
+                return false;
+            const MicroInstrFlags flags = MicroInstr::info(current->op).flags;
+            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                flags.has(MicroInstrFlagsE::IsCallInstruction))
+                return false;
+            const auto touch = regTouch(ctx, *current, result);
+            if (touch.def)
+            {
+                defRef = cursor;
+                break;
+            }
+            if (touch.use)
+                return false;
+            cursor = ctx.previousRef(cursor);
+        }
+        if (!defRef.isValid() || ctx.isClaimed(defRef))
+            return false;
+
+        const MicroInstr* def    = ctx.instruction(defRef);
+        const auto*       defOps = def ? def->ops(*ctx.operands) : nullptr;
+        if (!defOps)
+            return false;
+
+        MicroInstrOperand folded[8] = {};
+        folded[0].reg               = result;
+        folded[3].opBits            = bits;
+        folded[4].opBits            = MicroOpBits::B64;
+        int64_t displacement        = 0;
+        bool    writesFlags         = false;
+        switch (def->op)
+        {
+            case MicroInstrOpcode::OpBinaryRegReg:
+                if (defOps[0].reg != result || defOps[3].microOp != MicroOp::Add || defOps[2].opBits != bits || !defOps[1].reg.isInt())
+                    return false;
+                folded[1].reg      = result;
+                folded[2].reg      = defOps[1].reg;
+                folded[5].valueU64 = 1;
+                writesFlags        = true;
+                break;
+            case MicroInstrOpcode::LoadAddrAmcRegMem:
+                if (defOps[0].reg != result || defOps[3].opBits != bits || defOps[4].opBits != MicroOpBits::B64 ||
+                    defOps[6].hasWideImmediateValue() || !defOps[2].reg.isInt() ||
+                    (!defOps[1].reg.isInt() && !defOps[1].reg.isNoBase()))
+                    return false;
+                folded[1].reg      = defOps[1].reg;
+                folded[2].reg      = defOps[2].reg;
+                folded[5].valueU64 = defOps[5].valueU64;
+                displacement       = static_cast<int64_t>(defOps[6].valueU64);
+                break;
+            default:
+                return false;
+        }
+
+        int64_t combined = static_cast<int64_t>(static_cast<uint64_t>(displacement) + static_cast<uint64_t>(offset));
+        if (bits == MicroOpBits::B32)
+            combined = static_cast<int32_t>(static_cast<uint32_t>(combined));
+        else if (combined != static_cast<int64_t>(static_cast<int32_t>(combined)))
+            return false;
+        folded[6].valueU64 = static_cast<uint64_t>(combined);
+
+        if ((writesFlags && !ctx.areCpuFlagsDeadAfter(defRef)) ||
+            (inst.op != MicroInstrOpcode::LoadAddrRegMem && !ctx.areCpuFlagsDeadAfter(ref)))
+            return false;
+
+        MicroInstr probe;
+        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
+        probe.numOperands = 8;
+        MicroConformanceIssue issue;
+        if (ctx.encoder->queryConformanceIssue(issue, probe, folded) || !ctx.claimAll({defRef, ref}))
+            return false;
+        ctx.emitRewrite(defRef, probe.op, folded, def->op != MicroInstrOpcode::LoadAddrAmcRegMem);
+        ctx.emitErase(ref);
         return true;
     }
 

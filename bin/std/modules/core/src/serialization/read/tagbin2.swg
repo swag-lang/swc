@@ -185,15 +185,33 @@ impl TagBin2
             fail SerializationError{"TagBin v2 varint is truncated"}
         }
 
-        let first = bytes.buffer[cursor[]]
-        cursor[] += 1
+        let firstPosition = cursor[]
+        let first         = bytes.buffer[firstPosition]
+        cursor[] = firstPosition + 1
         if first < 0x80
         {
             return first
         }
 
-        var value = cast(u32, first & 0x7F)
-        var index = 1_u32
+        if firstPosition + 1 >= bytes.count
+        {
+            fail SerializationError{"TagBin v2 varint is truncated"}
+        }
+
+        let second = bytes.buffer[firstPosition + 1]
+        cursor[] = firstPosition + 2
+        if second < 0x80
+        {
+            if second == 0
+            {
+                fail SerializationError{"TagBin v2 contains a noncanonical varint"}
+            }
+
+            return cast(u32, first & 0x7F) | (cast(u32, second) << 7)
+        }
+
+        var value = cast(u32, first & 0x7F) | (cast(u32, second & 0x7F) << 7)
+        var index = 2_u32
         while index < 5
         {
             if cursor[] >= bytes.count

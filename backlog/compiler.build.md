@@ -41,6 +41,29 @@ before relying on them.
   flat representation; leave the kept-table reset tradeoff for measurement.
 - Done when: each remaining map has an equivalent replacement, or code evidence shows that no
   lower-work representation preserves its traversal contract.
+- Landed: large MemToReg slot tables now probe only possible starts in a narrow overlap window
+  for promotion conflicts, vector narrowing, zero-fill splitting, record-copy checks and field
+  splitting. Tables with at most 64 slots retain their linear scan. The DevMode build and C++ suite
+  passed; this removes repeated whole-table visits without changing slot or access order in emitted
+  rewrites.
+- Landed: SLP seed groups are generated in increasing offset order per root, so claimed 128-bit
+  groups now track only the final lane start per root instead of storing and probing every claimed
+  location in an unordered set.
+- Landed: SLP tuple memo insertion skips a second collision-chain walk after the caller has already
+  confirmed the tuple is absent; the sorted-tuple map still keeps its first entry.
+- Landed: SLP value interning now hashes only the fields used by equality for each value kind,
+  avoiding irrelevant mixes while retaining full equality checks for collisions.
+- Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in a compact open-addressed
+  table and tuple entries in contiguous vectors. Both tables are lookup-only; full tuple equality
+  still resolves hash collisions, and the sorted-tuple table keeps its first entry. This avoids
+  one node allocation per tuple. The DevMode build, C++ suite and focused native SLP case passed.
+- Landed: SLP vectorized-store membership now uses a flag in the existing per-location record,
+  removing the separate four-keys-per-group hash set and its node allocations. The flag occupies
+  padding before the aligned instruction reference, so the record size is unchanged. The DevMode
+  build, C++ suite and focused native SLP case passed.
+- Landed: the SLP tuple memo reuses the hash computed for its initial miss when inserting the
+  resulting tuple, including the canonical in-memory load tuple. This avoids rehashing each newly
+  interned result; DevMode build, C++ suite and focused native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -99,9 +122,43 @@ before relying on them.
   - deferred-link waits (3.2%, compiler.build.073)
   - module API export (1.3% serial)
   - the scheduler lock (0.5–0.9%, compiler.build.068)
-- Next: find what the backend does serially around code generation
-  (`NativeBackendBuilder::prepare` and `rebuildFunctionInfos`) and what the semantic tail
-  waits on, which is its longest job at 1.5–4 s. Each becomes its own entry once named.
+- Next: use a fresh profile to identify the remaining longest semantic wait and decide whether
+  deferred-link overlap (`compiler.build.073`) still merits a scaling-specific investigation.
+- Landed: `prepareBackend` now compares the global call-graph version with the last dependency
+  scan and skips a post-codegen rescan when no call-graph change occurred. When the version changes,
+  it retains the full rescan that discovers helpers added during lowering. The DevMode build,
+  C++ suite and focused native runtime-setup case passed. This is structural work reduction; no
+  timing claim is made.
+- Landed: the dependency scanner also reuses one `SmallVector` while visiting functions, avoiding
+  per-function buffer allocation for call lists that exceed its inline capacity. Discovery order
+  is unchanged.
+- Landed: compare/select flag reuse now collapses repeated SSA use sites from the same instruction
+  by checking the preceding use, removing a growing linear search while preserving use order.
+- Landed: native backend preparation passes its unique dependency closure to lazy-body scheduling
+  through a path that skips redundant membership insertions. The general sema helper retains
+  duplicate protection for callers that do not guarantee uniqueness; compile-time specialization
+  removes the set and per-body branch from the native path. DevMode build, C++ suite and focused
+  native runtime-setup checks passed.
+- Landed: rebuilding native function infos now inserts into the pointer map directly for the
+  already-unique function list, avoiding the preliminary lookup performed by `emplace`.
+- Landed: the runtime-hook path uses the same direct insertion when it rebuilds that map from
+  the unique function-info list.
+- Landed: closure adapters now build their signature sort key without first computing the source
+  location key that was immediately discarded.
+- Landed: native location-tie ordering reuses one temporary entry buffer across the root lists,
+  avoiding repeated allocation when generic instances share source tokens, then releases it before
+  codegen begins.
+- Landed: function-info lookup now binary-searches the source-sorted prefix and retains a scan of
+  the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks. A
+  focused DebugInfo C++ case clears the direct index and verifies that the fallback returns the
+  same record.
+- Landed: native code-generation waves now reuse their function-order and cost-estimate buffers,
+  avoiding per-wave allocation as dependency discovery grows the function list. The buffers are
+  released once dependency discovery stabilizes, before function-info records are retained.
+- Landed: codegen scheduling now relies on the eligibility check that built its ordered worklist
+  and the scheduled-bit claim before enqueue, instead of re-reading completion and machine-code
+  state for every function in a second pass. DevMode build, C++ suite and focused native runtime
+  setup checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

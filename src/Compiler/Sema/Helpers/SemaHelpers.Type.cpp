@@ -1277,7 +1277,9 @@ bool SemaHelpers::collectRecordOrTupleFields(TaskContext& ctx, SmallVector<Recor
     const TypeInfo& type = ctx.typeMgr().get(typeRef).unwrapAliasTypeOrSelf(ctx);
     if (type.isStruct() && type.payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous))
     {
-        for (const SymbolVariable* field : type.payloadSymStruct().fields())
+        const auto fields = type.payloadSymStruct().fields();
+        out.reserve(out.size() + fields.size());
+        for (const SymbolVariable* field : fields)
             out.push_back({field->idRef(), field->typeRef(), field->offset()});
         return true;
     }
@@ -1285,6 +1287,7 @@ bool SemaHelpers::collectRecordOrTupleFields(TaskContext& ctx, SmallVector<Recor
         return false;
 
     const auto& aggregate = type.payloadAggregate();
+    out.reserve(out.size() + aggregate.types.size());
     uint64_t    offset    = 0;
     for (size_t i = 0; i < aggregate.types.size(); ++i)
     {
@@ -1304,6 +1307,13 @@ bool SemaHelpers::sameRecordOrTupleShape(TaskContext& ctx, TypeRef leftTypeRef, 
     SmallVector<RecordOrTupleField> rightFields;
     if (!collectRecordOrTupleFields(ctx, leftFields, leftTypeRef) || !collectRecordOrTupleFields(ctx, rightFields, rightTypeRef) || leftFields.size() != rightFields.size())
         return false;
+    if (leftFields.size() >= 8 && std::ranges::equal(leftFields, rightFields, {}, &RecordOrTupleField::nameRef, &RecordOrTupleField::nameRef))
+    {
+        for (size_t i = 0; i < leftFields.size(); ++i)
+            if (!sameRecordOrTupleShape(ctx, leftFields[i].typeRef, rightFields[i].typeRef))
+                return false;
+        return true;
+    }
     for (size_t i = 0; i < leftFields.size(); ++i)
     {
         const RecordOrTupleField* rightField = &rightFields[i];
@@ -1329,6 +1339,9 @@ Result SemaHelpers::resolveDestructuringFieldIndices(Sema& sema, SmallVector<siz
 
     const TypeInfo& sourceType = sema.typeMgr().get(sourceTypeRef);
     SWC_ASSERT(sourceType.isStructOrAggregateStruct());
+    const size_t sourceFieldCount = sourceType.isStruct() ? sourceType.payloadSymStruct().fields().size() : sourceType.payloadAggregate().types.size();
+    const bool   useSeenMask      = sourceFieldCount <= 64;
+    uint64_t     seenFields       = 0;
 
     for (const TokenRef fieldNameRef : fieldNameRefs)
     {
@@ -1349,7 +1362,17 @@ Result SemaHelpers::resolveDestructuringFieldIndices(Sema& sema, SmallVector<siz
             return Result::Error;
         }
 
-        if (std::ranges::find(outIndices, fieldIndex) != outIndices.end())
+        bool duplicate = false;
+        if (useSeenMask)
+        {
+            const uint64_t bit = 1ull << fieldIndex;
+            duplicate          = (seenFields & bit) != 0;
+            seenFields |= bit;
+        }
+        else
+            duplicate = std::ranges::find(outIndices, fieldIndex) != outIndices.end();
+
+        if (duplicate)
         {
             Diagnostic diag = SemaError::report(sema, DiagnosticId::sema_err_decomposition_duplicate_field, fieldCodeRef);
             diag.addArgument(Diagnostic::ARG_VALUE, sema.idMgr().get(fieldIdRef).name);

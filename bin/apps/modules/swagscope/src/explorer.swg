@@ -140,10 +140,11 @@ struct ExplorerTemporary
 
 // Owns exploration independently of the file currently being viewed.
 //
-// The folder keeps its path in the window strip, a permanent filename filter and quiet menus
-// choosing the order and the way of showing it, above a contact sheet of
-// what it holds. Moving through the history, refreshing, the online media choices — everything
-// else is an entry of the window's lens, and the item chosen is described in the window's sheet.
+// The cell header holds, on one line, the navigation of its own history, the path, a chip per
+// active filter, the View button opening the options of the listing and the search glyph that
+// opens the filename field in place. A quiet foot under the listing counts what it holds and
+// what is chosen. The online media choices — everything else is an entry of the window's lens,
+// and the item chosen is described in the window's sheet.
 struct Explorer
 {
     using wnd: Wnd
@@ -158,9 +159,17 @@ struct Explorer
         status:        *Label
         failure:       *ViewerErrorView
         extractAll:    *IconButton
-        kindMenu:      *IconButton
-        sortMenu:      *IconButton
-        modeMenu:      *IconButton
+        modeMenu:      *IconButton     // The View button, naming how the listing is shown.
+        backButton:    *IconButton
+        forwardButton: *IconButton
+        upButton:      *IconButton
+        searchButton:  *IconButton
+        kindChip:      *ExplorerChip
+        queryChip:     *ExplorerChip
+        foot:          *Wnd
+        footLabel:     *Label
+        openLink:      *IconButton
+        compareLink:   *IconButton
         filter:        *EditBox
         list:          *ListCtrl
         archiveHeader: *Header
@@ -170,6 +179,8 @@ struct Explorer
 
     detailNameWidth: f32
     layingHeader:    bool
+    filterOpen:      bool       // Whether the filename field stands open in the header.
+    footCount:       String     // What the listing counts, before its weight or its selection.
     mode:            ExplorerMode          = .Medium
     history:         NavigationHistory
     listing:         ExplorerListing
@@ -185,6 +196,7 @@ struct Explorer
     dragSource:      *Wnd?
     dragOrigin:      Math.Point
     dragPath:        String
+    dragFolder:      bool
     draggingFile:    bool
     previews:        Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
     generation:      u64
@@ -195,6 +207,9 @@ struct Explorer
     cached:          Array!{u64}
     sortColumn:      u32
     descending:      bool
+    columns:         ExplorerColumns
+    shownColumns:    Array!{u32}     // The `ExplorerColumn` of each header column, in order.
+    columnWidths:    [10] f32        // What each column was last given, kept while it is hidden.
     kindFilter:      ExplorerKindFilter
     artworkSource:   ExplorerArtworkSource = .Online
     thumbnailCrop:   Image.SmartCropMode   = .Attention
@@ -237,10 +252,26 @@ impl Explorer
     // The air between the page and the edges of the document, the air between the line of the
     // path and the page under it, and the size the title of an album is set in.
     const PageMargin       = 72.0
-    const HeaderGap        = 8.0
     const TitleFontSize    = 36_u32
     const MinTitleFontSize = 28_u32
-    const ToolHeight       = 32.0
+
+    // The header is one airy line: its controls are 28 high and its field 30, centred in 48. The
+    // foot under the listing is one quiet line, the row the reading line of a viewer cell is.
+    const HeaderHeight = 48.0
+    const ControlSize  = 28.0
+    const FieldHeight  = 30.0
+    const FootHeight   = ViewerReadingLine.Height
+    const HeaderGap    = 12.0     // Air between two groups of the header line.
+    const FieldMinimum = 96.0     // The least an open field keeps, taking the room of the history buttons first.
+    const CrumbMinimum = 96.0     // The least the path keeps before it ellipsizes away.
+
+    // With chips standing, the path may squeeze further, and a chip squeezes to a stub before it goes.
+    const ChipCrumbMinimum = 56.0
+    const ChipMinimum      = 56.0
+    const ChipGap          = 6.0
+
+    // The least the name column keeps when "Fit to Width" squeezes the others.
+    const MinimumNameWidth = 160.0_f32
 
     func create(parent: *Wnd, window: *ViewerWindow)->*Explorer
     {
@@ -290,12 +321,6 @@ impl Explorer
                 .setSelectionMode(.Multi)
             }
 
-            .addColumn(appStrings().explore_Name, 320)
-            .addColumn(appStrings().explore_Type, 96)
-            .addColumn(appStrings().explore_Size, 88, align: .Right)
-            .addColumn(appStrings().explore_Modified, 130)
-            .addColumn(appStrings().explore_Duration, 80, align: .Right)
-            .header.itemAt(4).isClickable = false
             .sigSelectionChanged += func|result|(list)
             {
                 if list.focusIndex < result.shown.count
@@ -319,28 +344,7 @@ impl Explorer
                 line.setItem(0, entry.name, explorer.entryIcon(index))
                 if explorer.mode == .Details
                 {
-                    // The measures read in faint mono, each aligned as its column's title is.
-                    let faint = explorer.themeColors().faintText
-                    line.setItem(1, entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")).colorFg = faint
-                    with let size = line.setItem(2, entry.directory ? {} : StrConv.toDisplaySize(entry.size))
-                    {
-                        .horzAlign = .Right
-                        .colorFg   = faint
-                        .mono      = true
-                    }
-
-                    with let modified = line.setItem(3, entry.when.year ? explorerFileTime(entry.when, Time.DateTime.now(), explorer.window.language) : "")
-                    {
-                        .colorFg = faint
-                        .mono    = true
-                    }
-
-                    with let duration = line.setItem(4, entry.duration ? formatDuration(entry.duration) : "")
-                    {
-                        .horzAlign = .Right
-                        .colorFg   = faint
-                        .mono      = true
-                    }
+                    explorer.fillDetailCells(line, entry)
                 }
             }
 
@@ -380,10 +384,21 @@ impl Explorer
             return false
         }
 
-        result.list.header.sigColumnClicked += func|result|(_, column)
+        result.list.header.sigColumnClicked += func|result|(_, position)
         {
-            result.sortBy(column, result.sortColumn == column and not result.descending)
+            if position < result.shownColumns.count
+            {
+                let column = result.shownColumns[position]
+                result.sortBy(column, result.sortColumn == column and not result.descending)
+            }
         }
+
+        for column in ExplorerColumnValues
+        {
+            result.columnWidths[cast(u32, column)] = explorerColumnWidth(column)
+        }
+
+        result.buildColumns()
 
         with result.scroll = Wnd.create!{ScrollWnd}(result)
         {
@@ -413,14 +428,15 @@ impl Explorer
         return result
     }
 
-    // Builds the permanent query and listing controls; the location belongs to the caption.
+    // Builds the header line, from the navigation of the cell to the search glyph, and the foot
+    // under the listing; the location is the path inside the line.
     private mtd createHeader()
     {
-        with .header = Wnd.create!{Wnd}(me, Math.Rectangle{0, 0, 0, 2 * ToolHeight + HeaderGap}, "scope.explorer.header")
+        with .header = Wnd.create!{Wnd}(me, Math.Rectangle{0, 0, 0, HeaderHeight}, "scope.explorer.header")
         {
             .dockStyle       = .Top
             .backgroundStyle = .Transparent
-            .padding         = Math.Vector4{PageMargin, 0, PageMargin, HeaderGap}
+            .padding         = Math.Vector4{PageMargin, 0, PageMargin, 0}
         }
 
         with let line = Wnd.create!{Wnd}(.header)
@@ -429,87 +445,35 @@ impl Explorer
             .backgroundStyle = .Transparent
         }
 
-        // The tools stand below the path, where their labels cannot read as path components.
-        with .tools = StackLayoutCtrl.create(line, .Left, {0, 0, 0, 0})
+        // The navigation acts on this cell's own history.
+        with .backButton = IconButton.createQuiet(line, menu: false)
         {
-            .backgroundStyle = .Transparent
-            .spacing         = 8
+            .setIcon(me.theme().icon(.ChevronLeft, themeRowIconSize(me.themeMetrics())))
+            .resize(ControlSize, ControlSize)
+            .sigPressed += func|view = me|(_) { view.goBack() }
         }
 
-        with .status = Label.create(.tools, "", {0, 0, 0, ToolHeight}, null, .SecondaryText)
+        with .forwardButton = IconButton.createQuiet(line, menu: false)
         {
-            .layoutSpec.alignY = .End
-            .margin.z = 8
-            .style.setFont(me.theme().createDefaultFontFs(12), .Regular)
-            .style.addStyleSheetColors("label_TextLight $label_TextFaint")
-            .setTextAlignment(.Right, .OpticalCenter)
+            .setIcon(me.theme().icon(.ChevronRight, themeRowIconSize(me.themeMetrics())))
+            .resize(ControlSize, ControlSize)
+            .sigPressed += func|view = me|(_) { view.goForward() }
         }
 
-        // Retain the folder query while the shared editor is used by an open document.
-        with .filter = EditBox.create(line,
-                                      "",
-                                      {0, 0, ViewerWindow.SearchNoOptionsFieldWidth, ToolHeight},
-                                      flags: .ClearButton | .ReleaseFocusOnEnterOrEscape)
+        with .upButton = IconButton.createQuiet(line, menu: false)
         {
-            .dockStyle = .Center
-            .setForm(.Transparent)
-            .setIcon(me.theme().icon(.Search, themeRowIconSize(me.themeMetrics())))
-            .setPlaceholder(appStrings().ui_FilterFiles)
-            .hide()
-            .sigTextChanged += func|view = me|(_)
-            {
-                view.fill()
-                view.layoutTools()
-            }
-
-            .sigSubmitted += func|view = me|(_)
-            {
-                view.focusContent()
-            }
-
-            .sigCancelled += func|view = me|(_)
-            {
-                view.filter.setText("")
-                view.focusContent()
-            }
+            .setIcon(me.theme().icon(.ParentFolder, themeRowIconSize(me.themeMetrics())))
+            .resize(ControlSize, ControlSize)
+            .sigPressed += func|view = me|(_) { view.goUp() }
         }
 
-        // An archive offers to extract all it holds, a quiet word acting at once.
-        with .extractAll = IconButton.createQuiet(.tools, ViewerCommands.ExtractAll, menu: false)
-        {
-            .layoutSpec.alignY = .End
-            .hide()
-        }
-
-        with .sortMenu = IconButton.createQuiet(.tools)
-        {
-            .layoutSpec.alignY = .End
-            .setIcon(me.theme().icon(.Sort, themeRowIconSize(me.themeMetrics())))
-            .sigPressed += func|view = me|(_) { view.showSortMenu() }
-        }
-
-        with .kindMenu = IconButton.createQuiet(.tools)
-        {
-            .layoutSpec.alignY = .End
-            .setIcon(me.theme().icon(.Filter, themeRowIconSize(me.themeMetrics())))
-            .toolTip    = appStrings().explore_FilterByType
-            .sigPressed += func|view = me|(_) { view.showKindFilterMenu() }
-        }
-
-        with .modeMenu = IconButton.createQuiet(.tools)
-        {
-            .layoutSpec.alignY = .End
-            .toolTip           = appStrings().explore_View
-            .sigPressed        += func|view = me|(_) { view.showModeMenu() }
-        }
-
-        with .address = PathBar.create(.window, "scope.explorer.address")
+        with .address = PathBar.create(line, "scope.explorer.address")
         {
             .focusPolicy                = .Click
             .breadcrumb.maxVisibleItems = 3
-            .breadcrumb.overflowIcon    = .Folder
+            .breadcrumb.overflowAlways  = false
             .breadcrumb.overflowCommand = ViewerCommands.ChooseFolder
-            .position.height            = ToolHeight
+            .position.height            = ControlSize
             .sigNavigate                += func|explorer = me|(_, path)
             {
                 explorer.navigateBreadcrumb(path)
@@ -558,6 +522,89 @@ impl Explorer
             }
         }
 
+        // A chip stands for each filter in force; pressing it lifts that filter.
+        with .kindChip = ExplorerChip.create(line)
+        {
+            .sigCleared += func|view = me|(_) { view.setKindFilter(.All) }
+        }
+
+        with .queryChip = ExplorerChip.create(line)
+        {
+            .sigCleared += func|view = me|(_) { view.clearQuery() }
+        }
+
+        // The tools stand at the end of the line: the extraction of an archive, the View button
+        // and the search glyph.
+        with .tools = StackLayoutCtrl.create(line, .Left, {0, 0, 0, 0})
+        {
+            .backgroundStyle = .Transparent
+            .spacing         = 4
+        }
+
+        with .status = Label.create(.tools, "", {0, 0, 0, ControlSize}, null, .SecondaryText)
+        {
+            .layoutSpec.alignY = .Center
+            .style.setFont(me.theme().createDefaultFontFs(12), .Regular)
+            .style.addStyleSheetColors("label_TextLight $label_TextFaint")
+            .setTextAlignment(.Right, .OpticalCenter)
+            .hide()
+        }
+
+        // Retain the folder query while the shared editor is used by an open document.
+        with .filter = EditBox.create(line,
+                                      "",
+                                      {0, 0, ViewerWindow.SearchNoOptionsFieldWidth, FieldHeight},
+                                      flags: .ClearButton | .ReleaseFocusOnEnterOrEscape)
+        {
+            .dockStyle = .Center
+            .setForm(.Transparent)
+            .setIcon(me.theme().icon(.Search, themeRowIconSize(me.themeMetrics())))
+            .setPlaceholder(appStrings().ui_FilterFiles)
+            .hide()
+            .sigTextChanged += func|view = me|(_)
+            {
+                view.fill()
+                view.layoutTools()
+            }
+
+            .sigSubmitted += func|view = me|(_)
+            {
+                view.focusContent()
+            }
+
+            .sigCancelled += func|view = me|(_)
+            {
+                view.filter.setText("")
+                view.focusContent()
+            }
+        }
+
+        // An archive offers to extract all it holds, a quiet word acting at once.
+        with .extractAll = IconButton.createQuiet(.tools, ViewerCommands.ExtractAll, menu: false)
+        {
+            .layoutSpec.alignY = .Center
+            .resize(0, ControlSize)
+            .hide()
+        }
+
+        // One quiet button names how the listing is shown and opens every option of the page.
+        with .modeMenu = IconButton.createQuiet(.tools)
+        {
+            .layoutSpec.alignY = .Center
+            .resize(0, ControlSize)
+            .toolTip    = appStrings().explore_View
+            .sigPressed += func|view = me|(_) { view.showModeMenu() }
+        }
+
+        with .searchButton = IconButton.createQuiet(.tools, menu: false)
+        {
+            .layoutSpec.alignY = .Center
+            .setIcon(me.theme().icon(.Search, themeRowIconSize(me.themeMetrics())))
+            .resize(ControlSize, ControlSize)
+            .toolTip    = appStrings().ui_FilterFiles
+            .sigPressed += func|view = me|(_) { view.toggleFilter() }
+        }
+
         // The breadcrumb names the folder: the title stays hidden and only holds the location's
         // name.
         with .title = Label.create(line, "", {}, null, .Ellipsis)
@@ -566,134 +613,14 @@ impl Explorer
             .setTextAlignment(.Left, .Bottom)
             .hide()
         }
+
+        .createFoot()
     }
 
     // Shows the filter of the listing and gives it the keyboard.
     mtd revealFilter()
     {
         .window.showSearch()
-    }
-
-    // Keeps the path in the strip and the permanent filter beside the listing controls.
-    mtd fitHeader() => .layoutTools()
-
-    mtd layoutTools()
-    {
-        if .layingHeader or .grid == null
-        {
-            return
-        }
-
-        .layingHeader = true
-        defer .layingHeader = false
-
-        let metrics = .themeMetrics()
-        let inset   = Math.clamp(.clientRect().width / 16, metrics.miniBar_Padding, PageMargin)
-        .header.padding.x       = inset
-        .header.padding.z       = inset
-        .list.margin.x          = inset - ExplorerGrid.CellInset
-        .list.margin.z          = inset - ExplorerGrid.CellInset
-        .archiveHeader.margin.x = .list.margin.x
-        .archiveHeader.margin.z = .list.margin.z
-        .scroll.margin.x        = .list.margin.x
-        .scroll.margin.z        = .list.margin.z
-        .title.hide()
-        .tools.show()
-        .extractAll.show(.listing.isArchive)
-        .status.hide()
-        let frame = .window.surface!.wnd
-        frame.applyLayout()
-        var room = frame.captionRoomRect()
-
-        // The path keeps the same air after the leading actions and before the trailing ones,
-        // even when the strip is too narrow for its full width.
-        room.x     += metrics.wnd_CaptionPathGap
-        room.width = Math.max(room.width - metrics.wnd_CaptionPathGap * 2, 0)
-
-        // The tabs own the strip whenever there are any. Below this width the ancestor menu alone
-        // would consume the title strip.
-        let inCaption = .window.stripInset() > 0 and
-                        not (.window.workspace?.showsSceneTabs() orelse false) and
-                        room.width >= ToolHeight * 4
-        let rowY = inCaption ? 0 : ToolHeight + HeaderGap
-        .header.position.height = rowY + ToolHeight + HeaderGap
-        .applyLayout()
-
-        let line  = unwrap .tools.parent
-        let space = line.clientRect().width
-        .sortMenu.show()
-        .kindMenu.show()
-        .tools.spacing = 8
-        .sortMenu.setQuietText(.sortName())
-        .kindMenu.setQuietText(.filterKindName())
-        .modeMenu.setQuietText("")
-        var width = Math.ceil(.tools.itf.measureContent({}).x)
-        if width > space * 0.55
-        {
-            .sortMenu.setQuietText("")
-            .kindMenu.setQuietText("")
-            .modeMenu.setQuietText("")
-            .tools.spacing = 4
-            width = Math.ceil(.tools.itf.measureContent({}).x)
-        }
-
-        // At split-pane widths leave room to type. The settings sheet holds the displaced actions.
-        let compact = space - width < ToolHeight * 4
-        if compact
-        {
-            .sortMenu.hide()
-            .kindMenu.hide()
-            .extractAll.hide()
-            width = Math.ceil(.tools.itf.measureContent({}).x)
-        }
-
-        .modeMenu.toolTip = compact ? appStrings().explore_ListingOptions : appStrings().explore_View
-        let right = Math.max(space - width, 0)
-        .tools.setPosition({right, rowY, width, ToolHeight})
-        .tools.computeLayout()
-        if .window.isExploring()
-        {
-            let group = .window.searchGroup
-            group.setParent(line)
-            group.setPosition({0, rowY, Math.max(right - (compact ? metrics.miniBar_Padding : metrics.floating_Inset), 0), ToolHeight})
-            .window.searchCloseButton.hide()
-            .window.searchNavigation.hide()
-            .window.searchOptionsButton.show(not compact)
-            var fieldWidth = group.position.width
-            if not compact
-            {
-                let options = themeDropDownButtonWidth(metrics)
-                .window.searchOptionsButton.setPosition({fieldWidth - options, 0, options, ToolHeight})
-                fieldWidth -= options + ViewerWindow.SearchGroupSpacing
-            }
-
-            let field = .window.searchBox
-            field.setPosition({0, 0, Math.max(fieldWidth, 0), ToolHeight})
-            let full        = appStrings().ui_FilterFiles
-            let font        = field.font().regular orelse .theme().createDefaultFont(metrics.defaultFontSize)
-            let textWidth   = Painter.measureStringSnapped(full, font, deviceScale: .deviceScale())
-            let room        = field.paddedClientRect().width - field.icon.sizeX - metrics.iconText_Margin
-            let placeholder = compact or textWidth > room ? appStrings().ui_FilterMode : full
-            if field.name.text != placeholder
-            {
-                field.setPlaceholder(placeholder)
-            }
-        }
-
-        if inCaption
-        {
-            let height = Math.min(ToolHeight, room.height)
-            let origin = .window.surfaceToLocal(frame.localToSurface(Math.Point{room.x, room.vertCenter() - height * 0.5}))
-            .address.setPosition({origin.x, origin.y, Math.min(metrics.wnd_CaptionPathWidth, room.width), height})
-        }
-        else
-        {
-            let origin = .window.surfaceToLocal(line.localToSurface(Math.Point{}))
-            .address.setPosition({origin.x, origin.y, Math.min(metrics.wnd_CaptionPathWidth, space), ToolHeight})
-        }
-
-        .address.refreshPath()
-        .address.show(.isVisible() and (not inCaption or .window.isWorkspaceActive()))
     }
 
     // Shows the listing presentation and its thumbnail options in one compact sheet.
@@ -709,18 +636,15 @@ impl Explorer
         let size = themeRowIconSize(.themeMetrics())
         page.addCommandLink(text.explore_View, ViewerCommands.Modes, .window, .window.explorerModeIcon(.mode))
 
-        if not .sortMenu.isLocallyVisible()
+        const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
+                             ViewerCommands.SortModified, ViewerCommands.SortAscending, ViewerCommands.SortDescending]
+        const TextOptions = [ViewerCommands.MatchCase, ViewerCommands.WholeWord, ViewerCommands.RegularExpression]
+        page.addCommandLink(text.explore_Sort, SortOptions, .window, .theme().icon(.Sort, size))
+        page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
+        page.addCommandLink(text.ui_SearchOptions, TextOptions, .window, .theme().icon(.Search, size))
+        if .listing.isArchive
         {
-            const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
-                                 ViewerCommands.SortModified, ViewerCommands.SortAscending, ViewerCommands.SortDescending]
-            const TextOptions = [ViewerCommands.MatchCase, ViewerCommands.WholeWord, ViewerCommands.RegularExpression]
-            page.addCommandLink(text.explore_Sort, SortOptions, .window, .theme().icon(.Sort, size))
-            page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
-            page.addCommandLink(text.ui_SearchOptions, TextOptions, .window, .theme().icon(.Search, size))
-            if .listing.isArchive
-            {
-                page.addCommand(ViewerCommands.ExtractAll, .window)
-            }
+            page.addCommand(ViewerCommands.ExtractAll, .window)
         }
 
         if .isThumbnailView()
@@ -748,7 +672,30 @@ impl Explorer
         }
 
         page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
+
+        if .showsColumns()
+        {
+            page.addLink(text.explore_Columns,
+                         "",
+                         func|view = me|(choices)
+                         {
+                             for id in ViewerCommands.Columns
+                             {
+                                 choices.addCommand(id, view.window)
+                             }
+
+                             choices.addCommand(ViewerCommands.ColumnsFit, view.window)
+                             choices.addCommand(ViewerCommands.ColumnsReset, view.window)
+                         },
+                         icon: .theme().icon(.Sort, size))
+        }
+
+        page.addCommand(ViewerCommands.Refresh, .window)
     }
+
+    // Reports whether the page lists files in columns the reader can choose. The listing of an
+    // archive has columns of its own.
+    mtd showsColumns()->bool => .mode == .Details and not .listing.isArchive
 
     mtd setTileCaption(show: bool)
     {
@@ -806,49 +753,6 @@ impl Explorer
         {
             .fill()
         }
-    }
-
-    // Shows the orders of the listing under its menu: the column, then the direction, each one
-    // exclusive choice.
-    //
-    // The menu posts the chosen command to its owner, which routes it to the window: running it
-    // here as well would apply it twice, and a choice that depends on the current state would
-    // undo itself.
-    mtd showSortMenu()
-    {
-        let text = appStrings()
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        for id in [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize, ViewerCommands.SortModified]
-        {
-            menu.addRadioItem(sortCommandName(sortColumnOf(id)), id, checked: .sortColumn == sortColumnOf(id))
-        }
-
-        menu.addSeparator()
-        menu.addRadioItem(text.cmd_SortAscending, ViewerCommands.SortAscending, checked: not .descending)
-        menu.addRadioItem(text.cmd_SortDescending, ViewerCommands.SortDescending, checked: .descending)
-        discard menu.doModal(.sortMenu, autoDestroy: true)
-    }
-
-    // Filters the folder by the kind of file the reader wants to see. The choice of every item
-    // stands apart from the kinds that narrow the listing.
-    mtd showKindFilterMenu()
-    {
-        let text  = appStrings()
-        let menu  = MenuCtrl.createPopup(me, owner: me)
-        let names = [text.explore_FilterAll, text.explore_FilterVideos, text.explore_FilterImages,
-                     text.explore_FilterAudio, text.explore_FilterDocuments, text.explore_FilterSubtitles,
-                     text.explore_FilterArchives, text.explore_FilterFolders]
-        for id, index in ViewerCommands.KindFilters
-        {
-            let item = menu.addRadioItem(names[index], id, checked: cast(u64, .kindFilter) == index)
-            item.icon = .theme().icon(kindFilterIcon(ExplorerKindFilterValues[index]), themeRowIconSize(.themeMetrics()))
-            if index == 0
-            {
-                menu.addSeparator()
-            }
-        }
-
-        discard menu.doModal(.kindMenu, autoDestroy: true)
     }
 
     // Writes the chosen kind on its menu so the active filter stays visible.
@@ -914,8 +818,13 @@ impl Explorer
     private mtd updateSortIndicators()
     {
         let direction = .descending ? HeaderSortDirection.Descending : .Ascending
-        .list.header.setSortIndicator(.sortColumn, direction)
-        if .archiveHeader.itemAt(.sortColumn).isClickable
+        .list.header.clearSortIndicator()
+        for column, position in .shownColumns where column == .sortColumn
+        {
+            .list.header.setSortIndicator(cast(u32, position), direction)
+        }
+
+        if .sortColumn < .archiveHeader.items.count and .archiveHeader.itemAt(.sortColumn).isClickable
         {
             .archiveHeader.setSortIndicator(.sortColumn, direction)
         }
@@ -925,38 +834,16 @@ impl Explorer
         }
     }
 
-    // Writes the order, filter, and presentation on their menus. The words of each name what the
-    // page shows now; the glyphs of the order and the filter name what their menu does, and the
-    // glyph of the view the shape of the page, as a view switch shows it.
+    // Writes the View button, which names how the page is shown now, and the chips of the filters.
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        let size = themeRowIconSize(.themeMetrics())
-        .sortMenu.setIcon(.theme().icon(.Sort, size))
-        .kindMenu.setIcon(.theme().icon(.Filter, size))
-        .modeMenu.setIcon(.theme().icon(.Settings, size))
-        .modeMenu.toolTip = text.explore_View
-        .sortMenu.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), .descending ? text.cmd_SortDescending : text.cmd_SortAscending)
+        .modeMenu.toolTip     = text.explore_View
+        .searchButton.toolTip = text.ui_FilterFiles
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
 
         .layoutTools()
-    }
-
-    // Writes the selected sort order and its direction as a short label for the Explorer line.
-    mtd sortName()->String
-    {
-        let text = appStrings()
-        var name: string
-        switch .sortColumn
-        {
-        case 1:  name = text.sort_Type
-        case 2:  name = text.sort_Size
-        case 3:  name = text.sort_Modified
-        default: name = text.sort_Name
-        }
-
-        return Format.toString("% %", name, .descending ? "↓" : "↑")
     }
 
     // Names what the page shows: the list it is, or the shape of its thumbnails.
@@ -1018,25 +905,26 @@ impl Explorer
         .show(visible)
         .window.registerKeyShortcut(.None, .F5, visible ? ViewerCommands.Refresh : ViewerCommands.Reload)
         .updateWatchTimer()
-        .window.teachHints(visible)
         .showMediaInfo()
         .window.updateSearchAvailability()
         if visible
         {
-            .setStatus(.status.text())
+            .refreshFoot()
             .requestPreview()
         }
     }
 
-    // Reports what the location holds, or why it holds nothing, on the shared bottom line.
-    mtd setStatus(text: string)
+    // Reports what the location holds, or why it holds nothing, on the foot of the listing.
+    mtd setStatus(text: string, listing = false)
     {
         .status.setText(text)
         .status.position.width = Math.ceil(.status.itf.measureContent({}).x)
-        if .isLocallyVisible()
+
+        // A listing writes its foot once the rows it holds are known.
+        if not listing
         {
-            .window.showFileInfo(text, "")
-            .window.layoutFileInfo()
+            .footCount.clear()
+            .refreshFoot()
         }
 
         .layoutTools()
@@ -1096,6 +984,7 @@ impl Explorer
     // Describes the chosen item again in the window's sheet, when the sheet is showing.
     mtd showMediaInfo()
     {
+        .refreshFoot()
         if not .window.infoSheet.isLocallyVisible()
         {
             return
@@ -1304,15 +1193,15 @@ impl Explorer
         .failure.retranslate()
         .showMediaInfo()
         .filter.setPlaceholder(text.ui_FilterFiles)
-        .kindMenu.toolTip = text.explore_FilterByType
         .address.breadcrumb.toolTip = text.cmd_EditLocation
-        .kindMenu.setIcon(.theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
+        .kindChip.toolTip  = text.explore_ClearFilter
+        .queryChip.toolTip = text.explore_ClearFilter
         .filter.setIcon(.theme().icon(.Search, themeRowIconSize(.themeMetrics())))
-        .list.header.itemAt(0).name   = text.explore_Name
-        .list.header.itemAt(1).name   = text.explore_Type
-        .list.header.itemAt(2).name   = text.explore_Size
-        .list.header.itemAt(3).name   = text.explore_Modified
-        .list.header.itemAt(4).name   = text.explore_Duration
+        for column, position in .shownColumns
+        {
+            .list.header.itemAt(cast(u32, position)).name = explorerColumnTitle(ExplorerColumnValues[column])
+        }
+
         .archiveHeader.itemAt(0).name = text.explore_Name
         .archiveHeader.itemAt(1).name = text.explore_Compression
         .archiveHeader.itemAt(2).name = text.explore_Size
@@ -2261,6 +2150,14 @@ impl Explorer
             }
         }
 
+        // A filter says how much of the folder it leaves.
+        if (query.count or .kindFilter != .All) and .shown.count != .entries.count
+        {
+            count = Format.toString(appStrings().explore_OfItems, .shown.count, .entries.count)
+        }
+
+        .footCount = count
+
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
         if not .listing.isArchive and .shown.count
@@ -2283,7 +2180,7 @@ impl Explorer
             count = Format.toString(appStrings().explore_ArchiveSummary, count, StrConv.toDisplaySize(zip.compressedSize), StrConv.toDisplaySize(zip.uncompressedSize))
         }
 
-        .setStatus(count)
+        .setStatus(count, listing: true)
         .list.setEmptyText(query.count or .kindFilter != .All ? appStrings().explore_NoMatches : appStrings().explore_Empty)
 
         .list.setVirtualCount(cast(u32, .shown.count))
@@ -2297,7 +2194,153 @@ impl Explorer
         .grid.refreshLayout()
         .refreshQuietMenus()
         .prioritizeVisible()
-        .window.teachHints(.isLocallyVisible())
+        .refreshFoot()
+    }
+
+    // Fills the header with the shown columns, each at the width it last had. A column that was
+    // hidden comes back as wide as it was; without `keepWidths` the widths are those of `columnWidths`.
+    private mtd buildColumns(keepWidths = true)
+    {
+        let header = .list.header
+
+        // In the list of names the name column stands for the page; its own width waits in
+        // `detailNameWidth`.
+        let fitted = .list.scrollWnd.flags.has(.DisableHorizontal)
+        if keepWidths
+        {
+            for column, position in .shownColumns where position < header.items.count
+            {
+                .columnWidths[column] = header.itemWidthAt(cast(u32, position))
+            }
+
+            if fitted
+            {
+                .columnWidths[0] = .detailNameWidth
+            }
+        }
+
+        header.clearColumns()
+        .shownColumns = .columns.shown()
+        for column in .shownColumns
+        {
+            let id   = ExplorerColumnValues[column]
+            let item = header.addColumn(explorerColumnTitle(id), .columnWidths[column], align: explorerColumnAlignsRight(id) ? StringHorzAlignment.Right : StringHorzAlignment.Left)
+            item.isClickable = explorerColumnSortable(id)
+        }
+
+        if fitted
+        {
+            .fitNameColumn()
+        }
+
+        .list.listView.invalidate()
+    }
+
+    // Shows the columns of `columns` in the Details listing, ordered as they always are.
+    mtd setColumns(columns: ExplorerColumns, remember = true)
+    {
+        if columns.mask == .columns.mask
+        {
+            return
+        }
+
+        .columns = columns
+        .buildColumns()
+        .updateSortIndicators()
+        if remember
+        {
+            .rememberView()
+        }
+    }
+
+    // Shows or hides one column of the Details listing. The name stays.
+    mtd showColumn(column: ExplorerColumn, shown: bool)
+    {
+        var columns = .columns
+        columns.set(column, shown)
+        .setColumns(columns)
+    }
+
+    // Gives the Details listing the columns, and their widths, it starts with.
+    mtd resetColumns()
+    {
+        for column in ExplorerColumnValues
+        {
+            .columnWidths[cast(u32, column)] = explorerColumnWidth(column)
+        }
+
+        .detailNameWidth = explorerColumnWidth(.Name)
+        .columns         = {}
+        .buildColumns(keepWidths: false)
+        .updateSortIndicators()
+        .rememberView()
+    }
+
+    // Narrows or widens the shown columns so they exactly fill the page: the name takes what the
+    // others leave, and the others shrink together when they would leave it too little.
+    mtd fitColumns()
+    {
+        let header = .list.header
+        let room   = .list.listView.paddedClientRect().width
+        if room <= 0 or header.items.count == 0
+        {
+            return
+        }
+
+        var others = 0.0_f32
+        for position in 1 until header.items.count
+        {
+            others += header.itemWidthAt(cast(u32, position))
+        }
+
+        let overhead = header.contentWidth() - header.itemWidthAt(0) - others
+        if others > 0 and room - overhead - others < MinimumNameWidth
+        {
+            let scale = Math.max((room - overhead - MinimumNameWidth) / others, 0.5)
+            for position in 1 until header.items.count
+            {
+                header.setItemWidth(cast(u32, position), Math.floor(header.itemWidthAt(cast(u32, position)) * scale))
+            }
+        }
+
+        header.setItemWidth(0, Math.max(room - (header.contentWidth() - header.itemWidthAt(0)), MinimumNameWidth))
+        .rememberView()
+    }
+
+    // Writes what the Details listing shows of `entry` under each of its columns but the name.
+    private mtd fillDetailCells(line: *ListLine, entry: *ExplorerEntry)
+    {
+        // The measures read in faint mono, each aligned as its column's title is.
+        let faint = .themeColors().faintText
+        let now   = Time.DateTime.now()
+        for column, position in .shownColumns where column != 0
+        {
+            let id = ExplorerColumnValues[column]
+            var text: String
+            switch id
+            {
+            case .Type:       text = entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")
+            case .Size:       text = entry.directory ? "" : StrConv.toDisplaySize(entry.size)
+            case .Modified:   text = entry.when.year ? explorerFileTime(entry.when, now, .window.language) : ""
+            case .Created:    text = entry.createdWhen.year ? explorerFileTime(entry.createdWhen, now, .window.language) : ""
+            case .Accessed:   text = entry.accessedWhen.year ? explorerFileTime(entry.accessedWhen, now, .window.language) : ""
+            case .Duration:   text = entry.duration ? formatDuration(entry.duration) : ""
+            case .Attributes: text = entry.attributesText()
+            case .Dimensions: text = entry.width and entry.height ? Format.toString("% × %", entry.width, entry.height) : ""
+            case .Lines:      text = entry.lines ? Format.toString("%", entry.lines) : ""
+            default:          break
+            }
+
+            with let item = line.setItem(cast(u32, position), text)
+            {
+                .colorFg = faint
+                .mono    = id != .Type
+                if explorerColumnAlignsRight(id)
+                {
+                    .horzAlign = .Right
+                }
+            }
+        }
     }
 
     private mtd fitNameColumn()
@@ -2355,6 +2398,7 @@ impl Explorer
     {
         let source = .dragSource
         .dragSource = null
+        .dragFolder = false
         .dragPath.clear()
         if source and source.mouseCapture() == source
         {
@@ -2378,9 +2422,10 @@ impl Explorer
             if row < .shown.count
             {
                 let entry = &.entries[.shown[row]]
-                if not entry.directory and not entry.path.isEmpty()
+                if not entry.path.isEmpty()
                 {
                     .dragPath   = entry.path
+                    .dragFolder = entry.directory
                     .dragOrigin = evt.surfacePos
                     .dragSource = source
                     source.captureMouse()
@@ -2403,7 +2448,15 @@ impl Explorer
                 let row = source == .grid ? .grid.rowAt(source.surfaceToLocal(evt.surfacePos)) : cast(u64, .list.rowAt(evt.surfacePos))
                 if row < .shown.count and .entries[.shown[row]].path == .dragPath
                 {
-                    discard .window.workspace?.openLinkedExplorerFile(.window, .dragPath, singleClick: true) orelse false
+                    let path = .dragPath
+                    if .dragFolder
+                    {
+                        discard .window.workspace?.openLinkedExplorerFolder(.window, path) orelse false
+                    }
+                    else
+                    {
+                        discard .window.workspace?.openLinkedExplorerFile(.window, path, singleClick: true) orelse false
+                    }
                 }
             }
 
@@ -2426,6 +2479,13 @@ impl Explorer
         // Only the release can finish a click while this control still has capture.
         if not .app().mouse.isButtonPressed(.Left) or not source.exceedsDragThreshold(.dragOrigin, evt.surfacePos)
         {
+            return false
+        }
+
+        // A folder only reports its click; it is not dragged out.
+        if .dragFolder
+        {
+            .clearFileDrag()
             return false
         }
 
@@ -3179,6 +3239,22 @@ impl IWnd for Explorer
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
+        // Typing in the cell opens the filename field and starts the query with what was typed.
+        if evt.kind == .Character
+        {
+            if .typesQuery(evt)
+            {
+                .openFilter()
+                var typed: String
+                typed += evt.character
+                .window.searchBox.setText(typed)
+                return
+            }
+
+            evt.accepted = false
+            return
+        }
+
         if evt.kind != .Pressed
         {
             evt.accepted = false

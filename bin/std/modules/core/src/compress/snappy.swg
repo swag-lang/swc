@@ -4,6 +4,9 @@
 using Core.Errors
 
 private alias WideMatchFinder = LzWindowMatchFinder!{22_u32, u32}
+// The default Snappy search favors a smaller table for throughput.
+private alias SnappyMatchFinder = LzBlockMatchFinder!{32, true, 8192}
+private alias SnappyFastMatchFinder = LzBlockMatchFinder!{32, true, 16384, 4}
 
 // Compresses `buffer` into an owned Snappy raw block with a decoded-size preamble.
 //
@@ -21,7 +24,30 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
         return try encode!{LzBlockMatchFinder!{16}}(buffer)
     }
 
-    return try encode!{LzMatchFinder}(buffer)
+    return try encode!{SnappyMatchFinder}(buffer)
+}
+
+// Compresses `buffer` into a Snappy raw block with sparser match searches for higher throughput.
+//
+// Large inputs with no repeated sampled words skip match indexing. Inputs up to 64 KiB use the
+// default search. The result uses the same raw block format and decoder and can be larger than
+// [[Core.Compress.Snappy.compress]].
+func compressFast(buffer: const [..] u8)->Array!{u8} fail
+{
+    if buffer.count <= 64 * 1024
+    {
+        return try compress(buffer)
+    }
+
+    if buffer.count <= Swag.U32.Max and not hasRepeatedWordSample(buffer)
+    {
+        var result: Array!{u8}
+        writeSize(&result, buffer.count)
+        writeLiterals(&result, buffer)
+        return result
+    }
+
+    return try encode!{SnappyFastMatchFinder}(buffer)
 }
 
 // Compresses `buffer` into a Snappy raw block using a wider match window.
@@ -87,7 +113,7 @@ func compressParallel(buffer: const [..] u8)->Array!{u8} fail
             let size  = Math.min(ChunkBytes, buffer.count - start)
             Memory.withAllocator(allocator)
             {
-                encodeTags!{LzMatchFinder}(&packed[index], buffer[start until start + size])
+                encodeTags!{SnappyMatchFinder}(&packed[index], buffer[start until start + size])
             }
         }
 

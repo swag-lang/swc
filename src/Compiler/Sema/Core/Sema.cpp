@@ -2137,40 +2137,56 @@ namespace
 
         return false;
     }
+
+    struct NoScheduledBodySet
+    {
+    };
+
+    template<bool functionsAreUnique>
+    bool scheduleLazyBodiesImpl(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
+    {
+        CompilerInstance&          compiler = ctx.compiler();
+        JobManager&                jobMgr   = ctx.global().jobMgr();
+        std::conditional_t<functionsAreUnique, NoScheduledBodySet, PointerSet<SymbolFunction>> scheduled;
+        bool                       any = false;
+        for (const SymbolFunction* function : functions)
+        {
+            if (!function || function->isSemaCompleted() || function->isIgnored())
+                continue;
+            if (!function->hasExtraFlag(SymbolFunctionFlagsE::LazyBody) || function->hasExtraFlag(SymbolFunctionFlagsE::LazyBodyRunning))
+                continue;
+
+            auto& mutableFunction = *const_cast<SymbolFunction*>(function);
+            if constexpr (!functionsAreUnique)
+                if (!scheduled.insert(&mutableFunction))
+                    continue;
+
+            auto* payloadContext = const_cast<NodePayload*>(function->declNodePayloadContext());
+            if (!payloadContext)
+            {
+                const SourceFile* file = compiler.sourceViewFile(*function);
+                if (!file)
+                    continue;
+                payloadContext = &compiler.file(file->ref()).nodePayloadContext();
+            }
+
+            auto* job = compiler.makeJob<SemaJob>(ctx, *payloadContext, mutableFunction);
+            jobMgr.enqueue(*job, JobPriority::Normal, compiler.jobClientId());
+            any = true;
+        }
+
+        return any;
+    }
 }
 
 bool Sema::scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
 {
-    CompilerInstance&          compiler = ctx.compiler();
-    JobManager&                jobMgr   = ctx.global().jobMgr();
-    PointerSet<SymbolFunction> scheduled;
-    bool                       any = false;
-    for (const SymbolFunction* function : functions)
-    {
-        if (!function || function->isSemaCompleted() || function->isIgnored())
-            continue;
-        if (!function->hasExtraFlag(SymbolFunctionFlagsE::LazyBody) || function->hasExtraFlag(SymbolFunctionFlagsE::LazyBodyRunning))
-            continue;
+    return scheduleLazyBodiesImpl<false>(ctx, functions);
+}
 
-        auto& mutableFunction = *const_cast<SymbolFunction*>(function);
-        if (!scheduled.insert(&mutableFunction))
-            continue;
-
-        auto* payloadContext = const_cast<NodePayload*>(function->declNodePayloadContext());
-        if (!payloadContext)
-        {
-            const SourceFile* file = compiler.sourceViewFile(*function);
-            if (!file)
-                continue;
-            payloadContext = &compiler.file(file->ref()).nodePayloadContext();
-        }
-
-        auto* job = compiler.makeJob<SemaJob>(ctx, *payloadContext, mutableFunction);
-        jobMgr.enqueue(*job, JobPriority::Normal, compiler.jobClientId());
-        any = true;
-    }
-
-    return any;
+bool Sema::scheduleLazyBodiesUnique(TaskContext& ctx, std::span<const SymbolFunction* const> functions)
+{
+    return scheduleLazyBodiesImpl<true>(ctx, functions);
 }
 
 void Sema::waitDone(TaskContext& ctx, JobClientId clientId)

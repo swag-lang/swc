@@ -23,8 +23,8 @@ Protobuf 36.2, and FlatBuffers 25.12.19.
 | Format and decode path | Bytes | Encode median (range) | Decode median (range) |
 | --- | ---: | ---: | ---: |
 | TagBin v1 typed | 115,666 | 279 µs (277–285) | 751 µs (721–775) |
-| TagBin2 typed API, end to end | 76,759 | 277 µs (269–288) | 511 µs (500–528) |
-| TagBin2 direct Encoder/Decoder | 76,759 | 268 µs (264–278) | 502 µs (488–521) |
+| TagBin2 typed API, end to end | 76,759 | 202 µs (196–211) | 472 µs (468–492) |
+| TagBin2 direct Encoder/Decoder | 76,759 | 204 µs (198–206) | 483 µs (468–498) |
 | TagBin2 generic `Value` tree, built outside timing | 76,759 | 843 µs (836–883) | 4,677 µs (4,335–5,298) |
 | Swag JSON typed | 186,158 | 651 µs (649–665) | 2,250 µs (2,188–2,315) |
 | Protobuf generated message, parse only | 60,554 | 42.093 µs (41.720–43.310) | 125.100 µs (118.516–130.407) |
@@ -51,22 +51,22 @@ generic protobuf `Value` tree on each encode. Treat those conversion costs as pa
 integration path. The two static Protobuf decode profiles share one encoder; all FlatBuffers
 decode profiles share one builder encoder, so their encode values are not distinct format paths.
 
-The current five-process sample uses the latest synchronized compiler and includes the direct
-`s32` packed-array path, bounded slice varint decode with a one-byte fast path, direct 1- and
-2-byte scalar varint encoding, owned buffer transfer, per-instance schema plan caches, and
-streaming field reads for records without custom serialization. Against the pre-change
-five-process baseline, typed TagBin2 moved from 315/561 µs to
-277/511 µs for encode/decode (about 12.1% and 8.9% faster); the direct API moved from 314/558 µs
-to 268/502 µs (about 14.6% and 10.0% faster). TagBin2 typed encoding is still about 9.2 times
-slower than the shared FlatBuffers builder encode measurement (277/29.950 µs); `UnPack` names a
-decode profile, not a separate encoder. Against Protobuf's shared static encoder measurement
-(42.093 µs), typed TagBin2
-encoding is about 6.6 times slower. On decode-only work, typed TagBin2 is about 4.1 times slower
-than Protobuf parse-only (511/125.100 µs) and 7.6 times slower than FlatBuffers verify + `UnPack`
-without traversal (511/67.541 µs). The hash/traversal rows include additional work and are listed
-separately. TagBin2 uses 24.8% fewer bytes than FlatBuffers here, but 26.8% more than Protobuf.
-These ratios compare the measured integration paths described above; they do not isolate
-protocol-only costs.
+The current TagBin2 rows were rebuilt against the direct planned-field writer. Six paired A/B
+processes measured typed encoding at 276 → 209.5 µs/op (24.1% faster) and direct encoding at
+269 → 207.5 µs/op (22.9% faster); the decoded bytes remained identical, and decode medians changed
+by −1.1% typed and +1.3% direct. A separate five-process run of the accepted candidate produced
+the table values above. Earlier plan-cache and streaming-reader work moved the typed API from
+315/561 µs to 277/487 µs for encode/decode. The packed-varint reader fast path was tested and
+removed because paired runs showed no stable gain; its malformed-varint regression tests remain.
+
+At these static payload-only API paths, typed TagBin2 encoding is about 4.8 times slower than
+Protobuf serialization (202/42.093 µs) and 6.7 times slower than the FlatBuffers builder
+(202/29.950 µs). Decode is about 3.8 times slower than Protobuf parse-only (472/125.100 µs) and
+7.0 times slower than FlatBuffers verified `UnPack` only (472/67.541 µs). The hash/traversal rows
+include extra work. TagBin2 uses 24.8% fewer bytes than FlatBuffers here, but 26.8% more than
+Protobuf. These ratios compare the measured API paths; the external payloads omit TagBin2's root
+identity, version, checksum, and per-record type metadata. The envelope profiles below add those
+costs separately.
 These are measurements of this corpus and implementation, not a claim that TagBin2 is faster than
 those libraries.
 
@@ -74,6 +74,81 @@ This static corpus does not benchmark schema evolution or unknown-field relay. I
 FlatBuffers documents also omit the TagBin2 root type ID, schema version, and checksum envelope;
 the table compares the concrete encoding paths above, not equal envelope features. FlatBuffers'
 verifier checks buffer structure but does not add a document checksum.
+
+### Static corpus with a TagBin2-like envelope
+
+The additional profiles wrap the existing Protobuf and FlatBuffers payloads in a 48-byte
+document header before timing. It uses the same field widths as TagBin2: 8-byte magic, major and
+minor version, flags, 16-byte root type ID, 32-bit schema version, 64-bit payload length, and
+CRC-32C over the payload. Its magic is `SWAGEX2\0`; the root type ID is
+`e75d4d11-2a54-4b6f-8e10-f1a8b7ce0d31` and the schema version is 1. Encoding includes producing
+the native payload, copying it into the envelope, and calculating CRC-32C. Decoding validates the
+header and CRC before invoking the native decoder. The static row type and fields remain defined by
+the generated Protobuf or FlatBuffers schema; this profile does not add a repeated row type ID or
+version to each row. It matches root identity, version, framing, and checksum while keeping each
+format's normal static type model.
+
+| Format and decode path | Bytes | Encode median (range) | Decode median (range) |
+| --- | ---: | ---: | ---: |
+| TagBin2 typed API, latest candidate | 76,759 | 202 µs (196–211) | 472 µs (468–492) |
+| Protobuf envelope, parse into message | 60,602 | 46.448 µs (46.441–48.363) | 127.734 µs (126.340–134.352) |
+| Protobuf envelope, parse + field traversal/hash | 60,602 | same Protobuf encoder | 292.483 µs (288.290–297.835) |
+| FlatBuffers envelope, verified `UnPack` only | 102,120 | 43.799 µs (42.418–65.638) | 80.070 µs (77.226–114.006) |
+| FlatBuffers envelope, verified `UnPack` + traversal/hash | 102,120 | same FlatBuffers builder | 240.759 µs (237.870–283.187) |
+| FlatBuffers envelope, verified direct table traversal/hash | 102,120 | same FlatBuffers builder | 172.417 µs (170.830–176.880) |
+
+These are medians of five pinned process runs, each with seven rounds of 80 operations. The
+Protobuf and FlatBuffers `parse`/`UnPack only` rows include envelope validation and CRC-32C, and
+are the closest owned-object decode paths to TagBin2 typed decode. The FlatBuffers direct-table
+row is a zero-copy view and does not materialize an object. The `+ traversal/hash` rows do extra
+work and are reported separately. Compared with the current TagBin2 typed runner, the enveloped
+Protobuf path is about 4.4 times faster to encode and 3.7 times faster to parse; the enveloped
+FlatBuffers path is about 4.6 times faster to encode and 5.9 times faster to verified `UnPack`.
+The direct FlatBuffers read is about 2.7 times faster than TagBin2 decode, with its
+different zero-copy output model.
+
+The first five-process envelope run had timing outliers: Protobuf decode ranged up to 241.493 µs
+and FlatBuffers verified `UnPack` decode up to 113.988 µs. After adding the direct-table profile,
+the final pinned series is reported in the table; two slower FlatBuffers processes remain visible
+in the `UnPack` ranges. TagBin2's candidate measurement uses five CPU-pinned Release runs after the
+accepted writer optimization; the native envelope numbers are from the preceding five-process
+series. These envelope profiles do not benchmark read-edit-write preservation of unknown fields or
+arbitrary dynamic values.
+
+### Static corpus with nested type/version tags
+
+This separate profile adds TagBin2's nested `Row` identity and version to every payload record.
+`static.schema.json` is the fixture mapping for the root UUID/version and row UUID/version. Each
+Protobuf `TaggedStaticRow` stores the row UUID in a 16-byte `bytes type_id` field and its version in
+a `uint32` field. Each FlatBuffers `TaggedStaticRow` stores them as a 16-element `ubyte` vector and
+a `uint` field. These tags are ordinary payload fields in those formats; they are not built-in
+record headers. The root UUID/version remain in the 48-byte envelope. The previous static profiles
+are unchanged. Protobuf `TaggedStaticCorpus` is built once outside the timed encode loop; the
+FlatBuffers builder constructs each table and type-ID vector during every encode.
+
+| Format and decode path | Bytes | Encode median (range) | Decode median (range) |
+| --- | ---: | ---: | ---: |
+| TagBin2 typed API, latest candidate | 76,759 | 202 µs (196–211) | 472 µs (468–492) |
+| Protobuf nested tags, envelope + parse + tag checks | 71,092 | 49.869 µs (48.237–50.701) | 169.827 µs (163.772–170.876) |
+| Protobuf nested tags, parse + field traversal/hash | 71,092 | same Protobuf encoder | 345.702 µs (337.768–379.788) |
+| FlatBuffers nested tags, envelope + verify + `UnPack` + tag checks | 117,568 | 61.950 µs (58.622–78.947) | 104.122 µs (98.629–141.384) |
+| FlatBuffers nested tags, verify + `UnPack` + traversal/hash | 117,568 | same FlatBuffers builder | 281.158 µs (273.973–286.365) |
+| FlatBuffers nested tags, verify + direct table traversal/hash | 117,568 | same FlatBuffers builder | 190.646 µs (185.498–201.441) |
+
+These are five process medians pinned to CPU 2, each using seven rounds of 80 operations. The
+Protobuf record is prebuilt with all tags before encoding is timed. Decode timing includes wrapper
+validation and CRC-32C, then Protobuf parsing plus checking every nested UUID/version or FlatBuffers
+verification plus `UnPack` and the same tag checks. The extra hash rows traverse the decoded fields
+and are labeled separately. FlatBuffers direct access verifies the document and hashes fields in
+place without allocating owned rows. Parity and all field values are compared outside the timer.
+Against the current TagBin2 row, Protobuf is about 4.1 times faster to encode and 2.8 times
+faster to parse with nested tag checks; FlatBuffers is about 3.3 times faster to encode and 4.5
+times faster to verify and unpack. TagBin2's document is about 8.0% larger than the tagged
+Protobuf document and 34.7% smaller than the tagged FlatBuffers document in this corpus.
+The first un-interleaved series showed a broad range for FlatBuffers tag encoding and `UnPack`
+validation; the complete range is shown rather than dropping the slower run. This profile measures
+the cost of representing nested identity and version as payload fields in the external formats, not
+a byte-for-byte match of their internal record framing.
 
 Build the Swag runner from a scratch copy of its module, then run the native executable with both
 fixtures. `SWAG_PATH` points it at this checkout's standard modules:

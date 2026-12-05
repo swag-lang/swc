@@ -11,6 +11,7 @@ enum SceneLayout
     Grid3
     Grid4
     Auto
+    Columns3    // Appended last: the stored value of every earlier layout stays valid.
 }
 
 struct SceneView
@@ -60,7 +61,13 @@ impl SceneTrackCuts
         .cuts[count - 2][track - 1] = Math.clamp(fraction, lower, Math.max(lower, upper))
     }
 
-    mtd clear(count: u64) { .cuts[count - 2] = [0_f32, 0, 0] }
+    mtd clear(count: u64)
+    {
+        if count >= 2
+        {
+            .cuts[count - 2] = [0_f32, 0, 0]
+        }
+    }
 
     mtd validate()
     {
@@ -175,7 +182,10 @@ impl ViewerScene
         switch .layout
         {
         case .SideBySide where .views.count <= 2: return {2, 1}
+        case .SideBySide where .views.count == 3: return {3, 1}
+        case .Columns3 where .views.count <= 3:   return {3, 1}
         case .Stacked where .views.count <= 2:    return {1, 2}
+        case .Stacked where .views.count == 3:    return {1, 3}
         case .Grid4:                              return {4, 4}
         case .Grid3 where .views.count <= 9:      return {3, 3}
         case .Grid2 where .views.count <= 4:      return {2, 2}
@@ -205,11 +215,19 @@ impl ViewerScene
         return {4, 4}
     }
 
+    // Two cells in one row or column share the single split. Longer rows and every grid keep one cut per track.
+    mtd const usesSplit()->bool
+    {
+        let size = .dimensions()
+        return size.x * size.y == 2
+    }
+
     mtd const supportsLayout(layout: SceneLayout)->bool
     {
         switch #complete layout
         {
-        case .SideBySide, .Stacked:  return .views.count <= 2
+        case .SideBySide, .Stacked,
+             .Columns3:              return .views.count <= 3
         case .Grid2:                 return .views.count <= 4
         case .Grid3:                 return .views.count <= 9
         case .Single, .Grid4, .Auto: return true
@@ -633,8 +651,18 @@ impl ViewerWorkspace
         }
 
         scene.views.insertAt(index, SceneView{path: String.from(path)})
-        scene.active    = index
-        scene.layout    = scene.views.count == 2 ? .SideBySide : .Auto
+        scene.active = index
+
+        // Two views sit side by side. A third joins a row or a column the reader already chose.
+        if scene.views.count == 2
+        {
+            scene.layout = .SideBySide
+        }
+        else if scene.views.count != 3 or (scene.layout != .SideBySide and scene.layout != .Stacked)
+        {
+            scene.layout = .Auto
+        }
+
         scene.maximized = false
         scene.compared  = false
         scene.linked    = false
@@ -847,11 +875,11 @@ impl ViewerWorkspace
             .vacancy.onlineMovies = .primary.onlineMovies
             .vacancy.onlineMusic  = .primary.onlineMusic
             .vacancy.applyFullScreenPresentation(.primary.fullScreen)
-            .vacancy.home.show(not .isTiled())
-            .vacancy.hintLine.clearHints()
-            .vacancy.hintLine.addHint(.vacancy.keyShortcutName(ViewerCommands.Open), appStrings().hint_Open)
-            .vacancy.hintLine.addHint(.vacancy.keyShortcutName(ViewerCommands.Explore), appStrings().cmd_Explore)
-            .vacancy.hintLine.show()
+            .vacancy.home.show()
+            if .isTiled()
+            {
+                .vacancy.home.refresh()
+            }
         }
 
         .vacantCell = cell
@@ -880,8 +908,7 @@ impl ViewerWorkspace
         let scene = unwrap .scene()
         scene.views.add({path: String.from(path), document: document, cellPlusOne: .vacantCell + 1})
         scene.active = scene.views.count - 1
-        document.hintLine.hide()
-        .vacancy = null
+        .vacancy     = null
         .layoutScene()
     }
 
@@ -1222,11 +1249,6 @@ impl ViewerWorkspace
                 if visible
                 {
                     view.document.setPosition(.viewRect(scene, index))
-                    if view.document.isExploring()
-                    {
-                        view.document.teachHints(true)
-                    }
-
                     view.document.layoutFileInfo()
                     view.document.applyLayout()
                 }
@@ -1357,8 +1379,9 @@ impl ViewerWorkspace
             return {Math.round(first * room + offset), Math.round(last * room + offset)}
         }
 
-        let x = trackSpan(&scene.columnCuts, body.width, rows == 1 ? scene.split : 0, gap, col, cols)
-        let y = trackSpan(&scene.rowCuts, body.height, cols == 1 ? scene.split : 0, gap, row, rows)
+        let split = scene.usesSplit() ? scene.split : 0
+        let x     = trackSpan(&scene.columnCuts, body.width, rows == 1 ? split : 0, gap, col, cols)
+        let y     = trackSpan(&scene.rowCuts, body.height, cols == 1 ? split : 0, gap, row, rows)
         return {body.x + x.x, body.y + y.x, x.y - x.x, y.y - y.x}
     }
 

@@ -164,7 +164,7 @@ impl VaultList
     const GroupGap      = 28_f32       // Air between the last row of a group and the next label.
     const CountGap      = 8_f32        // Air between a section label and its count.
     const RowGap        = 4_f32        // Air between two rows.
-    const BottomRoom    = 72_f32       // Room kept under the page for the hint line.
+    const BottomRoom    = 72_f32       // Room kept under the last row of the page.
     const RecedeOpacity = 0.45_f32     // Opacity of the rows behind an unfolded vault.
     const OpenChannel   = "Vault.Card.Height"
     const RecedeChannel = "Vault.Row.Recede"

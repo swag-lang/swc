@@ -286,6 +286,7 @@ namespace Swag.Build
             brandUrl:            string?                 // The page the wordmark links to
             navLinks:            string?                 // Header navigation, as 'Label=Url' entries separated with ';'
             footer:              string?                 // Extra text placed in the page footer
+            banner:              string?                 // A notice shown in a strip under the page header, such as a work-in-progress warning
             syntaxDefaultColor:  u32 = 0x00222222        // Code syntax default color (if not colorized)
             syntaxColorLum:      f32 = 0.5               // Code syntax color luminosity in range ]0, 1]
             accentColor:         u32 = 0                 // Accent color of the pages, as 0xRRGGBB; 0 keeps the swag accent

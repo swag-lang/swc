@@ -20,15 +20,18 @@ namespace SceneCommands
     const Beside           = "scope.scene.beside"
     const CompareWith      = "scope.scene.compareWith"
     const OpenGrid         = "scope.scene.openGrid"
-    const ExplorerLeft     = "scope.scene.explorerLeft"
+    const ExplorerFile     = "scope.scene.explorerFile"
+    const ExplorerExplorerFile = "scope.scene.explorerExplorerFile"
+    const ExplorerSetups   = [ExplorerFile, ExplorerExplorerFile]
     const Compare          = "scope.scene.compare"
     const Maximize         = "scope.scene.maximize"
     const Equalize         = "scope.scene.equalize"
     const SwapDirections   = ["scope.scene.swapLeft", "scope.scene.swapRight", "scope.scene.swapUp", "scope.scene.swapDown"]
     const ArrowKeys        = [Input.Key.Left, .Right, .Up, .Down]
-    const LayoutValues     = [SceneLayout.Single, .SideBySide, .Stacked, .Grid2, .Grid3, .Grid4, .Auto]
-    const Layouts          = ["scope.scene.single", "scope.scene.sideBySide", "scope.scene.stacked",
+    const LayoutValues     = [SceneLayout.Single, .SideBySide, .Columns3, .Stacked, .Grid2, .Grid3, .Grid4, .Auto]
+    const Layouts          = ["scope.scene.single", "scope.scene.sideBySide", "scope.scene.columns3", "scope.scene.stacked",
                               "scope.scene.grid2", "scope.scene.grid3", "scope.scene.grid4", "scope.scene.auto"]
+    const AutoLayout       = Layouts[7]
 }
 
 func sceneLayoutTitle(layout: SceneLayout)->string
@@ -38,6 +41,7 @@ func sceneLayoutTitle(layout: SceneLayout)->string
     {
     case .Single:     return text.scene_Single
     case .SideBySide: return text.scene_SideBySide
+    case .Columns3:   return text.scene_Columns3
     case .Stacked:    return text.scene_Stacked
     case .Grid2:      return text.scene_Grid2
     case .Grid3:      return text.scene_Grid3
@@ -63,11 +67,12 @@ impl ViewerWindow
         // In the command menu, the Tabs family also gathers the commands that fill the tab.
         let tabsLabel   = func()->string => appStrings().scene_SceneList
         let layoutLabel = func()->string => appStrings().scene_Layout
+        let setupsLabel = func()->string => appStrings().scene_ExplorerSetups
         .lens.addCommands(tabsLabel, [TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder])
         .lens.addCommands(tabsLabel, [TabCommands.Close, TabCommands.CloseOthers, TabCommands.CloseAll], menuSection: 1)
-        .lens.addCommands(layoutLabel, SceneCommands.Layouts[0 until 6], menuFamily: tabsLabel, menuGroup: layoutLabel, inLens: false)
-        .lens.addCommand(tabsLabel, SceneCommands.Layouts[6], menuGroup: layoutLabel)
-        .lens.addCommand(layoutLabel, SceneCommands.ExplorerLeft, menuFamily: tabsLabel, menuGroup: layoutLabel)
+        .lens.addCommands(layoutLabel, SceneCommands.Layouts[0 until 7], menuFamily: tabsLabel, menuGroup: layoutLabel, inLens: false)
+        .lens.addCommand(tabsLabel, SceneCommands.AutoLayout, menuGroup: layoutLabel)
+        .lens.addCommands(setupsLabel, SceneCommands.ExplorerSetups, menuFamily: tabsLabel, menuGroup: layoutLabel, menuSection: 1)
         .lens.addCommand(tabsLabel, SceneCommands.OpenGrid, menuSection: 2)
         .lens.addCommands(func()->string => appStrings().lens_File,
                           [SceneCommands.Beside, SceneCommands.CompareWith, SceneCommands.CompareSelection],
@@ -85,10 +90,11 @@ impl ViewerWindow
         .registerKeyShortcut(.Control, .W, ViewerCommands.Close)
         .registerKeyShortcut(.None, .F6, SceneCommands.Maximize)
         .registerKeyShortcut(.Control, .Oem5, SceneCommands.Layouts[1])
-        .registerKeyShortcut(.CtrlAlt, .D2, SceneCommands.Layouts[3])
-        .registerKeyShortcut(.CtrlAlt, .D3, SceneCommands.Layouts[4])
-        .registerKeyShortcut(.CtrlAlt, .D4, SceneCommands.Layouts[5])
-        .registerKeyShortcut(.CtrlAlt, .D0, SceneCommands.Layouts[6])
+        .registerKeyShortcut(.CtrlAlt, .D1, SceneCommands.Layouts[2])
+        .registerKeyShortcut(.CtrlAlt, .D2, SceneCommands.Layouts[4])
+        .registerKeyShortcut(.CtrlAlt, .D3, SceneCommands.Layouts[5])
+        .registerKeyShortcut(.CtrlAlt, .D4, SceneCommands.Layouts[6])
+        .registerKeyShortcut(.CtrlAlt, .D0, SceneCommands.AutoLayout)
         .registerKeyShortcut(.Control, .D, SceneCommands.Compare)
         .addComparisonCommands()
         .addMediaCommands()
@@ -101,7 +107,7 @@ impl ViewerWindow
         {
             let label   = appStrings().scene_Layout
             var matches = atRest or Lens.match(results.folded, label).matched
-            for layout in SceneCommands.LayoutValues[0 until 6] where not matches
+            for layout in SceneCommands.LayoutValues[0 until 7] where not matches
             {
                 matches = Lens.match(results.folded, sceneLayoutTitle(layout)).matched
             }
@@ -110,13 +116,26 @@ impl ViewerWindow
             {
                 let layouts = results.addSection(label)
                 layouts.inline = true
-                .lens.addCommandRows(layouts, SceneCommands.Layouts[0 until 6])
+                .lens.addCommandRows(layouts, SceneCommands.Layouts[0 until 7])
+            }
+
+            if not workspace.explorerSetupsHidden()
+            {
+                let setupsLabel = appStrings().scene_ExplorerSetups
+                if atRest or Lens.match(results.folded, setupsLabel).matched or
+                   Lens.match(results.folded, appStrings().scene_ExplorerFile).matched or
+                   Lens.match(results.folded, appStrings().scene_ExplorerExplorerFile).matched
+                {
+                    let setups = results.addSection(setupsLabel)
+                    setups.inline = true
+                    .lens.addCommandRows(setups, SceneCommands.ExplorerSetups)
+                }
             }
 
             if atRest and workspace.documentCount() > 1
             {
                 let actions = results.addSection("")
-                .lens.addCommandRows(actions, [SceneCommands.Layouts[6], SceneCommands.OpenGrid, SceneCommands.Maximize, SceneCommands.Compare])
+                .lens.addCommandRows(actions, [SceneCommands.AutoLayout, SceneCommands.OpenGrid, SceneCommands.Maximize, SceneCommands.Compare])
             }
         }
 
@@ -149,6 +168,7 @@ impl ViewerWindow
         {
         case .Single:     return .scopeIcon(.SingleView)
         case .SideBySide: return .theme().icon(.Columns, size)
+        case .Columns3:   return .scopeIcon(.ThreeColumns)
         case .Stacked:    return .theme().icon(.Rows, size)
         case .Grid2:      return .theme().icon(.Grid, size)
         case .Grid3:      return .scopeIcon(.GridThree)
@@ -235,10 +255,15 @@ impl ViewerWindow
             icon = .theme().icon(.Grid, size)
             name = text.scene_OpenGrid
 
-        case SceneCommands.ExplorerLeft:
+        case SceneCommands.ExplorerFile:
             icon   = .theme().icon(.ExploreFolder, size)
-            name   = text.scene_ExplorerLeft
-            hidden = workspace.leftExplorerFolder() == null
+            name   = text.scene_ExplorerFile
+            hidden = workspace.explorerSetupsHidden()
+
+        case SceneCommands.ExplorerExplorerFile:
+            icon   = .scopeIcon(.ThreeColumns)
+            name   = text.scene_ExplorerExplorerFile
+            hidden = workspace.explorerSetupsHidden()
 
         case SceneCommands.Compare:
             icon      = .scopeIcon(.Compare)
@@ -396,8 +421,11 @@ impl ViewerWindow
         case SceneCommands.CompareSelection:
             .explorer?.openSelection(compare: true)
 
-        case SceneCommands.ExplorerLeft:
-            return workspace.openExplorerOnLeft()
+        case SceneCommands.ExplorerFile:
+            return workspace.openExplorerSetup(explorers: 1)
+
+        case SceneCommands.ExplorerExplorerFile:
+            return workspace.openExplorerSetup(explorers: 2)
 
         case SceneCommands.Compare:
             workspace.toggleComparison()
@@ -410,7 +438,7 @@ impl ViewerWindow
             if scene and workspace.isTiled() and not scene.compared
             {
                 let grid = scene.dimensions()
-                if grid.x == 1 or grid.y == 1
+                if scene.usesSplit()
                 {
                     scene.split = 0.5
                 }

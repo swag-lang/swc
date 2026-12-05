@@ -167,11 +167,11 @@ namespace
         return name;
     }
 
-    void orderClosureAdapters(const TaskContext& ctx, std::vector<SymbolFunction*>& functions)
+    size_t orderClosureAdapters(const TaskContext& ctx, std::vector<SymbolFunction*>& functions)
     {
         const auto adapters = std::ranges::stable_partition(functions, [&](const SymbolFunction* function) { return !isClosureAdapter(ctx, *function); });
         if (adapters.empty())
-            return;
+            return functions.size();
 
         std::vector<SymbolSort::Entry<SymbolFunction>> entries;
         entries.reserve(adapters.size());
@@ -179,16 +179,16 @@ namespace
             entries.push_back({.symbol = adapter, .key = closureAdapterName(ctx, *adapter)});
         std::ranges::stable_sort(entries, {}, &SymbolSort::Entry<SymbolFunction>::key);
         std::ranges::transform(entries, adapters.begin(), &SymbolSort::Entry<SymbolFunction>::symbol);
+        return static_cast<size_t>(adapters.begin() - functions.begin());
     }
 
     // Generic instances, and other symbols generated from one declaration, share a source
     // location. The stable location sort leaves them in discovery order, which depends on
     // compilation scheduling, so order each such run by the symbols' own identity instead.
     template<typename T>
-    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values)
+    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values, std::vector<SymbolSort::Entry<T>>& ties)
     {
         const CompilerInstance&           compiler = ctx.compiler();
-        std::vector<SymbolSort::Entry<T>> ties;
         size_t                            first = 0;
         while (first < values.size())
         {
@@ -559,15 +559,19 @@ namespace
         return members;
     }
 
-    bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions, size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
+    bool appendCodeGenDependencies(const NativeBackendBuilder& builder, std::vector<SymbolFunction*>& functions, PointerSet<SymbolFunction>& seenFunctions,
+                                   size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
     {
         bool changed = false;
+        SmallVector<SymbolFunction*> deps;
         for (; nextFunctionIndex < functions.size(); ++nextFunctionIndex)
         {
             const SymbolFunction* function = functions[nextFunctionIndex];
             SWC_ASSERT(function != nullptr);
 
-            SmallVector<SymbolFunction*> deps;
+            // Reuse storage across functions so large dependency lists do not
+            // allocate and release a buffer once per function.
+            deps.clear();
             function->appendCallDependencies(deps);
             for (SymbolFunction* dep : deps)
             {
@@ -933,10 +937,11 @@ namespace
         NativeFunctionInfo info;
         info.symbol               = &symbol;
         info.machineCode          = &symbol.loweredCode();
-        info.sortKey              = options.sortKeys ? options.sortKeys->key(symbol) : SymbolSort::locationKey(builder.compiler(), symbol);
         const bool closureAdapter = isClosureAdapter(builder.ctx(), symbol);
         if (closureAdapter)
             info.sortKey = closureAdapterName(builder.ctx(), symbol);
+        else
+            info.sortKey = options.sortKeys ? options.sortKeys->key(symbol) : SymbolSort::locationKey(builder.compiler(), symbol);
         info.compilerFn               = isCompilerFunction(symbol);
         const bool exportPublicSymbol = isExportedLibraryFunction(builder, symbol, options.supportsExportedFunctions);
         if (exportPublicSymbol)
@@ -974,7 +979,8 @@ namespace
             builder.functionInfos.push_back(std::move(info));
             // The complete capacity was reserved above, so these addresses stay
             // stable while the remaining function records are constructed.
-            builder.functionBySymbol.emplace(symbol, &builder.functionInfos.back());
+            // The prepared function list is unique, so set avoids emplace's redundant lookup.
+            builder.functionBySymbol.set(symbol, &builder.functionInfos.back());
         }
         return Result::Continue;
     }
@@ -1020,7 +1026,8 @@ namespace
     // analysis can name further functions, so the caller walks the call graph again after it.
     Result materializeLazyBodies(NativeBackendBuilder& builder, const std::span<SymbolFunction* const> functions, bool& outMaterialized)
     {
-        outMaterialized = Sema::scheduleLazyBodies(builder.ctx(), std::span<const SymbolFunction* const>(functions.data(), functions.size()));
+        // The native dependency closure is unique by construction (`seenCodeGenFunctions`).
+        outMaterialized = Sema::scheduleLazyBodiesUnique(builder.ctx(), std::span<const SymbolFunction* const>(functions.data(), functions.size()));
         if (!outMaterialized)
             return Result::Continue;
 
@@ -1028,7 +1035,8 @@ namespace
         return Stats::hasError() ? Result::Error : Result::Continue;
     }
 
-    Result scheduleCodeGen(NativeBackendBuilder& builder, SourceFile* firstFile, const std::span<SymbolFunction* const> functions)
+    Result scheduleCodeGen(NativeBackendBuilder& builder, SourceFile* firstFile, const std::span<SymbolFunction* const> functions,
+                           std::vector<uint32_t>& order, std::vector<uint64_t>& estimates)
     {
         if (functions.empty())
             return Result::Continue;
@@ -1044,8 +1052,8 @@ namespace
         // Start the largest functions first. Jobs leave the queue in the order they enter it, and a
         // large function started late is the tail every other worker waits on at the end of the
         // round. The order changes when each function is generated, never what is generated.
-        std::vector<uint32_t> order;
-        std::vector<uint64_t> estimates;
+        order.clear();
+        estimates.clear();
         size_t                orderCount    = 0;
         uint64_t              firstEstimate = 0;
         bool                  estimatesVary = false;
@@ -1084,8 +1092,8 @@ namespace
             {
                 SymbolFunction* symbol = functions[index];
                 SWC_ASSERT(symbol != nullptr);
-                if (symbol->isCodeGenCompleted() || !symbol->loweredCode().bytes.empty())
-                    continue;
+                // Eligibility was checked while building order. A competing wave claims the
+                // scheduled bit before enqueueing, so this atomic claim handles that race.
                 if (!symbol->tryMarkCodeGenJobScheduled())
                     continue;
 
@@ -1433,10 +1441,17 @@ const NativeFunctionInfo* NativeBackendBuilder::tryFindFunctionInfo(const Symbol
         return nullptr;
 
     const Utf8 sortKey = SymbolSort::locationKey(compiler(), targetFunction);
-    for (const NativeFunctionInfo& info : functionInfos)
+    const auto sourceSortedEnd = functionInfos.begin() + std::min(sourceSortedFunctionInfoCount, functionInfos.size());
+    const auto found = std::lower_bound(functionInfos.begin(), sourceSortedEnd, sortKey, [](const NativeFunctionInfo& info, const Utf8& key) {
+        return info.sortKey < key;
+    });
+    if (found != sourceSortedEnd && found->sortKey == sortKey)
+        return &*found;
+
+    for (auto it = sourceSortedEnd; it != functionInfos.end(); ++it)
     {
-        if (info.sortKey == sortKey)
-            return &info;
+        if (it->sortKey == sortKey)
+            return &*it;
     }
 
     return nullptr;
@@ -1829,6 +1844,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     runtimeDependencyDropOrder.clear();
     functionInfos.clear();
     functionBySymbol.clear();
+    sourceSortedFunctionInfoCount = 0;
     generatedMachineCodes.clear();
     const bool preparesArtifact = outJitFunctions == nullptr;
     prepareFunctionCache(preparesArtifact);
@@ -1872,11 +1888,17 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SymbolSort::sortAndUniqueByLocation(dropFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(mainFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(regularGlobals, *compiler_, sortKeys);
-    for (std::vector<SymbolFunction*>* roots : {&testFunctions, &initFunctions, &preMainFunctions, &dropFunctions, &mainFunctions})
-        orderLocationTies(ctx_, *roots);
+    {
+        std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
+        for (std::vector<SymbolFunction*>* roots : {&testFunctions, &initFunctions, &preMainFunctions, &dropFunctions, &mainFunctions})
+            orderLocationTies(ctx_, *roots, functionLocationTies);
+    }
     // Release hooks in the reverse source order of initialization hooks.
     std::ranges::reverse(dropFunctions);
-    orderLocationTies(ctx_, regularGlobals);
+    {
+        std::vector<SymbolSort::Entry<SymbolVariable>> variableLocationTies;
+        orderLocationTies(ctx_, regularGlobals, variableLocationTies);
+    }
     appendGlobalFunctionInitDependencies(*this, functions, seenCodeGenFunctions, regularGlobals);
     std::vector<SymbolFunction*> executableRoots;
     // Export-only modules can still run JIT tests. Their runtime entry points are lazy and
@@ -1917,15 +1939,21 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SWC_SCHED_PHASE(ctx_.global().jobMgr(), "codegen");
     ConstantDependencyScan constantScan;
     constantScan.pendingFunctions = functions;
-    // The functions before this index had their calls walked since the last code generation, and
-    // nothing has been lowered since: only the constant dependencies appended after them are new.
-    size_t      callsWalked             = 0;
+    std::vector<uint32_t> codeGenOrder;
+    std::vector<uint64_t> codeGenEstimates;
+    // Codegen can append call edges. The global graph version lets an unchanged round skip a full rescan.
+    size_t   callsWalked                  = 0;
+    uint64_t callGraphVersionWalked = 0;
     bool        functionsNeedSort       = true;
     bool        functionsHaveBeenSorted = false;
     SourceFile* codeGenSource           = nullptr;
     bool        codeGenSourceChecked    = false;
     while (true)
     {
+        const uint64_t callGraphVersionBeforeScan = SymbolFunction::callGraphVersion();
+        if (callGraphVersionBeforeScan != callGraphVersionWalked)
+            callsWalked = 0;
+        callGraphVersionWalked = callGraphVersionBeforeScan;
         functionsNeedSort |= appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, callsWalked, &constantScan.pendingFunctions);
         if (functionsNeedSort)
         {
@@ -1955,20 +1983,27 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
         if (materialized)
         {
             // The analyzed bodies published their calls and constants: walk them before lowering.
-            callsWalked       = 0;
             functionsNeedSort = true;
             continue;
         }
 
-        SWC_RESULT(scheduleCodeGen(*this, codeGenSource, functions));
+        SWC_RESULT(scheduleCodeGen(*this, codeGenSource, functions, codeGenOrder, codeGenEstimates));
 
-        size_t     nextCallDependencyIndex = 0;
-        const bool addedCallDeps           = appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex, &constantScan.pendingFunctions);
-        callsWalked                        = functions.size();
+        const uint64_t callGraphVersionBeforePostCodeGenScan = SymbolFunction::callGraphVersion();
+        size_t         nextCallDependencyIndex              = 0;
+        const bool     addedCallDeps = callGraphVersionBeforePostCodeGenScan != callGraphVersionWalked &&
+                                   appendCodeGenDependencies(*this, functions, seenCodeGenFunctions, nextCallDependencyIndex, &constantScan.pendingFunctions);
+        callGraphVersionWalked = callGraphVersionBeforePostCodeGenScan;
+        callsWalked = functions.size();
         const bool addedConstantDeps       = appendConstantFunctionDependencies(*this, functions, seenCodeGenFunctions, constantScan);
         functionsNeedSort                  = addedCallDeps || addedConstantDeps;
         if (!addedCallDeps && !addedConstantDeps)
         {
+            // These buffers are reused between waves, then released before the function-info
+            // records and object metadata raise the preparation's retained working set.
+            std::vector<uint32_t>().swap(codeGenOrder);
+            std::vector<uint64_t>().swap(codeGenEstimates);
+
             bool ignoredCallersDiscarded = false;
             if (discardIgnoredCallers(*this, functions))
             {
@@ -2006,8 +2041,9 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             // Code generation only needs symbols. Build artifact names and lookup tables
             // once the dependency set and executable reachability have stopped changing.
             SWC_SCHED_PHASE(ctx_.global().jobMgr(), "function infos");
-            orderLocationTies(ctx_, functions);
-            orderClosureAdapters(ctx_, functions);
+            std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
+            orderLocationTies(ctx_, functions, functionLocationTies);
+            sourceSortedFunctionInfoCount = orderClosureAdapters(ctx_, functions);
             if (preparesArtifact)
                 SWC_RESULT(rebuildFunctionInfos(*this, functions, sortKeys));
             if (microStage)

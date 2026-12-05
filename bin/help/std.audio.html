@@ -22,6 +22,7 @@
 </div>
 </nav>
 </header>
+<div class="site-banner" role="note">Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured.</div>
 <main class="container">
 <aside class="left"><nav class="left-page" aria-label="Contents">
 <h2>Audio documentation</h2>
@@ -49,7 +50,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">30</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">28</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Audio_Aac_Encoder">Aac.Encoder</a></li>
@@ -60,8 +61,6 @@
 <li><a href="#Audio_CaptureAacTrack">Audio.CaptureAacTrack</a></li>
 <li><a href="#Audio_CaptureBlock">Audio.CaptureBlock</a></li>
 <li><a href="#Audio_CaptureClockDrift">Audio.CaptureClockDrift</a></li>
-<li><a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a></li>
-<li><a href="#Audio_CaptureOutputLoopback">Audio.CaptureOutputLoopback</a></li>
 <li><a href="#Audio_CapturePcmFeeder">Audio.CapturePcmFeeder</a></li>
 <li><a href="#Audio_CaptureQueue">Audio.CaptureQueue</a></li>
 <li><a href="#Audio_CaptureRecovery">Audio.CaptureRecovery</a></li>
@@ -106,7 +105,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">195</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">181</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Audio_activeDriverKind">Audio.activeDriverKind</a></li>
@@ -145,20 +144,6 @@
 <li><a href="#Audio_CaptureClockDrift_inputClockDriftPpm">CaptureClockDrift.inputClockDriftPpm</a></li>
 <li><a href="#Audio_CaptureClockDrift_observe">CaptureClockDrift.observe</a></li>
 <li><a href="#Audio_CaptureClockDrift_reset">CaptureClockDrift.reset</a></li>
-<li><a href="#Audio_CaptureMicrophone_clockEstimateIsReady">CaptureMicrophone.clockEstimateIsReady</a></li>
-<li><a href="#Audio_CaptureMicrophone_close">CaptureMicrophone.close</a></li>
-<li><a href="#Audio_CaptureMicrophone_describeDefault">CaptureMicrophone.describeDefault</a></li>
-<li><a href="#Audio_CaptureMicrophone_inputClockDriftPpm">CaptureMicrophone.inputClockDriftPpm</a></li>
-<li><a href="#Audio_CaptureMicrophone_mixFormat">CaptureMicrophone.mixFormat</a></li>
-<li><a href="#Audio_CaptureMicrophone_openDefault">CaptureMicrophone.openDefault</a></li>
-<li><a href="#Audio_CaptureMicrophone_pump">CaptureMicrophone.pump</a></li>
-<li><a href="#Audio_CaptureOutputLoopback_clockEstimateIsReady">CaptureOutputLoopback.clockEstimateIsReady</a></li>
-<li><a href="#Audio_CaptureOutputLoopback_close">CaptureOutputLoopback.close</a></li>
-<li><a href="#Audio_CaptureOutputLoopback_describeDefault">CaptureOutputLoopback.describeDefault</a></li>
-<li><a href="#Audio_CaptureOutputLoopback_inputClockDriftPpm">CaptureOutputLoopback.inputClockDriftPpm</a></li>
-<li><a href="#Audio_CaptureOutputLoopback_mixFormat">CaptureOutputLoopback.mixFormat</a></li>
-<li><a href="#Audio_CaptureOutputLoopback_openDefault">CaptureOutputLoopback.openDefault</a></li>
-<li><a href="#Audio_CaptureOutputLoopback_pump">CaptureOutputLoopback.pump</a></li>
 <li><a href="#Audio_CapturePcmFeeder_create">CapturePcmFeeder.create</a></li>
 <li><a href="#Audio_CapturePcmFeeder_pushFloat32">CapturePcmFeeder.pushFloat32</a></li>
 <li><a href="#Audio_CapturePcmFeeder_pushPcm16">CapturePcmFeeder.pushPcm16</a></li>
@@ -511,10 +496,6 @@ voice.<span class="SFct">destroy</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift">Audio.CaptureClockDrift</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Measures a capture device's rate against the recording's monotonic clock.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Pumps the default Windows microphone into a timestamped PCM16 capture queue.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback">Audio.CaptureOutputLoopback</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Captures the Windows system output mix through native WASAPI loopback.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Audio_CapturePcmFeeder">Audio.CapturePcmFeeder</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Copies a native capture packet into <a href="#Audio_CaptureQueue">Audio.CaptureQueue</a> in bounded PCM16 blocks.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureQueue">Audio.CaptureQueue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Transfers timestamped PCM16 from a capture callback to a recorder in bounded memory.</p>
@@ -662,34 +643,6 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_observe">CaptureClockDrift.observe</a></td><td><p>Observes the first sample of another continuous captured block.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_reset">CaptureClockDrift.reset</a></td><td><p>Clears the estimate and anchors a continuous source run at one sample timestamp.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_clockEstimateIsReady">CaptureMicrophone.clockEstimateIsReady</a></td><td><p>Returns whether the source clock has been measured against monotonic QPC time.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_close">CaptureMicrophone.close</a></td><td><p>Stops capture and releases native endpoint, event, and COM apartment resources.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_describeDefault">CaptureMicrophone.describeDefault</a></td><td><p>Inspects the current default endpoint's mix format before constructing a capture queue.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_inputClockDriftPpm">CaptureMicrophone.inputClockDriftPpm</a></td><td><p>Returns the last measured source-clock offset in parts per million.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_mixFormat">CaptureMicrophone.mixFormat</a></td><td><p>Returns the microphone's PCM source rate and mono/stereo channel count.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_openDefault">CaptureMicrophone.openDefault</a></td><td><p>Opens the current default input endpoint and starts event-driven capture.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_pump">CaptureMicrophone.pump</a></td><td><p>Waits for a capture event and drains every currently available source packet.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_clockEstimateIsReady">CaptureOutputLoopback.clockEstimateIsReady</a></td><td><p>Returns whether the render endpoint's sample clock has been measured against QPC time.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_close">CaptureOutputLoopback.close</a></td><td><p>Stops loopback and releases the endpoint, event, and COM apartment resources.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_describeDefault">CaptureOutputLoopback.describeDefault</a></td><td><p>Inspects the default system output mix before constructing its capture queue.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_inputClockDriftPpm">CaptureOutputLoopback.inputClockDriftPpm</a></td><td><p>Returns the latest measured render-clock offset in parts per million.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_mixFormat">CaptureOutputLoopback.mixFormat</a></td><td><p>Returns the system output mix format read when the endpoint opened.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_openDefault">CaptureOutputLoopback.openDefault</a></td><td><p>Starts event-driven loopback capture on the current default render endpoint.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_pump">CaptureOutputLoopback.pump</a></td><td><p>Waits up to <span class="code-inline">timeoutMs</span> for output packets and copies all available data to the queue.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CapturePcmFeeder_create">CapturePcmFeeder.create</a></td><td><p>Creates an adapter for a timestamped capture queue.</p>
 </td></tr>
@@ -1011,10 +964,6 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tr><td class="code-type"><a href="#Audio_CaptureBlock">Audio.CaptureBlock</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one captured PCM16 block returned by <a href="#Audio_CaptureQueue_pop">Audio.CaptureQueue.pop</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift">Audio.CaptureClockDrift</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Measures a capture device's rate against the recording's monotonic clock.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Pumps the default Windows microphone into a timestamped PCM16 capture queue.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback">Audio.CaptureOutputLoopback</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Captures the Windows system output mix through native WASAPI loopback.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CapturePcmFeeder">Audio.CapturePcmFeeder</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Copies a native capture packet into <a href="#Audio_CaptureQueue">Audio.CaptureQueue</a> in bounded PCM16 blocks.</p>
 </td></tr>
@@ -1375,60 +1324,6 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_observe">observe</a></td><td><p>Observes the first sample of another continuous captured block.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Audio_CaptureClockDrift_reset">reset</a></td><td><p>Clears the estimate and anchors a continuous source run at one sample timestamp.</p>
-</td></tr>
-</tbody>
-</table>
-<section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Audio_CaptureMicrophone" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.CaptureMicrophone</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L15">src</a></div>
-<p>Pumps the default Windows microphone into a timestamped PCM16 capture queue.</p>
-<p>This adapter uses native shared-mode WASAPI with an event handle and no codec library. The queue must use mono/stereo at 44.1/48 kHz and a 10 MHz timestamp clock. Source rates from 8-192 kHz are resampled and corrected for measured device-clock drift. Call <span class="code-inline">pump</span> and <span class="code-inline">close</span> on the same COM thread that opened the microphone. If a device failure is reported, mark the queue lost, close this adapter, and reopen the default endpoint with the same queue after <a href="#Audio_CaptureRecovery">Audio.CaptureRecovery</a> permits a retry.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
-<span class="SKwd">struct</span> <span class="SCst">CaptureMicrophone</span></span></div>
-</section>
-<h3 id="Audio_CaptureMicrophone_methods">Methods</h3>
-<table class="api-summary">
-<thead><tr><th>Name</th><th>Description</th></tr></thead>
-<tbody>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_clockEstimateIsReady">clockEstimateIsReady</a></td><td><p>Returns whether the source clock has been measured against monotonic QPC time.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_close">close</a></td><td><p>Stops capture and releases native endpoint, event, and COM apartment resources.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_describeDefault">describeDefault</a></td><td><p>Inspects the current default endpoint's mix format before constructing a capture queue.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_inputClockDriftPpm">inputClockDriftPpm</a></td><td><p>Returns the last measured source-clock offset in parts per million.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_mixFormat">mixFormat</a></td><td><p>Returns the microphone's PCM source rate and mono/stereo channel count.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_openDefault">openDefault</a></td><td><p>Opens the current default input endpoint and starts event-driven capture.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureMicrophone_pump">pump</a></td><td><p>Waits for a capture event and drains every currently available source packet.</p>
-</td></tr>
-</tbody>
-</table>
-<section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Audio_CaptureOutputLoopback" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Audio.CaptureOutputLoopback</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L16">src</a></div>
-<p>Captures the Windows system output mix through native WASAPI loopback.</p>
-<p>This source reads the default render endpoint, so it includes sound from all applications routed to that endpoint. It uses the same 100-nanosecond monotonic clock as <a href="#Audio_CaptureMicrophone">Audio.CaptureMicrophone</a> and copies packets into a caller-owned <a href="#Audio_CaptureQueue">Audio.CaptureQueue</a>. The queue uses mono/stereo 44.1/48 kHz output, and source rates from 8-192 kHz are resampled. A surround endpoint or Windows version without event-driven loopback returns an open error. Call <span class="code-inline">pump</span> and <span class="code-inline">close</span> on the opening COM thread. After device loss, close and reopen with the same queue when <a href="#Audio_CaptureRecovery">Audio.CaptureRecovery</a> allows a retry.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
-<span class="SKwd">struct</span> <span class="SCst">CaptureOutputLoopback</span></span></div>
-</section>
-<h3 id="Audio_CaptureOutputLoopback_methods">Methods</h3>
-<table class="api-summary">
-<thead><tr><th>Name</th><th>Description</th></tr></thead>
-<tbody>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_clockEstimateIsReady">clockEstimateIsReady</a></td><td><p>Returns whether the render endpoint's sample clock has been measured against QPC time.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_close">close</a></td><td><p>Stops loopback and releases the endpoint, event, and COM apartment resources.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_describeDefault">describeDefault</a></td><td><p>Inspects the default system output mix before constructing its capture queue.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_inputClockDriftPpm">inputClockDriftPpm</a></td><td><p>Returns the latest measured render-clock offset in parts per million.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_mixFormat">mixFormat</a></td><td><p>Returns the system output mix format read when the endpoint opened.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_openDefault">openDefault</a></td><td><p>Starts event-driven loopback capture on the current default render endpoint.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Audio_CaptureOutputLoopback_pump">pump</a></td><td><p>Waits up to <span class="code-inline">timeoutMs</span> for output packets and copies all available data to the queue.</p>
 </td></tr>
 </tbody>
 </table>
@@ -2363,79 +2258,6 @@ voice.<span class="SFct">destroy</span>()</span></div>
 <div class="api-item api-item-func"><span id="Audio_CaptureClockDrift_reset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureClockDrift.reset</span> <a class="api-item-permalink" href="#Audio_CaptureClockDrift_reset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/clock_drift.swg#L57">src</a></div>
 <p>Clears the estimate and anchors a continuous source run at one sample timestamp.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reset</span>(firstTick: <span class="STpe">u64</span>, sourceFrame: <span class="STpe">u64</span>)</span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_clockEstimateIsReady" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.clockEstimateIsReady</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_clockEstimateIsReady" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L72">src</a></div>
-<p>Returns whether the source clock has been measured against monotonic QPC time.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">clockEstimateIsReady</span>()-&gt;<span class="STpe">bool</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.close</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L145">src</a></div>
-<p>Stops capture and releases native endpoint, event, and COM apartment resources.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_describeDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.describeDefault</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_describeDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L35">src</a></div>
-<p>Inspects the current default endpoint's mix format before constructing a capture queue.</p>
-<p>This opens the endpoint briefly and returns its sample rate and channel count. The output queue may use a different rate and mono/stereo channel layout.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">describeDefault</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_inputClockDriftPpm" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.inputClockDriftPpm</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_inputClockDriftPpm" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L75">src</a></div>
-<p>Returns the last measured source-clock offset in parts per million.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">inputClockDriftPpm</span>()-&gt;<span class="STpe">s32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_mixFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.mixFormat</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_mixFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L69">src</a></div>
-<p>Returns the microphone's PCM source rate and mono/stereo channel count.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">mixFormat</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_openDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.openDefault</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_openDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L47">src</a></div>
-<p>Opens the current default input endpoint and starts event-driven capture.</p>
-<p>Use <a href="std.win32.html#Win32_wasapiCaptureNow100ns">Win32.wasapiCaptureNow100ns</a> for the queue's origin tick when picture and sound should share a monotonic start. The queue outputs 44.1/48 kHz mono/stereo; 8-192 kHz native PCM16 or float32 is converted to that rate on the producer's COM thread.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openDefault</span>(queue: *<span class="SCst"><a href="#Audio_CaptureQueue">CaptureQueue</a></span>)-&gt;<span class="SCst"><a href="#Audio_CaptureMicrophone">CaptureMicrophone</a></span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureMicrophone_pump" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureMicrophone.pump</span> <a class="api-item-permalink" href="#Audio_CaptureMicrophone_pump" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/microphone.win32.swg#L81">src</a></div>
-<p>Waits for a capture event and drains every currently available source packet.</p>
-<p>Returns the number of packets, including those skipped for an invalid hardware timestamp. <span class="code-inline">timeoutMs</span> can be zero for polling. Each packet is released before the next is borrowed.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pump</span>(timeoutMs: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">u32</span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_clockEstimateIsReady" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.clockEstimateIsReady</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_clockEstimateIsReady" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L43">src</a></div>
-<p>Returns whether the render endpoint's sample clock has been measured against QPC time.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">clockEstimateIsReady</span>()-&gt;<span class="STpe">bool</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.close</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L52">src</a></div>
-<p>Stops loopback and releases the endpoint, event, and COM apartment resources.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_describeDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.describeDefault</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_describeDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L24">src</a></div>
-<p>Inspects the default system output mix before constructing its capture queue.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">describeDefault</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_inputClockDriftPpm" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.inputClockDriftPpm</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_inputClockDriftPpm" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L46">src</a></div>
-<p>Returns the latest measured render-clock offset in parts per million.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">inputClockDriftPpm</span>()-&gt;<span class="STpe">s32</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_mixFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.mixFormat</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_mixFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L40">src</a></div>
-<p>Returns the system output mix format read when the endpoint opened.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">mixFormat</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_WasapiCaptureFormat">WasapiCaptureFormat</a></span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_openDefault" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.openDefault</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_openDefault" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L32">src</a></div>
-<p>Starts event-driven loopback capture on the current default render endpoint.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openDefault</span>(queue: *<span class="SCst"><a href="#Audio_CaptureQueue">CaptureQueue</a></span>)-&gt;<span class="SCst"><a href="#Audio_CaptureOutputLoopback">CaptureOutputLoopback</a></span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Audio_CaptureOutputLoopback_pump" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CaptureOutputLoopback.pump</span> <a class="api-item-permalink" href="#Audio_CaptureOutputLoopback_pump" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/output_loopback.win32.swg#L49">src</a></div>
-<p>Waits up to <span class="code-inline">timeoutMs</span> for output packets and copies all available data to the queue.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pump</span>(timeoutMs: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">u32</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Audio_CapturePcmFeeder_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CapturePcmFeeder.create</span> <a class="api-item-permalink" href="#Audio_CapturePcmFeeder_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/audio/src/capture/pcm_feeder.swg#L33">src</a></div>
@@ -3534,8 +3356,6 @@ voice.<span class="SFct">destroy</span>()</span></div>
 "v|Audio.CaptureBlock.sourceInterrupted|Audio_CaptureBlock_sourceInterrupted|A source loss occurred since the previous returned block.",
 "v|Audio.CaptureBlock.startSample|Audio_CaptureBlock_startSample|First retained sample frame on the recording timeline.",
 "s|Audio.CaptureClockDrift|Audio_CaptureClockDrift|Measures a capture device's rate against the recording's monotonic clock.",
-"s|Audio.CaptureMicrophone|Audio_CaptureMicrophone|Pumps the default Windows microphone into a timestamped PCM16 capture queue.",
-"s|Audio.CaptureOutputLoopback|Audio_CaptureOutputLoopback|Captures the Windows system output mix through native WASAPI loopback.",
 "s|Audio.CapturePcmFeeder|Audio_CapturePcmFeeder|Copies a native capture packet into Audio.CaptureQueue in bounded PCM16 blocks.",
 "s|Audio.CaptureQueue|Audio_CaptureQueue|Transfers timestamped PCM16 from a capture callback to a recorder in bounded memory.",
 "s|Audio.CaptureRecovery|Audio_CaptureRecovery|Coordinates capture-device loss and reopen attempts with a timestamped PCM queue.",
@@ -3681,20 +3501,6 @@ voice.<span class="SFct">destroy</span>()</span></div>
 "f|Audio.CaptureClockDrift.inputClockDriftPpm|Audio_CaptureClockDrift_inputClockDriftPpm|Returns the latest measured input-clock offset in parts per million.",
 "f|Audio.CaptureClockDrift.observe|Audio_CaptureClockDrift_observe|Observes the first sample of another continuous captured block.",
 "f|Audio.CaptureClockDrift.reset|Audio_CaptureClockDrift_reset|Clears the estimate and anchors a continuous source run at one sample timestamp.",
-"f|Audio.CaptureMicrophone.clockEstimateIsReady|Audio_CaptureMicrophone_clockEstimateIsReady|Returns whether the source clock has been measured against monotonic QPC time.",
-"f|Audio.CaptureMicrophone.close|Audio_CaptureMicrophone_close|Stops capture and releases native endpoint, event, and COM apartment resources.",
-"f|Audio.CaptureMicrophone.describeDefault|Audio_CaptureMicrophone_describeDefault|Inspects the current default endpoint's mix format before constructing a capture queue.",
-"f|Audio.CaptureMicrophone.inputClockDriftPpm|Audio_CaptureMicrophone_inputClockDriftPpm|Returns the last measured source-clock offset in parts per million.",
-"f|Audio.CaptureMicrophone.mixFormat|Audio_CaptureMicrophone_mixFormat|Returns the microphone's PCM source rate and mono/stereo channel count.",
-"f|Audio.CaptureMicrophone.openDefault|Audio_CaptureMicrophone_openDefault|Opens the current default input endpoint and starts event-driven capture.",
-"f|Audio.CaptureMicrophone.pump|Audio_CaptureMicrophone_pump|Waits for a capture event and drains every currently available source packet.",
-"f|Audio.CaptureOutputLoopback.clockEstimateIsReady|Audio_CaptureOutputLoopback_clockEstimateIsReady|Returns whether the render endpoint's sample clock has been measured against QPC time.",
-"f|Audio.CaptureOutputLoopback.close|Audio_CaptureOutputLoopback_close|Stops loopback and releases the endpoint, event, and COM apartment resources.",
-"f|Audio.CaptureOutputLoopback.describeDefault|Audio_CaptureOutputLoopback_describeDefault|Inspects the default system output mix before constructing its capture queue.",
-"f|Audio.CaptureOutputLoopback.inputClockDriftPpm|Audio_CaptureOutputLoopback_inputClockDriftPpm|Returns the latest measured render-clock offset in parts per million.",
-"f|Audio.CaptureOutputLoopback.mixFormat|Audio_CaptureOutputLoopback_mixFormat|Returns the system output mix format read when the endpoint opened.",
-"f|Audio.CaptureOutputLoopback.openDefault|Audio_CaptureOutputLoopback_openDefault|Starts event-driven loopback capture on the current default render endpoint.",
-"f|Audio.CaptureOutputLoopback.pump|Audio_CaptureOutputLoopback_pump|Waits up to timeoutMs for output packets and copies all available data to the queue.",
 "f|Audio.CapturePcmFeeder.create|Audio_CapturePcmFeeder_create|Creates an adapter for a timestamped capture queue.",
 "f|Audio.CapturePcmFeeder.pushFloat32|Audio_CapturePcmFeeder_pushFloat32|Submits one interleaved 32-bit floating-point source packet.",
 "f|Audio.CapturePcmFeeder.pushPcm16|Audio_CapturePcmFeeder_pushPcm16|Submits one interleaved signed 16-bit source packet.",

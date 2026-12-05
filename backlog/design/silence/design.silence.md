@@ -33,6 +33,16 @@ dialogs, then each application, then the written rules.
     the last file with its preview, how far it was read and the action that resumes it; the tiles
     of the files before it; the folders explored lately; a first launch with Open…, Explore
     Folder and the system's places.
+  - Explorer header and foot: each cell carries Back, Forward and Parent Folder, the breadcrumb,
+    a search glyph, chips for active filters and one View button on a single header line, and a
+    single foot line (`explorer.header.chips.encre`, `explorer.header.chips.narrow.paper`,
+    `explorer.header.foot.paper`), with the View sheet per mode (`explorer.view.options.*`,
+    `menus.explorer.mode*`), choosable Details columns (`explorer.columns*`), a three-column
+    scene (`scene.columns.paper`), an explorer chain (`scene.chain.encre`) and the vacancy
+    invitation (`scene.vacant.paper`). The charter's Scope pictures (`scope.explorer*.png`,
+    `scope.archive*.png`, `scope.home*.png`, `scope.chain.paper.png`, `scope.vacant.png`) are
+    generated from the goldens of `golden/charter.swg` (generated fixtures, 1280 x 800) by
+    `tools/charter-images.py`; they are not composed by hand.
   - Explorer boards: a mixed folder (`explorer.mixed`, `.paper`) — one even grid filling the page,
     pictures and films cropped to the tile, faint line glyphs and extensions for the rest, name
     and one mono line of facts; films (`explorer.films`) — upright posters, title then year and

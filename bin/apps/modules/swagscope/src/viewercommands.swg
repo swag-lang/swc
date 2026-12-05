@@ -79,6 +79,8 @@ namespace ViewerCommands
     const ArtworkOnline     = "scope.explore.artwork.online"
     const ArtworkLocal      = "scope.explore.artwork.local"
     const ThumbnailCaptions = "scope.explore.thumbnailCaptions"
+    const ColumnsFit        = "scope.explore.columns.fit"
+    const ColumnsReset      = "scope.explore.columns.reset"
     const TextLongestLine   = "scope.text.longestLine"
 
     // Each family is ordered like its matching Explorer enum.
@@ -88,7 +90,12 @@ namespace ViewerCommands
                     "scope.explore.board.3"]
     const ThumbnailCrops = ["scope.explore.crop.attention", "scope.explore.crop.entropy",
                             "scope.explore.crop.center", "scope.explore.crop.none"]
-    const Artwork     = [ArtworkOnline, ArtworkLocal]
+    const Artwork = [ArtworkOnline, ArtworkLocal]
+
+    // The columns of the Details listing a reader can show, ordered like `ExplorerColumn` after the name.
+    const Columns = ["scope.explore.column.type", "scope.explore.column.size", "scope.explore.column.modified",
+                     "scope.explore.column.duration", "scope.explore.column.created", "scope.explore.column.accessed",
+                     "scope.explore.column.attributes", "scope.explore.column.dimensions", "scope.explore.column.lines"]
     const KindFilters = [FilterAll, FilterVideos, FilterImages, FilterAudio,
                          FilterDocuments, FilterSubtitles, FilterArchives, FilterFolders]
 }
@@ -193,6 +200,8 @@ impl ViewerWindow
                          inMenu: false)
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Modes, inMenu: false)
             .addCommand(func()->string => appStrings().lens_View, ViewerCommands.ThumbnailCaptions, inMenu: false)
+            .addCommands(func()->string => appStrings().explore_Columns, ViewerCommands.Columns, inMenu: false)
+            .addCommands(func()->string => appStrings().explore_Columns, [ViewerCommands.ColumnsFit, ViewerCommands.ColumnsReset], inMenu: false)
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Boards, inMenu: false)
             .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
@@ -1247,7 +1256,22 @@ impl ViewerWindow
             toggle  = true
             checked = exploring and .explorer!.showTileCaption
 
+        case ViewerCommands.ColumnsFit, ViewerCommands.ColumnsReset:
+            let reset = evt.id == ViewerCommands.ColumnsReset
+            name   = reset ? texts.explore_ResetColumns : texts.explore_FitColumns
+            icon   = .commandGlyph(reset ? .Update : .Settings)
+            hidden = not exploring or not .explorer!.showsColumns()
+
         default:
+            for id, index in ViewerCommands.Columns where evt.id == id
+            {
+                let column = ExplorerColumnValues[index + 1]
+                name    = explorerColumnTitle(column)
+                hidden  = not exploring or not .explorer!.showsColumns()
+                toggle  = true
+                checked = exploring and .explorer!.columns.has(column)
+            }
+
             for id, index in ViewerCommands.Modes where evt.id == id
             {
                 let names = [texts.explore_Names, texts.explore_Details, texts.explore_Small, texts.explore_Medium, texts.explore_Large]
@@ -1681,6 +1705,12 @@ impl ViewerWindow
         case ViewerCommands.ThumbnailCaptions:
             explorer.setTileCaption(not explorer.showTileCaption)
 
+        case ViewerCommands.ColumnsFit:
+            explorer.fitColumns()
+
+        case ViewerCommands.ColumnsReset:
+            explorer.resetColumns()
+
         case ViewerCommands.AlbumPlay:
             explorer.playAlbum(false)
 
@@ -1692,6 +1722,13 @@ impl ViewerWindow
             explorer.sortBy(sortColumnOf(id), explorer.descending)
 
         default:
+            for command, index in ViewerCommands.Columns where id == command
+            {
+                let column = ExplorerColumnValues[index + 1]
+                explorer.showColumn(column, not explorer.columns.has(column))
+                return true
+            }
+
             for command, index in ViewerCommands.Modes where id == command
             {
                 explorer.setMode(ExplorerModeValues[index])
@@ -1763,11 +1800,6 @@ impl ViewerWindow
         else
         {
             .information.stop()
-        }
-
-        if .isExploring()
-        {
-            .teachHints(true)
         }
 
         .layoutSearchBar()
@@ -1870,6 +1902,7 @@ func sortCommandName(column: u32)->string
     case 1:  return texts.cmd_SortType
     case 2:  return texts.cmd_SortSize
     case 3:  return texts.cmd_SortModified
+    case 5, 6, 7, 8, 9: return explorerColumnTitle(ExplorerColumnValues[column])
     default: return texts.cmd_SortName
     }
 }

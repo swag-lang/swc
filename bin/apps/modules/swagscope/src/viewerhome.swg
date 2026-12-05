@@ -39,9 +39,9 @@ impl ViewerHomeRow
 
 struct ViewerHomePlace
 {
-    folder:           String
-    glyph:            Icon
-    specialDirectory: Env.SpecialDirectory  // Only the known places have a localized label.
+    folder: String
+    glyph:  Icon
+    specialDirectory: Env.SpecialDirectory     // Only the known places have a localized label.
 }
 
 // Probes an immutable history snapshot away from the GUI thread, including when the shared
@@ -144,6 +144,7 @@ struct ViewerHomeLayout
     placesTop:   f32
     placesLeft:  f32      // Left of the ground of the first chip.
     showPlaces:  bool     // Whether the folders have room above the hint line.
+    invite:      bool     // Whether a vacant cell has room for its sentence above its two actions.
 }
 
 // The window without a file.
@@ -212,6 +213,8 @@ impl ViewerHome
     const LineToActions = 28.0
     const ActionInset   = 10.0
     const ActionsGap    = 8.0
+    const VacantMargin  = 12.0     // Room a vacant cell keeps around its sentence and actions.
+    const VacantGap     = 14.0     // Between the sentence of a vacant cell and its first action.
     const TitleSize     = 22_u32
     const FontSize      = 14_u32
     const MonoSize      = 12_u32
@@ -284,6 +287,26 @@ impl ViewerHome
     // the pictures of the files still shown.
     mtd refresh()
     {
+        // A vacant cell invites; it has neither history nor folders to show.
+        if .isVacant()
+        {
+            for &old in .rows where old.texture.isValid()
+            {
+                .app().renderer.removeTexture(&old.texture)
+            }
+
+            .rows.clear()
+            .places.clear()
+            .hovered      = Swag.U64.Max
+            .hoveredPlace = Swag.U64.Max
+            .chosen       = Swag.U64.Max
+            .refreshButtons()
+            .layoutChildren()
+            .removeButton.hide()
+            .invalidate()
+            return
+        }
+
         let window = .window
         var rows: Array!{ViewerHomeRow}
         for index in Math.min(window.recent.count, MaxRows)
@@ -414,9 +437,42 @@ impl ViewerHome
         .exploreButton.show()
     }
 
+    // Reports whether this home is the invitation of a hole in a tiled scene: a quiet sentence
+    // above the two direct actions, with no history and no folders.
+    mtd isVacant()->bool
+    {
+        let workspace = .window.workspace
+        return workspace != null and workspace.vacancy == .window and workspace.isTiled()
+    }
+
+    // Returns where the invitation of a vacant cell stands, centred in the cell. The sentence is the
+    // first to give way when the cell is small; the two actions stay stacked.
+    private mtd vacantLayout()->ViewerHomeLayout
+    {
+        var result: #returntype
+        let client  = .clientRect()
+        let metrics = .themeMetrics()
+        let body    = .theme().createDefaultFont(FontSize)
+        let height  = metrics.btnPush_Height
+        let actions = 2 * height + ActionsGap
+        let full    = body.height + VacantGap + actions
+        result.invite = client.height >= full + 2 * VacantMargin
+        let span = result.invite ? full : actions
+        let top  = Math.round(client.y + (client.height - span) * 0.5)
+        result.column  = {client.x, top, client.width, span}
+        result.line    = top + body.height * 0.5
+        result.actions = result.invite ? top + body.height + VacantGap : top
+        return result
+    }
+
     // Returns where every part of the home stands, from the size of the home.
     mtd layout()->ViewerHomeLayout
     {
+        if .isVacant()
+        {
+            return .vacantLayout()
+        }
+
         var result: #returntype
         let client  = .clientRect()
         let metrics = .themeMetrics()
@@ -583,7 +639,7 @@ impl ViewerHome
         case .UserMusic:     return labels.browser_Music
         case .UserDocuments: return labels.browser_Documents
         case .Downloads:     return labels.browser_Downloads
-        default: break
+        default:             break
         }
 
         let folder = place.folder.toString()
@@ -601,6 +657,20 @@ impl ViewerHome
 
         let place  = .layout()
         let height = .themeMetrics().btnPush_Height
+        if .isVacant()
+        {
+            // The actions are measured again each time, so a narrow cell never shrinks them for good.
+            .openButton.fitWidthToLabel(120)
+            .exploreButton.fitWidthToLabel(120)
+            let client = .clientRect()
+            let room   = Math.max(client.width - 2 * VacantMargin, 0)
+            let width  = Math.min(Math.max(.openButton.position.width, .exploreButton.position.width), room)
+            let left   = Math.round(client.horzCenter() - width * 0.5)
+            .openButton.setPosition({left, place.actions, width, height})
+            .exploreButton.setPosition({left, place.actions + height + ActionsGap, width, height})
+            return
+        }
+
         if .rows.isEmpty()
         {
             let width = .openButton.position.width + ActionsGap + .exploreButton.position.width
@@ -967,6 +1037,20 @@ impl ViewerHome
         }
     }
 
+    // Paints the invitation of a vacant cell: one faint sentence, when the cell has room for it.
+    private mtd paintVacancy(painter: *Painter, place: const *ViewerHomeLayout)
+    {
+        if not place.invite
+        {
+            return
+        }
+
+        let body  = .theme().createDefaultFont(FontSize)
+        let line  = appStrings().home_VacantInvite
+        let width = Painter.measureString(line, body).width
+        painter.drawString(Math.round(.clientRect().horzCenter() - width * 0.5), body.opticalLineTop(place.line), line, body, .themeColors().faintText)
+    }
+
     // Paints a home without history: the mark and the invitation; the actions are children.
     private mtd paintInvitation(painter: *Painter, place: const *ViewerHomeLayout)
     {
@@ -1070,6 +1154,12 @@ impl IWnd for ViewerHome
         let painter = evt.paintContext.painter
         let place   = .layout()
         painter.setAntialiased(true)
+
+        if .isVacant()
+        {
+            .paintVacancy(painter, &place)
+            return
+        }
 
         if .rows.isEmpty()
         {

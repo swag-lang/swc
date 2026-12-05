@@ -69,9 +69,6 @@ ui_Resize              Modifier la taille du coffre…
 ui_CreateHidden        Créer un volume caché…
 ui_StopCreating        Arrêter la création
 ui_StopResizing        Arrêter le redimensionnement
-ui_HintList            rechercher une commande
-ui_HintNewVault        nouveau coffre
-ui_HintOpenFile        ouvrir un fichier
 
 lens_File              Fichier
 lens_Vault             Coffre

@@ -2,8 +2,44 @@
 #global internal
 
 alias LzMatchFinder = LzBlockMatchFinder!{32, true}
+alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
-struct(PositionBits: u32, UnrollMatchLength: bool = true) LzBlockMatchFinder
+func hasRepeatedWordSample(buffer: const [..] u8)->bool
+{
+    const SampleCount = 512
+    const TableSlots  = 1024
+    const TableMask   = TableSlots - 1
+    if buffer.count < SampleCount * 4
+    {
+        return false
+    }
+
+    let stride = buffer.count / SampleCount
+    var seen: [TableSlots] u32
+    Memory.clear(&seen[0], #sizeof(seen))
+    for sample in SampleCount
+    {
+        let at   = cast(u64, sample) * stride
+        let word = cast(const [*] u32, buffer.buffer + at)[0]
+        var slot = (word * 0x9E3779B1_u32) >> (32 - 10)
+        while seen[slot]
+        {
+            let previousAt = cast(u64, seen[slot] - 1) * stride
+            if cast(const [*] u32, buffer.buffer + previousAt)[0] == word
+            {
+                return true
+            }
+
+            slot = (slot + 1) & TableMask
+        }
+
+        seen[slot] = sample + 1
+    }
+
+    return false
+}
+
+struct(PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384, SkipShift: u32 = 5) LzBlockMatchFinder
 {
     positions: Array!{u32}
     shift:     u32
@@ -14,7 +50,7 @@ impl LzBlockMatchFinder
     mtd init(size: u64)
     {
         Swag.assert(size <= (1_u64 << PositionBits))
-        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 16384_u64)))
+        let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, cast(u64, MaxSlots))))
         .positions.clear()
         let table = .positions.emplaceAddress(slots)
         Memory.set(table, Swag.U8.Max, cast(u64, slots) * #sizeof(u32))
@@ -71,7 +107,7 @@ impl LzBlockMatchFinder
             }
 
             // Probe sparsely through long literal runs, resuming at full density after a match.
-            at     += Math.min(misses >> 5, 32_u64)
+            at     += Math.min(misses >> SkipShift, 32_u64)
             misses += 1
         }
 

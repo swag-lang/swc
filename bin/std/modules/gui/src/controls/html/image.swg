@@ -42,6 +42,51 @@ internal func htmlLocalResourcePath(basePath, source: string)->String
     return fileName
 }
 
+// Returns the markup of an `image/svg+xml` data URI, percent-encoded or base64, or empty when the
+// reference is anything else.
+internal func htmlSvgDataUriText(uri: string)->String
+{
+    if not Utf8.startsWith(uri, "data:image/svg+xml", .Latin1NoCase)
+    {
+        return {}
+    }
+
+    let comma = Utf8.indexOf(uri, ','_rune)
+    if comma == Swag.U64.Max
+    {
+        return {}
+    }
+
+    let payload = uri[comma + 1 to]
+    if Utf8.contains(uri[0 until comma], ";base64")
+    {
+        let bytes = catch Base64.decode(payload, 4 * 1024 * 1024) { return {} }
+        return String.from(cast(string, bytes.toSlice()))
+    }
+
+    var bytes: Array!{u8}
+    var index = 0_u64
+    while index < payload.count
+    {
+        let value = payload[index]
+        if value == '%' and
+           index + 2 < payload.count + 0 and
+           Latin1.isHexDigit(payload[index + 1]) and
+           Latin1.isHexDigit(payload[index + 2])
+        {
+            let hex = catch StrConv.toU32(Format.toString("0x%", payload[index + 1 until index + 3]).toString()) orelse 0_u32
+            bytes.add(cast(u8, hex))
+            index += 3
+            continue
+        }
+
+        bytes.add(value)
+        index += 1
+    }
+
+    return String.from(cast(string, bytes.toSlice()))
+}
+
 // One image a document referenced, decoded at most once.
 struct HtmlImageEntry
 {
@@ -329,6 +374,24 @@ impl HtmlImageCache
         entry.source = source
         .entries.add(#move entry)
         .index.add(String.from(source), slot)
+
+        let markup = htmlSvgDataUriText(source)
+        if not markup.isEmpty()
+        {
+            var parseErrorOutcome: Swag.Error
+            var drawing: #decltype(expect Svg.Drawing.parse(markup.toString()))
+            catch { drawing = try Svg.Drawing.parse(markup.toString()) } as parseErrorOutcome
+            if parseErrorOutcome.value() != null or drawing.width <= 0 or drawing.height <= 0
+            {
+                return null
+            }
+
+            .entries[slot].naturalSize = drawing.naturalSize()
+            .entries[slot].drawing     = #move drawing
+            .entries[slot].isVector    = true
+            .entries[slot].loaded      = true
+            return &.entries[slot]
+        }
 
         if Utf8.startsWith(source, "data:")
         {

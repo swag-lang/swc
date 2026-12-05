@@ -4,7 +4,7 @@
 using Core, Pixel, Gui
 
 // A picture that runs from `top` to `bottom`, standing for a thumbnail the renderer would make.
-func boardPicture(width, height: s32, top, bottom: u32)->Image
+internal func boardPicture(width, height: s32, top, bottom: u32)->Image
 {
     var bytes: Array!{u8}
     bytes.resize(cast(u64, width * height * 3))
@@ -30,7 +30,7 @@ func boardPicture(width, height: s32, top, bottom: u32)->Image
 }
 
 // Adds an entry with a picture already rendered for it.
-func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string, picture: Image, size: u64, duration = 0_u64)
+internal func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string, picture: Image, size: u64, duration = 0_u64)
 {
     with var entry: ExplorerEntry
     {
@@ -45,12 +45,155 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
     explorer.entries.add(#move entry)
 }
 
+// Fills a mixed folder: folders, pictures, a film and files of other kinds.
+internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    explorer.entries.add({name: "Captures", path: "Captures", directory: true, children: 24, attempted: true})
+    explorer.entries.add({name: "Exports", path: "Exports", directory: true, children: 6, attempted: true})
+    addPictured(host, explorer, "dune-poster.png", boardPicture(160, 100, 0x9A5F2E, 0xE0A266), 412 * 1024)
+    addPictured(host, explorer, "lens-demo.mp4", boardPicture(192, 108, 0x24456E, 0x3D6C9E), 24 * 1024 * 1024, 161)
+    for name, size in ["annual-report.pdf", "explorer.swg", "voice-over.flac", "design.silence.md"]
+    {
+        explorer.entries.add({name: name, path: name, size: 2048 * (size + 1), attempted: true})
+    }
+
+    // What the listing reads of each file, as it would of the real ones.
+    let at = explorer.entries.count
+    explorer.entries[at - 4].pages = 12
+    with let code = &explorer.entries[at - 3]
+    {
+        .lines   = 214
+        .excerpt = "impl Explorer\n{\n    mtd layout()\n    {\n        let cells = .cells\n        for c in cells\n        {\n            c.fit()\n"
+    }
+
+    with let markdown = &explorer.entries[at - 1]
+    {
+        .sections = 3
+        .excerpt  = "# Silence\nThe window shows the document and nothing else.\nEvery command is an entry of the lens.\n\n## Motion\nWhat floats arrives and leaves.\n"
+    }
+
+    addPictured(host, explorer, "forest.jpg", boardPicture(160, 120, 0x2F4A32, 0x7FA36A), 3 * 1024 * 1024)
+    for name, size in ["vault.bin", "Inter-Light.ttf", "sources.zip"]
+    {
+        explorer.entries.add({name: name, path: name, size: 1024 * 1024 * (size + 1), attempted: true})
+    }
+
+    explorer.entries[2].width    = 800
+    explorer.entries[2].height   = 500
+    explorer.entries[8].width    = 4032
+    explorer.entries[8].height   = 3024
+    explorer.entries[10].face    = "Inter · Light"
+    explorer.entries[11].members = 48
+    explorer.selected            = 3
+}
+
+// Fills a folder of films with their posters, one of them left in its middle.
+internal func fillFilmFolder(host: *Testing.HeadlessHost, window: *ViewerWindow, explorer: *Explorer)
+{
+    let names:   [5] string = ["Blade Runner", "Alien", "Arrival", "Dune", "Heat"]
+    let years:   [5] string = ["1982", "1979", "2016", "2021", "1995"]
+    let lengths: [5] u64    = [117, 117, 116, 155, 170]
+    let tops:    [5] u32    = [0x141A3C, 0x0A0F0C, 0xD2D4D4, 0xE8B27A, 0x26385A]
+    let bottoms: [5] u32    = [0xC2561E, 0x2B3D2C, 0x3A3D40, 0x7A4A20, 0x16223A]
+    for name, index in names
+    {
+        let file = Format.toString("%.mkv", name)
+        let wide = index == 4
+        addPictured(host,
+                    explorer,
+                    file,
+                    boardPicture(wide ? 192 : 120, wide ? 108 : 176, tops[index], bottoms[index]),
+                    8 * 1024 * 1024 * 1024,
+                    lengths[index] * 60)
+        let last = explorer.entries.count - 1
+        explorer.entries[last].movie.title = name
+        explorer.entries[last].movie.date  = years[index]
+    }
+
+    with let first = &explorer.entries[0]
+    {
+        .movie.imdbRating = "8.1/10"
+        .movie.director   = "Ridley Scott"
+        .movie.actors     = "Harrison Ford, Rutger Hauer"
+        .movie.overview   = "A science-fiction film directed by Ridley Scott, adapted from the novel by Philip K. Dick."
+        .movie.sources    = "Wikipedia · Wikidata"
+    }
+
+    var point: ViewerResumePoint
+    point.file     = explorer.entries[0].path
+    point.seconds  = 4332
+    point.length   = 7020
+    point.progress = cast(f32, point.seconds / point.length)
+    window.resumePoints.add(#move point)
+
+    explorer.selected = 0
+}
+
+// Fills a music library of album covers.
+internal func fillMusicLibrary(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    let albums:  [8] string = ["Discovery", "Random Access Memories", "In Rainbows", "Kid A", "Moon Safari", "Homework", "Currents", "Blue Lines"]
+    let artists: [8] string = ["Daft Punk", "Daft Punk", "Radiohead", "Radiohead", "Air", "Daft Punk", "Tame Impala", "Massive Attack"]
+    let years:   [8] string = ["2001", "2013", "2007", "2000", "1998", "1997", "2015", "1991"]
+    let tops:    [8] u32    = [0x2A1A4A, 0x2A2418, 0xF0B050, 0xD8E2EA, 0xEDE6D2, 0x141414, 0x4A2A6A, 0x14305A]
+    let bottoms: [8] u32    = [0xD8508A, 0xC8A040, 0xE04848, 0x5A7A96, 0x7A98C0, 0x3A3A3A, 0xE07038, 0x3A78C0]
+    for album, index in albums
+    {
+        addPictured(host, explorer, Format.toString("%.flac", album), boardPicture(96, 96, tops[index], bottoms[index]), 30 * 1024 * 1024)
+        let last = explorer.entries.count - 1
+        explorer.entries[last].music = {title: album, artist: artists[index], date: years[index]}
+    }
+
+    explorer.selected = 0
+}
+
+// Fills one album: its cover and its tracks.
+internal func fillAlbum(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    let tracks: [10] string = ["One More Time", "Aerodynamic", "Digital Love", "Harder, Better, Faster, Stronger", "Crescendolls",
+                               "Nightvision", "Superheroes", "High Life", "Something About Us", "Voyager"]
+    let lengths: [10] u64 = [320, 207, 298, 224, 211, 104, 237, 201, 231, 227]
+    for track, index in tracks
+    {
+        let file = Format.toString("%{02} - %.flac", index + 1, track)
+        if index == 0
+        {
+            addPictured(host, explorer, file, boardPicture(120, 120, 0x24184A, 0xD8508A), 30 * 1024 * 1024, lengths[index])
+        }
+        else
+        {
+            explorer.entries.add({name: file, path: file, size: 30 * 1024 * 1024, duration: lengths[index], attempted: true})
+        }
+
+        let last = explorer.entries.count - 1
+        explorer.entries[last].music = {title: "Discovery", artist: "Daft Punk", date: "2001-03-12"}
+    }
+
+    explorer.selected = 2
+}
+
+// Fills a folder of photographs over two days.
+internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    let widths:  [12] s32 = [180, 150, 96, 180, 150, 150, 180, 120, 96, 200, 150, 150]
+    let heights: [12] s32 = [96, 100, 128, 96, 100, 100, 100, 100, 128, 100, 100, 100]
+    let tops:    [12] u32 = [0x34452E, 0xC88A48, 0x203050, 0x4A2A2A, 0x7090B8, 0x222222, 0x305050, 0x9A6A34, 0x1C4A44, 0x24385A, 0x4A3A24, 0x5A3A7A]
+    let bottoms: [12] u32 = [0x7AA06A, 0xF0D098, 0x4A6A9A, 0xB0645A, 0xEAE4D8, 0x4A4A4A, 0x98C0B8, 0xE0A060, 0xD8B460, 0x8AB0D8, 0xB89A70, 0xD898C8]
+    for i in 12
+    {
+        addPictured(host, explorer, Format.toString("IMG_20%.jpg", 41 + i), boardPicture(widths[i], heights[i], tops[i], bottoms[i]), 4 * 1024 * 1024)
+        explorer.entries[explorer.entries.count - 1].modified = i < 8 ? "2026-10-21 10:00" : "2026-10-22 10:00"
+    }
+
+    explorer.selected = 2
+}
+
 // Wide and portrait media fill every grid cell with a centered crop, without inset frames.
 #[Swag.TestTag("golden")]
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = boardWindow(&host, false, films: false, width: 880, height: 560)
+    let window   = boardWindow(&host, false, films: false, width: 880, height: 568)
     let explorer = unwrap window.explorer
     const Widths:  [3] s32 = [192, 252, 108]
     const Heights: [3] s32 = [108, 108, 192]
@@ -101,7 +244,7 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
         let address = explorer.address.surfaceRect()
         let tools   = explorer.tools.surfaceRect()
         Swag.require(not explorer.title.isLocallyVisible())
-        Swag.require(address.bottom() <= tools.y and address.width > 0)
+        Swag.require(address.right() <= tools.x and address.width > 0)
 
         host.keyPress(.F, .Control)
         Swag.require(window.searchGroup.isVisible() and window.searchBox.hasFocus())
@@ -150,8 +293,6 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
     Swag.require(grid.albumCover == cover and grid.places[0] == firstTrack)
     Swag.require(grid.albumText.right() <= grid.clientRect().width)
     Swag.require(explorer.tools.surfaceRect() == tools and window.infoSheet.surfaceRect().y >= tools.bottom())
-    Swag.require(window.hintLine.isLocallyVisible())
-    Swag.require(window.hintLine.surfaceRect().right() <= window.infoSheet.surfaceRect().x)
     Swag.require(grid.playButton!.text() == appStrings().explore_Play)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.AlbumPlay).hidden)
     host.settleAnimations(window)
@@ -169,43 +310,7 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
     var host: Testing.HeadlessHost
     let window   = boardWindow(&host, light, films: false)
     let explorer = unwrap window.explorer
-    explorer.entries.add({name: "Captures", path: "Captures", directory: true, children: 24, attempted: true})
-    explorer.entries.add({name: "Exports", path: "Exports", directory: true, children: 6, attempted: true})
-    addPictured(&host, explorer, "dune-poster.png", boardPicture(160, 100, 0x9A5F2E, 0xE0A266), 412 * 1024)
-    addPictured(&host, explorer, "lens-demo.mp4", boardPicture(192, 108, 0x24456E, 0x3D6C9E), 24 * 1024 * 1024, 161)
-    for name, size in ["annual-report.pdf", "explorer.swg", "voice-over.flac", "design.silence.md"]
-    {
-        explorer.entries.add({name: name, path: name, size: 2048 * (size + 1), attempted: true})
-    }
-
-    // What the listing reads of each file, as it would of the real ones.
-    let at = explorer.entries.count
-    explorer.entries[at - 4].pages = 12
-    with let code = &explorer.entries[at - 3]
-    {
-        .lines   = 214
-        .excerpt = "impl Explorer\n{\n    mtd layout()\n    {\n        let cells = .cells\n        for c in cells\n        {\n            c.fit()\n"
-    }
-
-    with let markdown = &explorer.entries[at - 1]
-    {
-        .sections = 3
-        .excerpt  = "# Silence\nThe window shows the document and nothing else.\nEvery command is an entry of the lens.\n\n## Motion\nWhat floats arrives and leaves.\n"
-    }
-
-    addPictured(&host, explorer, "forest.jpg", boardPicture(160, 120, 0x2F4A32, 0x7FA36A), 3 * 1024 * 1024)
-    for name, size in ["vault.bin", "Inter-Light.ttf", "sources.zip"]
-    {
-        explorer.entries.add({name: name, path: name, size: 1024 * 1024 * (size + 1), attempted: true})
-    }
-
-    explorer.entries[2].width    = 800
-    explorer.entries[2].height   = 500
-    explorer.entries[8].width    = 4032
-    explorer.entries[8].height   = 3024
-    explorer.entries[10].face    = "Inter · Light"
-    explorer.entries[11].members = 48
-    explorer.selected            = 3
+    fillMixedFolder(&host, explorer)
     showBoard(&host, window, "Documents", "Projects")
 
     // Every tile has the same size and the grid fills the page between its margins.
@@ -237,46 +342,10 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
 #[Swag.TestTag("golden")]
 #test
 {
-    var host:    Testing.HeadlessHost
-    let window              = boardWindow(&host, true, films: true)
-    let explorer            = unwrap window.explorer
-    let names:   [8] string = ["Blade Runner", "Alien", "Arrival", "Dune", "Heat", "Drive", "Stalker", "Gattaca"]
-    let years:   [8] string = ["1982", "1979", "2016", "2021", "1995", "2011", "1979", "1997"]
-    let lengths: [8] u64    = [117, 117, 116, 155, 170, 100, 162, 106]
-    let tops:    [8] u32    = [0x141A3C, 0x0A0F0C, 0xD2D4D4, 0xE8B27A, 0x26385A, 0x200C1A, 0x6E6C48, 0x1C4A44]
-    let bottoms: [8] u32    = [0xC2561E, 0x2B3D2C, 0x3A3D40, 0x7A4A20, 0x16223A, 0xE0508E, 0x44442C, 0xD8B460]
-    for name, index in names
-    {
-        let file = Format.toString("%.mkv", name)
-        let wide = index == 7
-        addPictured(&host,
-                    explorer,
-                    file,
-                    boardPicture(wide ? 192 : 120, wide ? 108 : 176, tops[index], bottoms[index]),
-                    8 * 1024 * 1024 * 1024,
-                    lengths[index] * 60)
-        let last = explorer.entries.count - 1
-        explorer.entries[last].movie.title = name
-        explorer.entries[last].movie.date  = years[index]
-    }
-
-    with let first = &explorer.entries[0]
-    {
-        .movie.imdbRating = "8.1/10"
-        .movie.director   = "Ridley Scott"
-        .movie.actors     = "Harrison Ford, Rutger Hauer"
-        .movie.overview   = "A science-fiction film directed by Ridley Scott, adapted from the novel by Philip K. Dick."
-        .movie.sources    = "Wikipedia · Wikidata"
-    }
-
-    var point: ViewerResumePoint
-    point.file     = explorer.entries[0].path
-    point.seconds  = 4332
-    point.length   = 7020
-    point.progress = cast(f32, point.seconds / point.length)
-    window.resumePoints.add(#move point)
-
-    explorer.selected = 0
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(&host, true, films: true)
+    let explorer = unwrap window.explorer
+    fillFilmFolder(&host, window, explorer)
     showBoard(&host, window, "Videos", "Films")
     window.applyLayout()
     let grid       = explorer.grid
@@ -287,7 +356,7 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
     host.settleAnimations(window)
 
     Swag.require(grid.posters and grid.tile.y > grid.tile.x)
-    Swag.require(Utf8.startsWith(explorer.status.text(), Format.toString(appStrings().explore_Films, 8).toString()))
+    Swag.require(Utf8.startsWith(explorer.status.text(), Format.toString(appStrings().explore_Films, 5).toString()))
     Swag.require(window.infoSheet.beside and
                  Utf8.contains(window.infoSheet.text(), "1982") and
                  Utf8.contains(window.infoSheet.text(), "1 h 57") and
@@ -302,22 +371,10 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
 #[Swag.TestTag("golden")]
 #test
 {
-    var host:    Testing.HeadlessHost
-    let window              = boardWindow(&host, false, films: false)
-    let explorer            = unwrap window.explorer
-    let albums:  [8] string = ["Discovery", "Random Access Memories", "In Rainbows", "Kid A", "Moon Safari", "Homework", "Currents", "Blue Lines"]
-    let artists: [8] string = ["Daft Punk", "Daft Punk", "Radiohead", "Radiohead", "Air", "Daft Punk", "Tame Impala", "Massive Attack"]
-    let years:   [8] string = ["2001", "2013", "2007", "2000", "1998", "1997", "2015", "1991"]
-    let tops:    [8] u32    = [0x2A1A4A, 0x2A2418, 0xF0B050, 0xD8E2EA, 0xEDE6D2, 0x141414, 0x4A2A6A, 0x14305A]
-    let bottoms: [8] u32    = [0xD8508A, 0xC8A040, 0xE04848, 0x5A7A96, 0x7A98C0, 0x3A3A3A, 0xE07038, 0x3A78C0]
-    for album, index in albums
-    {
-        addPictured(&host, explorer, Format.toString("%.flac", album), boardPicture(96, 96, tops[index], bottoms[index]), 30 * 1024 * 1024)
-        let last = explorer.entries.count - 1
-        explorer.entries[last].music = {title: album, artist: artists[index], date: years[index]}
-    }
-
-    explorer.selected = 0
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(&host, false, films: false)
+    let explorer = unwrap window.explorer
+    fillMusicLibrary(&host, explorer)
     showBoard(&host, window, "Music", "Albums")
     let grid = explorer.grid
     Swag.require(grid.board == .Covers and grid.tile.x == grid.tile.y)
@@ -361,29 +418,10 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
 #test
 {
     let light    = false
-    var host:   Testing.HeadlessHost
+    var host: Testing.HeadlessHost
     let window   = boardWindow(&host, light, films: false)
     let explorer = unwrap window.explorer
-    let tracks: [10] string = ["One More Time", "Aerodynamic", "Digital Love", "Harder, Better, Faster, Stronger", "Crescendolls",
-                               "Nightvision", "Superheroes", "High Life", "Something About Us", "Voyager"]
-    let lengths: [10] u64 = [320, 207, 298, 224, 211, 104, 237, 201, 231, 227]
-    for track, index in tracks
-    {
-        let file = Format.toString("%{02} - %.flac", index + 1, track)
-        if index == 0
-        {
-            addPictured(&host, explorer, file, boardPicture(120, 120, 0x24184A, 0xD8508A), 30 * 1024 * 1024, lengths[index])
-        }
-        else
-        {
-            explorer.entries.add({name: file, path: file, size: 30 * 1024 * 1024, duration: lengths[index], attempted: true})
-        }
-
-        let last = explorer.entries.count - 1
-        explorer.entries[last].music = {title: "Discovery", artist: "Daft Punk", date: "2001-03-12"}
-    }
-
-    explorer.selected = 2
+    fillAlbum(&host, explorer)
     showBoard(&host, window, "Music / Daft Punk", "Discovery")
     let grid = explorer.grid
     Swag.require(grid.board == .Album and
@@ -398,20 +436,10 @@ func addPictured(host: *Testing.HeadlessHost, explorer: *Explorer, name: string,
 #[Swag.TestTag("golden")]
 #test
 {
-    var host:    Testing.HeadlessHost
-    let window            = boardWindow(&host, true, films: false)
-    let explorer          = unwrap window.explorer
-    let widths:  [12] s32 = [180, 150, 96, 180, 150, 150, 180, 120, 96, 200, 150, 150]
-    let heights: [12] s32 = [96, 100, 128, 96, 100, 100, 100, 100, 128, 100, 100, 100]
-    let tops:    [12] u32 = [0x34452E, 0xC88A48, 0x203050, 0x4A2A2A, 0x7090B8, 0x222222, 0x305050, 0x9A6A34, 0x1C4A44, 0x24385A, 0x4A3A24, 0x5A3A7A]
-    let bottoms: [12] u32 = [0x7AA06A, 0xF0D098, 0x4A6A9A, 0xB0645A, 0xEAE4D8, 0x4A4A4A, 0x98C0B8, 0xE0A060, 0xD8B460, 0x8AB0D8, 0xB89A70, 0xD898C8]
-    for i in 12
-    {
-        addPictured(&host, explorer, Format.toString("IMG_20%.jpg", 41 + i), boardPicture(widths[i], heights[i], tops[i], bottoms[i]), 4 * 1024 * 1024)
-        explorer.entries[explorer.entries.count - 1].modified = i < 8 ? "2026-10-21 10:00" : "2026-10-22 10:00"
-    }
-
-    explorer.selected = 2
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(&host, true, films: false)
+    let explorer = unwrap window.explorer
+    fillPhotoFolder(&host, explorer)
     showBoard(&host, window, "Pictures", "Brittany 2026")
     let grid = explorer.grid
 

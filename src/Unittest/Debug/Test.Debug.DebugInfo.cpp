@@ -1433,6 +1433,13 @@ func debugInfoRuntimeStorageLeft(value: *DebugInfoRuntimeStoragePair)->s32
     if (!functionInfo)
         return Result::Error;
 
+    nativeBuilder.functionBySymbol.clear();
+    if (nativeBuilder.tryFindFunctionInfo(*testFn) != functionInfo)
+        return Result::Error;
+    for (const NativeFunctionInfo& info : nativeBuilder.functionInfos)
+        if (info.symbol)
+            nativeBuilder.functionBySymbol.set(info.symbol, &info);
+
     TaskContext compilerCtx(compiler);
     uint32_t    expectedParameterRecords = 0;
     for (const SymbolVariable* parameter : testFn->parameters())

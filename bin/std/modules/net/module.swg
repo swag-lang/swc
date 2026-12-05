@@ -107,6 +107,7 @@ certificates, but the module does not yet expose a reusable TLS stream.
     cfg.backendKind       = .SharedLibrary
     cfg.repoPath          = "https://github.com/swag-lang/swc/blob/master/bin/std/modules/net"
     cfg.genDoc.kind       = .Api
+    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName = "std.net"
     cfg.genDoc.icon       = "favicon.svg"
     cfg.genDoc.css        = "css/style.css"

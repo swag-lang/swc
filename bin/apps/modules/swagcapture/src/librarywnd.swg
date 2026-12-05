@@ -121,7 +121,6 @@ struct LibraryWnd
         filterBtn:   *IconButton
         folderBtn:   *IconButton
         searchEdit:  *EditBox
-        hintLine:    *HintLine
     }
 
     // The first capture, offered where an empty library says it holds none.
@@ -328,7 +327,6 @@ impl LibraryWnd
         .folderBtn.setQuietText(appStrings().ui_BarFolders)
         .folderBtn.toolTip = appStrings().tip_LibraryFolders
         .searchEdit.setPlaceholder(appStrings().ui_Search)
-        .fillHintLine()
         .commandBar.computeLayout()
         .updateTitle()
         .updateFolderTabs()
@@ -430,7 +428,7 @@ impl LibraryWnd
         .registerKeyShortcut(.Control, .C, ActionFile.CopyImage)
         .registerKeyShortcut(.None, .F2, ActionFile.RenameCapture)
 
-        // The keys the hint line teaches: Enter opens, Delete deletes, 0 to 5 rate, / searches.
+        // Enter opens, Delete deletes, 0 to 5 rate, / searches.
         .registerKeyShortcut(.None, .Return, ActionLibSel.Open)
         .registerKeyShortcut(.None, .Delete, ActionLibSel.Delete)
         .registerKeyShortcut(.None, .Oem2, ActionLibSel.Search)
@@ -442,45 +440,6 @@ impl LibraryWnd
         }
     }
 
-    // Teaches the keys of the page on its hint line: open, delete, rename, rate and search the
-    // chosen captures, then Ctrl Space, which opens the lens. An empty page has none of those to
-    // act on: it keeps the lens, and the ways in that it offers.
-    mtd fillHintLine()
-    {
-        let texts = appStrings()
-        .hintLine.clearHints()
-        if .view != null and .view.items.isEmpty()
-        {
-            if not .view.allItems.isEmpty()
-            {
-                .hintLine.addHint(Input.formatKeyShortcut(.None, .Oem2), texts.hint_Filter)
-                .hintLine.addHint(Input.formatKeyShortcut(.Control, .Space), texts.hint_EmptySearchSpace)
-            }
-            else
-            {
-                .hintLine.addHint(Input.formatKeyShortcut(.Control, .Space), texts.hint_Space)
-            }
-
-            return
-        }
-
-        let deleteKey = Input.formatKeyShortcut(.None, .Delete)
-        if .trashMode
-        {
-            .hintLine.addHint(deleteKey, texts.hint_DeleteForever)
-            .hintLine.addHint(Input.formatKeyShortcut(.None, .Oem2), texts.hint_Filter)
-            .hintLine.addHint(Input.formatKeyShortcut(.Control, .Space), texts.hint_TrashSpace)
-            return
-        }
-
-        .hintLine.addHint(strings().key_Enter, texts.hint_Open)
-        .hintLine.addHint(deleteKey, texts.hint_Delete)
-        .hintLine.addHint(Input.formatKeyShortcut(.None, .F2), texts.hint_Rename)
-        .hintLine.addHint(texts.key_Ratings, texts.hint_Rate)
-        .hintLine.addHint(Input.formatKeyShortcut(.None, .Oem2), texts.hint_Filter)
-        .hintLine.addHint(Input.formatKeyShortcut(.Control, .Space), texts.hint_LibrarySpace)
-    }
-
     // Update the live text filter and rebuild the visible set.
     mtd setSearch(text: String)
     {
@@ -490,15 +449,9 @@ impl LibraryWnd
     }
 
     // Shows the first capture where the page is the empty library, and nowhere else: an empty
-    // recycle bin or an empty folder being browsed is not a place to capture into. The hint line
-    // follows, since an empty page has no capture to open, delete or rate.
+    // recycle bin or an empty folder being browsed is not a place to capture into.
     mtd updateEmptyState()
     {
-        if .hintLine != null
-        {
-            .fillHintLine()
-        }
-
         let button = .emptyCapture
         if not button
         {
@@ -624,9 +577,6 @@ impl LibraryWnd
             .dockStyle = .Center
             .sigSelectionChanged += func|libWnd = me|(_) { libWnd.openFolderTab() }
         }
-
-        .hintLine = HintLine.create(me)
-        .fillHintLine()
     }
 
     // The captures themselves, on the ground of the window.
@@ -636,7 +586,6 @@ impl LibraryWnd
         {
             .dockStyle       = .Center
             .backgroundStyle = .Transparent
-            .margin.w        = me.themeMetrics().hintLine_Bottom + me.themeMetrics().hintLine_Height
         }
 
         with .view = Wnd.create!{LibraryView}(me.captureHost)

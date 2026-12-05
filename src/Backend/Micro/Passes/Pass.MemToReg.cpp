@@ -2072,14 +2072,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             split.offset   = offset;
             split.writeRef = write->ref;
             bool narrow    = false;
-            for (const auto& [other, otherSlot] : slots)
-            {
-                if (otherSlot.maxAccessEnd <= offset || other >= end)
-                    continue;
+            visitOverlappingSlots(offset, end, [&](const uint64_t other, const SlotInfo& otherSlot) {
                 if (other < offset || otherSlot.maxAccessEnd > end || (other != offset && otherSlot.hasWrite) || otherSlot.stackPointerAccess)
                 {
                     usable = false;
-                    break;
+                    return false;
                 }
                 for (const SlotAccess& acc : otherSlot.accesses)
                 {
@@ -2104,8 +2101,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     split.reads.push_back(acc);
                 }
                 if (!usable)
-                    break;
-            }
+                    return false;
+                return true;
+            });
 
             // A word read whole is the plain promotion's; the shifted copies go
             // right after the store, where the flags must be dead.

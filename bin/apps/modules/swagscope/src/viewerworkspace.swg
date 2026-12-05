@@ -1077,6 +1077,9 @@ impl ViewerWorkspace
         catch .primary.saveState()
     }
 
+    // Tells whether the document has been retired and is waiting to be destroyed.
+    mtd const isRetiring(document: *ViewerWindow)->bool => .retiring.contains(document)
+
     mtd retireDocument(document: *ViewerWindow)
     {
         if .isHoveredDocument(document)

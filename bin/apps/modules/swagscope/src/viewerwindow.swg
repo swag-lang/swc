@@ -320,7 +320,17 @@ func navigateViewerFile(view: *Wnd, delta: s32)
 }
 
 // Answers a viewer that has finished presenting its file with what the play mode calls for.
-func reportViewerFinished(view: *Wnd)->Viewer.Continuation => viewerWindowFor(view).continueAfter(view)
+func reportViewerFinished(view: *Wnd)->Viewer.Continuation
+{
+    // A viewer detached while its host retires it has no window left to answer.
+    let window = view.ancestorByType!{ViewerWindow}()
+    if not window
+    {
+        return .Stop
+    }
+
+    return window.continueAfter(view)
+}
 
 // Starts the slideshow pace for a viewer showing content with no end of its own.
 func reportViewerShown(view: *Wnd)

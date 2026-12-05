@@ -131,6 +131,14 @@ impl ViewerWindow
             return .Stop
         }
 
+        // A window that is being closed still holds its viewer until the retirement ends. The
+        // end of that viewer must not bring up another file in a window the workspace is
+        // discarding: the queued file would load into a document that is about to be destroyed.
+        if .awaitingRetirement or not .pendingEmpty.isEmpty() or (.workspace?.isRetiring(me) orelse false)
+        {
+            return .Stop
+        }
+
         switch #complete .playMode
         {
         case .Once:

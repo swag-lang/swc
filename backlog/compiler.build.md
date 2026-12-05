@@ -171,6 +171,8 @@ before relying on them.
   union semantic case scans, enum switch coverage and TypeInfo enum payload collection use the same
   inline output for small enums. The DevMode build, C++ suite and focused native enum, tagged-union,
   switch-coverage and TypeInfo checks passed.
+- Landed: closure value construction now uses a four-entry inline symbol buffer while retaining
+  declaration order, avoiding an output-vector allocation for closures with at most four symbols.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

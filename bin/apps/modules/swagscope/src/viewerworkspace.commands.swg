@@ -254,13 +254,15 @@ impl ViewerWindow
             name = text.scene_OpenGrid
 
         case SceneCommands.ExplorerFile:
-            icon   = .theme().icon(.ExploreFolder, size)
-            name   = text.scene_ExplorerFile
+            icon     = .theme().icon(.ExploreFolder, size)
+            name     = text.scene_ExplorerFile
+            hidden   = not scene or .isExploring()
             disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.ExplorerExplorerFile:
-            icon   = .scopeIcon(.ThreeColumns)
-            name   = text.scene_ExplorerExplorerFile
+            icon     = .scopeIcon(.ThreeColumns)
+            name     = text.scene_ExplorerExplorerFile
+            hidden   = not scene or .isExploring()
             disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.Compare:

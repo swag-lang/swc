@@ -422,7 +422,9 @@ using Core, Gui, Audio
     Swag.require(not closeFile.isVisible() and tabs.isVisible() and tabs.items.count == 1)
     let tab     = tabs.items[0].rect
     let middleX = host.surfaceWnd.localToSurface(host.surfaceWnd.clientRect().center()).x
-    Swag.require(Math.abs(tabs.localToSurface(tab.center()).x - middleX) <= 1)
+    let groupCenter = tabs.localToSurface(Math.Point{(tabs.position.width + SceneTabs.Gap + workspace.newTabButton.position.width) * 0.5,
+                                                     tab.vertCenter()}).x
+    Swag.require(Math.abs(groupCenter - middleX) <= 1)
     Swag.require(tabs.showsClose(0))
     var cross = tabs.localToSurface(tabs.closeRect(tab).center())
     host.surface.surfaceToScreen(&cross)

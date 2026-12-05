@@ -339,7 +339,8 @@ func scopedAlignmentWave(path: string, delay: u32)
     let reader  = workspace.activeDocument()
     let content = unwrap reader.currentView
 
-    host.activateOptionRowWhenShown("Dossier / Fichier")
+    host.activateOptionRowWhenShown(appStrings().scene_Layout)
+    host.thenActivateOptionRow("Dossier / Fichier")
     host.clickWnd(workspace.mediaTransport)
     Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == scene)
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
@@ -394,7 +395,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     completeExplorer(&host, explorer)
     var rows: Lens.Results
     workspace.primary.describeScenes(&rows, atRest: true)
-    Swag.require(rows.sections.count == 1 and rows.sections[0]!.label == appStrings().scene_Layout)
+    Swag.require(rows.sections.count == 2 and
+                 rows.sections[0]!.label == appStrings().scene_Layout and
+                 rows.sections[1]!.label == appStrings().scene_ExplorerSetups)
     let grid   = SceneCommands.Layouts[4]
     var layout = CommandStateEvent{id: grid}
     Swag.require(workspace.primary.computeSceneCommand(&layout) and not layout.hidden and not layout.disabled)

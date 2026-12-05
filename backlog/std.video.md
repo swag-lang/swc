@@ -222,6 +222,12 @@ ms with a maximum per-sample difference of one level.
   candidate 1.37% faster at the median with five wins, but median absolute
   A/A drift is 2.95% and ranges up to 41.14%. Reject this candidate because
   its signal does not exceed run noise.
+- Experiment: returning a CAVLC coefficient-position mask to skip block clears
+  and nonzero scans preserves 120 Baseline and 120 High pictures exactly against
+  Swag and FFmpeg 7.1.5. Seven one-worker triplets on Baseline texture verify
+  all 21 packed outputs, but the candidate is 1.27% slower at the median with
+  three wins; median absolute A/A drift is 11.57% (range −25.50% to +36.20%).
+  Reject it as indistinguishable from noise.
 - Experiment: computing bidirectional chroma motion geometry once for Cb and Cr
   preserves all 120 Baseline and 120 High pictures against the baseline and
   FFmpeg 7.1.5. The High path accounts for 2.9% of sampled time; seven long

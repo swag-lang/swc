@@ -1462,6 +1462,7 @@ namespace
         r.add(MicroInstrOpcode::CmpMemImm, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::OpUnaryReg, tryFoldCarryMask);
         r.add(MicroInstrOpcode::OpUnaryReg, tryFoldZeroComparisonMask);
+        r.add(MicroInstrOpcode::OpUnaryReg, tryFoldOffsetIntoPriorSum);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldZeroBooleanProduct);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldUnsignedAverage);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldCarryArithmetic);
@@ -1471,9 +1472,11 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryUseTestForDeadMask);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldBorrowDifference);
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldConditionalAddSubtract);
+        r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldOffsetIntoPriorSum);
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryUseTestForDeadMask);
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldCarryOffset);
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryNarrowShiftedBoolean);
+        r.add(MicroInstrOpcode::LoadAddrRegMem, tryFoldOffsetIntoPriorSum);
         r.add(MicroInstrOpcode::LoadAddrRegMem, tryShortenAddressUnitOffset);
         r.add(MicroInstrOpcode::LoadAddrRegMem, tryFoldCarryOffset);
         r.add(MicroInstrOpcode::LoadAddrAmcRegMem, tryFoldScaledOffsetAddressAdd);

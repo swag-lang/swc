@@ -4006,6 +4006,91 @@ SWC_TEST_BEGIN(PostRAPeephole_CopySourceNotForwardedIntoMemoryExchange)
 }
 SWC_TEST_END()
 
+// `a + b + K`, the step of every round of MD5 and SHA: the constant add after
+// an add or lea, with an unrelated instruction between, becomes that lea's
+// displacement. A 32-bit sum takes any 32-bit constant, since the lea wraps.
+// The second input stays live, so its load is not folded into the add.
+SWC_TEST_BEGIN(PostRAPeephole_FoldsOffsetIntoPriorSum)
+{
+    const MicroReg     base  = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg sum   = MicroReg::intReg(8);
+    constexpr MicroReg other = MicroReg::intReg(9);
+    constexpr MicroReg spare = MicroReg::intReg(10);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (const bool viaLea : {false, true})
+        {
+            for (const bool optimize : {false, true})
+            {
+                MicroBuilder builder(ctx);
+                builder.emitLoadRegMem(sum, base, 0, MicroOpBits::B64);
+                builder.emitLoadRegMem(other, base, 8, MicroOpBits::B64);
+                builder.emitLoadRegMem(spare, base, 24, MicroOpBits::B64);
+                if (viaLea)
+                    builder.emitLoadAddressAmcRegMem(sum, bits, sum, other, 4, 0x10, MicroOpBits::B64);
+                else
+                    builder.emitOpBinaryRegReg(sum, other, MicroOp::Add, bits);
+                builder.emitOpBinaryRegImm(spare, ApInt(3, 64), MicroOp::Xor, MicroOpBits::B64);
+                if (bits == MicroOpBits::B32)
+                    builder.emitOpBinaryRegImm(sum, ApInt(0xD76AA478, 64), MicroOp::Add, bits);
+                else
+                    builder.emitOpBinaryRegImm(sum, ApInt(0x30, 64), MicroOp::Subtract, bits);
+                builder.emitLoadMemReg(base, 16, sum, MicroOpBits::B64);
+                builder.emitLoadMemReg(base, 24, spare, MicroOpBits::B64);
+                builder.emitLoadMemReg(base, 8, other, MicroOpBits::B64);
+                builder.emitRet();
+
+                uint64_t values[] = {0x89ABCDEF12345678ull, 0x0123456700FEDCBAull, 0, 0x55};
+                SWC_RESULT(executeForwardingCase(ctx, builder, values, optimize));
+                const uint64_t scaled   = viaLea ? 0x0123456700FEDCBAull * 4 + 0x10 : 0x0123456700FEDCBAull;
+                const uint64_t constant = bits == MicroOpBits::B32 ? 0xD76AA478ull : 0ull - 0x30;
+                const uint64_t expected = (0x89ABCDEF12345678ull + scaled + constant) & getBitsMask(bits);
+                if (values[2] != expected || values[3] != 0x56)
+                    return Result::Error;
+                if (optimize && (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 1 ||
+                                 Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrAmcRegMem) != 1))
+                    return Result::Error;
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The sum stays an add when something between reads it, when the flags of
+// the constant add are tested, or when a 64-bit displacement would overflow.
+SWC_TEST_BEGIN(PostRAPeephole_FoldOffsetIntoPriorSumKeepsObservedSums)
+{
+    const auto&        conv  = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg sum   = MicroReg::intReg(8);
+    constexpr MicroReg other = MicroReg::intReg(9);
+    constexpr MicroReg copy  = MicroReg::intReg(10);
+    for (int shape = 0; shape < 3; ++shape)
+    {
+        MicroBuilder builder(ctx);
+        const auto   label = builder.createLabel();
+        if (shape == 2)
+            builder.emitLoadAddressAmcRegMem(sum, MicroOpBits::B64, other, other, 1, 0x7FFFFFF0, MicroOpBits::B64);
+        else
+            builder.emitOpBinaryRegReg(sum, other, MicroOp::Add, MicroOpBits::B64);
+        if (shape == 0)
+            builder.emitLoadRegReg(copy, sum, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(sum, ApInt(0x100, 64), MicroOp::Add, MicroOpBits::B64);
+        if (shape == 1)
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, label);
+        builder.emitLoadRegReg(conv.intReturn, sum, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(conv.intReturn, copy, MicroOp::Add, MicroOpBits::B64);
+        builder.placeLabel(label);
+        builder.emitRet();
+        SWC_RESULT(runPostRaPeepholePass(builder));
+
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // `mov r, a; add r, b; cmp r, 0; je` - either the compare goes and the add
 // keeps setting the flags, or the add becomes a flag-free `lea` and the
 // compare stays. Never both in one sweep.

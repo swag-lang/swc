@@ -33,6 +33,7 @@ The `encode` size argument is ignored. The decode size must be the exact decoded
 Check output bytes outside the timed run when comparing implementations. Swag-only results are in
 the [Snappy Fastest](reports/2026-12-05-snappy-fastest.md) and [LZ4 preset](reports/2026-12-05-lz4-presets.md)
 reports. External libraries appear only as comparison references in the [LZ4 decode](reports/2026-12-05-lz4-decode-comparison.md),
+[LZ4 compression reference](reports/2026-12-05-lz4-native-compression.md),
 [Zstandard Fast decode](reports/2026-12-05-zstd-fast-decode-comparison.md),
 [Zstandard levels](reports/2026-12-05-zstd-levels.md),
 [Zstandard compression reference](reports/2026-12-05-zstd-native-compression.md), [Zlib decode](reports/2026-12-05-zlib-decode-comparison.md), and

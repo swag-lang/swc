@@ -69,3 +69,21 @@ libzstd 3 is about 1.5x faster and 2.38 percentage points smaller than Swag Comp
 BestCompression is about 1.2x faster than libzstd 5, while its packed output is 3.10 percentage
 points larger. These measurements put the BestCompression speed/size tradeoff in context across
 Silesia rather than on three files alone.
+
+## Full-corpus decode
+
+The same 12 Swag-produced frames per level were decoded into preallocated buffers by Swag and
+libzstd. Each frame was repeated until each decoder had processed a total of 11.89 GiB per
+level. All 48 Swag frames and all 48 native decodes matched their original files. The rates below
+are aggregate output bytes divided by summed in-memory decode time.
+
+| Level | Swag decode MiB/s | libzstd decode MiB/s | libzstd speedup |
+| --- | ---: | ---: | ---: |
+| Fast | 792 | 1,675 | 2.11x |
+| Balanced | 568 | 1,381 | 2.43x |
+| Compact | 612 | 1,505 | 2.46x |
+| BestCompression | 635 | 1,483 | 2.34x |
+
+The compressed-frame decoder gap remains substantial across the corpus, including the Fast level.
+This complements the encode comparison and gives a clear target for future Swag-only sequence
+decoding work.

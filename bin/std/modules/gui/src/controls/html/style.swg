@@ -2002,6 +2002,11 @@ impl HtmlComputedStyle
                 .content    = context.pool.addString(htmlDecodeText(text[1 until text.count - 1]).toString())
                 .hasContent = true
             }
+            else if text == "open-quote" or text == "close-quote"
+            {
+                .content    = context.pool.addString(text == "open-quote" ? "\u201C" : "\u201D")
+                .hasContent = true
+            }
             else if text == "none" or text == "normal"
             {
                 .hasContent = false

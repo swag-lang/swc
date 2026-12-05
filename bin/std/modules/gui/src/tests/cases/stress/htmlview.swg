@@ -90,7 +90,7 @@ using Core, Pixel
     view.resize(640, 360)
     view.applyLayout()
     let firstParseCount = view.sheet.parseCount
-    Swag.require(firstParseCount == 1)
+    Swag.require(firstParseCount == 2) // the built-in rules, then the document's own sheet
     while view.bytesRead < 192 * 1024
     {
         view.streamStep()

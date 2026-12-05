@@ -380,6 +380,8 @@ internal impl HtmlView
             .styleSheetReaderMode = .readerMode
             .styleSheetAuthored   = authored
             .readerStylesReady    = false
+            // The quotation marks a browser puts around <q>.
+            .sheet.parse("q::before { content: open-quote } q::after { content: close-quote }")
             if .styleSheetWidth > 0 and not (authored and .documentStyle.pageOwnsWidth)
             {
                 .sheet.parse(Format.toString("body { max-width: %px; margin-left: auto; margin-right: auto }", .styleSheetWidth).toString())

@@ -801,35 +801,42 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   select, with bench, bench2 and bench3 controls flat.
 - Related: compiler.optimization.138.
 
-### compiler.optimization.144 — Find what bounds the fully unrolled n-body step
+### compiler.optimization.144 — Schedule the n-body divider chains ahead of their consumers
 
-- Evidence: bench `nbody` runs at about 169 ms against gcc -O2 -mfma 193 ms, gcc -O2 224 ms,
-  gcc -O3 254 ms and clang -O2 254 ms (min of 40 interleaved runs on a loaded host whose
-  cores run near 3.8 GHz). Its step is ten pairs fully unrolled; each pair of square roots
-  and divisions, and the paired distances, run packed. The step takes about 125 cycles for
-  about 350 instructions. That is above both the loop-carried latency, about 80 cycles
-  (position load, subtract, distance, packed square root, multiply, packed divide, velocity
-  FMA, store and reload, position FMA, store and reload), and the llvm-mca throughput bound
-  of about 76 cycles, which is set by the scalar multiplies on ports 0 and 1. Removing about
-  30 instructions per step moved the time by less than 2 %, and separating the packed
-  multiplies from their additions did not change it either.
-- Evidence: removing the dead inner loop that split the step (the `j = N` residue of the last
-  copy of the flattened nest) and contracting the position updates that then appeared took
-  `nbody` to 162 ms against 173 ms for 2ee2dc8532, although cachegrind counts more
-  instructions (2.28 G against 2.10 G): the whole step is one block, so the velocities stay
-  in registers, but every back edge now rotates about twenty loop-carried values through
-  register moves, stores seven of them, and reloads the positions from other spill slots
-  than the ones the step stored them to. Store-and-reload round trips were a real bound.
-- Next: measure the step with hardware counters on an idle host (uops per port, divider
-  occupancy, store-forwarding stalls) before choosing a transform. If ports 0 and 1 bound it,
-  pack the pair consumers (`v[j] += d * m[i] * mag` is independent and adjacent across a root
-  pair). If store forwarding bounds it, keep the step's positions and velocities in registers
-  where pressure allows, which removes two store-and-reload trips per step. First, let the
-  allocator give each loop-carried value the same register or slot on both sides of the back
-  edge, which removes the rotation of moves, stores and slot changes the single-block step
-  now pays on each iteration.
-- Done when: `nbody` improves measurably with bench, bench2 and bench3 controls flat, or the
-  counters show the step at a bound no rewrite under the release math flags can lower.
+- Evidence: the bound is the divider on the step's recurrence. `nbody` runs at about 162 ms,
+  124 cycles per step on the Granite Rapids host (3.85 GHz), against gcc -O2 221 ms and
+  clang -O2 248 ms. The shipped `benchNBody`, disassembled and reassembled into a C harness,
+  gives the same checksum and time, and edits to that copy (min of 7, interleaved, `chrt -f 50`)
+  show which work counts. Replacing the 5 `vsqrtpd` and 5 `vdivpd` by one-cycle operations
+  gives 130 ms. Storing the new positions away from the arrays, which breaks the step-to-step
+  recurrence, gives 148 ms. Both give 113 ms, about 87 cycles: the port 0, 1 and 5 bound that
+  llvm-mca `-mcpu=graniterapids` reports (79 to 87 cycles for 389 instructions). On this host
+  `vsqrtpd xmm` issues every 6.2 cycles, `vdivpd xmm` every 4.5, with 13.5 cycles of latency.
+  The `ymm` forms (13.4 and 8 cycles) gain nothing per lane. So each step keeps the divider busy
+  for about 53 cycles. Each pair interacts with every body, so the first square root of a
+  step needs the last division of the step before. That is the serial chain: about 35 cycles
+  of positions, differences and `d2` before the divider, then the velocity and position FMAs
+  after it.
+- Evidence: none of the following moved the time beyond noise. Dropping the 19 spill stores of
+  copied positions and masses. Keeping the spilled velocities in `xmm16`-`xmm31`. Loading the
+  masses instead of `vmovq` from integer registers. Contracting the two products left as
+  `vmulsd` then `vsubsd`/`vaddsd`. Stack store-and-reload round trips cost nothing measurable
+  on this host. Contracting those two products changes the checksum (335843609 to 4909947384):
+  whether a product contracts here depends on register assignment (see
+  compiler.optimization.160).
+- Evidence: hand scheduling the head of each packed pair (loads, differences, `d2`, square root,
+  division) ahead of the previous pair's velocity updates, with registers renamed, gives
+  157 ms against 162 ms, about 3% (six interleaved rounds). The same code renamed but not
+  reordered runs at 162. Looking further ahead does not fit in 32 registers. Reloading the
+  positions to relieve pressure costs 30%, because they reload slots the previous step has
+  just stored.
+- Next: give Micro a block scheduling step that starts each divider chain as soon as its inputs
+  allow, within the block's register budget. Check it on bench, bench2 and bench3 before
+  extending it. If it does not pay, delete this entry: the step is then at its divider bound
+  under exact rounding.
+- Done when: `nbody` gains the measured 3% with bench, bench2 and bench3 controls flat, or the
+  entry is deleted as above.
+- Related: compiler.optimization.160.
 
 ### compiler.optimization.145 — Decide whether a math flag may reassociate float reductions
 
@@ -956,7 +963,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: a C++ test with two carried accumulators fuses the product on the recurrence
   whatever the instruction order, and `benchVec3` keeps its `acc.x` chain at `fadd` plus three
   FMAs when the `dot` loads change form.
-- Related: compiler.optimization.149.
+- Related: compiler.optimization.144, compiler.optimization.149.
 
 ### compiler.optimization.161 — Retire the integer load webs of `preserveRepeatedLoads`
 

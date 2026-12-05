@@ -49,6 +49,8 @@ before relying on them.
 - Landed: SLP seed groups are generated in increasing offset order per root, so claimed 128-bit
   groups now track only the final lane start per root instead of storing and probing every claimed
   location in an unordered set.
+- Landed: SLP tuple memo insertion skips a second collision-chain walk after the caller has already
+  confirmed the tuple is absent; the sorted-tuple map still keeps its first entry.
 - Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in a compact open-addressed
   table and tuple entries in contiguous vectors. Both tables are lookup-only; full tuple equality
   still resolves hash collisions, and the sorted-tuple table keeps its first entry. This avoids

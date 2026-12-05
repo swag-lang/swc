@@ -899,15 +899,16 @@ namespace
             return nullptr;
         }
 
-        void emplace(const TupleKey& key, const V& value)
+        // Call after a failed find so a new tuple's collision chain is not walked twice.
+        void emplaceAbsent(const TupleKey& key, const V& value)
         {
-            insert(key, value);
+            insert<false>(key, value);
         }
 
         template<typename... Args>
         void try_emplace(const TupleKey& key, Args&&... args)
         {
-            insert(key, V{std::forward<Args>(args)...});
+            insert<true>(key, V{std::forward<Args>(args)...});
         }
 
         const V& at(const TupleKey& key) const
@@ -918,16 +919,20 @@ namespace
         }
 
     private:
+        template<bool checkExisting>
         void insert(const TupleKey& key, const V& value)
         {
             const uint64_t hash = key.hash();
             if (buckets.empty())
                 rehash(K_INITIAL_BUCKETS);
             Bucket* destination = &bucketForInsert(hash);
-            for (uint64_t link = destination->head; link; link = entries[link - 1].previous)
+            if constexpr (checkExisting)
             {
-                if (entries[link - 1].key == key)
-                    return;
+                for (uint64_t link = destination->head; link; link = entries[link - 1].previous)
+                {
+                    if (entries[link - 1].key == key)
+                        return;
+                }
             }
 
             if (!destination->head && (bucketCount + 1) * 4 > buckets.size() * 3)
@@ -1124,7 +1129,7 @@ namespace
                     const uint32_t dstReg = allocReg();
                     plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = srcReg, .imm = control});
                     // This sorted class already has its first tuple.
-                    plan_->tupleRegs.emplace(tuple, dstReg);
+                    plan_->tupleRegs.emplaceAbsent(tuple, dstReg);
                     return dstReg;
                 }
             }
@@ -1465,7 +1470,7 @@ namespace
 
         void remember(const TupleKey& tuple, const TupleKey& sorted, uint32_t reg) const
         {
-            plan_->tupleRegs.emplace(tuple, reg);
+            plan_->tupleRegs.emplaceAbsent(tuple, reg);
             plan_->firstTupleBySortedKey.try_emplace(sorted, tuple);
         }
 

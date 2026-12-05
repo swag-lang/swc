@@ -794,6 +794,7 @@ impl Painter
 
             let batch = .pushTriangleBatch()
             batch.fullCoverageRect = false
+            batch.fullCoverageTexture = false
             batch.count += 6
             expandBounds(batch, p1)
             expandBounds(batch, p2)

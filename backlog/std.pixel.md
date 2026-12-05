@@ -173,6 +173,15 @@ ships; history lives in Git, not here.
   exactly; on 21 warm samples from three paired Release runs, the median fell from 2.795 ms to
   2.668 ms (4.6%). The focused external-state integration test and all 34 OpenGL integrations
   pass.
+- Evidence: full-coverage texture rectangles under Alpha now use `shaderSimple` when the AA
+  shader is active and clipping, overlap and alpha-replay paths are inactive. Brush UV and size
+  uniforms are mirrored to the temporary shader, which restores AA before subsequent geometry.
+  The integration test checks transparent texels, FillSubRect, clipping and a following AA path;
+  GPU output is byte-exact against the AA path, with CPU parity on the texture and clipped areas.
+  Nine paired Mesa Release runs measured 7.3% lower time for eight separate textured draws,
+  2.9% lower for texture/AA alternation and 6.6% lower for alternating textures and font draws.
+  A single texture draw showed no reliable gain; each eligible draw adds two program transitions
+  and 20 uniform writes. The 35 OpenGL integrations pass.
 - Next: profile the remaining triangle-routed textured and complex-shading batches against the
   direct copy and blend paths. Establish exact equivalence for the safe blend and clip-mask
   combinations, then select the cheapest correct program centrally. Include extra program

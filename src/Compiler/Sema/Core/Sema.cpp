@@ -2189,7 +2189,8 @@ bool Sema::scheduleLazyBodiesUnique(TaskContext& ctx, std::span<const SymbolFunc
     return scheduleLazyBodiesImpl<true>(ctx, functions);
 }
 
-void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<const SymbolFunction*>& callees)
+void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*>& waiting,
+                        std::vector<const SymbolFunction*>& callees)
 {
     auto&             jobMgr   = ctx.global().jobMgr();
     CompilerInstance& compiler = ctx.compiler();
@@ -2199,8 +2200,6 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<cons
     uint32_t           pausedLazyBodyWakes       = 0;
     constexpr uint32_t maxPausedTypeInfoGenWakes = 1024;
     uint32_t           pausedTypeInfoGenWakes    = 0;
-
-    std::vector<Job*> waiting;
 
     while (true)
     {
@@ -2306,7 +2305,7 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<cons
     ctx.compiler().appendEscapeSummaryCallees(callees);
     if (scheduleLazyBodies(ctx, callees))
     {
-        waitDoneImpl(ctx, clientId, callees);
+        waitDoneImpl(ctx, clientId, waiting, callees);
         return;
     }
 
@@ -2331,8 +2330,9 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<cons
 
 void Sema::waitDone(TaskContext& ctx, JobClientId clientId)
 {
+    std::vector<Job*> waiting;
     std::vector<const SymbolFunction*> callees;
-    waitDoneImpl(ctx, clientId, callees);
+    waitDoneImpl(ctx, clientId, waiting, callees);
 }
 
 SWC_END_NAMESPACE();

@@ -159,7 +159,7 @@ SmallVector<TypeRef> TypeGen::computeDeps(TypeManager& tm, Sema& sema, const Typ
             deps.push_back(symEnum.underlyingTypeRef());
             appendAttributeDeps(deps, sema, symEnum.attributes());
 
-            std::vector<const Symbol*> symbols;
+            SmallVector<const Symbol*, 4> symbols;
             symEnum.getAllSymbols(symbols);
 
             for (const Symbol* symbol : symbols)

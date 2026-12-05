@@ -34,5 +34,6 @@ Check output bytes outside the timed run when comparing implementations. Swag-on
 the [Snappy Fastest](reports/2026-12-05-snappy-fastest.md) and [LZ4 preset](reports/2026-12-05-lz4-presets.md)
 reports. External libraries appear only as comparison references in the [LZ4 decode](reports/2026-12-05-lz4-decode-comparison.md),
 [Zstandard Fast decode](reports/2026-12-05-zstd-fast-decode-comparison.md),
-[Zstandard levels](reports/2026-12-05-zstd-levels.md), [Zlib decode](reports/2026-12-05-zlib-decode-comparison.md), and
+[Zstandard levels](reports/2026-12-05-zstd-levels.md),
+[Zstandard compression reference](reports/2026-12-05-zstd-native-compression.md), [Zlib decode](reports/2026-12-05-zlib-decode-comparison.md), and
 [Zstandard owned-output reserve](reports/2026-12-05-zstd-owned-decode-reserve.md) reports; they are not Swag dependencies.

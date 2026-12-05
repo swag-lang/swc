@@ -1042,7 +1042,7 @@ namespace
                 {
                     const ApsInt& index = indexView.cst()->getInt();
                     const auto& dimensions = arrayView.type()->payloadArrayDims();
-                    if (!dimensions.empty() && index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) < dimensions[0])
+                    if (!dimensions.empty() && index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) <= dimensions[0])
                     {
                         const uint64_t availableCount = dimensions[0] - static_cast<uint64_t>(index.as64());
                         const SemaNodeView countView = codeGen.viewTypeConstant(sizeRef);

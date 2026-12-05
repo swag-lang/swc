@@ -63,8 +63,20 @@ func viewFromInteriorElement(index: u64)->u8
     return view[index]
 }
 
+func viewFromOnePastEnd()->u8
+{
+    var destination: [4] u8
+    let view = Swag.makeSlice(&destination[4], 1)     // swc-expected-error {{safety_err_runtime}}
+    return view[0]
+}
+
 #test
 {
     Swag.require(viewFromSizedValue() == 4)
     Swag.require(viewFromInteriorElement(opaqueU64(2)) == 0)
+}
+
+#test
+{
+    #run viewFromOnePastEnd()
 }

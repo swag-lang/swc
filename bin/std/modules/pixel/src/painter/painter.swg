@@ -232,6 +232,11 @@ struct TriangleBatch
         bbMin: Vector2     // Smallest coordinates of the points drawn.
         bbMax: Vector2     // Largest coordinates of the points drawn.
     }
+
+    internal
+    {
+        fullCoverageRect: bool = false     // Every triangle is an aligned solid-color fillRectRaw interior.
+    }
 }
 
 // Identifies a scan fill in the painter's internal contour buffers.
@@ -883,6 +888,7 @@ impl Painter
     private mtd pushTriangle(p1, p2, p3: Vector2, uv1, uv2, uv3: Vector2, color: Color)->u64
     {
         let batch = .pushTriangleBatch()
+        batch.fullCoverageRect = false
         batch.count += 3
         expandBounds(batch, p1)
         expandBounds(batch, p2)
@@ -907,9 +913,18 @@ impl Painter
         return .vertexBuffer.count - 3
     }
 
-    private mtd pushTriangle(p1, p2, p3: Vector2, color: Color)->u64
+    private mtd pushTriangle(p1, p2, p3: Vector2, color: Color, fullCoverageRect = false)->u64
     {
         let batch = .pushTriangleBatch()
+        if batch.count == 0
+        {
+            batch.fullCoverageRect = fullCoverageRect
+        }
+        else
+        {
+            batch.fullCoverageRect = batch.fullCoverageRect and fullCoverageRect
+        }
+
         batch.count += 3
         expandBounds(batch, p1)
         expandBounds(batch, p2)
@@ -945,6 +960,7 @@ impl Painter
     private mtd pushFringeQuad(innerA, outerA, innerB, outerB: Vector2, color: u32)
     {
         let batch = .pushTriangleBatch()
+        batch.fullCoverageRect = false
         batch.count += 6
         expandBounds(batch, innerA)
         expandBounds(batch, outerA)
@@ -998,6 +1014,7 @@ impl Painter
         let w3 = p0 + extent
 
         let batch = .pushTriangleBatch()
+        batch.fullCoverageRect = false
         batch.count += 6
         expandBounds(batch, w0)
         expandBounds(batch, w1)

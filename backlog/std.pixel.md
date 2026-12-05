@@ -157,6 +157,16 @@ ships; history lives in Git, not here.
   1024 x 1024 target measured a 1.7 ms median on the direct path and 289 ms on the triangle
   fallback. The focused case compares the clipped draws against explicit source crops and
   verifies pixels outside each clip remain untouched.
+- Evidence: OpenGL now routes only full-coverage solid-color rectangles under Alpha blending
+  through `shaderSimple`, restoring the AA program immediately after each batch. Clipping,
+  overlap and alpha-replay passes, other blend modes, texture brushes, mixed geometry and
+  non-default shaders remain on the general program. Nine paired Mesa Release runs measured
+  1.674 ms versus 1.412 ms for the 128-rectangle solid Alpha batch (15.7% lower), with exact
+  output including zero-alpha sources and the following AA draw. Recording 4096 rectangles
+  plus 1024 AA lines showed no stable regression (+0.8% median). Pixel's 33 OpenGL integration
+  tests pass; 61 focused painter and CPU-render tests pass. A separate viewport-cache probe
+  removed 128 of 385 viewport calls per stream but was 4.0% slower over 28 exact-output samples,
+  so that change was rejected.
 - Next: profile the remaining triangle-routed textured and complex-shading batches against the
   direct copy and blend paths. Establish exact equivalence for the safe blend and clip-mask
   combinations, then select the cheapest correct program centrally. Include extra program

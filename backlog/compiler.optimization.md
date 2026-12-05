@@ -239,6 +239,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   hash it cannot be predicted statically, and any fixed placement only trades one collision for
   another. Treat it as measurement noise: compare benchmarks over several shifted builds per
   side, and leave layout changes to profile-guided placement that measures candidate offsets.
+- Next: add a test that a line-fitted function lands at 0 mod 64 in a linked Linux image.
 - Next: retain layout metadata through object/cache boundaries and reorder
   functions by weighted call locality with deterministic static fallback. Measure
   instruction-cache behavior and binary size before expanding to block splitting or data placement.
@@ -934,33 +935,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   with no added copy, and bench, bench2 and the other bench3 cases are flat.
 - Related: compiler.optimization.149.
 
-### compiler.optimization.156 — Close the Life step's phase-neutral gap to gcc -O2
-
-- Evidence: the gap is not line phase. Over six bench3 builds shifting benchLife by 64-byte
-  multiples, `life` runs 80.0-81.7 ms; gcc 13.3 -O2 assembly of the bench with the same shifts
-  runs 77.2-80.3 ms (77.6 typical), the shipped gcc binary 76.2-76.5 and clang 79.6 (min of 11,
-  interleaved, `chrt -f 50`, three rounds): about 3.5% behind shifted gcc. Cachegrind: Swag
-  executes 1.7% more instructions net of a run that selects no case, with the same simulated
-  mispredicts as gcc (5.33 M). Line-fitted functions land at 0 mod 64 in the linked image.
-- Evidence: neither reload in the inner loop is the gap. Hoisting `next.buffer` by hand gains
-  nothing (compiler.optimization.110). A compiler change that drops the grid reload in the
-  `n == 2` arm (`mov rbx, [rsi]; cmp [rbx + r15], 0` becomes `cmp [r14 + r10], 0`) runs `life`
-  in 80.0-81.3 ms against 80.2-81.4 over the same six shifts, 0.36% fewer instructions, the
-  other bench3 cases unchanged; it was not committed. It needs three parts: value numbering
-  must keep a parameter that arrived in `rcx` out of `collectFrameDerivedRegs` when `rcx` is
-  later loaded with a frame address for a call, LICM's three-register reassociation must accept
-  a reader in a branch arm the sum dominates, and the post-RA integer-width demand must model
-  `lea`, kill on partial writes and `setcc`, and not demand callee-saved registers at `ret`
-  (otherwise the select chain regresses to `sete r15b; mov r15b, bl`). The last part fails
-  `PostRAPeephole_NarrowCopyKeepsRegistersLiveAcrossReturn`, which keeps a callee-saved
-  register's upper bits live at `ret`; the other parts pass the unit tests. In the gcc assembly,
-  indexing all neighbour loads off one counter as Swag does is not slower.
-- Next: find the remaining 3.5% with hardware counters (no `perf` in the agent container): front
-  end, port pressure and the outer loop, rather than the two inner-loop differences. Add a test
-  that a line-fitted function lands at 0 mod 64 in a linked Linux image.
-- Done when: `life` is within noise of gcc -O2 over shifted builds per side, with that test.
-- Related: compiler.optimization.110, compiler.optimization.121, compiler.optimization.141.
-
 ### compiler.optimization.164 — Let the interval walk allocate dense switch loops without losing to the local scan
 
 - Evidence: a function whose switch jump table needs edge moves at the computed jump falls back
@@ -1041,3 +1015,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Next: compare instruction counts per iteration with the best compiler (cachegrind) and look for extra moves, as in entry 165.
 - Done when: both kernels are within 5% of gcc -O2.
 - Related: compiler.optimization.165.
+
+### compiler.optimization.173 — Count a guarded `or` in branch form as the value form does
+
+- Evidence: `acc += (c == '\n' or (c == '\r' and text[i] == '\n')) ? 1 : 0` over 1 MB of random
+  `\n`, `\r` and letters (x100) runs 229 ms since the `or` keeps one branch
+  (`mergeExclusiveShortCircuitExits`), 417 ms before; the same test written
+  `if ... { acc += 1 }` still runs 416 ms with both branches, because the branch form lowers to
+  jumps that never materialize the boolean the accumulate fold
+  (`Pass.InstructionCombine.BooleanAccumulate`) and the exit merge need.
+- Next: lower an `if` whose body only adds a constant to a register, under a short-circuit
+  condition with a guarded right side, as the value form: materialize the condition byte, let the
+  exit merge take the left test, and add the byte.
+- Done when: both forms of the line-end count compile to the same loop and run within noise.

@@ -2103,6 +2103,7 @@ namespace
     }
 
     bool isPureChainInstruction(const MicroInstr& inst, const MicroInstrOperand* ops);
+    bool isSpeculatableArmInstruction(const MicroInstr& inst, const MicroOperandStorage& operands, const MicroInstrOperand*& ops);
 
     // Whether the link a join falls into holds only what the branchless `or`
     // conversion runs unconditionally: that conversion reads the join as it
@@ -3089,6 +3090,169 @@ namespace
 
             changed = true;
             start   = endAt;
+        }
+
+        if (changed)
+            context.builder->invalidateControlFlowGraph();
+        return changed;
+    }
+
+    // `n == 3 or (n == 2 and alive)`: the `or` exits early on its first test,
+    // and the right side opens on a test of the same register that the first
+    // excludes.
+    //
+    //     cmp X, 3; sete T1; D = T1; je .END        cmp X, 3; sete T1; D = T1
+    //     cmp X, 2; sete T2; E = T2; jne .J         cmp X, 2; sete T2; E = T1; jne .J
+    //     <rhs, ending with E = ...>          ->    <rhs, ending with E = ...>
+    //   .J: D = E                                 .J: D = E
+    //   .END:                                     .END:
+    //
+    // Where the first test holds, the second fails, so the path it took to
+    // .END now leaves through .J with E holding T1, which is 1 there; where it
+    // fails, T1 is 0, the value T2 gave E on that edge. The rhs still runs
+    // only when the second test holds, so a load or a call in it is never
+    // speculated: the only added work is the second compare. One branch fewer
+    // on data that picks between the two tests, as the cell rule of a Life
+    // step does, is one source of mispredictions fewer; gcc and clang keep
+    // both branches there.
+    bool mergeExclusiveShortCircuitExits(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, BranchScanCache& scanCache)
+    {
+        using MicroOptimizationLimits::BranchSimplify::K_MAX_WALK;
+
+        if (!context.builder)
+            return false;
+        scanCache.ensureLayout(storage, operands);
+        if (!scanCache.scan.layout.hasSetCondition || !scanCache.scan.layout.hasConditionalJump || !scanCache.scan.layout.hasImmediateCompare)
+            return false;
+
+        BranchScan* scanPtr = ensureBranchScan(scanCache, storage, operands);
+        if (!scanPtr)
+            return false;
+        const ProgramLayout& layout          = scanPtr->layout;
+        const auto&          labelReferences = scanPtr->labelReferences;
+        const auto&          mentions        = scanPtr->mentions;
+
+        const size_t count  = layout.order.size();
+        const auto   instAt = [&](size_t index) -> const MicroInstr* {
+            return index < count ? storage.ptr(layout.order[index]) : nullptr;
+        };
+
+        // `cmp X, imm; setcc T; R = T` (a byte copy), starting at `at`.
+        struct Link
+        {
+            MicroReg    tested;
+            MicroOpBits bits = MicroOpBits::Zero;
+            uint64_t    imm  = 0;
+            MicroCond   cond = MicroCond::Unconditional;
+            MicroReg    value;
+            MicroReg    result;
+        };
+        const auto matchLink = [&](Link& out, const size_t at) {
+            const MicroInstr* cmp  = instAt(at);
+            const MicroInstr* set  = instAt(at + 1);
+            const MicroInstr* copy = instAt(at + 2);
+            if (!cmp || !set || !copy || cmp->op != MicroInstrOpcode::CmpRegImm || set->op != MicroInstrOpcode::SetCondReg ||
+                copy->op != MicroInstrOpcode::LoadRegReg)
+                return false;
+            const MicroInstrOperand* cmpOps  = cmp->ops(operands);
+            const MicroInstrOperand* setOps  = set->ops(operands);
+            const MicroInstrOperand* copyOps = copy->ops(operands);
+            if (!cmpOps[0].reg.isVirtualInt() || cmpOps[2].hasWideImmediateValue() || getNumBits(cmpOps[1].opBits) == 0)
+                return false;
+            if (!setOps[0].reg.isVirtualInt() || copyOps[1].reg != setOps[0].reg || copyOps[2].opBits != MicroOpBits::B8 || !copyOps[0].reg.isVirtualInt())
+                return false;
+            if (setOps[0].reg == cmpOps[0].reg || copyOps[0].reg == cmpOps[0].reg || copyOps[0].reg == setOps[0].reg)
+                return false;
+            out.tested = cmpOps[0].reg;
+            out.bits   = cmpOps[1].opBits;
+            out.imm    = cmpOps[2].valueU64;
+            out.cond   = setOps[1].cpuCond;
+            out.value  = setOps[0].reg;
+            out.result = copyOps[0].reg;
+            return true;
+        };
+
+        bool changed = false;
+        for (size_t start = 0; start + 9 < count; ++start)
+        {
+            Link first;
+            if (!matchLink(first, start))
+                continue;
+
+            // The early exit leaves on the first test, to the `or`'s end.
+            const MicroInstr* exit  = instAt(start + 3);
+            uint32_t          endId = 0;
+            if (!exit || exit->op != MicroInstrOpcode::JumpCond)
+                continue;
+            const MicroInstrOperand* exitOps = exit->ops(operands);
+            if (exitOps[0].cpuCond != first.cond || !tryGetJumpTargetLabelId(endId, *exit, exitOps))
+                continue;
+
+            // The right side tests the same value and leaves when its test fails.
+            Link second;
+            if (!matchLink(second, start + 4) || second.tested != first.tested || second.bits != first.bits || second.value == first.value ||
+                second.result == first.value || second.result == first.result)
+                continue;
+            const MicroInstr* skip   = instAt(start + 7);
+            uint32_t          joinId = 0;
+            MicroCond         failed = MicroCond::Unconditional;
+            if (!skip || skip->op != MicroInstrOpcode::JumpCond || !MicroPassHelpers::invertCondition(failed, second.cond))
+                continue;
+            const MicroInstrOperand* skipOps = skip->ops(operands);
+            if (skipOps[0].cpuCond != failed || !tryGetJumpTargetLabelId(joinId, *skip, skipOps) || joinId == endId ||
+                lookupCount(labelReferences, joinId) != 1)
+                continue;
+
+            ValueIntervals firstTaken;
+            ValueIntervals secondTaken;
+            if (!tryGetTakenValues(firstTaken, first.cond, first.imm, first.bits) ||
+                !tryGetTakenValues(secondTaken, second.cond, second.imm, second.bits) || doValuesMeet(firstTaken, secondTaken))
+                continue;
+
+            // The rhs runs straight to the join and ends by giving E its value;
+            // E has no other reader than the join's copy into D.
+            size_t at      = start + 8;
+            bool   guarded = false;
+            while (at < count && at - start < K_MAX_WALK)
+            {
+                const MicroInstr* inst = instAt(at);
+                if (!inst || inst->op == MicroInstrOpcode::Label || MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::ConditionalJump) ||
+                    inst->op == MicroInstrOpcode::JumpCond || inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::Ret ||
+                    inst->op == MicroInstrOpcode::Trap)
+                    break;
+                const MicroInstrOperand* instOps = nullptr;
+                guarded |= inst->op != MicroInstrOpcode::SetCondReg && !isSpeculatableArmInstruction(*inst, operands, instOps);
+                ++at;
+            }
+            // A rhs of register work alone is left to the branchless forms, which
+            // drop both branches; this rewrite is for a rhs that must stay guarded.
+            if (at == start + 8 || !guarded)
+                continue;
+            const MicroInstr* last    = instAt(at - 1);
+            const MicroInstr* join    = instAt(at);
+            const MicroInstr* merge   = instAt(at + 1);
+            const MicroInstr* end     = instAt(at + 2);
+            uint32_t          labelId = 0;
+            if (!last || !join || !merge || !end || last->op != MicroInstrOpcode::LoadRegReg || join->op != MicroInstrOpcode::Label ||
+                merge->op != MicroInstrOpcode::LoadRegReg || end->op != MicroInstrOpcode::Label)
+                continue;
+            const MicroInstrOperand* lastOps  = last->ops(operands);
+            const MicroInstrOperand* mergeOps = merge->ops(operands);
+            if (!tryGetLabelId(labelId, *join, join->ops(operands)) || labelId != joinId || !tryGetLabelId(labelId, *end, end->ops(operands)) ||
+                labelId != endId)
+                continue;
+            if (lastOps[0].reg != second.result || lastOps[1].reg == second.result || lastOps[2].opBits != MicroOpBits::B8)
+                continue;
+            if (mergeOps[0].reg != first.result || mergeOps[1].reg != second.result || mergeOps[2].opBits != MicroOpBits::B8)
+                continue;
+            if (lookupCount(mentions, second.result.index()) != 3)
+                continue;
+
+            MicroInstrOperand* copyOps = storage.ptr(layout.order[start + 6])->ops(operands);
+            copyOps[1].reg             = first.value;
+            storage.erase(layout.order[start + 3]);
+            changed = true;
+            start   = at + 2;
         }
 
         if (changed)
@@ -8554,6 +8718,7 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
         context.builder->invalidateControlFlowGraph();
     // A whole `or` chain goes at once, before the two-link form takes its tail.
     rewrote(convertOrChainsToBranchless(storage, operands, context, scanCache));
+    rewrote(mergeExclusiveShortCircuitExits(storage, operands, context, scanCache));
     rewrote(convertThreeWaySignDiamonds(storage, operands, context, scanCache, relocationCache));
     // Both comparison shapes consume a setcc and branch before the repeated load.
     if (!scanCache.layoutBuilt || (scanCache.scan.layout.hasSetCondition && scanCache.scan.layout.hasConditionalJump))

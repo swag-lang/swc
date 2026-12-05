@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en" style="--swag-code-default: #222222">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Why-swag</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" type="text/css" href="css/style.css">
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header">
+<nav class="site-nav" aria-label="Main navigation">
+<a class="site-brand" href="index.html">SWAG</a>
+<div class="site-links">
+<a href="index.html">Home</a>
+<a href="language.html">Documentation</a>
+<a href="swag.runtime.html">Runtime</a>
+<a href="std.html">Std</a>
+<a href="https://www.youtube.com/channel/UC9dkBu1nNfJDxUML7r7QH1Q">YouTube</a>
+<a href="https://github.com/swag-lang/swc">GitHub</a>
+</div>
+</nav>
+</header>
+<div class="site-banner" role="note">Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured.</div>
+<main class="container single-page">
+<section class="right"><article class="right-page" id="content">
+<h1 id="What_the_compiler_does">What the compiler does</h1>
+<p>Swag is built for a loop: something writes a program, the compiler answers, and the program is corrected until the answer is clean. This page shows what the compiler's answers look like and what it refuses to let through. Every output below was produced by <span class="code-inline">swc</span> itself.</p>
+<h2 id="It_answers_in_a_form_a_program_can_read">It answers in a form a program can read</h2>
+<p>Each record is a plain ASCII line that starts in column one. The source line and the notes that belong to it are indented beneath it, and every error carries a stable identifier in brackets. There is no color, no animation and no layout, and no option changes that.</p>
+<p>A call to a function that can fail, with nothing to handle the failure:</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parse</span>(text: <span class="STpe">string</span>)-&gt;<span class="STpe">s32</span> <span class="SKwd">fail</span>
+{
+    <span class="SLgc">if</span> text.count == <span class="SNum">0</span>
+    {
+        <span class="SKwd">fail</span> <span class="SNsp">Swag</span>.<span class="SCst">BaseError</span>{<span class="SStr">"empty input"</span>}
+    }
+
+    <span class="SLgc">return</span> <span class="SNum">42</span>
+}
+
+<span class="SFct">#main</span>
+{
+    <span class="SKwd">let</span> value = <span class="SFct">parse</span>(<span class="SStr">"abc"</span>)
+}</span></div>
+<div class="code-block"><span class="SCde">e2.swgs:13:17-28: error[sema_err_fallible_call_requires_handler]: call to fallible function 'parse' needs 'try', 'catch', 'expect', or 'assume'
+    let value = parse("abc")
+e2.swgs:1:6-11: note: function 'parse' is declared here
+    func parse(text: string)-&gt;s32 fail
+help: use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error</span></div>
+<p>The error says what the site needs, the note points at the declaration that fixed the requirement, and the help names the repairs. The same verbs and the same structure appear in every diagnostic, so an agent that has read one has read them all. The identifier, here <span class="code-inline">sema_err_fallible_call_requires_handler</span>, is what a test matches.</p>
+<h2 id="It_proves_faults_before_the_program_runs">It proves faults before the program runs</h2>
+<p>A division by zero that the compiler can see is an error, not a crash at runtime:</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#main</span>
+{
+    <span class="SKwd">var</span> total = <span class="SNum">10</span>
+    <span class="SKwd">let</span> ratio = total / <span class="SNum">0</span>
+}</span></div>
+<div class="code-block"><span class="SCde">e3.swgs:4:23-24: error[safety_err_division_zero]: division by zero
+    let ratio = total / 0
+    4:25-26: zero divisor is here</span></div>
+<p>These static proofs, called sanity checks, also cover overflow, null dereference, constant out-of-bounds access, reads of uninitialized storage, use after free and use after move. They cost the program nothing, and they stay on in <span class="code-inline">release</span>.</p>
+<h2 id="It_rejects_views_that_outlive_their_storage">It rejects views that outlive their storage</h2>
+<p>Swag has one rule about memory: a view must not outlive the storage it views. A view is a pointer, a slice, a <span class="code-inline">string</span>, an <span class="code-inline">any</span>, an interface, or a closure that captures by address. You write nothing to get the rule. There are no lifetime parameters, no borrow sigils and no ownership annotations, and the compiler infers what it needs from the code as written.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">firstTwo</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span>
+{
+    <span class="SKwd">var</span> buf: [<span class="SNum">4</span>] <span class="STpe">u8</span>
+    <span class="SLgc">return</span> <span class="SKwd">cast</span>(<span class="SKwd">const</span> [..] <span class="STpe">u8</span>, buf)
+}</span></div>
+<div class="code-block"><span class="SCde">e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
+    return cast(const [..] u8, buf)
+e1.swgs:3:9-12: note: borrow source 'buf' is declared here
+    var buf: [4] u8
+help: copy the data or keep 'buf' alive longer</span></div>
+<p>The rule also covers a collection that is modified while it is being walked:</p>
+<div class="code-block"><span class="SCde"><span class="SLgc">for</span> name <span class="SLgc">in</span> names
+{
+    names.<span class="SFct">add</span>(<span class="SStr">"Linus"</span>)
+}</span></div>
+<div class="code-block"><span class="SCde">e4.swgs:12:9-26: error[sanity_err_collection_mutated]: 'add' structurally modifies 'names' during its iteration
+    names.add("Linus")
+e4.swgs:10:5-8: note: macro 'opVisit' was expanded from this call
+    for name in names
+e4.swgs:10:17-22: note: 'names' is being iterated here
+    for name in names
+help: break out of the loop before calling 'add', or apply the changes after iteration</span></div>
+<p>A rule a caller can switch off is not a guarantee, so the language separates what is always on from what is a choice:</p>
+<table class="table-markdown">
+<thead>
+<tr><th>Layer</th><th>Spelling</th><th>On in <span class="code-inline">release</span></th><th>Cost</th></tr>
+</thead>
+<tbody>
+<tr><td>Borrow rules</td><td>part of the language</td><td>yes</td><td>none</td></tr>
+<tr><td>Static sanity proofs</td><td><span class="code-inline">#[Swag.Sanity]</span>, <span class="code-inline">buildCfg.sanityGuards</span></td><td>yes</td><td>none</td></tr>
+<tr><td>Runtime guards</td><td><span class="code-inline">#[Swag.Safety]</span>, <span class="code-inline">buildCfg.safetyGuards</span></td><td>no</td><td>measured per guard</td></tr>
+</tbody>
+</table>
+<p>Three build configurations exist. <span class="code-inline">devmode</span> keeps the runtime guards with optimized code, <span class="code-inline">release-safe</span> keeps them too, and <span class="code-inline">release</span> drops them for speed.</p>
+<h2 id="Compile_time_is_the_same_language">Compile time is the same language</h2>
+<p>Swag has no template sub-language and no preprocessor. The compiler contains a JIT and runs your functions while it builds your program. <span class="code-inline">#run</span> evaluates an ordinary function, <span class="code-inline">#assert</span> checks the result before code generation starts, <span class="code-inline">#ast</span> turns a string into declarations, and <span class="code-inline">#message</span> registers a handler that sees the functions, types and globals the compiler is processing and can add source in response.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">buildMask</span>(bitCount: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span>
+{
+    <span class="SLgc">return</span> (<span class="SNum">1_</span><span class="STpe">u32</span> &lt;&lt; bitCount) - <span class="SNum">1</span>
+}
+
+<span class="SKwd">const</span> <span class="SCst">LowByteMask</span> = <span class="SFct">#run</span> <span class="SFct">buildMask</span>(<span class="SNum">8</span>)
+<span class="SCmp">#assert</span>(<span class="SCst">LowByteMask</span> == <span class="SNum">0xFF</span>)
+
+<span class="SKwd">struct</span> <span class="SCst">Point</span>
+{
+    <span class="SFct">#ast</span>
+    {
+        <span class="SLgc">return</span> <span class="SStr">"x, y: s32 = 666"</span>
+    }
+}</span></div>
+<p>Because the same code runs in both worlds there is nothing to translate. A lookup table, a type derived from reflection or a registry built from attributes is a function you can read, step through and test like any other. Macros are hygienic: code injected through a <span class="code-inline">#code</span> parameter resolves in the caller's scope and cannot see the macro's own locals.</p>
+<h2 id="Parallel_work_states_what_it_shares">Parallel work states what it shares</h2>
+<p><span class="code-inline">parallel for</span> is a statement. It distributes independent iterations over the process worker pool and returns once every one of them has finished. The capture list between the bars names what the body reads and writes, so what the iterations share is on the page and not inferred.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">var</span> squares: [<span class="SNum">16</span>] <span class="STpe">u64</span>
+
+<span class="SLgc">parallel</span> <span class="SLgc">for</span> |&amp;squares| index <span class="SLgc">in</span> <span class="SNum">16</span>
+{
+    squares[index] = index * index
+}</span></div>
+<p>The runtime provides tasks, groups, locks, conditions, semaphores, barriers and atomics, and the language reference states the memory model: what a thread may assume about another's writes, which edges establish happens-before, and that a data race is a defect and not a slow path.</p>
+<h2 id="One_executable__no_external_toolchain">One executable, no external toolchain</h2>
+<p><span class="code-inline">swc</span> contains its own x86-64 backend, optimizer, JIT and linkers for PE and ELF. It embeds no LLVM and calls no assembler, and an installed Linux compiler needs no <span class="code-inline">cc</span> or external linker. One command builds executables, shared libraries and static libraries, and <span class="code-inline">--os</span> selects the target. <a href="performance.html">Measured, not claimed</a> compares its compile times and its generated code with gcc, clang, rustc and Go.</p>
+<h2 id="Where_Swag_stops_today">Where Swag stops today</h2>
+<table class="table-markdown">
+<thead>
+<tr><th>Area</th><th>Today</th></tr>
+</thead>
+<tbody>
+<tr><td>Targets</td><td>x86-64 on Windows and Linux. No macOS and no ARM backend yet</td></tr>
+<tr><td>Hosts</td><td><span class="code-inline">swc</span> builds and runs on both Windows and Linux</td></tr>
+<tr><td>Distribution</td><td>Source only. The repository publishes no binary release</td></tr>
+<tr><td>Stability</td><td>Syntax and library APIs can change between revisions</td></tr>
+<tr><td>Memory proofs</td><td>The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/compiler.safety.md">safety backlog</a></td></tr>
+<tr><td>First import</td><td>The first script or module that imports <span class="code-inline">core</span> builds it, which took about ten seconds on four cores. The result is cached</td></tr>
+</tbody>
+</table>
+<p>The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the repository's <a href="https://github.com/swag-lang/swc/tree/master/backlog">`backlog`</a> folder. If this fits what you want from a language, <a href="getting-started.html">run a first program</a> and then read the <a href="language.html#_001_002_language_tour_swg">language tour</a>.</p>
+</article>
+<footer class="site-footer">
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1185</div>
+</footer>
+</section>
+</main>
+<script>
+(function (rows) {
+    "use strict";
+
+    var nav = document.querySelector(".site-nav");
+    if (!nav || !rows.length)
+        return;
+
+    var KINDS = {
+        n: "namespace", s: "struct", i: "interface", e: "enum",
+        c: "const", a: "alias", t: "attr", f: "func", h: "section",
+        v: "field", k: "case"
+    };
+    var LIMIT = 30;
+
+    // A row is "kind|name|anchor|summary". The summary is the remainder of the row, so it
+    // is the only field allowed to hold the separator.
+    var items = [];
+    for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var kindEnd = row.indexOf("|");
+        var nameEnd = row.indexOf("|", kindEnd + 1);
+        var anchorEnd = row.indexOf("|", nameEnd + 1);
+        var name = row.slice(kindEnd + 1, nameEnd);
+        items.push({
+            kind: KINDS[row.slice(0, kindEnd)] || "func",
+            name: name,
+            lower: name.toLowerCase(),
+            anchor: row.slice(nameEnd + 1, anchorEnd),
+            detail: row.slice(anchorEnd + 1)
+        });
+    }
+
+    // Where a name really starts: after a qualifier, and at every word boundary inside it.
+    function isBoundary(name, at) {
+        if (!at)
+            return true;
+        var previous = name.charAt(at - 1);
+        if (previous === "." || previous === "_")
+            return true;
+        return previous === previous.toLowerCase() && name.charAt(at) !== name.charAt(at).toLowerCase();
+    }
+
+    // An exact name wins, then one starting on a boundary, then any substring, then the
+    // characters merely in order. A shorter name breaks a tie, so "add" stays above
+    // "addRange" for the same query.
+    function rank(item, query) {
+        var lower = item.lower;
+        var positions = [];
+        var value;
+        var at = lower.indexOf(query);
+        if (at >= 0) {
+            value = lower.length === query.length ? 1000 : (isBoundary(item.name, at) ? 800 : 600);
+            value -= at * 0.5;
+            for (var c = 0; c < query.length; c++)
+                positions.push(at + c);
+        } else {
+            var typed = 0;
+            var run = 0;
+            value = 300;
+            for (var i = 0; i < lower.length && typed < query.length; i++) {
+                if (lower.charAt(i) !== query.charAt(typed)) {
+                    run = 0;
+                    continue;
+                }
+                run++;
+                value += run + (isBoundary(item.name, i) ? 6 : 0);
+                positions.push(i);
+                typed++;
+            }
+            if (typed < query.length)
+                return null;
+            value -= (positions[positions.length - 1] - positions[0]) * 0.4;
+        }
+        return { value: value - lower.length * 0.2, positions: positions, item: item };
+    }
+
+    function search(query) {
+        var found = [];
+        for (var i = 0; i < items.length; i++) {
+            var hit = rank(items[i], query);
+            if (hit)
+                found.push(hit);
+        }
+        found.sort(function (left, right) {
+            if (left.value !== right.value)
+                return right.value - left.value;
+            if (left.item.name === right.item.name)
+                return 0;
+            return left.item.name < right.item.name ? -1 : 1;
+        });
+        return found;
+    }
+
+    function escape(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function highlight(name, positions) {
+        var html = "";
+        var done = 0;
+        var at = 0;
+        while (at < positions.length) {
+            var start = positions[at];
+            var end = start + 1;
+            while (at + 1 < positions.length && positions[at + 1] === end) {
+                end++;
+                at++;
+            }
+            html += escape(name.slice(done, start)) + "<mark>" + escape(name.slice(start, end)) + "</mark>";
+            done = end;
+            at++;
+        }
+        return html + escape(name.slice(done));
+    }
+
+    var form = document.createElement("form");
+    form.className = "site-search";
+    form.setAttribute("role", "search");
+
+    var input = document.createElement("input");
+    input.type = "search";
+    input.className = "site-search-input";
+    input.placeholder = "Search this page";
+    input.setAttribute("aria-label", "Search this page");
+    input.setAttribute("aria-controls", "search-panel");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("spellcheck", "false");
+
+    var shortcut = document.createElement("kbd");
+    shortcut.className = "site-search-shortcut";
+    shortcut.textContent = "/";
+
+    var panel = document.createElement("div");
+    panel.id = "search-panel";
+    panel.className = "search-panel";
+    panel.setAttribute("role", "listbox");
+    panel.hidden = true;
+
+    form.appendChild(input);
+    form.appendChild(shortcut);
+    form.appendChild(panel);
+    nav.insertBefore(form, nav.querySelector(".site-links"));
+
+    var hits = [];
+    var current = -1;
+
+    function close() {
+        panel.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+    }
+
+    function select(at) {
+        var rendered = panel.querySelectorAll(".search-hit");
+        for (var i = 0; i < rendered.length; i++) {
+            var isCurrent = i === at;
+            rendered[i].classList.toggle("is-current", isCurrent);
+            rendered[i].setAttribute("aria-selected", isCurrent ? "true" : "false");
+            if (isCurrent)
+                rendered[i].scrollIntoView({ block: "nearest" });
+        }
+        current = at;
+    }
+
+    function render() {
+        var query = input.value.trim().toLowerCase();
+        if (!query) {
+            hits = [];
+            close();
+            return;
+        }
+
+        var found = search(query);
+        hits = found.slice(0, LIMIT);
+
+        var html = "";
+        for (var i = 0; i < hits.length; i++) {
+            var item = hits[i].item;
+            html += '<a class="search-hit search-hit-' + item.kind + '" role="option" href="#' + item.anchor + '">' +
+                '<span class="kind-chip kind-' + item.kind + '">' + item.kind + "</span>" +
+                '<span class="search-hit-name">' + highlight(item.name, hits[i].positions) + "</span>" +
+                (item.detail ? '<span class="search-hit-detail">' + escape(item.detail) + "</span>" : "");
+            html += "</a>";
+        }
+        if (!hits.length)
+            html = '<p class="search-none">No match on this page.</p>';
+        else if (found.length > hits.length)
+            html += '<p class="search-more">' + hits.length + " of " + found.length + " matches</p>";
+
+        panel.innerHTML = html;
+        panel.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+        select(hits.length ? 0 : -1);
+    }
+
+    function open(at) {
+        if (at < 0 || at >= hits.length)
+            return;
+        window.location.hash = "#" + hits[at].item.anchor;
+        close();
+    }
+
+    input.addEventListener("input", render);
+    input.addEventListener("focus", render);
+
+    input.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowDown")
+            select(Math.min(current + 1, hits.length - 1));
+        else if (event.key === "ArrowUp")
+            select(Math.max(current - 1, 0));
+        else if (event.key === "Enter")
+            open(current);
+        else if (event.key === "Escape") {
+            input.value = "";
+            close();
+            input.blur();
+        } else
+            return;
+        event.preventDefault();
+    });
+
+    form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        open(current);
+    });
+
+    panel.addEventListener("click", function () {
+        close();
+    });
+
+    document.addEventListener("click", function (event) {
+        if (!form.contains(event.target))
+            close();
+    });
+
+    // The box is reachable without the mouse from anywhere on the page, and the browser's
+    // own find stays available: "/" is only taken when nothing else is being typed into.
+    document.addEventListener("keydown", function (event) {
+        if (event.defaultPrevented || event.altKey)
+            return;
+        var active = document.activeElement;
+        var typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable);
+        var takes = (event.key === "/" && !typing) || ((event.ctrlKey || event.metaKey) && event.key === "k");
+        if (!takes)
+            return;
+        event.preventDefault();
+        input.focus();
+        input.select();
+    });
+})
+([
+"h|What the compiler does|What_the_compiler_does|",
+"h|It answers in a form a program can read|It_answers_in_a_form_a_program_can_read|",
+"h|It proves faults before the program runs|It_proves_faults_before_the_program_runs|",
+"h|It rejects views that outlive their storage|It_rejects_views_that_outlive_their_storage|",
+"h|Compile time is the same language|Compile_time_is_the_same_language|",
+"h|Parallel work states what it shares|Parallel_work_states_what_it_shares|",
+"h|One executable, no external toolchain|One_executable__no_external_toolchain|",
+"h|Where Swag stops today|Where_Swag_stops_today|",
+]);
+</script>
+</body>
+</html>

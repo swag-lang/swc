@@ -61,6 +61,9 @@ before relying on them.
   removing the separate four-keys-per-group hash set and its node allocations. The flag occupies
   padding before the aligned instruction reference, so the record size is unchanged. The DevMode
   build, C++ suite and focused native SLP case passed.
+- Landed: the SLP tuple memo reuses the hash computed for its initial miss when inserting the
+  resulting tuple, including the canonical in-memory load tuple. This avoids rehashing each newly
+  interned result; DevMode build, C++ suite and focused native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -152,6 +155,10 @@ before relying on them.
 - Landed: native code-generation waves now reuse their function-order and cost-estimate buffers,
   avoiding per-wave allocation as dependency discovery grows the function list. The buffers are
   released once dependency discovery stabilizes, before function-info records are retained.
+- Landed: codegen scheduling now relies on the eligibility check that built its ordered worklist
+  and the scheduled-bit claim before enqueue, instead of re-reading completion and machine-code
+  state for every function in a second pass. DevMode build, C++ suite and focused native runtime
+  setup checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

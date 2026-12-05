@@ -910,7 +910,12 @@ namespace
 
         const V* find(const TupleKey& key) const
         {
-            const Bucket* bucket = findBucket(key.hash());
+            return find(key, key.hash());
+        }
+
+        const V* find(const TupleKey& key, const uint64_t hash) const
+        {
+            const Bucket* bucket = findBucket(hash);
             for (uint64_t link = bucket ? bucket->head : 0; link; link = entries[link - 1].previous)
             {
                 const Entry& candidate = entries[link - 1];
@@ -921,15 +926,15 @@ namespace
         }
 
         // Call after a failed find so a new tuple's collision chain is not walked twice.
-        void emplaceAbsent(const TupleKey& key, const V& value)
+        void emplaceAbsent(const TupleKey& key, const uint64_t hash, const V& value)
         {
-            insert<false>(key, value);
+            insert<false>(key, hash, value);
         }
 
         template<typename... Args>
         void try_emplace(const TupleKey& key, Args&&... args)
         {
-            insert<true>(key, V{std::forward<Args>(args)...});
+            insert<true>(key, key.hash(), V{std::forward<Args>(args)...});
         }
 
         const V& at(const TupleKey& key) const
@@ -941,9 +946,8 @@ namespace
 
     private:
         template<bool checkExisting>
-        void insert(const TupleKey& key, const V& value)
+        void insert(const TupleKey& key, const uint64_t hash, const V& value)
         {
-            const uint64_t hash = key.hash();
             if (buckets.empty())
                 rehash(K_INITIAL_BUCKETS);
             Bucket* destination = &bucketForInsert(hash);
@@ -1096,7 +1100,8 @@ namespace
             if (planInstructions > maxPlanInstructions_)
                 return K_INVALID_ID;
 
-            if (const uint32_t* memoReg = plan_->tupleRegs.find(tuple))
+            const uint64_t tupleHash = tuple.hash();
+            if (const uint32_t* memoReg = plan_->tupleRegs.find(tuple, tupleHash))
             {
                 if (stats_ && stats_->activePass)
                     ++stats_->activePass->treeMemoHits;
@@ -1124,7 +1129,7 @@ namespace
                     {
                         const uint32_t dstReg = allocReg();
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left->reg, .scalarReg2 = right->reg, .scalarDefinition = left->definition, .scalarPosition = left->position, .scalarDefinition2 = right->definition, .scalarPosition2 = right->position});
-                        remember(tuple, sortedKeyOf(tuple), dstReg);
+                        remember(tuple, tupleHash, sortedKeyOf(tuple), dstReg);
                         return dstReg;
                     }
                 }
@@ -1135,7 +1140,7 @@ namespace
             {
                 const uint32_t dstReg = allocReg();
                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = available->reg, .scalarDefinition = available->definition, .scalarPosition = available->position});
-                remember(tuple, sortedKeyOf(tuple), dstReg);
+                remember(tuple, tupleHash, sortedKeyOf(tuple), dstReg);
                 return dstReg;
             }
 
@@ -1150,7 +1155,7 @@ namespace
                     const uint32_t dstReg = allocReg();
                     plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = srcReg, .imm = control});
                     // This sorted class already has its first tuple.
-                    plan_->tupleRegs.emplaceAbsent(tuple, dstReg);
+                    plan_->tupleRegs.emplaceAbsent(tuple, tupleHash, dstReg);
                     return dstReg;
                 }
             }
@@ -1172,10 +1177,10 @@ namespace
                     {
                         const uint32_t dstReg = allocReg();
                         plan_->loads.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadBroadcast, .dst = dstReg, .rootKey = n0.loadRootKey, .baseOffset = n0.loadOffset});
-                        remember(tuple, sorted, dstReg);
+                        remember(tuple, tupleHash, sorted, dstReg);
                         return dstReg;
                     }
-                    return buildLoad(tuple, sorted);
+                    return buildLoad(tuple, tupleHash, sorted);
 
                 case SlpValueKind::Unary:
                 {
@@ -1202,7 +1207,7 @@ namespace
                     const uint32_t dstReg = allocReg();
                     plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::VecUnary, .dst = dstReg, .src = inputReg, .op = vecOp});
                     plan_->arithmeticOps++;
-                    remember(tuple, sorted, dstReg);
+                    remember(tuple, tupleHash, sorted, dstReg);
                     return dstReg;
                 }
 
@@ -1276,7 +1281,7 @@ namespace
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = vecOp});
                     }
                     plan_->arithmeticOps++;
-                    remember(tuple, sorted, dstReg);
+                    remember(tuple, tupleHash, sorted, dstReg);
                     return dstReg;
                 }
 
@@ -1338,7 +1343,7 @@ namespace
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = splatReg, .op = vecOp});
                             }
                             plan_->arithmeticOps++;
-                            remember(tuple, sorted, dstReg);
+                            remember(tuple, tupleHash, sorted, dstReg);
                             return dstReg;
                         }
 
@@ -1347,7 +1352,7 @@ namespace
                             const uint32_t dstReg = allocReg();
                             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = dstReg, .src = lhsReg, .op = MicroOp::VecRoundF32, .imm = n0.imm});
                             plan_->arithmeticOps++;
-                            remember(tuple, sorted, dstReg);
+                            remember(tuple, tupleHash, sorted, dstReg);
                             return dstReg;
                         }
 
@@ -1358,7 +1363,7 @@ namespace
                             const uint32_t dstReg  = allocReg();
                             emitShift(dstReg, lhsReg, shiftOp, n0.imm);
                             plan_->arithmeticOps++;
-                            remember(tuple, sorted, dstReg);
+                            remember(tuple, tupleHash, sorted, dstReg);
                             return dstReg;
                         }
 
@@ -1369,7 +1374,7 @@ namespace
                                 const uint32_t dstReg = allocReg();
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::RotateBytes, .dst = dstReg, .src = lhsReg, .imm = n0.imm});
                                 plan_->arithmeticOps++;
-                                remember(tuple, sorted, dstReg);
+                                remember(tuple, tupleHash, sorted, dstReg);
                                 return dstReg;
                             }
                             if (n0.imm == 16)
@@ -1381,7 +1386,7 @@ namespace
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = lowReg, .src = lhsReg, .op = MicroOp::VecShuffleLow16, .imm = 0xB1});
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = highReg, .src = lowReg, .op = MicroOp::VecShuffleHigh16, .imm = 0xB1});
                                 plan_->arithmeticOps += 2;
-                                remember(tuple, sorted, highReg);
+                                remember(tuple, tupleHash, sorted, highReg);
                                 return highReg;
                             }
                             // rol k == (x << k) | (x >> (32 - k)). Both halves
@@ -1398,12 +1403,12 @@ namespace
                                 const uint32_t orReg = allocReg();
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = orReg, .src = leftReg, .src2 = rightReg, .op = MicroOp::VecOr});
                                 plan_->arithmeticOps += 3;
-                                remember(tuple, sorted, orReg);
+                                remember(tuple, tupleHash, sorted, orReg);
                                 return orReg;
                             }
                             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = leftReg, .src = rightReg, .op = MicroOp::VecOr});
                             plan_->arithmeticOps += 3;
-                            remember(tuple, sorted, leftReg);
+                            remember(tuple, tupleHash, sorted, leftReg);
                             return leftReg;
                         }
 
@@ -1430,7 +1435,7 @@ namespace
                         plan_->splatRegs.emplace(splatValue, splatReg);
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue});
                     }
-                    remember(tuple, sorted, splatReg);
+                    remember(tuple, tupleHash, sorted, splatReg);
                     return splatReg;
                 }
                 case SlpValueKind::Opaque:
@@ -1449,7 +1454,7 @@ namespace
                             return K_INVALID_ID;
                         const uint32_t dstReg = allocReg();
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left, .scalarReg2 = right});
-                        remember(tuple, sorted, dstReg);
+                        remember(tuple, tupleHash, sorted, dstReg);
                         return dstReg;
                     }
                     // A scalar live at block entry can feed every packed lane.
@@ -1464,7 +1469,7 @@ namespace
                         MicroReg       scalar;
                         scalar.packed = *packedReg;
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = scalar});
-                        remember(tuple, sorted, dstReg);
+                        remember(tuple, tupleHash, sorted, dstReg);
                         return dstReg;
                     }
                     return K_INVALID_ID;
@@ -1489,13 +1494,13 @@ namespace
             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegImm, .dst = dstReg, .op = shiftOp, .imm = imm});
         }
 
-        void remember(const TupleKey& tuple, const TupleKey& sorted, uint32_t reg) const
+        void remember(const TupleKey& tuple, const uint64_t tupleHash, const TupleKey& sorted, uint32_t reg) const
         {
-            plan_->tupleRegs.emplaceAbsent(tuple, reg);
+            plan_->tupleRegs.emplaceAbsent(tuple, tupleHash, reg);
             plan_->firstTupleBySortedKey.try_emplace(sorted, tuple);
         }
 
-        uint32_t buildLoad(const TupleKey& tuple, const TupleKey& sortedTuple) const
+        uint32_t buildLoad(const TupleKey& tuple, const uint64_t tupleHash, const TupleKey& sortedTuple) const
         {
             // Lane loads of block-entry memory covering one contiguous chunk,
             // in any lane order.
@@ -1528,7 +1533,8 @@ namespace
             }
 
             uint32_t   straightReg = K_INVALID_ID;
-            if (const uint32_t* straightRegFound = plan_->tupleRegs.find(straight))
+            const uint64_t straightHash = straight.hash();
+            if (const uint32_t* straightRegFound = plan_->tupleRegs.find(straight, straightHash))
             {
                 straightReg = *straightRegFound;
             }
@@ -1536,7 +1542,7 @@ namespace
             {
                 straightReg = allocReg();
                 plan_->loads.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadVec, .dst = straightReg, .rootKey = first.loadRootKey, .baseOffset = sorted[0]});
-                remember(straight, sortedKeyOf(straight), straightReg);
+                remember(straight, straightHash, sortedKeyOf(straight), straightReg);
             }
 
             if (straight == tuple)
@@ -1548,7 +1554,7 @@ namespace
 
             const uint32_t dstReg = allocReg();
             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = straightReg, .imm = control});
-            remember(tuple, sortedTuple, dstReg);
+            remember(tuple, tupleHash, sortedTuple, dstReg);
             return dstReg;
         }
 

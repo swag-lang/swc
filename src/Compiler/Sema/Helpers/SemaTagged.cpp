@@ -32,7 +32,7 @@ namespace
         if (!symEnum)
             return;
 
-        std::vector<const Symbol*> symbols;
+        SmallVector<const Symbol*, 4> symbols;
         symEnum->getAllSymbols(symbols);
         for (const Symbol* symbol : symbols)
         {

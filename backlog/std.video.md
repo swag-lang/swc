@@ -990,6 +990,11 @@ ms with a maximum per-sample difference of one level.
   `regionMotion` scans preserve packet and reconstructed-plane hashes across 60- and
   180-picture workloads. Across 21 A/B/A triplets, the candidate wins 18, but the
   median gain of 2.71% stays below the 3.66% median absolute A/A drift; do not retain it.
+- Experiment: sharing Cb/Cr motion-compensation geometry through `mcChromaPair`
+  preserves all 180 1080p QP 25 packet and Reader Y/U/V CRCs; baseline and candidate
+  MP4s also have identical FFmpeg 7.1.5 `framemd5` hashes. Seven one-worker A/B/A
+  triplets put the candidate 0.23% slower at the median with two wins; median absolute
+  A/A drift is 3.65%. Reject this encoder candidate as indistinguishable from noise.
 - Next: profile the region estimator, motion search and intra scoring on the same
   mixed 1080p input. Choose a new optimization by executed work and retain it only when
   matched A/B/A measurements show a gain beyond control drift without a workload regression.

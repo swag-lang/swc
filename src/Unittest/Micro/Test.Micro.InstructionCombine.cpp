@@ -7782,6 +7782,338 @@ SWC_TEST_BEGIN(InstCombine_PacksMatchingLaneTreesUnderAnInterleave)
 }
 SWC_TEST_END()
 
+namespace
+{
+    // `count += 1` selected on `a != 3 || b != 5` over two integer compares:
+    //
+    //     B = (a != 3) | (b != 5) ; cmp B, 0 ; T = lea [count + step] ; cmov<cond> count, T
+    //
+    // With `byteOnly`, B is the first setcc alone, still a byte, tested at
+    // `testBits`. With `flagsRead`, a second select reads the compare's flags
+    // after the first.
+    struct SelectedBooleanCase
+    {
+        MicroCond   selectCond = MicroCond::NotEqual;
+        MicroOpBits countBits  = MicroOpBits::B64;
+        uint64_t    step       = 1;
+        bool        byteOnly   = false;
+        bool        flagsRead  = false;
+        MicroOpBits testBits   = MicroOpBits::B8;
+    };
+
+    void emitSelectedBoolean(MicroBuilder& builder, const SelectedBooleanCase& test)
+    {
+        constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg left   = MicroReg::virtualIntReg(2);
+        constexpr MicroReg right  = MicroReg::virtualIntReg(3);
+        constexpr MicroReg first  = MicroReg::virtualIntReg(4);
+        constexpr MicroReg second = MicroReg::virtualIntReg(5);
+        constexpr MicroReg count  = MicroReg::virtualIntReg(6);
+        constexpr MicroReg next   = MicroReg::virtualIntReg(7);
+        constexpr MicroReg other  = MicroReg::virtualIntReg(8);
+
+        builder.emitLoadRegMem(left, base, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(right, base, 8, MicroOpBits::B64);
+        builder.emitLoadRegMem(count, base, 16, test.countBits);
+        builder.emitLoadRegMem(other, base, 24, test.countBits);
+        builder.emitCmpRegImm(left, ApInt(3, 64), MicroOpBits::B64);
+        builder.emitSetCondReg(first, MicroCond::NotEqual);
+        if (!test.byteOnly)
+        {
+            builder.emitLoadZeroExtendRegReg(first, first, MicroOpBits::B32, MicroOpBits::B8);
+            builder.emitCmpRegImm(right, ApInt(5, 64), MicroOpBits::B64);
+            builder.emitSetCondReg(second, MicroCond::NotEqual);
+            builder.emitLoadZeroExtendRegReg(second, second, MicroOpBits::B32, MicroOpBits::B8);
+            builder.emitOpBinaryRegReg(first, second, MicroOp::Or, MicroOpBits::B32);
+        }
+        builder.emitCmpRegImm(first, ApInt(0, 64), test.testBits);
+        builder.emitLoadAddressRegMem(next, count, test.step, test.countBits);
+        builder.emitLoadCondRegReg(count, next, test.selectCond, test.countBits);
+        if (test.flagsRead)
+            builder.emitLoadCondRegReg(other, count, MicroCond::Equal, test.countBits);
+        builder.emitLoadMemReg(base, 16, count, test.countBits);
+        builder.emitLoadMemReg(base, 24, other, test.countBits);
+        builder.emitRet();
+    }
+
+    // The operation of the first `OpBinaryRegReg` that writes `dst`, or Compare when none does.
+    MicroOp binaryOpOn(const MicroBuilder& builder, MicroReg dst, MicroOpBits& outBits)
+    {
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpBinaryRegReg && ops && ops[0].reg == dst)
+            {
+                outBits = ops[2].opBits;
+                return ops[3].microOp;
+            }
+        }
+        return MicroOp::Compare;
+    }
+}
+
+// A select of `count + 1` on a 0/1 register adds the register.
+SWC_TEST_BEGIN(InstCombine_SelectedBooleanCount_AddsBoolean)
+{
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        MicroBuilder builder(ctx);
+        emitSelectedBoolean(builder, {.countBits = bits});
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        MicroOpBits addBits = MicroOpBits::Zero;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != 0 ||
+            Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrRegMem) != 0)
+            return Result::Error;
+        if (binaryOpOn(builder, MicroReg::virtualIntReg(6), addBits) != MicroOp::Add || addBits != bits)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `count - 1` subtracts it; a bare setcc byte is widened first.
+SWC_TEST_BEGIN(InstCombine_SelectedBooleanByte_WidenedAndSubtracted)
+{
+    MicroBuilder builder(ctx);
+    emitSelectedBoolean(builder, {.step = ~uint64_t{0}, .byteOnly = true});
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    MicroOpBits subBits = MicroOpBits::Zero;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != 0)
+        return Result::Error;
+    if (binaryOpOn(builder, MicroReg::virtualIntReg(6), subBits) != MicroOp::Subtract || subBits != MicroOpBits::B64)
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg) != 1)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The select stays when it moves on a zero boolean, steps by more than one,
+// leaves its flags to a later reader the addition would overwrite, or tests
+// bits above a setcc byte, which the setcc left unknown.
+SWC_TEST_BEGIN(InstCombine_SelectedBoolean_KeptWhenNotACount)
+{
+    const SelectedBooleanCase cases[] = {
+        {.selectCond = MicroCond::Equal},
+        {.step = 2},
+        {.flagsRead = true},
+        {.byteOnly = true, .testBits = MicroOpBits::B32},
+    };
+    for (const SelectedBooleanCase& test : cases)
+    {
+        MicroBuilder builder(ctx);
+        emitSelectedBoolean(builder, test);
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAddrRegMem) != 1 ||
+            binaryOpOn(builder, MicroReg::virtualIntReg(6), bits) != MicroOp::Compare)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // `count += (a cond1 b) merge (a cond2 b)` over one float compare.
+    struct FloatCountCase
+    {
+        MicroCond   firstCond  = MicroCond::NotEqual;
+        MicroCond   secondCond = MicroCond::Parity;
+        MicroOp     merge      = MicroOp::Or;
+        MicroOpBits laneBits   = MicroOpBits::B32;
+        MicroOpBits countBits  = MicroOpBits::B64;
+        MicroOp     accumulate = MicroOp::Add;
+        bool        storeFlag  = false;
+    };
+
+    void emitFloatCount(MicroBuilder& builder, const FloatCountCase& test)
+    {
+        constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg first  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg second = MicroReg::virtualIntReg(3);
+        constexpr MicroReg count  = MicroReg::virtualIntReg(4);
+        constexpr MicroReg left   = MicroReg::virtualFloatReg(1);
+        constexpr MicroReg right  = MicroReg::virtualFloatReg(2);
+
+        builder.emitLoadRegMem(left, base, 0, test.laneBits);
+        builder.emitLoadRegMem(right, base, 8, test.laneBits);
+        builder.emitLoadRegMem(count, base, 16, test.countBits);
+        builder.emitCmpRegReg(left, right, test.laneBits);
+        builder.emitSetCondReg(first, test.firstCond);
+        builder.emitLoadZeroExtendRegReg(first, first, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitSetCondReg(second, test.secondCond);
+        builder.emitLoadZeroExtendRegReg(second, second, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitOpBinaryRegReg(first, second, test.merge, MicroOpBits::B32);
+        if (test.storeFlag)
+            builder.emitLoadMemReg(base, 24, first, MicroOpBits::B8);
+        builder.emitOpBinaryRegReg(count, first, test.accumulate, test.countBits);
+        builder.emitLoadMemReg(base, 32, count, test.countBits);
+        builder.emitRet();
+    }
+
+    // The predicate of the only packed float compare, or 0xFF when there is not exactly one.
+    uint64_t floatComparePredicate(const MicroBuilder& builder)
+    {
+        uint64_t predicate = 0xFF;
+        uint32_t found     = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegRegImm && ops && (ops[4].microOp == MicroOp::VecCmpF32 || ops[4].microOp == MicroOp::VecCmpF64))
+            {
+                predicate = ops[5].valueU64;
+                ++found;
+            }
+        }
+        return found == 1 ? predicate : 0xFF;
+    }
+}
+
+// A float compare's boolean added to a count is its mask subtracted: the
+// predicate keeps what the flags answered for each outcome, NaN included.
+SWC_TEST_BEGIN(InstCombine_FloatCompareBooleanCount_SubtractsMask)
+{
+    struct Expected
+    {
+        FloatCountCase test;
+        uint64_t       predicate   = 0;
+        MicroOp        accumulate  = MicroOp::Subtract;
+        uint32_t       signExtends = 0;
+    };
+    const Expected cases[] = {
+        {.test = {}, .predicate = 0x04, .signExtends = 1},
+        {.test = {.firstCond = MicroCond::Equal, .secondCond = MicroCond::NotParity, .merge = MicroOp::And, .laneBits = MicroOpBits::B64, .countBits = MicroOpBits::B32}, .predicate = 0x00},
+        {.test = {.laneBits = MicroOpBits::B64, .accumulate = MicroOp::Subtract}, .predicate = 0x04, .accumulate = MicroOp::Add},
+        {.test = {.firstCond = MicroCond::Equal, .countBits = MicroOpBits::B32}, .predicate = 0x08},
+        {.test = {.firstCond = MicroCond::Above, .secondCond = MicroCond::Parity}, .predicate = 0x16, .signExtends = 1},
+    };
+    for (const Expected& expected : cases)
+    {
+        MicroBuilder builder(ctx);
+        emitFloatCount(builder, expected.test);
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (floatComparePredicate(builder) != expected.predicate)
+            return Result::Error;
+        if (binaryOpOn(builder, MicroReg::virtualIntReg(4), bits) != expected.accumulate || bits != expected.test.countBits)
+            return Result::Error;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadSignedExtRegReg) != expected.signExtends)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A boolean read elsewhere too keeps its setcc chain, and the count keeps it.
+SWC_TEST_BEGIN(InstCombine_FloatCompareBooleanReadTwice_Kept)
+{
+    MicroBuilder builder(ctx);
+    emitFloatCount(builder, {.storeFlag = true});
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    MicroOpBits bits = MicroOpBits::Zero;
+    if (floatComparePredicate(builder) != 0xFF || binaryOpOn(builder, MicroReg::virtualIntReg(4), bits) != MicroOp::Add)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
+    // `x = (a != b) ? y : x` with the inequality materialized, selected on
+    // `cmp B, 0` with `selectCond`.
+    void emitFloatInequalitySelect(MicroBuilder& builder, MicroCond selectCond)
+    {
+        constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+        constexpr MicroReg first  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg second = MicroReg::virtualIntReg(3);
+        constexpr MicroReg kept   = MicroReg::virtualIntReg(4);
+        constexpr MicroReg chosen = MicroReg::virtualIntReg(5);
+        constexpr MicroReg left   = MicroReg::virtualFloatReg(1);
+        constexpr MicroReg right  = MicroReg::virtualFloatReg(2);
+
+        builder.emitLoadRegMem(left, base, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(right, base, 8, MicroOpBits::B64);
+        builder.emitLoadRegMem(kept, base, 16, MicroOpBits::B64);
+        builder.emitLoadRegMem(chosen, base, 24, MicroOpBits::B64);
+        builder.emitCmpRegReg(left, right, MicroOpBits::B64);
+        builder.emitSetCondReg(first, MicroCond::NotEqual);
+        builder.emitLoadZeroExtendRegReg(first, first, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitSetCondReg(second, MicroCond::Parity);
+        builder.emitLoadZeroExtendRegReg(second, second, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitOpBinaryRegReg(first, second, MicroOp::Or, MicroOpBits::B32);
+        builder.emitCmpRegImm(first, ApInt(0, 64), MicroOpBits::B8);
+        builder.emitLoadCondRegReg(kept, chosen, selectCond, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 16, kept, MicroOpBits::B64);
+        builder.emitRet();
+    }
+
+    // The conditions of the selects, in order, and whether they write `dst`.
+    SmallVector<MicroCond> selectConditions(const MicroBuilder& builder, MicroReg dst, bool& outAllOnDst)
+    {
+        SmallVector<MicroCond> conds;
+        outAllOnDst = true;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op != MicroInstrOpcode::LoadCondRegReg || !ops)
+                continue;
+            conds.push_back(ops[2].cpuCond);
+            outAllOnDst &= ops[0].reg == dst;
+        }
+        return conds;
+    }
+}
+
+// A select on `a != b` moves on each condition the inequality joined, read
+// from the float compare itself.
+SWC_TEST_BEGIN(InstCombine_SelectOnFloatInequality_ReadsCompareFlags)
+{
+    MicroBuilder builder(ctx);
+    emitFloatInequalitySelect(builder, MicroCond::NotEqual);
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    bool       onDst = false;
+    const auto conds = selectConditions(builder, MicroReg::virtualIntReg(4), onDst);
+    if (conds.size() != 2 || !onDst || conds[0] != MicroCond::NotEqual || (conds[1] != MicroCond::Parity && conds[1] != MicroCond::Below))
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Selecting on `a == b` keeps the old value on the two conditions of the
+// inequality: the result starts from the chosen value and takes the old one
+// back on them.
+SWC_TEST_BEGIN(InstCombine_SelectOnFloatEquality_StartsFromChosenValue)
+{
+    MicroBuilder builder(ctx);
+    emitFloatInequalitySelect(builder, MicroCond::Equal);
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    bool       onDst = true;
+    const auto conds = selectConditions(builder, MicroReg::virtualIntReg(4), onDst);
+    if (conds.size() != 2 || onDst || conds[0] != MicroCond::NotEqual || (conds[1] != MicroCond::Parity && conds[1] != MicroCond::Below))
+        return Result::Error;
+    if (!hasLoadRegRegBits(builder, MicroReg::virtualIntReg(4), MicroOpBits::B64))
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

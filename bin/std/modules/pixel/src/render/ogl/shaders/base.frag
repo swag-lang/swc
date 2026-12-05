@@ -88,6 +88,320 @@ vec4 sampleGradientStops(float t)
 
     t = applyGradientSpread(t);
 
+    // Two-stop gradients are the common case. Skip the dynamic stop loop and avoid
+    // loading the first stop again while interpolating between the pair.
+    if(gradientCount == 2)
+    {
+        float lo = gradientOffsetAt(0);
+        if(t <= lo)
+            return gradientColorAt(0);
+
+        float hi = gradientOffsetAt(1);
+        if(t >= hi)
+            return gradientColorAt(1);
+
+        vec4 color0 = gradientColorAt(0);
+        vec4 color1 = gradientColorAt(1);
+        float u = hi == lo ? 1.0 : clamp((t - lo) / (hi - lo), 0.0, 1.0);
+        return mix(color0, color1, u);
+    }
+
+    if(gradientCount == 3)
+    {
+        float offset0 = gradientOffsetAt(0);
+        if(t <= offset0)
+            return gradientColorAt(0);
+
+        float offset1 = gradientOffsetAt(1);
+        if(t <= offset1)
+        {
+            vec4 color0 = gradientColorAt(0);
+            vec4 color1 = gradientColorAt(1);
+            float u = offset1 == offset0 ? 1.0 : clamp((t - offset0) / (offset1 - offset0), 0.0, 1.0);
+            return mix(color0, color1, u);
+        }
+
+        float offset2 = gradientOffsetAt(2);
+        if(t <= offset2)
+        {
+            vec4 color1 = gradientColorAt(1);
+            vec4 color2 = gradientColorAt(2);
+            float u = offset2 == offset1 ? 1.0 : clamp((t - offset1) / (offset2 - offset1), 0.0, 1.0);
+            return mix(color1, color2, u);
+        }
+
+        return gradientColorAt(2);
+    }
+
+    if(gradientCount == 4)
+    {
+        float offset0 = gradientOffsetAt(0);
+        if(t <= offset0)
+            return gradientColorAt(0);
+
+        float offset1 = gradientOffsetAt(1);
+        if(t <= offset1)
+        {
+            vec4 color0 = gradientColorAt(0);
+            vec4 color1 = gradientColorAt(1);
+            float u = offset1 == offset0 ? 1.0 : clamp((t - offset0) / (offset1 - offset0), 0.0, 1.0);
+            return mix(color0, color1, u);
+        }
+
+        float offset2 = gradientOffsetAt(2);
+        if(t <= offset2)
+        {
+            vec4 color1 = gradientColorAt(1);
+            vec4 color2 = gradientColorAt(2);
+            float u = offset2 == offset1 ? 1.0 : clamp((t - offset1) / (offset2 - offset1), 0.0, 1.0);
+            return mix(color1, color2, u);
+        }
+
+        float offset3 = gradientOffsetAt(3);
+        if(t <= offset3)
+        {
+            vec4 color2 = gradientColorAt(2);
+            vec4 color3 = gradientColorAt(3);
+            float u = offset3 == offset2 ? 1.0 : clamp((t - offset2) / (offset3 - offset2), 0.0, 1.0);
+            return mix(color2, color3, u);
+        }
+
+        return gradientColorAt(3);
+    }
+
+    if(gradientCount == 5)
+    {
+        float offset0 = gradientOffsetAt(0);
+        if(t <= offset0)
+            return gradientColorAt(0);
+
+        float offset1 = gradientOffsetAt(1);
+        if(t <= offset1)
+        {
+            vec4 color0 = gradientColorAt(0);
+            vec4 color1 = gradientColorAt(1);
+            float u = offset1 == offset0 ? 1.0 : clamp((t - offset0) / (offset1 - offset0), 0.0, 1.0);
+            return mix(color0, color1, u);
+        }
+
+        float offset2 = gradientOffsetAt(2);
+        if(t <= offset2)
+        {
+            vec4 color1 = gradientColorAt(1);
+            vec4 color2 = gradientColorAt(2);
+            float u = offset2 == offset1 ? 1.0 : clamp((t - offset1) / (offset2 - offset1), 0.0, 1.0);
+            return mix(color1, color2, u);
+        }
+
+        float offset3 = gradientOffsetAt(3);
+        if(t <= offset3)
+        {
+            vec4 color2 = gradientColorAt(2);
+            vec4 color3 = gradientColorAt(3);
+            float u = offset3 == offset2 ? 1.0 : clamp((t - offset2) / (offset3 - offset2), 0.0, 1.0);
+            return mix(color2, color3, u);
+        }
+
+        float offset4 = gradientOffsetAt(4);
+        if(t <= offset4)
+        {
+            vec4 color3 = gradientColorAt(3);
+            vec4 color4 = gradientColorAt(4);
+            float u = offset4 == offset3 ? 1.0 : clamp((t - offset3) / (offset4 - offset3), 0.0, 1.0);
+            return mix(color3, color4, u);
+        }
+
+        return gradientColorAt(4);
+    }
+
+    if(gradientCount == 6)
+    {
+        float offset0 = gradientOffsetAt(0);
+        if(t <= offset0)
+            return gradientColorAt(0);
+
+        float offset1 = gradientOffsetAt(1);
+        if(t <= offset1)
+        {
+            vec4 color0 = gradientColorAt(0);
+            vec4 color1 = gradientColorAt(1);
+            float u = offset1 == offset0 ? 1.0 : clamp((t - offset0) / (offset1 - offset0), 0.0, 1.0);
+            return mix(color0, color1, u);
+        }
+
+        float offset2 = gradientOffsetAt(2);
+        if(t <= offset2)
+        {
+            vec4 color1 = gradientColorAt(1);
+            vec4 color2 = gradientColorAt(2);
+            float u = offset2 == offset1 ? 1.0 : clamp((t - offset1) / (offset2 - offset1), 0.0, 1.0);
+            return mix(color1, color2, u);
+        }
+
+        float offset3 = gradientOffsetAt(3);
+        if(t <= offset3)
+        {
+            vec4 color2 = gradientColorAt(2);
+            vec4 color3 = gradientColorAt(3);
+            float u = offset3 == offset2 ? 1.0 : clamp((t - offset2) / (offset3 - offset2), 0.0, 1.0);
+            return mix(color2, color3, u);
+        }
+
+        float offset4 = gradientOffsetAt(4);
+        if(t <= offset4)
+        {
+            vec4 color3 = gradientColorAt(3);
+            vec4 color4 = gradientColorAt(4);
+            float u = offset4 == offset3 ? 1.0 : clamp((t - offset3) / (offset4 - offset3), 0.0, 1.0);
+            return mix(color3, color4, u);
+        }
+
+        float offset5 = gradientOffsetAt(5);
+        if(t <= offset5)
+        {
+            vec4 color4 = gradientColorAt(4);
+            vec4 color5 = gradientColorAt(5);
+            float u = offset5 == offset4 ? 1.0 : clamp((t - offset4) / (offset5 - offset4), 0.0, 1.0);
+            return mix(color4, color5, u);
+        }
+
+        return gradientColorAt(5);
+    }
+
+    if(gradientCount == 7)
+    {
+        float offset0 = gradientOffsetAt(0);
+        if(t <= offset0)
+            return gradientColorAt(0);
+
+        float offset1 = gradientOffsetAt(1);
+        if(t <= offset1)
+        {
+            vec4 color0 = gradientColorAt(0);
+            vec4 color1 = gradientColorAt(1);
+            float u = offset1 == offset0 ? 1.0 : clamp((t - offset0) / (offset1 - offset0), 0.0, 1.0);
+            return mix(color0, color1, u);
+        }
+
+        float offset2 = gradientOffsetAt(2);
+        if(t <= offset2)
+        {
+            vec4 color1 = gradientColorAt(1);
+            vec4 color2 = gradientColorAt(2);
+            float u = offset2 == offset1 ? 1.0 : clamp((t - offset1) / (offset2 - offset1), 0.0, 1.0);
+            return mix(color1, color2, u);
+        }
+
+        float offset3 = gradientOffsetAt(3);
+        if(t <= offset3)
+        {
+            vec4 color2 = gradientColorAt(2);
+            vec4 color3 = gradientColorAt(3);
+            float u = offset3 == offset2 ? 1.0 : clamp((t - offset2) / (offset3 - offset2), 0.0, 1.0);
+            return mix(color2, color3, u);
+        }
+
+        float offset4 = gradientOffsetAt(4);
+        if(t <= offset4)
+        {
+            vec4 color3 = gradientColorAt(3);
+            vec4 color4 = gradientColorAt(4);
+            float u = offset4 == offset3 ? 1.0 : clamp((t - offset3) / (offset4 - offset3), 0.0, 1.0);
+            return mix(color3, color4, u);
+        }
+
+        float offset5 = gradientOffsetAt(5);
+        if(t <= offset5)
+        {
+            vec4 color4 = gradientColorAt(4);
+            vec4 color5 = gradientColorAt(5);
+            float u = offset5 == offset4 ? 1.0 : clamp((t - offset4) / (offset5 - offset4), 0.0, 1.0);
+            return mix(color4, color5, u);
+        }
+
+        float offset6 = gradientOffsetAt(6);
+        if(t <= offset6)
+        {
+            vec4 color5 = gradientColorAt(5);
+            vec4 color6 = gradientColorAt(6);
+            float u = offset6 == offset5 ? 1.0 : clamp((t - offset5) / (offset6 - offset5), 0.0, 1.0);
+            return mix(color5, color6, u);
+        }
+
+        return gradientColorAt(6);
+    }
+
+    if(gradientCount == 8)
+    {
+        float offset0 = gradientOffsetAt(0);
+        if(t <= offset0)
+            return gradientColorAt(0);
+
+        float offset1 = gradientOffsetAt(1);
+        if(t <= offset1)
+        {
+            vec4 color0 = gradientColorAt(0);
+            vec4 color1 = gradientColorAt(1);
+            float u = offset1 == offset0 ? 1.0 : clamp((t - offset0) / (offset1 - offset0), 0.0, 1.0);
+            return mix(color0, color1, u);
+        }
+
+        float offset2 = gradientOffsetAt(2);
+        if(t <= offset2)
+        {
+            vec4 color1 = gradientColorAt(1);
+            vec4 color2 = gradientColorAt(2);
+            float u = offset2 == offset1 ? 1.0 : clamp((t - offset1) / (offset2 - offset1), 0.0, 1.0);
+            return mix(color1, color2, u);
+        }
+
+        float offset3 = gradientOffsetAt(3);
+        if(t <= offset3)
+        {
+            vec4 color2 = gradientColorAt(2);
+            vec4 color3 = gradientColorAt(3);
+            float u = offset3 == offset2 ? 1.0 : clamp((t - offset2) / (offset3 - offset2), 0.0, 1.0);
+            return mix(color2, color3, u);
+        }
+
+        float offset4 = gradientOffsetAt(4);
+        if(t <= offset4)
+        {
+            vec4 color3 = gradientColorAt(3);
+            vec4 color4 = gradientColorAt(4);
+            float u = offset4 == offset3 ? 1.0 : clamp((t - offset3) / (offset4 - offset3), 0.0, 1.0);
+            return mix(color3, color4, u);
+        }
+
+        float offset5 = gradientOffsetAt(5);
+        if(t <= offset5)
+        {
+            vec4 color4 = gradientColorAt(4);
+            vec4 color5 = gradientColorAt(5);
+            float u = offset5 == offset4 ? 1.0 : clamp((t - offset4) / (offset5 - offset4), 0.0, 1.0);
+            return mix(color4, color5, u);
+        }
+
+        float offset6 = gradientOffsetAt(6);
+        if(t <= offset6)
+        {
+            vec4 color5 = gradientColorAt(5);
+            vec4 color6 = gradientColorAt(6);
+            float u = offset6 == offset5 ? 1.0 : clamp((t - offset5) / (offset6 - offset5), 0.0, 1.0);
+            return mix(color5, color6, u);
+        }
+
+        float offset7 = gradientOffsetAt(7);
+        if(t <= offset7)
+        {
+            vec4 color6 = gradientColorAt(6);
+            vec4 color7 = gradientColorAt(7);
+            float u = offset7 == offset6 ? 1.0 : clamp((t - offset6) / (offset7 - offset6), 0.0, 1.0);
+            return mix(color6, color7, u);
+        }
+
+        return gradientColorAt(7);
+    }
     float firstOffset = gradientOffsetAt(0);
     vec4 firstColor = gradientColorAt(0);
     if(t <= firstOffset)

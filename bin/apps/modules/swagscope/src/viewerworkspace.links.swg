@@ -4,6 +4,49 @@ using Core, Gui
 
 impl ViewerWorkspace
 {
+    mtd leftExplorerFolder()->string?
+    {
+        let scene = .scene()
+        if not scene or scene.views.count != 1
+        {
+            return null
+        }
+
+        let document = scene.views[0].document
+        if not document or document.isExploring() or document.currentFile.isEmpty() or not document.pendingFile.isEmpty()
+        {
+            return null
+        }
+
+        return Path.directoryName(document.currentFile)
+    }
+
+    mtd openExplorerOnLeft()->bool
+    {
+        let directory = .leftExplorerFolder()
+        if not directory
+        {
+            return false
+        }
+
+        let folder = String.from(directory)
+        let scene  = unwrap .scene()
+        .dismissVacancy()
+        .stopDividerDrags()
+        scene.layout                    = .SideBySide
+        scene.maximized                 = false
+        scene.views[0].cellPlusOne      = 2
+        scene.linked                    = true
+        scene.links.explorer            = true
+        scene.links.explorerSingleClick = true
+        .focusVacancy(0)
+        let explorer = unwrap .vacancy
+        explorer.openExplorer(folder)
+        .showScene()
+        catch .primary.saveState()
+        return true
+    }
+
     mtd canLinkFraming()->bool
     {
         let scene = unwrap .scene()

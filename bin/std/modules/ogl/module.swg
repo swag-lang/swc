@@ -46,6 +46,7 @@ No CPU fallback is selected. Native Wayland contexts are not provided.
     cfg.repoPath        = "https://github.com/swag-lang/swc/blob/master/bin/std/modules/ogl"
 
     cfg.genDoc.kind       = .Api
+    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName = "std.ogl"
     cfg.genDoc.icon       = "favicon.svg"
     cfg.genDoc.css        = "css/style.css"

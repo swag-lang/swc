@@ -274,6 +274,7 @@ frames, and file access errors use Swag's normal `fail` mechanism.
     cfg.repoPath        = "https://github.com/swag-lang/swc/blob/master/bin/std/modules/video"
 
     cfg.genDoc.kind         = .Api
+    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName   = "std.video"
     cfg.genDoc.titleContent = "Video"
     cfg.genDoc.titleToc     = "Video documentation"

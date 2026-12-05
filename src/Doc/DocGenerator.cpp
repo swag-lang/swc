@@ -53,6 +53,7 @@ namespace
         result.brandUrl  = Utf8(genDoc.brandUrl);
         result.navLinks  = Utf8(genDoc.navLinks);
         result.footer    = Utf8(genDoc.footer);
+        result.banner    = Utf8(genDoc.banner);
 
         result.syntaxDefaultColor = genDoc.syntaxDefaultColor;
         result.accentColor        = genDoc.accentColor;

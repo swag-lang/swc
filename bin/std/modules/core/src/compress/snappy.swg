@@ -39,7 +39,7 @@ func compressFast(buffer: const [..] u8)->Array!{u8} fail
         return try compress(buffer)
     }
 
-    if not hasRepeatedWordSample(buffer)
+    if buffer.count <= Swag.U32.Max and not hasRepeatedWordSample(buffer)
     {
         var result: Array!{u8}
         writeSize(&result, buffer.count)

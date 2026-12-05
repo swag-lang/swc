@@ -61,6 +61,9 @@ before relying on them.
   removing the separate four-keys-per-group hash set and its node allocations. The flag occupies
   padding before the aligned instruction reference, so the record size is unchanged. The DevMode
   build, C++ suite and focused native SLP case passed.
+- Landed: the SLP tuple memo reuses the hash computed for its initial miss when inserting the
+  resulting tuple, including the canonical in-memory load tuple. This avoids rehashing each newly
+  interned result; DevMode build, C++ suite and focused native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 

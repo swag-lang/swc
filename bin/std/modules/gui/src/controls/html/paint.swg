@@ -280,6 +280,15 @@ impl HtmlPainter
             // hang outside the element and paint over whatever sits beside it, which is also what
             // the mitred sides below never do.
             var pen = Pen.createSolid(HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.width)
+            if style.borderTop.style == .Dashed
+            {
+                pen = Pen.createDash(.Dash, HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.width)
+            }
+            else if style.borderTop.style == .Dotted
+            {
+                pen = Pen.createDash(.Dot, HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.width)
+            }
+
             pen.borderPos = .Inside
             .painter.drawRoundRect(rect, tl, tr, br, bl, pen)
             return
@@ -309,7 +318,7 @@ impl HtmlPainter
             }
             else
             {
-                .fillSide(left, top, right - left, style.borderTop.width, color)
+                .fillSide(left, top, right - left, style.borderTop.width, color, style.borderTop.style)
             }
         }
 
@@ -322,7 +331,7 @@ impl HtmlPainter
             }
             else
             {
-                .fillSide(left, inBottom, right - left, style.borderBottom.width, color)
+                .fillSide(left, inBottom, right - left, style.borderBottom.width, color, style.borderBottom.style)
             }
         }
 
@@ -335,7 +344,7 @@ impl HtmlPainter
             }
             else
             {
-                .fillSide(left, top, style.borderLeft.width, bottom - top, color)
+                .fillSide(left, top, style.borderLeft.width, bottom - top, color, style.borderLeft.style)
             }
         }
 
@@ -348,7 +357,7 @@ impl HtmlPainter
             }
             else
             {
-                .fillSide(inRight, top, style.borderRight.width, bottom - top, color)
+                .fillSide(inRight, top, style.borderRight.width, bottom - top, color, style.borderRight.style)
             }
         }
     }
@@ -495,7 +504,7 @@ impl HtmlPainter
         return false
     }
 
-    private mtd fillSide(x, y, width, height: f32, color: Color)
+    private mtd fillSide(x, y, width, height: f32, color: Color, kind: HtmlBorderStyle = .Solid)
     {
         if not color.a
         {
@@ -507,6 +516,39 @@ impl HtmlPainter
         side.y      = y
         side.width  = width
         side.height = height
+
+        // A dashed or dotted side repeats a mark along its length: a dot is as long as the side
+        // is thick, a dash three times that, and the gap leaves room for one more mark's worth.
+        if kind == .Dashed or kind == .Dotted
+        {
+            let horizontal = width >= height
+            let thick      = Math.max(horizontal ? height : width, 1)
+            let mark       = kind == .Dotted ? thick : thick * 3
+            let gap        = kind == .Dotted ? thick : thick * 1.5
+            let length     = horizontal ? width : height
+            var at         = 0.0
+            while at < length
+            {
+                let run = Math.min(mark, length - at)
+                var piece = side
+                if horizontal
+                {
+                    piece.x     = x + at
+                    piece.width = run
+                }
+                else
+                {
+                    piece.y      = y + at
+                    piece.height = run
+                }
+
+                .painter.fillRect(Math.Rectangle.intersect(piece, .band()), color)
+                at += mark + gap
+            }
+
+            return
+        }
+
         .painter.fillRect(Math.Rectangle.intersect(side, .band()), color)
     }
 
@@ -612,14 +654,20 @@ impl HtmlPainter
                item.style != target.style
             {
                 let edgeStyle = .layout.constStyle(item.style)
-                if edgeStyle.visible and edgeStyle.background.a
+                if edgeStyle.visible
                 {
                     let padTop    = item.ascent * 0.28
                     let padBottom = item.descent * 0.4
                     let edgeY     = item.y + offset.y
                     if edgeY <= .visible.bottom() and edgeY + item.ascent + item.descent >= .visible.y
                     {
-                        .painter.fillRect(Math.Rectangle{item.x + offset.x, edgeY - padTop, item.width, item.ascent + item.descent + padTop + padBottom}, HtmlPainter.withAlpha(edgeStyle.background, alpha))
+                        let edge = Math.Rectangle{item.x + offset.x, edgeY - padTop, item.width, item.ascent + item.descent + padTop + padBottom}
+                        if edgeStyle.background.a
+                        {
+                            .painter.fillRect(edge, HtmlPainter.withAlpha(edgeStyle.background, alpha))
+                        }
+
+                        .paintInlineBorders(edge, edgeStyle, alpha, item.kind == .OpenInline, item.kind == .CloseInline)
                     }
                 }
 
@@ -666,6 +714,13 @@ impl HtmlPainter
                 .painter.fillRect(Math.Rectangle{x, y - padTop, item.width, item.ascent + item.descent + padTop + padBottom}, HtmlPainter.withAlpha(style.background, alpha))
             }
 
+            if item.style != target.style and (item.kind == .Text or item.kind == .Space)
+            {
+                let padTop    = item.ascent * 0.28
+                let padBottom = item.descent * 0.4
+                .paintInlineBorders(Math.Rectangle{x, y - padTop, item.width, item.ascent + item.descent + padTop + padBottom}, style, alpha, false, false)
+            }
+
             .paintSelectionHit(item, alpha, x, y)
             .paintSearchHit(item, alpha, x, y)
 
@@ -701,6 +756,39 @@ impl HtmlPainter
             }
 
             .paintDecorationLines(item, style, alpha, x, y)
+        }
+    }
+
+    // Strokes the borders of an inline element along one fragment: the top and bottom run the
+    // whole way, the left one belongs to the fragment that opens the element and the right one to
+    // the fragment that closes it.
+    private mtd paintInlineBorders(rect: Math.Rectangle, style: const *HtmlComputedStyle, alpha: f32, opens, closes: bool)
+    {
+        // Only an inline element frames its fragments; a block's own text sits inside the box
+        // that already drew its borders.
+        if style.display != .Inline
+        {
+            return
+        }
+
+        if style.borderTop.width > 0 and style.borderTop.style != .None
+        {
+            .fillSide(rect.x, rect.y, rect.width, style.borderTop.width, HtmlPainter.withAlpha(style.borderTop.color, alpha), style.borderTop.style)
+        }
+
+        if style.borderBottom.width > 0 and style.borderBottom.style != .None
+        {
+            .fillSide(rect.x, rect.bottom() - style.borderBottom.width, rect.width, style.borderBottom.width, HtmlPainter.withAlpha(style.borderBottom.color, alpha), style.borderBottom.style)
+        }
+
+        if opens and style.borderLeft.width > 0 and style.borderLeft.style != .None
+        {
+            .fillSide(rect.x, rect.y, style.borderLeft.width, rect.height, HtmlPainter.withAlpha(style.borderLeft.color, alpha), style.borderLeft.style)
+        }
+
+        if closes and style.borderRight.width > 0 and style.borderRight.style != .None
+        {
+            .fillSide(rect.right() - style.borderRight.width, rect.y, style.borderRight.width, rect.height, HtmlPainter.withAlpha(style.borderRight.color, alpha), style.borderRight.style)
         }
     }
 

@@ -938,6 +938,18 @@ impl Panel
             .marginLeft  = Viewer.ColumnInset
             .marginRight = Viewer.ColumnInset
             .style.setFont(me.theme().createDefaultFontFs(me.themeMetrics().defaultFixedFontSize), .Regular)
+
+            // The column follows the width the editor really has: the panel is told of its own
+            // resize before it places the editor, and would centre the text on the previous width.
+            .hookOnEvent = func|view = me|(_, evt)
+            {
+                if evt is ResizeEvent
+                {
+                    Viewer.centerColumn(view.editor, Viewer.CodeColumn * cast(f32, view.zoomPercent) / 100)
+                }
+
+                return false
+            }
         }
     }
 
@@ -1175,15 +1187,6 @@ impl IWnd for Panel
 
         .hasStatistics = countError.isEmpty()
         .services.informationChanged(me)
-    }
-
-    // The column stays centred whatever the width of the window.
-    mtd impl onResizeEvent(_: *ResizeEvent)
-    {
-        if .editor != null
-        {
-            Viewer.centerColumn(.editor, Viewer.CodeColumn * cast(f32, .zoomPercent) / 100)
-        }
     }
 
     mtd impl onPaint(_: *PaintEvent)

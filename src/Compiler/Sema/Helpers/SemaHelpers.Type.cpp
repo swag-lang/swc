@@ -1277,7 +1277,9 @@ bool SemaHelpers::collectRecordOrTupleFields(TaskContext& ctx, SmallVector<Recor
     const TypeInfo& type = ctx.typeMgr().get(typeRef).unwrapAliasTypeOrSelf(ctx);
     if (type.isStruct() && type.payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous))
     {
-        for (const SymbolVariable* field : type.payloadSymStruct().fields())
+        const auto fields = type.payloadSymStruct().fields();
+        out.reserve(out.size() + fields.size());
+        for (const SymbolVariable* field : fields)
             out.push_back({field->idRef(), field->typeRef(), field->offset()});
         return true;
     }
@@ -1285,6 +1287,7 @@ bool SemaHelpers::collectRecordOrTupleFields(TaskContext& ctx, SmallVector<Recor
         return false;
 
     const auto& aggregate = type.payloadAggregate();
+    out.reserve(out.size() + aggregate.types.size());
     uint64_t    offset    = 0;
     for (size_t i = 0; i < aggregate.types.size(); ++i)
     {
@@ -1304,6 +1307,13 @@ bool SemaHelpers::sameRecordOrTupleShape(TaskContext& ctx, TypeRef leftTypeRef, 
     SmallVector<RecordOrTupleField> rightFields;
     if (!collectRecordOrTupleFields(ctx, leftFields, leftTypeRef) || !collectRecordOrTupleFields(ctx, rightFields, rightTypeRef) || leftFields.size() != rightFields.size())
         return false;
+    if (leftFields.size() >= 8 && std::ranges::equal(leftFields, rightFields, {}, &RecordOrTupleField::nameRef, &RecordOrTupleField::nameRef))
+    {
+        for (size_t i = 0; i < leftFields.size(); ++i)
+            if (!sameRecordOrTupleShape(ctx, leftFields[i].typeRef, rightFields[i].typeRef))
+                return false;
+        return true;
+    }
     for (size_t i = 0; i < leftFields.size(); ++i)
     {
         const RecordOrTupleField* rightField = &rightFields[i];

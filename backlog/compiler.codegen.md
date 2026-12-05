@@ -185,6 +185,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: a Windows relink of an unchanged executable against changed static dependencies
   reuses one whole-module object, so its own content is not split and that image is larger than a
   full link's.
+- Evidence: a cyclic fold over classes that mix functions and type metadata is not worth its
+  code once descriptors are unified. A trial in the ELF linker, where an address-observed function
+  only joins another artifact's copies of its declaration, folds 140 constants (12 KB) and 33
+  functions (14 KB) in Release Swag Capture before the unification and nothing after it:
+  22,028,776 to 22,008,192 bytes (0.09%). The 169 KB the partition refinement attributed to such
+  cycles were copies of one type, which the unification now merges.
 - Evidence: pruning by type is not available soundly. Fields connect the type graph into one
   component: treating descriptors rooted only by an interface table as identity-only frees 37 of
   2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
@@ -193,10 +199,8 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   one; neither is a proof that it lists everything another copy does, for instance when an importer
   implements an interface for a type it does not define. A union of the copies would be.
 - Next: link and run Release Swag Capture on Windows, and measure image size and link time
-  against the previous compiler. Compare the 64-bit key against the
-  earlier byte-read grouping, which freed 185 KB more on the same image, to see which copies the
-  key keeps apart. Extend the cyclic fold to classes that mix functions and type metadata, in the
-  shared code.
+  against the previous compiler. Compare the 64-bit key against the earlier byte-read grouping,
+  which freed 185 KB more on the same image, to see which copies the key keeps apart.
 - Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
   with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
   loading and native/JIT behavior preserved. Measure link time and memory as well as image size.

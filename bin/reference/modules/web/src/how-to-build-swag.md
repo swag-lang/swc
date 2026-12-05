@@ -89,24 +89,10 @@ commands in the next section run on Linux as `python3 tools/tool.py <command>` w
 same arguments. For the Windows toolchain from Linux, WSL, and cross-compilation, see
 `tools/README.md` in the repository.
 
-## Validate repository changes
+## Validate your build
 
-Build `DevMode` before using the `dm` form of a tool. The narrow commands are
-useful while iterating:
-
-| Command | Scope |
-|---|---|
-| `tools\unittests.bat dm cpp` | Internal C++ unit tests |
-| `tools\unittests.bat dm lexer` | Lexer source tests and expected diagnostics |
-| `tools\unittests.bat dm parser` | Parser source tests and expected diagnostics |
-| `tools\unittests.bat dm sema` | Semantic source tests and expected diagnostics |
-| `tools\unittests.bat dm jit` | JIT execution tests |
-| `tools\unittests.bat dm native` | Native code generation and execution tests |
-| `tools\reference.bat dm test` | Executable language reference |
-| `tools\tests.bat dm` | Default DevMode test suite |
-
-The repository's [agent guide](https://github.com/swag-lang/swc/blob/master/AGENTS.md)
-defines the required validation sequence for each change type.
+`tools\unittests.bat dm cpp` runs the compiler's internal tests and `tools\tests.bat dm` runs the
+default campaign. [Contribute](contribute.html) explains which validation fits which change.
 
 ## Regenerate the website
 

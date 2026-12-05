@@ -43,8 +43,9 @@ Open a new shell, then check the result:
 swc help
 ```
 
-GCC and MSVC are needed to build `swc`, not to use it. On Linux an installed compiler
-needs no `cc`, assembler or external linker, because `swc` writes ELF files itself. The
+GCC and MSVC are needed to build `swc`, not to use it. `swc` contains its own PE and ELF linkers, so on Linux
+an installed compiler needs no `cc`, assembler or external linker. On Windows it still reads the Windows SDK
+import libraries, so keep the SDK installed. The
 step-by-step build, including the pinned toolchain versions, is in
 [Build Swag from source](how-to-build-swag.html).
 

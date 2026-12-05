@@ -66,6 +66,9 @@ before relying on them.
   the hash from its permutation lookup when retaining the tuple, without changing first-entry
   behavior. This avoids rehashing each newly interned result; DevMode build, C++ suite and focused
   native SLP checks passed.
+- Landed: SLP tuple hashing and permutation-key sorting now cover only the active lanes. In 64-bit
+  lane mode this omits the two always-invalid tuple slots while retaining full tuple equality and
+  the same sorted active-lane classes. DevMode build, C++ suite and focused native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 

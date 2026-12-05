@@ -880,12 +880,13 @@ namespace
         std::array<uint32_t, K_MAX_LANE_COUNT> ids{K_INVALID_ID, K_INVALID_ID, K_INVALID_ID, K_INVALID_ID};
 
         bool     operator==(const TupleKey& other) const { return ids == other.ids; }
-        uint64_t hash() const
+        uint64_t hash(const uint32_t laneCount) const
         {
             uint64_t h = 1469598103934665603ull;
-            for (const uint32_t id : ids)
+            // A tuple map serves one lane shape; the remaining IDs are always invalid.
+            for (uint32_t lane = 0; lane < laneCount; ++lane)
             {
-                h ^= id;
+                h ^= ids[lane];
                 h *= 1099511628211ull;
             }
             return h;
@@ -910,7 +911,7 @@ namespace
 
         const V* find(const TupleKey& key) const
         {
-            return find(key, key.hash());
+            return find(key, key.hash(keyLaneCount));
         }
 
         const V* find(const TupleKey& key, const uint64_t hash) const
@@ -942,6 +943,12 @@ namespace
             const V* value = find(key);
             SWC_ASSERT(value != nullptr);
             return *value;
+        }
+
+        void setKeyLaneCount(const uint32_t count)
+        {
+            SWC_ASSERT(count > 0 && count <= K_MAX_LANE_COUNT);
+            keyLaneCount = count;
         }
 
     private:
@@ -1016,6 +1023,7 @@ namespace
         std::vector<Bucket> buckets;
         std::vector<Entry>  entries;
         size_t              bucketCount = 0;
+        uint32_t            keyLaneCount = K_MAX_LANE_COUNT;
     };
 
     struct VectorPlan
@@ -1037,10 +1045,11 @@ namespace
         size_t totalInstrs() const { return loads.size() + ops.size() + stores.size(); }
     };
 
-    TupleKey sortedKeyOf(const TupleKey& key)
+    TupleKey sortedKeyOf(const TupleKey& key, const uint32_t laneCount)
     {
         TupleKey sorted = key;
-        std::ranges::sort(sorted.ids);
+        // Keep the inactive lanes invalid while ordering the active lane multiset.
+        std::ranges::sort(sorted.ids.begin(), sorted.ids.begin() + laneCount);
         return sorted;
     }
 
@@ -1080,6 +1089,8 @@ namespace
             maxPlanInstructions_(MicroOptimizationLimits::configured(context.optimizer().vectorization.maxPlanInstructions, K_MAX_PLAN_INSTRS)),
             stats_(context.optimizerStats)
         {
+            plan_->tupleRegs.setKeyLaneCount(scan.shape.count());
+            plan_->firstTupleBySortedKey.setKeyLaneCount(scan.shape.count());
         }
 
         // Returns the plan register holding the vector whose lane i is
@@ -1100,7 +1111,7 @@ namespace
             if (planInstructions > maxPlanInstructions_)
                 return K_INVALID_ID;
 
-            const uint64_t tupleHash = tuple.hash();
+            const uint64_t tupleHash = tuple.hash(scan_->shape.count());
             if (const uint32_t* memoReg = plan_->tupleRegs.find(tuple, tupleHash))
             {
                 if (stats_ && stats_->activePass)
@@ -1129,8 +1140,8 @@ namespace
                     {
                         const uint32_t dstReg = allocReg();
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left->reg, .scalarReg2 = right->reg, .scalarDefinition = left->definition, .scalarPosition = left->position, .scalarDefinition2 = right->definition, .scalarPosition2 = right->position});
-                        const TupleKey sorted = sortedKeyOf(tuple);
-                        remember(tuple, tupleHash, sorted, sorted.hash(), dstReg);
+                        const TupleKey sorted = sortedKeyOf(tuple, scan_->shape.count());
+                        remember(tuple, tupleHash, sorted, sorted.hash(scan_->shape.count()), dstReg);
                         return dstReg;
                     }
                 }
@@ -1141,14 +1152,14 @@ namespace
             {
                 const uint32_t dstReg = allocReg();
                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = available->reg, .scalarDefinition = available->definition, .scalarPosition = available->position});
-                const TupleKey sorted = sortedKeyOf(tuple);
-                remember(tuple, tupleHash, sorted, sorted.hash(), dstReg);
+                const TupleKey sorted = sortedKeyOf(tuple, scan_->shape.count());
+                remember(tuple, tupleHash, sorted, sorted.hash(scan_->shape.count()), dstReg);
                 return dstReg;
             }
 
             // A permutation of an already-built tuple is one shuffle.
-            const TupleKey sorted = sortedKeyOf(tuple);
-            const uint64_t sortedHash = sorted.hash();
+            const TupleKey sorted = sortedKeyOf(tuple, scan_->shape.count());
+            const uint64_t sortedHash = sorted.hash(scan_->shape.count());
             if (const TupleKey* firstTuple = plan_->firstTupleBySortedKey.find(sorted, sortedHash))
             {
                 uint8_t control = 0;
@@ -1536,7 +1547,7 @@ namespace
             }
 
             uint32_t   straightReg = K_INVALID_ID;
-            const uint64_t straightHash = straight.hash();
+            const uint64_t straightHash = straight.hash(scan_->shape.count());
             if (const uint32_t* straightRegFound = plan_->tupleRegs.find(straight, straightHash))
             {
                 straightReg = *straightRegFound;
@@ -1545,8 +1556,8 @@ namespace
             {
                 straightReg = allocReg();
                 plan_->loads.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadVec, .dst = straightReg, .rootKey = first.loadRootKey, .baseOffset = sorted[0]});
-                const TupleKey straightSorted = sortedKeyOf(straight);
-                remember(straight, straightHash, straightSorted, straightSorted.hash(), straightReg);
+                const TupleKey straightSorted = sortedKeyOf(straight, scan_->shape.count());
+                remember(straight, straightHash, straightSorted, straightSorted.hash(scan_->shape.count()), straightReg);
             }
 
             if (straight == tuple)

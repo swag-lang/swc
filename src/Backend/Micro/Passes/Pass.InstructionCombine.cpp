@@ -41,6 +41,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegImm, tryFoldRedundantMaskBeforeShift);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDivideBoundedByConstant);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryDropFloatOrderedGuard);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryAccumulateFloatCompareMask);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryBypassShiftCountMask);
         r.add(MicroInstrOpcode::OpBinaryRegRegReg, tryBypassShiftCountMask);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryBypassShiftCountExtension);
@@ -153,6 +154,7 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldWordCompareMask);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldMaskCompareIntoTest);
         r.add(MicroInstrOpcode::CmpRegImm, tryForwardBooleanByteRetest);
+        r.add(MicroInstrOpcode::CmpRegImm, tryForwardMergedBooleanRetest);
         r.add(MicroInstrOpcode::CmpRegImm, tryFoldKnownCompareIntoSetcc);
         r.add(MicroInstrOpcode::CmpRegReg, tryFoldConstCompare);
         r.add(MicroInstrOpcode::TestRegImm, tryReuseShiftCarryForLowBitTest);
@@ -174,6 +176,8 @@ namespace
         r.add(MicroInstrOpcode::LoadRegReg, tryDelayCopiedAddressIncrement);
         r.add(MicroInstrOpcode::LoadCondRegReg, tryReuseCompareOperandForSelect);
         r.add(MicroInstrOpcode::LoadCondRegReg, tryFoldBooleanSelect);
+        r.add(MicroInstrOpcode::LoadCondRegReg, tryAddSelectedBoolean);
+        r.add(MicroInstrOpcode::LoadCondRegReg, trySelectOnFloatCompareFlags);
         r.add(MicroInstrOpcode::LoadCondRegReg, tryFoldThreeWaySelects);
         r.add(MicroInstrOpcode::LoadCondRegReg, tryFoldChainedSelect);
         r.add(MicroInstrOpcode::LoadCondRegReg, deferNarrowSelect);
@@ -183,6 +187,7 @@ namespace
         r.add(MicroInstrOpcode::LoadZeroExtRegReg, tryWidenMaskedNarrowValue);
         r.add(MicroInstrOpcode::LoadZeroExtRegReg, tryNarrowExtend);
         r.add(MicroInstrOpcode::LoadZeroExtRegReg, tryDropRedundantZeroExtend);
+        r.add(MicroInstrOpcode::LoadZeroExtRegReg, tryDropBooleanZeroExtend);
         r.add(MicroInstrOpcode::LoadSignedExtRegReg, tryNarrowBooleanDifference);
         r.add(MicroInstrOpcode::LoadRegReg, tryNarrowBooleanDifference);
         r.add(MicroInstrOpcode::LoadSignedExtRegReg, tryDropNonNegativeSignExtend);

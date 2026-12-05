@@ -263,15 +263,3 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a Swag function on Linux that calls a C function saves no register it does not use
   itself, with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
-
-### compiler.codegen.029 — Count a float inequality without a select chain
-
-- Evidence: each arm of an unrolled `if values[i] != 0.0 { result += 1 }` over `f32` emits
-  `setne`, `setp`, two zero extensions, `or`, a byte compare with zero, `lea` and `cmov`: eight
-  instructions after `ucomiss` to add a boolean the `or` already holds. Adding that boolean
-  (`setne`, `setp`, `or`, `movzx`, `add`) takes five. GCC -O2 vectorizes the eight-element case
-  into two `cmpneqps`.
-- Next: find where the conditional increment is formed from the unordered not-equal pair, and
-  whether instruction combine can add the materialized boolean instead of selecting `result + 1`.
-- Done when: the eight-arm count above emits at most five instructions per arm after the compare,
-  with NaN and signed zero inputs still counted as GCC counts them.

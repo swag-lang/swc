@@ -39,6 +39,49 @@ func hasRepeatedWordSample(buffer: const [..] u8)->bool
     return false
 }
 
+func hasRepeatedSparseWordSample(buffer: const [..] u8)->bool
+{
+    const SampleRegions        = 16
+    const SampleWordsPerRegion = 8
+    const SampleCount          = SampleRegions * SampleWordsPerRegion
+    const TableSlots           = 256
+    const TableMask            = TableSlots - 1
+    if buffer.count < SampleCount * 4
+    {
+        return false
+    }
+
+    let regionStride = buffer.count / SampleRegions
+    var seen: [TableSlots] u32
+    Memory.clear(&seen[0], #sizeof(seen))
+    for sample in SampleCount
+    {
+        let region        = sample / SampleWordsPerRegion
+        let wordInRegion  = sample % SampleWordsPerRegion
+        let at            = cast(u64, region) * regionStride + cast(u64, wordInRegion) * 4
+        let word          = cast(const [*] u32, buffer.buffer + at)[0]
+        var slot          = (word * 0x9E3779B1_u32) >> (32 - 8)
+        while seen[slot]
+        {
+            let previous             = seen[slot] - 1
+            let previousRegion       = previous / SampleWordsPerRegion
+            let previousWordInRegion = previous % SampleWordsPerRegion
+            let previousAt           = cast(u64, previousRegion) * regionStride +
+                                      cast(u64, previousWordInRegion) * 4
+            if cast(const [*] u32, buffer.buffer + previousAt)[0] == word
+            {
+                return true
+            }
+
+            slot = (slot + 1) & TableMask
+        }
+
+        seen[slot] = sample + 1
+    }
+
+    return false
+}
+
 struct(PositionBits: u32, UnrollMatchLength: bool = true, MaxSlots: u32 = 16384, SkipShift: u32 = 5) LzBlockMatchFinder
 {
     positions: Array!{u32}

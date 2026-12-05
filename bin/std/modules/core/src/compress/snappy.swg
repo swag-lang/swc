@@ -81,8 +81,9 @@ private func(Finder) encode(buffer: const [..] u8)->Array!{u8} fail
 
 // Compresses `buffer` into one Snappy raw block using the runtime worker pool.
 //
-// Large inputs can encode separate 1 MiB regions concurrently. The size preamble covers the
-// entire block. Small inputs, serial runtimes and custom allocators use
+// Large inputs can encode separate 1 MiB regions concurrently. Inputs with no repeated sampled
+// words skip match indexing and can produce larger output. The size preamble covers the entire
+// block. Small inputs, serial runtimes and custom allocators use
 // [[Core.Compress.Snappy.compress]], including its input size limit.
 func compressParallel(buffer: const [..] u8)->Array!{u8} fail
 {
@@ -101,6 +102,12 @@ func compressParallel(buffer: const [..] u8)->Array!{u8} fail
 
     var result: #returntype
     writeSize(&result, buffer.count)
+    if not hasRepeatedSparseWordSample(buffer)
+    {
+        writeLiterals(&result, buffer)
+        return result
+    }
+
     let chunkCount = (buffer.count - 1) / ChunkBytes + 1
     var first      = 0_u64
     while first < chunkCount

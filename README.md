@@ -1,0 +1,182 @@
+<p align="center">
+  <img src="bin/help/imgs/swag_icon.png" alt="Swag" width="112" height="112">
+</p>
+
+<h1 align="center">Swag</h1>
+
+<p align="center"><strong>A systems language that runs while it compiles.</strong></p>
+
+<p align="center">
+  Native x86-64 for Windows and Linux · compile-time execution · memory safety without annotations
+</p>
+
+---
+
+> **Work in progress.** Swag is pre-1.0 and everything here is under active work: the language,
+> the compiler, the libraries, the applications and this documentation. Syntax and APIs change
+> between revisions, the repository publishes no binary release, and some results are still being
+> measured. Open work, with its evidence, is listed in [`backlog/`](backlog).
+
+Swag compiles to native code with its own backend and its own linker, and the compiler can run
+your code while it builds it. The functions you write for the program are the functions you call
+at compile time. Constants, generated declarations, tests, scripts and the program itself share
+one language, one type system and one error model.
+
+Swag is built for a world where agents write the code. What matters then is not how nice the
+syntax is to type, but how fast the compiler answers, how fast the program runs, and how much the
+compiler refuses to let through. The measurements, including the kernels where gcc, clang and rustc
+generate faster code, are in
+[Measured, not claimed](bin/reference/modules/web/src/performance.md).
+
+```swag
+// Evaluated by the compiler, with the same function the program calls.
+func buildMask(bitCount: u32)->u32
+{
+    return (1_u32 << bitCount) - 1
+}
+
+const LowByteMask = #run buildMask(8)
+#assert(LowByteMask == 0xFF)
+
+// A function that can fail says so, and the caller has to answer.
+func divide(numerator, denominator: s32)->s32 fail
+{
+    if denominator == 0
+    {
+        fail Swag.BaseError{"division by zero"}
+    }
+
+    return numerator / denominator
+}
+
+#main
+{
+    // Independent iterations, and a visible list of what the body touches.
+    var squares: [16] u64
+    parallel for |&squares| index in 16
+    {
+        squares[index] = index * index
+    }
+
+    let ratio = catch divide(12, 0) orelse -1
+    Swag.print("squares[15] = ", squares[15], ", ratio = ", ratio, "\n")
+}
+```
+
+Save it as `demo.swgs` and run `swc demo.swgs`. There is no project, no build step and no binary
+left behind.
+
+## Why Swag
+
+| | |
+|---|---|
+| **A compiler that answers fast** | On a file of 4,000 functions, `swc` in release takes 2.8 s against 4.7 s for rustc `-O`, 6.3 s for clang `-O2` and 15.8 s for gcc `-O2`. Its backend, optimizer, JIT and linkers are inside `swc`. |
+| **Generated code in range, with known gaps** | Level with gcc `-O2` on several kernels, and behind on others, such as small structs passed by value and matrix loops. Each gap is measured and recorded in the [optimization backlog](backlog/compiler.optimization.md). |
+| **One language, two times** | `#run` executes ordinary functions at build time, `#ast` generates declarations, and reflection reads any type. There is no second language for metaprogramming. |
+| **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. |
+| **Failure is in the signature** | `fail`, `try`, `catch` and `orelse`. An error cannot be forgotten, and there is no hidden control flow. |
+| **Parallelism in the syntax** | `parallel for` distributes independent iterations over the worker pool. Its capture list states exactly what the body shares. |
+| **Self-contained toolchain** | No LLVM, no assembler, and on Linux no external linker. `swc syntax` and `swc sema` answer without code generation. |
+| **Scripts and projects, one toolchain** | Run a `.swgs` file directly, or grow it into a workspace of modules that build into executables, shared libraries or static libraries. |
+| **Built to be driven** | One plain ASCII line grammar, a stable identifier on every diagnostic, and cheap `syntax` and `sema` commands. People, scripts and AI agents read the same output. |
+| **A language reference that runs** | Every example in the reference is parsed, type-checked and executed by the compiler that publishes it, so the documentation cannot drift from the language. |
+
+Two build configurations cover most needs. `devmode` (the default) keeps safety and sanity checks
+with optimized code, and `release` drops the runtime guards for speed. The borrow rules apply in
+both.
+
+## Built with Swag
+
+The standard library and every shipped application are written in Swag.
+
+- **Standard library**: collections, text and Unicode, files, JSON and serialization, networking,
+  cryptography, a vector renderer, a desktop GUI toolkit, audio, video and TrueType fonts.
+- **Swag Scope**: a universal file viewer with 25 viewers, from PDF, DOCX and EPUB to images, video
+  and hexadecimal, in one offline executable.
+- **Swag Capture**: screen, window and area capture with an annotation editor.
+- **Swag Vault**: encrypted containers mounted as drives, with hidden volumes.
+- **Examples**: games, simulations and visualizations in single scripts, GUI, vector and OpenGL
+  modules, and Advent of Code solutions for 2015 to 2024.
+
+## Get started
+
+The repository publishes no binary release yet, so you build `swc` once from source. Windows and
+Linux on x86-64 are supported as hosts and as targets.
+
+**Linux** needs GCC 14 or later. Run these from the repository root:
+
+```sh
+python3 tools/linux-build.py --build-dir "$HOME/swc-build/release" --configuration release
+cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
+tools/setup.sh --install --compiler "$HOME/swc-build/release/swc"
+```
+
+**Windows** needs Visual Studio 2026 or its Build Tools with the C++ desktop workload, and run these from the repository root:
+
+```bat
+msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
+tools\setup.bat
+```
+
+Open a new terminal, then:
+
+```text
+swc new script hello
+swc hello.swgs
+```
+
+When the program outgrows a script, create a workspace:
+
+```text
+swc new module hello
+swc run --workspace hello --workspace-module hello
+```
+
+Run `swc help` for every command. Try a real program with `swc bin/examples/scripts/snake.swgs`,
+or read the [Flappy Bird script](bin/examples/scripts/flappy.swgs), a complete game in one file.
+
+## Documentation
+
+The documentation is generated from this repository, and its sources are the files to edit.
+
+| Read | Source |
+|---|---|
+| Landing page, getting started, scripting, build and test guides | [`bin/reference/modules/web/src`](bin/reference/modules/web/src) |
+| Language reference, executable and tested | [`bin/reference/modules/language/src`](bin/reference/modules/language/src) |
+| Standard library guides and API comments | [`bin/std/modules`](bin/std/modules) |
+| Runtime | [`bin/runtime`](bin/runtime) |
+| Open work, with evidence and acceptance criteria | [`backlog`](backlog) |
+
+Generate the whole site into `bin/help` with `tools\help.bat dm` on Windows. On Linux, the same
+two commands are listed in
+[Build Swag from source](bin/reference/modules/web/src/how-to-build-swag.md).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| [`src/`](src) | The compiler: language pipeline, native and JIT backend, documentation and formatting |
+| [`bin/runtime/`](bin/runtime) | The runtime every program links against |
+| [`bin/std/`](bin/std) | The standard modules |
+| [`bin/apps/`](bin/apps) | Swag Scope, Swag Capture and Swag Vault |
+| [`bin/examples/`](bin/examples) | Scripts and example modules |
+| [`bin/reference/`](bin/reference) | The language reference and the website pages |
+| [`bin/unittests/`](bin/unittests) | Compiler regression tests, by pipeline stage |
+| [`tools/`](tools) | Build, test and packaging launchers for Windows and Linux |
+
+## Status
+
+Swag is a pre-1.0 language and the whole repository is a work in progress. Syntax and library APIs can change between
+revisions, and there are no macOS or ARM backends yet. The roadmap lives in [`backlog/`](backlog),
+one file per domain, with the evidence behind every entry.
+
+## Working on the repository
+
+Work on this repository is often done with AI agents, and [`AGENTS.md`](AGENTS.md) holds the rules
+they and human contributors follow. Compiler fixes start with a regression test at the narrowest
+layer that can prove them.
+
+## License
+
+Swag is released under the [MIT License](LICENCE). Third-party components and their notices are
+listed in [`bin/THIRDPARTY.md`](bin/THIRDPARTY.md).

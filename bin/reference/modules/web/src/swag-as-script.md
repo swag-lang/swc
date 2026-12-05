@@ -1,9 +1,17 @@
 # Scripting with Swag
 
-A `.swgs` file is a standalone Swag program. `swc` compiles the file and runs
-its lifecycle hooks through the JIT, which makes scripts useful for build tools,
-asset processing, experiments, and small applications without producing a
-native executable.
+A `.swgs` file is a standalone Swag program that you run the way you would run a
+shell script. There is no
+project to create, no build step to remember, and no executable left behind.
+
+`swc` compiles the file and runs its lifecycle hooks through the JIT. That makes
+scripts a good fit for build tools, asset processing, data crunching, experiments, and
+whole small applications: the repository's games, simulations and visualizations are
+all single-file scripts.
+
+A script has the same type system, error handling and standard library as a full
+module. When it outgrows one file, split it with `#load`. When it outgrows scripting,
+move its source into a workspace module without rewriting it.
 
 ## Create and run a script
 

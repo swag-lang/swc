@@ -128,6 +128,8 @@ namespace PreRaPeephole
                 out.ops[idx] = ops[idx];
         }
 
+        // A forwarded displacement adds to the reader's own and must still fit
+        // the signed 32 bits an x86-64 address encodes; otherwise the reader stays.
         bool buildAddrRewrite(ConsumerRewrite& out, const MicroInstr& consumer, const MicroInstrOperand* ops, MicroReg addrReg, MicroReg baseReg, uint64_t addrOff)
         {
             if (!ops)
@@ -171,7 +173,7 @@ namespace PreRaPeephole
                         copyOperands(out, consumer, ops);
                         out.ops[1].reg      = baseReg;
                         out.ops[3].valueU64 = ops[3].valueU64 + addrOff;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[3].valueU64);
                     }
                     return false;
 
@@ -185,7 +187,7 @@ namespace PreRaPeephole
                         copyOperands(out, consumer, ops);
                         out.ops[0].reg      = baseReg;
                         out.ops[3].valueU64 = ops[3].valueU64 + addrOff;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[3].valueU64);
                     }
                     return false;
 
@@ -197,7 +199,7 @@ namespace PreRaPeephole
                         copyOperands(out, consumer, ops);
                         out.ops[1].reg      = baseReg;
                         out.ops[4].valueU64 = ops[4].valueU64 + addrOff;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[4].valueU64);
                     }
                     return false;
 
@@ -208,7 +210,7 @@ namespace PreRaPeephole
                         copyOperands(out, consumer, ops);
                         out.ops[0].reg      = baseReg;
                         out.ops[2].valueU64 = ops[2].valueU64 + addrOff;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[2].valueU64);
                     }
                     return false;
 
@@ -218,7 +220,7 @@ namespace PreRaPeephole
                         copyOperands(out, consumer, ops);
                         out.ops[0].reg      = baseReg;
                         out.ops[4].valueU64 = ops[4].valueU64 + addrOff;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[4].valueU64);
                     }
                     return false;
 
@@ -229,7 +231,7 @@ namespace PreRaPeephole
                         copyOperands(out, consumer, ops);
                         out.ops[1].reg      = baseReg;
                         out.ops[6].valueU64 = ops[6].valueU64 + addrOff;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -240,7 +242,7 @@ namespace PreRaPeephole
                         copyOperands(out, consumer, ops);
                         out.ops[0].reg      = baseReg;
                         out.ops[6].valueU64 = ops[6].valueU64 + addrOff;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -249,6 +251,7 @@ namespace PreRaPeephole
             }
         }
 
+        // As above, the summed displacement must fit in 32 signed bits.
         bool buildAddrAmcRewrite(ConsumerRewrite& out, const Context& ctx, const MicroInstr& consumer, const MicroInstrOperand* ops, MicroReg addrReg, MicroReg baseReg, MicroReg indexReg, MicroOpBits addrBits, uint64_t scale, uint64_t add)
         {
             if (!ops)
@@ -305,7 +308,7 @@ namespace PreRaPeephole
                         if (!isEncodableAmcScale(scale))
                             return false;
                         setRegDestination(MicroInstrOpcode::LoadAmcRegMem, add + ops[3].valueU64);
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -317,7 +320,7 @@ namespace PreRaPeephole
                             return false;
                         setRegDestination(MicroInstrOpcode::VecUnaryAmcRegMem, add + ops[3].valueU64);
                         out.ops[7].microOp = ops[4].microOp;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -328,7 +331,7 @@ namespace PreRaPeephole
                         if (!isEncodableAmcScale(scale))
                             return false;
                         setMemDestination(MicroInstrOpcode::LoadAmcMemReg, add + ops[3].valueU64);
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -347,7 +350,7 @@ namespace PreRaPeephole
                         out.ops[5].valueU64 = scale;
                         out.ops[6].valueU64 = add + ops[2].valueU64;
                         out.ops[7]          = ops[3];
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -365,7 +368,7 @@ namespace PreRaPeephole
                             return false;
                         setMemDestination(MicroInstrOpcode::OpBinaryAmcMemReg, add + ops[4].valueU64);
                         out.ops[7].microOp = ops[3].microOp;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -396,7 +399,7 @@ namespace PreRaPeephole
                         out.ops[5].valueU64 = add + ops[3].valueU64;
                         out.ops[6]          = ops[4];
                         out.ops[7].microOp  = op;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[5].valueU64);
                     }
                     return false;
 
@@ -418,7 +421,7 @@ namespace PreRaPeephole
                         out.ops[5].valueU64 = scale;
                         out.ops[6].valueU64 = add + ops[3].valueU64;
                         out.ops[7].microOp  = op;
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 
@@ -426,7 +429,7 @@ namespace PreRaPeephole
                     if (ops[1].reg == addrReg)
                     {
                         setRegDestination(MicroInstrOpcode::LoadAddrAmcRegMem, add + ops[3].valueU64);
-                        return true;
+                        return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
                     }
                     return false;
 

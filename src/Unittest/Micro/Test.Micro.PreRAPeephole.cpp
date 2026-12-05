@@ -4,6 +4,7 @@
 
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Encoder/Encoder.X64.h"
+#include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
@@ -109,6 +110,50 @@ SWC_TEST_BEGIN(PreRAPeephole_ForwardsAddressToEveryReaderInOneRun)
                     return Result::Error;
                 break;
             }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// `base + 0x7FFFFFF0 + 0x20`: the summed displacement 0x80000010 does not fit
+// the signed 32 bits of an address, so the second lea keeps reading the first,
+// plain or indexed. A sum that fits is still forwarded.
+SWC_TEST_BEGIN(PreRAPeephole_KeepsAddressWhoseSummedDisplacementOverflows)
+{
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg address = MicroReg::virtualIntReg(3);
+    constexpr MicroReg result  = MicroReg::virtualIntReg(4);
+    for (const bool indexed : {false, true})
+    {
+        for (const uint64_t step : {0x20ull, 0ull - 0x20})
+        {
+            MicroBuilder builder(ctx);
+            builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+            builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+            if (indexed)
+                builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, 8, 0x7FFFFFF0, MicroOpBits::B64);
+            else
+                builder.emitLoadAddressRegMem(address, base, 0x7FFFFFF0, MicroOpBits::B64);
+            builder.emitLoadAddressRegMem(result, address, step, MicroOpBits::B64);
+            builder.emitLoadRegReg(MicroReg::intReg(0), result, MicroOpBits::B64);
+            builder.emitRet();
+
+            SWC_RESULT(runPreRaPeepholePass(builder));
+
+            bool readsAddress = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* ops = inst.ops(builder.operands());
+                if (inst.op == MicroInstrOpcode::LoadAddrRegMem && ops[0].reg == result && ops[1].reg == address)
+                    readsAddress = true;
+                if ((inst.op == MicroInstrOpcode::LoadAddrRegMem && !X64Immediate::canEncodeSigned32(ops[3].valueU64)) ||
+                    (inst.op == MicroInstrOpcode::LoadAddrAmcRegMem && !X64Immediate::canEncodeSigned32(ops[6].valueU64)))
+                    return Result::Error;
+            }
+            if (readsAddress != (step == 0x20))
+                return Result::Error;
         }
     }
     return Result::Continue;

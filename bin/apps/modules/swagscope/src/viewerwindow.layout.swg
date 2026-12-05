@@ -277,7 +277,7 @@ impl ViewerWindow
         with .readingLine = ViewerReadingLine.create(me)
         {
             .dockStyle = .Bottom
-            .margin    = Math.Vector4{me.themeMetrics().floating_Inset, 0, me.themeMetrics().floating_Inset, 4}
+            .margin    = Math.Vector4{me.themeMetrics().floating_Inset, 0, me.themeMetrics().floating_Inset, ViewerReadingLine.BottomInset}
             .hide()
         }
 

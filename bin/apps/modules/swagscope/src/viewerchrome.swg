@@ -200,7 +200,11 @@ impl IWnd for ViewerReadingLine
 impl ViewerReadingLine
 {
     // Height of the line, and the air between two of its groups.
+    // The explorer's foot takes the same height, bottom inset and text size, so the two lines of
+    // neighbouring cells read as one row.
     const Height       = 36.0
+    const BottomInset  = 4.0
+    const FontSize     = 12_u32
     const GroupSpacing = 16.0
 
     func create(parent: *Wnd)->*ViewerReadingLine
@@ -213,7 +217,7 @@ impl ViewerReadingLine
 
         with result.details = Label.create(result, "", {0, 0, 0, Height}, null, .SecondaryText | .Ellipsis)
         {
-            .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(result.theme().createDefaultFontFs(FontSize), .Regular)
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
@@ -628,7 +632,7 @@ impl ViewerErrorView
         for choice, index in .alternativeChoices
         {
             let button = assume cast(*PushButton, .actions.children[index])
-            let name = window.index.plugins[window.choices[choice].pluginIndex].displayName()
+            let name   = window.index.plugins[window.choices[choice].pluginIndex].displayName()
             button.setText(Format.toString(appStrings().ui_ViewAsChoice, name))
             button.fitWidthToLabel()
         }

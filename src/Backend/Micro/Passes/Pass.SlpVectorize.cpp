@@ -137,13 +137,33 @@ namespace
                 h *= 1099511628211ull;
             };
             mix(static_cast<uint64_t>(v.kind));
-            mix(static_cast<uint64_t>(v.op));
-            mix(v.lhs);
-            mix(v.rhs);
-            mix(v.imm);
-            mix(v.loadRootKey);
-            mix(v.loadOffset);
-            mix(v.loadEpoch);
+            switch (v.kind)
+            {
+                case SlpValueKind::Const:
+                    mix(v.imm);
+                    break;
+                case SlpValueKind::Load:
+                    mix(v.loadRootKey);
+                    mix(v.loadOffset);
+                    mix(v.loadEpoch);
+                    break;
+                case SlpValueKind::Unary:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    break;
+                case SlpValueKind::BinaryRegReg:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    mix(v.rhs);
+                    break;
+                case SlpValueKind::BinaryRegImm:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    mix(v.imm);
+                    break;
+                case SlpValueKind::Opaque:
+                    break;
+            }
             return h;
         }
 
@@ -899,15 +919,16 @@ namespace
             return nullptr;
         }
 
-        void emplace(const TupleKey& key, const V& value)
+        // Call after a failed find so a new tuple's collision chain is not walked twice.
+        void emplaceAbsent(const TupleKey& key, const V& value)
         {
-            insert(key, value);
+            insert<false>(key, value);
         }
 
         template<typename... Args>
         void try_emplace(const TupleKey& key, Args&&... args)
         {
-            insert(key, V{std::forward<Args>(args)...});
+            insert<true>(key, V{std::forward<Args>(args)...});
         }
 
         const V& at(const TupleKey& key) const
@@ -918,16 +939,20 @@ namespace
         }
 
     private:
+        template<bool checkExisting>
         void insert(const TupleKey& key, const V& value)
         {
             const uint64_t hash = key.hash();
             if (buckets.empty())
                 rehash(K_INITIAL_BUCKETS);
             Bucket* destination = &bucketForInsert(hash);
-            for (uint64_t link = destination->head; link; link = entries[link - 1].previous)
+            if constexpr (checkExisting)
             {
-                if (entries[link - 1].key == key)
-                    return;
+                for (uint64_t link = destination->head; link; link = entries[link - 1].previous)
+                {
+                    if (entries[link - 1].key == key)
+                        return;
+                }
             }
 
             if (!destination->head && (bucketCount + 1) * 4 > buckets.size() * 3)
@@ -1124,7 +1149,7 @@ namespace
                     const uint32_t dstReg = allocReg();
                     plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = srcReg, .imm = control});
                     // This sorted class already has its first tuple.
-                    plan_->tupleRegs.emplace(tuple, dstReg);
+                    plan_->tupleRegs.emplaceAbsent(tuple, dstReg);
                     return dstReg;
                 }
             }
@@ -1465,7 +1490,7 @@ namespace
 
         void remember(const TupleKey& tuple, const TupleKey& sorted, uint32_t reg) const
         {
-            plan_->tupleRegs.emplace(tuple, reg);
+            plan_->tupleRegs.emplaceAbsent(tuple, reg);
             plan_->firstTupleBySortedKey.try_emplace(sorted, tuple);
         }
 
@@ -2278,15 +2303,21 @@ namespace
             return false;
 
         // Grow the trees; a group that fails simply keeps its scalar stores.
-        size_t                                           retainedGroups = 0;
-        std::unordered_set<LocationKey, LocationKeyHash> claimedLocations;
+        // Groups are emitted by root in increasing offset order, so the final lane start of the
+        // last retained group gives the exact overlap boundary without a per-lane set.
+        size_t   retainedGroups           = 0;
+        uint32_t claimedRootKey           = K_INVALID_ID;
+        uint64_t lastClaimedLaneOffset    = 0;
+        bool     hasClaimedGroupForRoot   = false;
         for (size_t groupIndex = 0; groupIndex < vectorized.size(); ++groupIndex)
         {
-            SeedGroup& group           = vectorized[groupIndex];
-            bool       overlapsClaimed = false;
-            for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                overlapsClaimed |= claimedLocations.contains(BlockScan::locationKey(group.rootKey, group.offset + lane * fn.shape.bytes));
-            if (overlapsClaimed)
+            SeedGroup& group = vectorized[groupIndex];
+            if (group.rootKey != claimedRootKey)
+            {
+                claimedRootKey         = group.rootKey;
+                hasClaimedGroupForRoot = false;
+            }
+            if (hasClaimedGroupForRoot && group.offset <= lastClaimedLaneOffset)
                 continue;
             group.planReg = builder.build(group.tuple, 0);
             if (fn.context->optimizerStats && fn.context->optimizerStats->activePass)
@@ -2297,8 +2328,8 @@ namespace
             }
             if (group.planReg != K_INVALID_ID)
             {
-                for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                    claimedLocations.insert(BlockScan::locationKey(group.rootKey, group.offset + lane * fn.shape.bytes));
+                lastClaimedLaneOffset  = group.offset + (fn.shape.count() - 1) * fn.shape.bytes;
+                hasClaimedGroupForRoot = true;
                 if (retainedGroups != groupIndex)
                     vectorized[retainedGroups] = group;
                 ++retainedGroups;

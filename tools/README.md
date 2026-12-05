@@ -317,6 +317,12 @@ Use `-bc release` or `-bc devmode` to select a program configuration. `--debug`,
 `scripts.bat smoke` recognizes a script's imports and setup, then runs its native executable
 with the smoke frame budget, isolation arguments, and executable timeout.
 
+`python3 tools/charter-images.py` refreshes the Swag Scope pictures of the Silence charter in
+`backlog/design/silence/imgs/` from the golden renders of `golden/charter.swg` (generated
+fixtures, 1280 x 800) and the home golden; run
+`python3 tools/tool.py apps test swagscope --test-file charter.swg --test-tag golden -bc release`
+first. It fails without copying when a golden is missing; `--check` compares only.
+
 `python tools/capture-web.py` runs the Windows browser/video/audio integration for Swag Capture
 on an interactive desktop with Chrome. Use `--browser <executable>` to select its installation.
 It serves the owned `webcapture.webm` fixture over loopback HTTP, records six seconds through

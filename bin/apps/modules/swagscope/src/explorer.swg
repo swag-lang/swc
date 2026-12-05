@@ -256,11 +256,11 @@ impl Explorer
     const MinTitleFontSize = 28_u32
 
     // The header is one airy line: its controls are 28 high and its field 30, centred in 48. The
-    // foot under the listing is one quiet line.
+    // foot under the listing is one quiet line, the row the reading line of a viewer cell is.
     const HeaderHeight = 48.0
     const ControlSize  = 28.0
     const FieldHeight  = 30.0
-    const FootHeight   = 32.0
+    const FootHeight   = ViewerReadingLine.Height
     const HeaderGap    = 12.0     // Air between two groups of the header line.
     const FieldMinimum = 96.0     // The least an open field keeps, taking the room of the history buttons first.
     const CrumbMinimum = 96.0     // The least the path keeps before it ellipsizes away.

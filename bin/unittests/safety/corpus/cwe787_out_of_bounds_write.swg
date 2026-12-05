@@ -9,9 +9,9 @@ using Corpus
 // The write sink. Kept apart from CWE-125 because a read folds into an addressing mode and a
 // write does not, so the two reach the guard through different lowering.
 //
-// Swag: slices and direct fixed-array memory-intrinsic operands with constant element offsets
-// carry a checked extent. Raw pointers do not, so operations on derived pointers remain a trust
-// boundary.
+// Swag: slices and direct fixed-array memory-intrinsic operands with constant or dynamic element
+// offsets carry a checked extent. Raw pointers do not, so operations on derived pointers remain a
+// trust boundary.
 // -----------------------------------------------------------------------------
 
 // --- Faults ---
@@ -103,6 +103,18 @@ func memcpyPastEnd()
     #run memcpyPastEnd()
 }
 
+func memcpySourcePastEnd()
+{
+    var source:      [4] u8
+    var destination: [16] u8
+    Swag.memcpy(&destination[0], &source[0], destination.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memcpySourcePastEnd()
+}
+
 func memmovePastEnd()
 {
     var source:      [16] u8
@@ -113,6 +125,18 @@ func memmovePastEnd()
 #test
 {
     #run memmovePastEnd()
+}
+
+func memmoveSourcePastEnd()
+{
+    var source:      [4] u8
+    var destination: [16] u8
+    Swag.memmove(&destination[0], &source[0], destination.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memmoveSourcePastEnd()
 }
 
 func memsetPastEnd()
@@ -149,6 +173,30 @@ func memmoveDynamicPastEnd(index: u64)
     #run memmoveDynamicPastEnd(opaqueU64(3))
 }
 
+func memcpyDynamicSourcePastEnd(index: u64)
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    Swag.memcpy(&destination[0], &source[index], 2)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memcpyDynamicSourcePastEnd(opaqueU64(3))
+}
+
+func memmoveDynamicSourcePastEnd(index: u64)
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    Swag.memmove(&destination[0], &source[index], 2)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memmoveDynamicSourcePastEnd(opaqueU64(3))
+}
+
 func memsetDynamicPastEnd(index: u64)
 {
     var destination: [4] u8
@@ -169,6 +217,17 @@ func memsetDynamicNegative(index: s64)
 #test
 {
     #run memsetDynamicNegative(opaqueS64(-1))
+}
+
+func memsetEmptyOnePast()
+{
+    var destination: [4] u8
+    Swag.memset(&destination[4], 0, 0)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memsetEmptyOnePast()
 }
 
 func copyFromDynamicInterior(index: u64)->u8

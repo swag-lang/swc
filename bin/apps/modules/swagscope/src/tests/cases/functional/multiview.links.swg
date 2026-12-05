@@ -339,7 +339,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     let reader  = workspace.activeDocument()
     let content = unwrap reader.currentView
 
-    host.activateOptionRowWhenShown("Explorateur et fichier")
+    host.activateOptionRowWhenShown("Dossier / Fichier")
     host.clickWnd(workspace.mediaTransport)
     Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == scene)
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
@@ -620,7 +620,7 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     Swag.require(workspace.viewRect(scene, 0).width < workspace.clientRect().width / 2)
 }
 
-// Explorer, Explorer and File is a 3 Columns scene whose second Explorer follows the first.
+// Folder / Folder / File is a 3 Columns scene whose second Explorer follows the first.
 #test
 {
     let folder = Testing.tempFilePath("scope-explorer-explorer-file-", "")

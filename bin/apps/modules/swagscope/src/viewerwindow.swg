@@ -27,7 +27,23 @@ internal struct ViewerTextBookmarkFile
 }
 
 // Returns the application window that hosts `view`.
-func viewerWindowFor(view: *Wnd)->*ViewerWindow => unwrap view.ancestorByType!{ViewerWindow}()
+func maybeViewerWindowFor(view: *Wnd)->*ViewerWindow?
+{
+    var ancestor = view.parent
+    while ancestor
+    {
+        if ancestor is ViewerWindow as window
+        {
+            return window
+        }
+
+        ancestor = ancestor.parent
+    }
+
+    return null
+}
+
+func viewerWindowFor(view: *Wnd)->*ViewerWindow => unwrap maybeViewerWindowFor(view)
 
 // Replaces a viewer that failed after creation with the standard error surface.
 func reportViewerFailure(view: *Wnd, reason: string) { viewerWindowFor(view).replaceFailedViewer(view, reason) }
@@ -323,7 +339,7 @@ func navigateViewerFile(view: *Wnd, delta: s32)
 func reportViewerFinished(view: *Wnd)->Viewer.Continuation
 {
     // A viewer detached while its host retires it has no window left to answer.
-    let window = view.ancestorByType!{ViewerWindow}()
+    let window = maybeViewerWindowFor(view)
     if not window
     {
         return .Stop

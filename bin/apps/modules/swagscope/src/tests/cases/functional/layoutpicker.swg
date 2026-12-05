@@ -1,0 +1,119 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Gui, Pixel
+
+// Explorer arrangements live inside the layout picker, after the generic layout choices.
+#test
+{
+    let file = Testing.tempFilePath("scope-layout-picker-", ".txt")
+    defer catch File.delete(file)
+    discard expect File.writeAllText(file, "Layout")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    registerAppStrings(&host.app.resources)
+    workspace.openDocument(file)
+    openViews(&host, workspace)
+
+    var options: OptionSheet.Page
+    workspace.describeTransport(&options)
+    Swag.require(options.rows.count == 1 and options.rows[0].kind == .Link)
+    Swag.require(options.rows[0].label == appStrings().scene_Layout)
+
+    var layouts: OptionSheet.Page
+    options.rows[0].buildLink(&layouts)
+    Swag.require(layouts.rows.count == 11)
+    for index in 0 until SceneCommands.LayoutValues.count
+    {
+        Swag.require(layouts.rows[index].kind == .Choice)
+    }
+
+    let divider = SceneCommands.LayoutValues.count
+    Swag.require(layouts.rows[divider].kind == .Heading and
+                 layouts.rows[divider].label == appStrings().scene_ExplorerSetups)
+    Swag.require(layouts.rows[divider + 1].kind == .Action and
+                 layouts.rows[divider + 1].label == appStrings().scene_ExplorerFile)
+    Swag.require(layouts.rows[divider + 2].kind == .Action and
+                 layouts.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
+}
+
+// Folder / File starts from a chosen folder on a blank tab and opens selected files in its reader.
+#test
+{
+    let folder = Testing.tempFilePath("scope-layout-picker-empty-", "")
+    let file   = Path.combine(folder, "Alpha.txt")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(file, "Alpha")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    registerAppStrings(&host.app.resources)
+    workspace.newTab()
+    Swag.require(workspace.mediaTransport.isVisible())
+
+    var options: OptionSheet.Page
+    workspace.describeTransport(&options)
+    let layoutRow = options.rows[0]
+    Swag.require(layoutRow.kind == .Link and layoutRow.label == appStrings().scene_Layout)
+    var layouts: OptionSheet.Page
+    layoutRow.buildLink(&layouts)
+    let divider = SceneCommands.LayoutValues.count
+    Swag.require(layouts.rows.count == divider + 3 and
+                 layouts.rows[divider].kind == .Heading and
+                 layouts.rows[divider + 1].kind == .Action and not layouts.rows[divider + 1].disabled and
+                 layouts.rows[divider + 2].kind == .Action and not layouts.rows[divider + 2].disabled)
+
+    let folderFile = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerFile)
+    let twoFolders = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerExplorerFile)
+    Swag.require(not folderFile.hidden and not folderFile.disabled and
+                 not twoFolders.hidden and not twoFolders.disabled)
+    host.acceptModalFileDialog(folder)
+    Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerFile))
+    openViews(&host, workspace)
+    let scene    = unwrap workspace.scene()
+    let explorer = unwrap scene.views[scene.viewInCell(0)].document
+    let reader   = unwrap scene.views[scene.viewInCell(1)].document
+    completeExplorer(&host, unwrap explorer.explorer)
+    Swag.require(scene.layout == .SideBySide and scene.views.count == 2 and reader.currentFile.isEmpty())
+    Swag.require(Path.equals(explorer.explorer.listing.path, folder))
+    Swag.require(workspace.openLinkedExplorerFile(explorer, file, singleClick: true))
+    completeQueuedViewerFile(&host, reader)
+    Swag.require(Path.equals(reader.currentFile, file) and scene.views[scene.viewInCell(1)].document == reader)
+}
+
+// Folder / Folder / File also starts from the chosen base folder in a blank tab.
+#test
+{
+    let folder = Testing.tempFilePath("scope-layout-picker-two-empty-", "")
+    let file   = Path.combine(folder, "Alpha.txt")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(file, "Alpha")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    registerAppStrings(&host.app.resources)
+    workspace.newTab()
+    host.acceptModalFileDialog(folder)
+    Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerExplorerFile))
+    openViews(&host, workspace)
+
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.layout == .Columns3 and scene.views.count == 3)
+    let left   = unwrap scene.views[scene.viewInCell(0)].document
+    let middle = unwrap scene.views[scene.viewInCell(1)].document
+    let reader = unwrap scene.views[scene.viewInCell(2)].document
+    completeExplorer(&host, unwrap left.explorer)
+    completeExplorer(&host, unwrap middle.explorer)
+    Swag.require(Path.equals(left.explorer.listing.path, folder) and
+                 Path.equals(middle.explorer.listing.path, folder) and
+                 reader.currentFile.isEmpty())
+    Swag.require(workspace.openLinkedExplorerFile(middle, file, singleClick: true))
+    completeQueuedViewerFile(&host, reader)
+    Swag.require(Path.equals(reader.currentFile, file) and scene.views[scene.viewInCell(2)].document == reader)
+}

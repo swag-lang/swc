@@ -119,17 +119,14 @@ impl ViewerWindow
                 .lens.addCommandRows(layouts, SceneCommands.Layouts[0 until 7])
             }
 
-            if not workspace.explorerSetupsHidden()
+            let setupsLabel = appStrings().scene_ExplorerSetups
+            if atRest or Lens.match(results.folded, setupsLabel).matched or
+               Lens.match(results.folded, appStrings().scene_ExplorerFile).matched or
+               Lens.match(results.folded, appStrings().scene_ExplorerExplorerFile).matched
             {
-                let setupsLabel = appStrings().scene_ExplorerSetups
-                if atRest or Lens.match(results.folded, setupsLabel).matched or
-                   Lens.match(results.folded, appStrings().scene_ExplorerFile).matched or
-                   Lens.match(results.folded, appStrings().scene_ExplorerExplorerFile).matched
-                {
-                    let setups = results.addSection(setupsLabel)
-                    setups.inline = true
-                    .lens.addCommandRows(setups, SceneCommands.ExplorerSetups)
-                }
+                let setups = results.addSection(setupsLabel)
+                setups.inline = true
+                .lens.addCommandRows(setups, SceneCommands.ExplorerSetups)
             }
 
             if atRest and workspace.documentCount() > 1
@@ -259,12 +256,12 @@ impl ViewerWindow
         case SceneCommands.ExplorerFile:
             icon   = .theme().icon(.ExploreFolder, size)
             name   = text.scene_ExplorerFile
-            hidden = workspace.explorerSetupsHidden()
+            disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.ExplorerExplorerFile:
             icon   = .scopeIcon(.ThreeColumns)
             name   = text.scene_ExplorerExplorerFile
-            hidden = workspace.explorerSetupsHidden()
+            disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.Compare:
             icon      = .scopeIcon(.Compare)

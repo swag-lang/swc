@@ -263,7 +263,7 @@ struct ViewerWorkspace
 
     late primary:        *ViewerWindow
     late tabs:           *SceneTabs
-    late newTabButton:   *CaptionButton
+    late newTabButton:   *IconButton
     columnDividers:      [3] (*SceneDivider?)
     rowDividers:         [3] (*SceneDivider?)
     late mediaLinks:     *CaptionButton
@@ -336,8 +336,10 @@ impl ViewerWorkspace
         }
 
         result.createMediaControls()
-        with result.newTabButton = CaptionButton.create(result.surface, .Plus, TabCommands.New)
+        with result.newTabButton = IconButton.create(result.surface.wnd, result.surface.app.theme.icon(.Plus, result.surface.app.theme.metrics.wnd_CaptionButtonGlyph), id: TabCommands.New)
         {
+            .setForm(.RoundedRectangle)
+            .focusPolicy = .None
             .sigPressed += func|workspace = result|(_) { workspace.newTab() }
         }
 
@@ -406,6 +408,11 @@ impl ViewerWorkspace
         if scene.views.isEmpty()
         {
             return scene.layout == .Single ? appStrings().tab_New : sceneLayoutTitle(scene.layout)
+        }
+
+        for view in scene.views where view.path.isEmpty()
+        {
+            return sceneLayoutTitle(scene.layout)
         }
 
         if scene.views.count == 1
@@ -1093,11 +1100,6 @@ impl ViewerWorkspace
             document.hideSearch()
         }
 
-        if document != .primary
-        {
-            document.lens.destroy()
-        }
-
         document.closeInformation()
         document.closeFile()
         document.stopTimer(&document.startupTimer)
@@ -1634,6 +1636,8 @@ impl IWnd for ViewerWorkspace
 
             if document != .primary
             {
+                // Closing the file can still refresh the lens until the viewer has retired.
+                document.lens.destroy()
                 document.destroy()
             }
 

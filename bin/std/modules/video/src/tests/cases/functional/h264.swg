@@ -47,6 +47,26 @@ using Core, Core.Errors, Pixel
     Swag.require(decoder.computePoc(&header) == -3)
 }
 
+// With no POC cycle, type 1 still applies the non-reference and per-picture offsets.
+#test
+{
+    var sps: H264.Sps
+    sps.pocType              = 1
+    sps.log2MaxFrameNum      = 4
+    sps.offsetForNonRefPic   = -2
+    sps.offsetForTopToBottom = 3
+
+    var decoder: H264.Decoder
+    decoder.sps = &sps
+    decoder.isRefPicture = false
+
+    var header: H264.SliceHeader
+    header.frameNum  = 5
+    header.deltaPoc0 = 1
+    header.deltaPoc1 = -5
+    Swag.require(decoder.computePoc(&header) == -3)
+}
+
 // A picture of several slices is filtered by a wavefront over its macroblock rows. Two workers
 // make two lanes for four rows, so each lane has a row that waits on the other lane, and
 // `parallel for` may run the lanes one after the other: the filter must complete either way.

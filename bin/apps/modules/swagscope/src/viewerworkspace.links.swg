@@ -27,21 +27,44 @@ impl ViewerWorkspace
         return Path.directoryName(document.currentFile)
     }
 
-    mtd explorerSetupsHidden()->bool => .explorerSetupFolder() == null
+    mtd canOpenExplorerSetup()->bool
+    {
+        let scene = .scene()
+        return scene and (scene.views.isEmpty() or .explorerSetupFolder() != null)
+    }
+
+    mtd explorerSetupsHidden()->bool => not .canOpenExplorerSetup()
 
     // A setup is nothing but a generic layout, its cells and the Explorer links set in one go: the
     // Explorers fill the first cells, the content fills the one after them, and the scene is linked
     // so that a file chosen in any Explorer opens in that content cell.
     mtd openExplorerSetup(explorers: u64)->bool
     {
-        let directory = .explorerSetupFolder()
-        if not directory
+        let scene = .scene()
+        if not scene
         {
             return false
         }
 
-        let folder = String.from(directory)
-        let scene  = unwrap .scene()
+        let directory = .explorerSetupFolder()
+        var folder: String
+        if directory
+        {
+            folder = String.from(directory)
+        }
+        else if scene.views.isEmpty()
+        {
+            folder = .primary.selectExplorerFolder()
+            if folder.isEmpty()
+            {
+                return true
+            }
+        }
+        else
+        {
+            return false
+        }
+
         .dismissVacancy()
         .stopDividerDrags()
         scene.layout                    = explorers == 1 ? .SideBySide : .Columns3
@@ -50,12 +73,27 @@ impl ViewerWorkspace
         scene.links.explorer            = true
         scene.links.explorerSingleClick = true
 
-        scene.views[0].cellPlusOne = explorers + 1
-        for cell in explorers
+        if scene.views.isEmpty()
         {
-            .focusVacancy(cell)
-            let explorer = unwrap .vacancy
-            explorer.openExplorer(folder)
+            for cell in explorers
+            {
+                .focusVacancy(cell)
+                let explorer = unwrap .vacancy
+                explorer.openExplorer(folder)
+            }
+
+            .focusVacancy(explorers)
+            .fillVacancy(unwrap .vacancy, "")
+        }
+        else
+        {
+            scene.views[0].cellPlusOne = explorers + 1
+            for cell in explorers
+            {
+                .focusVacancy(cell)
+                let explorer = unwrap .vacancy
+                explorer.openExplorer(folder)
+            }
         }
 
         scene.active = scene.viewInCell(0)

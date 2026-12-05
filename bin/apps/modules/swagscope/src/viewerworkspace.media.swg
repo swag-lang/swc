@@ -675,7 +675,7 @@ impl ViewerWorkspace
         let layout    = scene?.visibleLayout() orelse SceneLayout.Single
         page.addLink(text.scene_Layout,
                      sceneLayoutTitle(layout),
-                     func|workspace|(layouts)
+                     func|workspace, text|(layouts)
                      {
                          let current  = workspace.scene()
                          let selected = current?.visibleLayout() orelse SceneLayout.Single
@@ -683,10 +683,12 @@ impl ViewerWorkspace
                          {
                              layouts.addChoice(sceneLayoutTitle(layout), selected == layout, func|workspace, layout|() { workspace.setLayout(layout) }, disabled: workspace.focusOnGrid and layout == .Single, icon: workspace.activeDocument().sceneLayoutGlyph(layout))
                          }
+
+                         layouts.addHeading(text.scene_ExplorerSetups)
+                         layouts.addCommand(SceneCommands.ExplorerFile, workspace.activeDocument())
+                         layouts.addCommand(SceneCommands.ExplorerExplorerFile, workspace.activeDocument())
                      },
                      icon: .activeDocument().sceneLayoutGlyph(layout))
-        page.addCommand(SceneCommands.ExplorerFile, .activeDocument())
-        page.addCommand(SceneCommands.ExplorerExplorerFile, .activeDocument())
         if scene and scene.views.count > 1
         {
             page.addAction(scene.maximized ? text.scene_RestoreLayout : text.scene_Maximize,

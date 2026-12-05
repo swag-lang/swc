@@ -577,7 +577,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     defer host.shutdown()
     let first  = scopeTestDataPath("comprehensive.txt")
     let second = scopeTestDataPath("sample.cpp")
-    let third  = scopeTestDataPath("viewer.md")
+    let third  = scopeTestDataPath("viewer.txt")
     workspace.openScene([first, second], .SideBySide)
     openViews(&host, workspace)
     workspace.openScene([first, second, third], .Columns3)

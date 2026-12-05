@@ -161,19 +161,20 @@ impl ViewerWindow
         }
     }
 
-    mtd sceneLayoutGlyph(layout: SceneLayout)->Icon
+    // The icon of a layout, at the menu icon size unless a size is given.
+    mtd sceneLayoutGlyph(layout: SceneLayout, iconSize: f32 = 0)->Icon
     {
-        let size = .themeMetrics().menuPopup_IconSize
+        let size = iconSize ? iconSize : .themeMetrics().menuPopup_IconSize
         switch #complete layout
         {
-        case .Single:     return .scopeIcon(.SingleView)
+        case .Single:     return .scopeIcon(.SingleView, size)
         case .SideBySide: return .theme().icon(.Columns, size)
-        case .Columns3:   return .scopeIcon(.ThreeColumns)
+        case .Columns3:   return .scopeIcon(.ThreeColumns, size)
         case .Stacked:    return .theme().icon(.Rows, size)
         case .Grid2:      return .theme().icon(.Grid, size)
-        case .Grid3:      return .scopeIcon(.GridThree)
-        case .Grid4:      return .scopeIcon(.GridFour)
-        case .Auto:       return .scopeIcon(.GridAuto)
+        case .Grid3:      return .scopeIcon(.GridThree, size)
+        case .Grid4:      return .scopeIcon(.GridFour, size)
+        case .Auto:       return .scopeIcon(.GridAuto, size)
         }
     }
 

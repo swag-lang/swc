@@ -33,7 +33,7 @@ impl SceneTabs
     const Leading    = 10.0     // Air before a name, and after it on a tab without its cross.
     const CloseSize  = ViewerFileCaption.CloseSize
     const CloseGap   = ViewerFileCaption.CloseGap
-    const GlyphSize  = 12.0     // The grid glyph before the name of a scene of several views.
+    const GlyphSize  = 12.0     // The layout glyph before the name of a scene that is not a single view.
     const GlyphGap   = 6.0
     const LabelLimit = 180.0     // Widest name an inactive tab shows.
     const MinWidth   = 84.0      // Narrowest an inactive tab gets before the rest go in the chip.
@@ -57,9 +57,13 @@ impl SceneTabs
 
     mtd hasGlyph(scene: u64)->bool
     {
-        let value = unwrap .workspace.scenes[scene]
-        return value.views.count > 2 or (value.views.isEmpty() and value.layout != .Single)
+        return .workspace.scenes[scene]!.layout != .Single
     }
+
+    // The layout a tab shows by its glyph: the scene's own, whether or not a view is maximized.
+    mtd glyphLayout(scene: u64)->SceneLayout => .workspace.scenes[scene]!.layout
+
+    private mtd glyph(scene: u64)->Icon => .workspace.activeDocument().sceneLayoutGlyph(.glyphLayout(scene), GlyphSize)
 
     mtd label(scene: u64)->String => .workspace.sceneName(unwrap .workspace.scenes[scene])
 
@@ -273,7 +277,7 @@ impl SceneTabs
         let menu = MenuCtrl.createPopup(me, owner: .workspace.activeDocument())
         for scene, index in .hidden
         {
-            let icon = .hasGlyph(scene) ? .theme().icon(.Grid, GlyphSize) : Icon{}
+            let icon = .hasGlyph(scene) ? .glyph(scene) : Icon{}
             discard menu.addItem(.label(scene), .pickIds[index], icon: icon)
         }
 
@@ -416,7 +420,7 @@ impl IWnd for SceneTabs
 
             if .hasGlyph(item.scene)
             {
-                let glyph = .theme().icon(.Grid, GlyphSize)
+                let glyph = .glyph(item.scene)
                 glyph.paint(painter, Math.round(x), Math.round(rect.vertCenter() - glyph.sizeY * 0.5), ink)
                 x += GlyphSize + GlyphGap
             }

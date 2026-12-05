@@ -939,7 +939,7 @@ impl ViewerWindow
         return .atlasIcon(plugin.iconAtlas, plugin.iconIndex, size ? size : themeRowIconSize(.themeMetrics()))
     }
 
-    mtd scopeIcon(glyph: ViewerIcons)->Icon => .atlasIcon(viewerIcons(), cast(s32, glyph), .themeMetrics().menuPopup_IconSize)
+    mtd scopeIcon(glyph: ViewerIcons, size: f32 = 0)->Icon => .atlasIcon(viewerIcons(), cast(s32, glyph), size ? size : .themeMetrics().menuPopup_IconSize)
 
     private mtd atlasIcon(atlas: *IconAtlas, index: s32, size: f32)->Icon
     {

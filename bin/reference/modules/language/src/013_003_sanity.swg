@@ -82,6 +82,17 @@ Returning a released pointer is the same error as returning the address of a
 local, on the other kind of storage: the value is dead as it crosses the return,
 and the caller has no way to know.
 */
+
+/**
+# Allocation Leaks
+
+The '.Lifecycle' proof does not establish that every allocated block is eventually
+released. A custom 'Swag.IAllocator' may use an arena or temporary storage where
+individual frees are not required. Allocator leak reports can show outstanding blocks
+at runtime, but they are diagnostic instrumentation rather than a compile-time guarantee:
+the 'Swag.AllocatorDiagnostics' capability is enabled by default in 'devmode' and absent
+in 'release'.
+*/
 #test
 {
     func exampleAlloc(size: u64)->*void?

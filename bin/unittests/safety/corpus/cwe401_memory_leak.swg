@@ -21,8 +21,8 @@ using Corpus
 
 // --- Faults (none is rejected statically; runtime leak reporting is a separate layer) ---
 
-// GAP compiler.safety.017 - the allocation is never released and the pointer dies with the
-// frame. The probe retains and counts the block, then releases it at the end of the test.
+// Allocator-only leak report: this allocation is never released and the pointer dies with
+// the frame. The probe retains and counts the block, then releases it at the end of the test.
 #[Swag.Sanity(.Lifecycle, true)]
 func leakOnEveryPath()
 {
@@ -31,7 +31,7 @@ func leakOnEveryPath()
     // No heapFree: no static diagnostic.
 }
 
-// GAP compiler.safety.017 - released on one path only, which is the shape a real leak has.
+// Allocator-only leak report: this allocation is released on one path only.
 #[Swag.Sanity(.Lifecycle, true)]
 func leakOnOnePath(release: bool)
 {
@@ -44,8 +44,7 @@ func leakOnOnePath(release: bool)
     // The other path leaks: no static diagnostic.
 }
 
-// GAP compiler.safety.017 - the pointer is overwritten before it is released, which loses
-// the only reference to the first block.
+// Allocator-only leak report: overwriting the pointer loses the only reference to the first block.
 #[Swag.Sanity(.Lifecycle, true)]
 func leakByOverwrite()
 {
@@ -55,8 +54,7 @@ func leakByOverwrite()
     // The first block is unreachable and unreleased: no static diagnostic.
 }
 
-// GAP compiler.safety.017 - a type that owns an allocation is not required to have an
-// 'opDrop', so forgetting one leaks every instance and nothing says so.
+// Allocator-only leak report: this type owns an allocation but has no 'opDrop'.
 struct LeakyOwner
 {
     pointer: *s32?

@@ -191,6 +191,43 @@ are integration profiles with different conversion work, not an apples-to-apples
 comparison. TagBin2 is smaller than FlexBuffers on this fixture, but its generic-value decode
 remains substantially slower.
 
+### Rich values in a FlatBuffers recursive union
+
+`rich.fbs` adds a generated FlatBuffers model for the same rich corpus. Its recursive union has
+explicit arms for null, boolean, signed and unsigned integers, binary64, string, bytes, array, and
+map values. The root UUID and schema version use the shared 48-byte envelope; each nested row
+carries its UUID and version as table fields. The table schema also declares the statically typed
+row fields, attributes, payload, and unknown-value map. This measures a schema-defined recursive
+union: it can carry the fixture's values, but it does not make FlatBuffers schema-free. Adding a
+new union arm or changing typed row fields still requires updating and distributing the schema.
+
+The runner constructs the generated object graph outside the timed encode path, then times
+FlatBuffers object packing, envelope copy, and CRC-32C. Before timing, it verifies the envelope,
+FlatBuffers buffer, nested row tags, and every value through an independent recursive hash. Decode
+timings include envelope/CRC validation and the FlatBuffers verifier. `UnPack only` materializes an
+owned generated object graph and checks nested tags; the `+ traversal/hash` row also visits all
+fields. The direct-view row traverses the verified buffer without allocating the object graph.
+
+| Format and decode path | Bytes | Encode median (range) | Decode median (range) |
+| --- | ---: | ---: | ---: |
+| TagBin2 generic `Value` tree | 154,226 | 2,161 µs (2,035–2,314) | 14,247 µs (14,057–15,800) |
+| FlatBuffers recursive union, envelope + verified `UnPack` only | 472,048 | 783.255 µs (763.238–879.937) | 1,159.900 µs (1,124.510–1,233.140) |
+| FlatBuffers recursive union, verified `UnPack` + traversal/hash | 472,048 | same FlatBuffers object packer | 1,489.790 µs (1,468.180–1,641.320) |
+| FlatBuffers recursive union, verified direct view + traversal/hash | 472,048 | same FlatBuffers object packer | 523.798 µs (513.439–549.587) |
+
+These are medians of five CPU-pinned process runs, each with seven rounds of 80 operations. On this
+fixture, TagBin2's generic encode is about 2.8 times slower than FlatBuffers object packing, while
+its document is about 67% smaller. The closest owned-result decode path is FlatBuffers verified
+`UnPack only`, about 12.3 times faster than TagBin2 generic graph construction. With the extra
+full-field traversal and hash, FlatBuffers is about 9.6 times faster. The direct view is about 27
+times faster, but returns references into the input buffer instead of an owned dynamic graph.
+Those measurements confirm that TagBin2's generic decoder has a substantial performance gap even
+when FlatBuffers is given a recursive union. The profiles are still not identical: TagBin2 retains
+arbitrary field IDs and unknown values in its wire representation, whereas the FlatBuffers union
+and row layout are declared ahead of time. The fixture exercises null, boolean, floating-point,
+string, array, map, and typed bytes; the schema additionally defines signed, unsigned, and dynamic
+byte union arms.
+
 ## Reproduce the compiled native runs
 
 The build script verifies SHA-256 for the official Protobuf 36.2, Abseil 20250512.1, and

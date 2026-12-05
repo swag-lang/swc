@@ -126,7 +126,7 @@ namespace
         if (bestMatch)
             return bestMatch;
 
-        std::vector<const Symbol*> localSymbols;
+        SmallVector<const Symbol*, 4> localSymbols;
         codeGen.function().getAllSymbols(localSymbols, true);
 
         for (const Symbol* symbol : localSymbols)

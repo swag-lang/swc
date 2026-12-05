@@ -468,13 +468,13 @@ namespace
         rtType.totalCount = type.arrayTotalElementCount();
     }
 
-    std::vector<const SymbolEnumValue*> collectEnumValues(const SymbolEnum& symEnum)
+    SmallVector<const SymbolEnumValue*, 4> collectEnumValues(const SymbolEnum& symEnum)
     {
         // All enum members share one source view, and getAllSymbols already orders them by token.
         SmallVector<const Symbol*, 4> symbols;
         symEnum.getAllSymbols(symbols);
 
-        std::vector<const SymbolEnumValue*> result;
+        SmallVector<const SymbolEnumValue*, 4> result;
         result.reserve(symbols.size());
         for (const Symbol* symbol : symbols)
         {
@@ -647,7 +647,7 @@ namespace
 
         // All values share their underlying layout. Refill one temporary after each payload
         // has been materialized, preserving zero padding and omitted aggregate elements.
-        std::vector<std::byte> valueBytes;
+        SmallVector<std::byte, 16> valueBytes;
         for (uint32_t i = 0; i < values.size(); ++i)
         {
             const SymbolEnumValue* symValue = values[i];
@@ -670,7 +670,8 @@ namespace
             const ConstantValue& enumCst     = ctx.cstMgr().get(symValue->cstRef());
             const ConstantRef    rawValueRef = enumCst.isEnumValue() ? enumCst.getEnumValue() : symValue->cstRef();
 
-            valueBytes.assign(valueSize, std::byte{0});
+            valueBytes.clear();
+            valueBytes.resize(valueSize, std::byte{0});
             ConstantLower::lowerToBytes(sema, valueBytes, rawValueRef, rawType);
 
             uint32_t     valueOffset    = INVALID_REF;

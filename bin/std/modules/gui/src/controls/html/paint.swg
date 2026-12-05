@@ -840,7 +840,21 @@ impl HtmlPainter
         let content = target.content
         let font    = .layout.font(target.style)
         let left    = content.x + offset.x - target.markerWidth - font.height * 0.35
-        let top     = content.y + offset.y
+        var top     = content.y + offset.y
+
+        // The marker sits on the baseline of the item's first line, as in a browser, so a taller
+        // first line (inline code, a larger run) does not leave it riding above the text.
+        var firstLineOwner = box
+        while not .layout.constBox(firstLineOwner).lines.count and .layout.constBox(firstLineOwner).children.count
+        {
+            firstLineOwner = .layout.constBox(firstLineOwner).children[0]
+        }
+
+        let owner = .layout.constBox(firstLineOwner)
+        if owner.lines.count
+        {
+            top = owner.lines[0].baseline + offset.y - font.ascent
+        }
 
         if target.markerKind == .Text
         {

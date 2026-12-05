@@ -546,10 +546,29 @@ namespace
             }
 
             SmallVector<MicroLabelRef> successorLabels;
-            successorLabels.reserve(tableTargets.size());
+            std::optional<FlatKeySet> successorLabelSet;
             for (const MicroLabelRef label : tableTargets)
             {
-                if (std::ranges::find(successorLabels, label) == successorLabels.end())
+                if (successorLabelSet)
+                {
+                    if (successorLabelSet->insert(label.get()))
+                        successorLabels.push_back(label);
+                    continue;
+                }
+
+                if (std::ranges::find(successorLabels, label) != successorLabels.end())
+                    continue;
+                if (successorLabels.size() == successorLabels.capacity())
+                {
+                    successorLabelSet.emplace();
+                    successorLabelSet->reserve(tableTargets.size());
+                    successorLabels.reserve(tableTargets.size());
+                    for (const MicroLabelRef seen : successorLabels)
+                        successorLabelSet->insert(seen.get());
+                    if (successorLabelSet->insert(label.get()))
+                        successorLabels.push_back(label);
+                }
+                else
                     successorLabels.push_back(label);
             }
 

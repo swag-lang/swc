@@ -2562,11 +2562,14 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 
         if (!p.hasLaneReads)
             continue;
-        for (const auto& [otherOffset, slot] : slots)
+        // Eligibility proved that lane reads start at aligned B32/B64 offsets
+        // inside this B128 value; only +4, +8 and +12 can need rewriting.
+        for (uint64_t laneOffset = 4; laneOffset < getNumBytes(MicroOpBits::B128); laneOffset += 4)
         {
-            if (otherOffset <= p.offset || otherOffset >= p.offset + 16)
+            const auto it = slots.find(p.offset + laneOffset);
+            if (it == slots.end())
                 continue;
-            // Eligibility proved these are aligned, read-only scalar lanes.
+            const SlotInfo& slot = it->second;
             // Extract at the use, after whichever vector write reaches it.
             for (const SlotAccess& acc : slot.accesses)
                 rewriteSlotAccess(storage, operands, acc, vectorLaneSource(vreg, acc.offset - p.offset, acc.bits, acc.ref));

@@ -11,7 +11,7 @@ benchmark runner were built in Release with the same Swag compiler. The timings 
 median of five interleaved runs; each timed run decoded 1 GiB of output except the Dickens-prefix
 check, which decoded 512 MiB. The same packed frames were used for each before/after pair.
 
-## Measurements
+## Initial 1 MiB ceiling measurements
 
 | Input | Output size | Before | Reserved | Change |
 | --- | ---: | ---: | ---: | ---: |

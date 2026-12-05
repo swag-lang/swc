@@ -485,6 +485,29 @@ impl Header
         return item
     }
 
+    // Removes every column, the sort marker and the hover state, so the header can be filled again
+    // with another set of columns.
+    //
+    // Logical column identifiers restart at zero with the next [[Gui.Header.addColumn]].
+    mtd clearColumns()
+    {
+        if .moving
+        {
+            .moving = false
+            .releaseMouse()
+        }
+
+        .items.clear()
+        .hotIdx        = Swag.U32.Max
+        .hotSeparator  = false
+        .clicked       = false
+        .sortColumn    = Swag.U32.Max
+        .sortDirection = .None
+        .sigLayoutChanged.call(me)
+        .invalidate()
+        .invalidateLayout()
+    }
+
     // Returns the column at one display-order index.
     mtd const itemAt(index: u32)->*HeaderItem
     {

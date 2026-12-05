@@ -101,6 +101,11 @@ ms with a maximum per-sample difference of one level.
   preserves all 12 YUV420p frames against FFmpeg 7.1.5. Seven A/B/A triplets
   put the paired median at +0.99% slower, with two gains and 2.66% median
   absolute A/A variation; reject the candidate.
+- Experiment: packed right-border propagation copies the same four samples and
+  preserves all 1,440 YUV420p frames against FFmpeg 7.1.5. Seven one-worker
+  A/B/A triplets put the paired median at +0.35% slower, with three gains;
+  median absolute A/A variation is 2.49% and one baseline pair drifts 13.07%.
+  Reject this candidate as indistinguishable from noise.
 - Next: measure the remaining vertical filter and picture preparation cost on camera and rotation.
 - Done when: an end-to-end optimization reduces the measured version 0 gap while keeping
   the static and rotating controls byte-exact.

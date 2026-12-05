@@ -7,7 +7,6 @@ SetBlendingMode Alpha
 ColorMask rgb-
 DrawTriangles n=6 bbox=(0,0)-(200,80) colors=[FF1F2026] cov=solid
 SetClippingRect 0 0 200 80
-Transform 1 0 0 1 0 0
 SetBlendingMode Alpha
 SetClippingRect 0 0 200 80
 Transform 1 0 0 1 20 20
@@ -39,10 +38,7 @@ DrawTriangles n=12 bbox=(72,15)-(89,26) colors=[FFECEDF0] cov=solid
 ResetTextureFont
 EndFont
 SetClippingRect 20 20 160 40
-Transform 1 0 0 1 20 20
 SetBlendingMode Alpha
-SetClippingRect 20 20 160 40
-Transform 1 0 0 1 20 20
 SetClippingRect 0 0 200 80
 Transform 1 0 0 1 0 0
 SetBlendingMode Alpha

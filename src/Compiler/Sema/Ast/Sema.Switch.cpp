@@ -654,7 +654,7 @@ namespace
             *outMatchesDefault = storageType.isNonNullable();
 
         std::optional<SmallVector<AstNodeRef>> caseExpressions;
-        std::vector<const Symbol*>             symbols;
+        SmallVector<const Symbol*, 4>          symbols;
         enumSymbol.getAllSymbols(symbols);
 
         for (const Symbol* sym : symbols)

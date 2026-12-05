@@ -394,16 +394,27 @@ public impl Painter
         // once for the state it is in, and every corner of the band is that direction scaled.
         let dirs = contour.offsetDirections()
 
+        // Adjacent edges share their offset vertices, so carry each pair into the next quad.
         let argb = color.argb
-        for i in count
+        let firstPoint = polygon.points[0]
+        let firstDirection = dirs[0]
+        let firstInner = firstPoint + firstDirection * innerOff
+        let firstOuter = firstPoint + firstDirection * outerOff
+        var previousInner = firstInner
+        var previousOuter = firstOuter
+        for i in count - 1
         {
-            let j  = (i + 1) % count
-            let pi = polygon.points[i]
-            let pj = polygon.points[j]
-            let di = dirs[i]
-            let dj = dirs[j]
-            .pushFringeQuad(pi + di * innerOff, pi + di * outerOff, pj + dj * innerOff, pj + dj * outerOff, argb)
+            let nextIndex = i + 1
+            let nextPoint = polygon.points[nextIndex]
+            let nextDirection = dirs[nextIndex]
+            let nextInner = nextPoint + nextDirection * innerOff
+            let nextOuter = nextPoint + nextDirection * outerOff
+            .pushFringeQuad(previousInner, previousOuter, nextInner, nextOuter, argb)
+            previousInner = nextInner
+            previousOuter = nextOuter
         }
+
+        .pushFringeQuad(previousInner, previousOuter, firstInner, firstOuter, argb)
     }
 
     private mtd fillPathTriangulated(t: *Poly2Tri.Tessellate?, p: *LinePath, bvMin, bvMax: Vector2, brush: Brush, paths: const [..] *LinePath, island: const [..] u64, ruled: bool)

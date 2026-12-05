@@ -1620,10 +1620,10 @@ SWC_TEST_BEGIN(PostRALoopHoist_LoopConstantMovesToFreeRegister)
     const MicroReg     arg        = CallConv::get(CallConvKind::C).intArgRegs[0];
     constexpr MicroReg acc        = MicroReg::intReg(0);
     constexpr MicroReg saved      = MicroReg::intReg(1);
-    constexpr MicroReg count      = MicroReg::intReg(2);
+    constexpr MicroReg count      = MicroReg::intReg(3);
     constexpr MicroReg factor     = MicroReg::intReg(10);
     constexpr MicroReg bits       = MicroReg::intReg(9);
-    constexpr MicroReg busy[]     = {MicroReg::intReg(3), MicroReg::intReg(8), MicroReg::intReg(11)};
+    constexpr MicroReg busy[]     = {MicroReg::intReg(2), MicroReg::intReg(8), MicroReg::intReg(11)};
     for (uint32_t mode = 0; mode < 4; ++mode)
     {
         uint64_t     values[2] = {0x0123456789ABCDEFull, 0};
@@ -1653,7 +1653,11 @@ SWC_TEST_BEGIN(PostRALoopHoist_LoopConstantMovesToFreeRegister)
         if (mode == 1 || mode == 2)
         {
             for (const MicroReg reg : busy)
+            {
+                if (reg == arg)
+                    continue;
                 builder.emitOpBinaryRegImm(reg, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            }
         }
         builder.emitOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
         builder.emitCmpRegImm(count, ApInt(3, 64), MicroOpBits::B64);
@@ -1721,7 +1725,7 @@ SWC_TEST_BEGIN(PostRALoopHoist_HeldConstantReplacesLaterLoad)
     constexpr MicroReg acc        = MicroReg::intReg(0);
     constexpr MicroReg holder     = MicroReg::intReg(10);
     constexpr MicroReg other      = MicroReg::intReg(9);
-    constexpr MicroReg flag       = MicroReg::intReg(2);
+    constexpr MicroReg flag       = MicroReg::intReg(3);
     for (uint32_t mode = 0; mode < 4; ++mode)
     {
         for (const uint64_t input : {0ull, 1ull})

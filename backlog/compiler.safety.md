@@ -200,10 +200,11 @@ is the current scorecard.
   declarations (6 outside tests), and 27 `#[Foreign]` declarations outside tests. These are
   candidate counts, not unsafe-site counts: most casts and slices are bounded or checked by their
   caller, while the same raw intrinsic is used by both safe wrappers and unchecked adapters.
-- `Swag.makeSlice(&fixedArray[index], count)` now checks a statically known array extent at runtime,
-  including a dynamic or signed index and a one-past pointer. A zero-length view at the one-past
-  position remains valid. Slices made from raw pointers without a fixed-array source still have no
-  compiler-visible extent.
+- `Swag.makeSlice(&fixedArray[index], count)` checks a statically known array extent at runtime,
+  including dynamic and signed indices. A view cannot start at or beyond the array's end, even
+  when its length is zero. `Swag.memcpy`, `Swag.memmove` and `Swag.memset` check byte counts when
+  their direct fixed-array operands use constant element offsets. Raw-pointer operations and
+  pointer-derived offsets still have no compiler-visible extent.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
   lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 27 foreign
   declarations and tagged native integrations, then choose which boundary can cover the remaining

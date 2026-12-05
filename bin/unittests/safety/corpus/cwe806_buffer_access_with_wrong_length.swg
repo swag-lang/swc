@@ -84,6 +84,13 @@ func viewFromNegativeElement(index: s64)->u64
     return view.count
 }
 
+func emptyViewFromOnePast()->u64
+{
+    var destination: [4] u8
+    let view = Swag.makeSlice(&destination[4], 0)     // swc-expected-error {{safety_err_runtime}}
+    return view.count
+}
+
 #test
 {
     Swag.require(viewFromSizedValue() == 4)
@@ -108,4 +115,9 @@ func viewFromNegativeElement(index: s64)->u64
 #test
 {
     #run viewFromNegativeElement(opaqueS64(-1))
+}
+
+#test
+{
+    Swag.require(emptyViewFromOnePast() == 0)
 }

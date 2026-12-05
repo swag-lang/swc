@@ -196,6 +196,9 @@ struct RenderOgl
         blendStateValid:         bool                      // Whether that mode still describes OpenGL state.
         colorMask:               ColorMask    = {true, true, true, false}     // Painter-requested channel mask.
         curRC:                   RenderContext             // Active drawable and viewport.
+        activeTextureUnit:       GLenum                    // Active unit last selected in a painter submission.
+        activeTextureValid:      bool                      // Whether that unit is known in the active submission.
+        activeTextureCaching:    bool                      // Direct renderer operations stay uncached outside drawImpl.
 
         stackReleasedRT: Array!{*RenderTarget?}     // Targets queued for deferred release.
         stackRT:         Array!{*RenderTarget?}     // Nested bound render targets.
@@ -230,6 +233,24 @@ struct RenderOgl
 
 private impl RenderOgl
 {
+    mtd setActiveTexture(unit: GLenum)
+    {
+        if not .activeTextureCaching
+        {
+            glActiveTexture(unit)
+            return
+        }
+
+        if .activeTextureValid and .activeTextureUnit == unit
+        {
+            return
+        }
+
+        glActiveTexture(unit)
+        .activeTextureUnit  = unit
+        .activeTextureValid = true
+    }
+
     func oglContext(rc: RenderContext)->*OglContext
     {
         Swag.assert(rc.data != null, "OpenGL render context has no backend state")
@@ -1393,13 +1414,13 @@ impl RenderOgl
             Swag.panic("OpenGL cannot allocate the gradient texture", #curlocation)
         }
 
-        glActiveTexture(GL_TEXTURE2)
+        .setActiveTexture(GL_TEXTURE2)
         glBindTexture(GL_TEXTURE_2D, .gradientTexture)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glActiveTexture(GL_TEXTURE0)
+        .setActiveTexture(GL_TEXTURE0)
         using HatchStyle
         .hatchTextures[Dot]                   = generateTexture(Hatch.Dot, 8, 8)
         .hatchTextures[Horizontal]            = generateTexture(Hatch.Horizontal, 8, 8)
@@ -2272,9 +2293,9 @@ impl RenderOgl
             // The shader still declares the mask sampler while writing coverage. Leaving the
             // destination bound there creates a texture feedback loop, even when a uniform
             // branch skips the lookup. Only EndClippingRegion exposes the finished mask again.
-            glActiveTexture(GL_TEXTURE5)
+            .setActiveTexture(GL_TEXTURE5)
             glBindTexture(GL_TEXTURE_2D, .whiteTexture)
-            glActiveTexture(GL_TEXTURE0)
+            .setActiveTexture(GL_TEXTURE0)
             glBindFramebuffer(GL_FRAMEBUFFER, mask.framebuffer)
             glViewport(0, 0, width, height)
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
@@ -2303,9 +2324,9 @@ impl RenderOgl
             .setColorMask(.colorMask)
             .setBlendingMode(.blendingMode)
             let mask = .clipMasks[cast(u64, .clipMaskIndex)]
-            glActiveTexture(GL_TEXTURE5)
+            .setActiveTexture(GL_TEXTURE5)
             glBindTexture(GL_TEXTURE_2D, mask.texture)
-            glActiveTexture(GL_TEXTURE0)
+            .setActiveTexture(GL_TEXTURE0)
             .uploadClipMaskState()
 
         case .ResetClippingRegion:
@@ -2460,7 +2481,7 @@ impl RenderOgl
             // Distance-field atlases are mipmapped: trilinear minification fixes the
             // undersampling that wrecks a minified MSDF at arbitrary scale ratios.
             let isDF = cache.renderMode.isDistanceField()
-            glActiveTexture(GL_TEXTURE1)
+            .setActiveTexture(GL_TEXTURE1)
             let texture = cache.atlases[params.atlasIndex].texture.handle
             glBindTexture(GL_TEXTURE_2D, cast(GLuint, texture))
             let sampler = .textureSamplers[isDF ? 5 : 4]
@@ -2472,7 +2493,7 @@ impl RenderOgl
             }
 
         case .ResetTextureFont:
-            glActiveTexture(GL_TEXTURE1)
+            .setActiveTexture(GL_TEXTURE1)
             glBindTexture(GL_TEXTURE_2D, .whiteTexture)
 
         case .UpdateFont:
@@ -2482,7 +2503,7 @@ impl RenderOgl
             let isDF = cache.renderMode.isDistanceField()
             let magF = isDF ? GL_LINEAR : GL_NEAREST
             let minF = isDF ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST
-            glActiveTexture(GL_TEXTURE1)
+            .setActiveTexture(GL_TEXTURE1)
             let bpp = cache.renderMode.bytesPerPixel()
             let fmt = bpp == 1 ? GL_RED : (bpp == 4 ? GL_RGBA : GL_RGB)
             for &atlas in cache.atlases
@@ -2585,7 +2606,7 @@ impl RenderOgl
             glUniform1f(cast(GLint, curShader.uvMode), cast(GLfloat, cast(u32, UVMode.Fill)))
             glUniform1f(cast(GLint, curShader.interpolationMode), cast(GLfloat, cast(u32, InterpolationMode.Pixel)))
             glUniform1i(cast(GLint, curShader.gradientCount), 0)
-            glActiveTexture(GL_TEXTURE0)
+            .setActiveTexture(GL_TEXTURE0)
             glBindTexture(GL_TEXTURE_2D, .whiteTexture)
 
         case .BindTexture0:
@@ -2604,9 +2625,9 @@ impl RenderOgl
                     .planarPrevShader = .curShader
                 }
 
-                glActiveTexture(GL_TEXTURE3)
+                .setActiveTexture(GL_TEXTURE3)
                 glBindTexture(GL_TEXTURE_2D, planarPlanes.value.chromaB)
-                glActiveTexture(GL_TEXTURE4)
+                .setActiveTexture(GL_TEXTURE4)
                 glBindTexture(GL_TEXTURE_2D, planarPlanes.value.chromaR)
                 .setShader(&.shaderYuv)
                 let factors = &planarPlanes.value.factors
@@ -2642,7 +2663,7 @@ impl RenderOgl
 
             glUniform1f(cast(GLint, curShader.interpolationMode), interpol)
             glUniform1f(cast(GLint, curShader.paintType), cast(GLfloat, cast(u32, params.type)))
-            glActiveTexture(GL_TEXTURE0)
+            .setActiveTexture(GL_TEXTURE0)
 
             switch #complete params.type
             {
@@ -2700,7 +2721,7 @@ impl RenderOgl
                     {
                         let newCapacity = Math.max(.gradientTextureCapacity * 2, params.gradientStopCount)
                         .gradientUploadValid = false
-                        glActiveTexture(GL_TEXTURE2)
+                        .setActiveTexture(GL_TEXTURE2)
                         glBindTexture(GL_TEXTURE_2D, .gradientTexture)
                         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, cast(GLsizei, newCapacity), 2, 0, GL_RGBA, GL_FLOAT, null)
                         if glGetError() != GL_NO_ERROR
@@ -2712,7 +2733,7 @@ impl RenderOgl
                     }
                     else
                     {
-                        glActiveTexture(GL_TEXTURE2)
+                        .setActiveTexture(GL_TEXTURE2)
                         glBindTexture(GL_TEXTURE_2D, .gradientTexture)
                     }
 
@@ -2764,7 +2785,7 @@ impl RenderOgl
                         .gradientUploadValid = true
                     }
 
-                    glActiveTexture(GL_TEXTURE0)
+                    .setActiveTexture(GL_TEXTURE0)
                 }
             }
 
@@ -2853,9 +2874,9 @@ impl RenderOgl
                 if saved.index >= 0
                 {
                     let mask = .clipMasks[cast(u64, saved.index)]
-                    glActiveTexture(GL_TEXTURE5)
+                    .setActiveTexture(GL_TEXTURE5)
                     glBindTexture(GL_TEXTURE_2D, mask.texture)
-                    glActiveTexture(GL_TEXTURE0)
+                    .setActiveTexture(GL_TEXTURE0)
                 }
 
                 .uploadClipMaskState()
@@ -2959,6 +2980,13 @@ impl RenderOgl
     {
         // The GL context is public to callers between submissions. Forget this mirror at
         // the boundary, then elide redundant binds only while this command stream executes.
+        .activeTextureValid   = false
+        .activeTextureCaching = true
+        defer
+        {
+            .activeTextureCaching = false
+            .activeTextureValid   = false
+        }
         .blendStateValid     = false
         .boundSampler0      = 0
         .boundSampler0Valid = false
@@ -3090,9 +3118,9 @@ impl RenderOgl
         glStencilMask(0xFF)
         glDepthMask(GL_FALSE)
 
-        glActiveTexture(GL_TEXTURE0)
+        .setActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, .whiteTexture)
-        glActiveTexture(GL_TEXTURE1)
+        .setActiveTexture(GL_TEXTURE1)
         glBindTexture(GL_TEXTURE_2D, .whiteTexture)
         .setBlendingMode(BlendingMode.Alpha)
         .setColorMask({true, true, true, false})
@@ -3212,9 +3240,9 @@ impl RenderOgl
         mask.width   = width
         mask.height  = height
         mask.lastUse = .clipMaskClock
-        glActiveTexture(GL_TEXTURE5)
+        .setActiveTexture(GL_TEXTURE5)
         mask.texture = .createPlaneTexture(width, height)
-        glActiveTexture(GL_TEXTURE0)
+        .setActiveTexture(GL_TEXTURE0)
         if not mask.texture
         {
             fail RenderResourceError{"OpenGL cannot allocate a clipping mask"}

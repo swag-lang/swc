@@ -479,12 +479,27 @@ namespace
         if (srcFields.size() != dstFields.size())
             return failStructFieldCount(args, srcFields.size(), dstFields.size());
 
-        const bool          named = args.srcType->payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous) || args.dstType->payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous);
+        const bool named = args.srcType->payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous) ||
+                            args.dstType->payloadSymStruct().hasExtraFlag(SymbolStructFlagsE::Anonymous);
+        bool sameFieldOrder = named && dstFields.size() >= 8;
+        if (sameFieldOrder)
+        {
+            for (size_t i = 0; i < dstFields.size(); ++i)
+            {
+                const IdentifierRef srcName = srcFields[i]->idRef();
+                const IdentifierRef dstName = dstFields[i]->idRef();
+                if (!srcName.isValid() || srcName != dstName)
+                {
+                    sameFieldOrder = false;
+                    break;
+                }
+            }
+        }
         SmallVector<size_t> sourceIndices;
         for (size_t i = 0; i < dstFields.size(); ++i)
         {
             size_t sourceIndex = i;
-            if (named && !args.srcType->payloadSymStruct().tryGetFieldIndexByName(sourceIndex, dstFields[i]->idRef()))
+            if (named && !sameFieldOrder && !args.srcType->payloadSymStruct().tryGetFieldIndexByName(sourceIndex, dstFields[i]->idRef()))
                 return args.castRequest->fail(DiagnosticId::sema_err_cannot_cast, args.srcTypeRef, args.dstTypeRef);
             sourceIndices.push_back(sourceIndex);
             if (srcFields[sourceIndex]->typeRef() != dstFields[i]->typeRef())
@@ -550,6 +565,18 @@ namespace
         const bool       identifierNames = literalRef.isValid() &&
                                      (args.sema->node(literalRef).is(AstNodeId::StructInitializerList) ||
                                       (args.sema->node(literalRef).is(AstNodeId::StructLiteral) && args.sema->token(args.sema->node(literalRef).codeRef()).is(TokenId::SymLeftCurly)));
+        bool             sameFieldOrder = !identifierNames && srcTypes.size() >= 8 && srcTypes.size() == dstFields.size();
+        if (sameFieldOrder)
+        {
+            for (size_t i = 0; i < srcTypes.size(); ++i)
+            {
+                if (!dstFields[i] || !srcNames[i].isValid() || srcNames[i] != dstFields[i]->idRef())
+                {
+                    sameFieldOrder = false;
+                    break;
+                }
+            }
+        }
 
         bool   seenNamed = false;
         size_t nextPos   = 0;
@@ -592,7 +619,9 @@ namespace
             else
             {
                 seenNamed = true;
-                if (!dstStruct.tryGetFieldIndexByName(dstIndex, name))
+                if (sameFieldOrder)
+                    dstIndex = i;
+                else if (!dstStruct.tryGetFieldIndexByName(dstIndex, name))
                     return failStructField(args, i, srcTypes.size(), DiagnosticId::sema_err_missing_struct_member, args.sema->idMgr().get(name).name);
             }
 

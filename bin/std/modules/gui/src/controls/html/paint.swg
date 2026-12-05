@@ -47,6 +47,12 @@ struct HtmlPainter
     scrollBarHoverSize: f32
     scrollBarExpansion: f32
     scrollThumbMin:     f32
+    scrollRest:         f32       // Presence of a bar at rest, as the GUI scroll bars keep it.
+    scrollBoxPadding:   f32
+    scrollHotThumb:     Color
+    scrollPressedThumb: Color
+    barHot:             bool      // The pointer is on the bar of `barRegion`.
+    barPressed:         bool      // The thumb of `barRegion` is being dragged.
 
     // The region whose overlay is under the pointer or fading out.
     barRegion = HtmlNoNode
@@ -959,7 +965,9 @@ impl HtmlPainter
             return result
         }
 
-        let hoverWidth = .scrollBarSize + .scrollBarExpansion * (.scrollBarHoverSize - .scrollBarSize)
+        // Only the region under the pointer swells; the others rest at the thin width.
+        let expansion  = box == .barRegion ? .scrollBarExpansion : 0
+        let hoverWidth = .scrollBarSize + expansion * (.scrollBarHoverSize - .scrollBarSize)
         let width      = Math.min(Math.max(hoverWidth, 2), rect.width)
         result.box         = box
         result.track       = rect
@@ -975,31 +983,38 @@ impl HtmlPainter
         result.thumb        = result.track
         result.thumb.y      += limit > 0 ? travel * target.scrollTop / limit : 0
         result.thumb.height = thumbHeight
-        result.thumb.x      += width * 0.25
-        result.thumb.width  -= width * 0.5
         return result
     }
 
     private mtd paintRegionScrollBar(box: u32, rect: Math.Rectangle, alpha: f32)
     {
-        if box != .barRegion or .scrollBarExpansion <= 0
-        {
-            return
-        }
-
         let bar = .regionScrollBar(box, rect)
         if bar.box == HtmlNoNode
         {
             return
         }
 
-        let shown = alpha * .scrollBarExpansion
+        // Like the GUI scroll bars: a quiet bar at rest that firms up when the pointer reaches it.
+        let expansion = box == .barRegion ? .scrollBarExpansion : 0
+        let shown     = alpha * (.scrollRest + (1 - .scrollRest) * expansion)
         if .scrollTrack.a
         {
             .painter.fillRect(bar.track, HtmlPainter.withAlpha(.scrollTrack, shown))
         }
 
-        .painter.fillRect(bar.thumb, HtmlPainter.withAlpha(.scrollThumb, shown))
+        var thumbColor = .scrollThumb
+        if box == .barRegion and .barPressed
+        {
+            thumbColor = .scrollPressedThumb
+        }
+        else if box == .barRegion and .barHot
+        {
+            thumbColor = .scrollHotThumb
+        }
+
+        var thumb = bar.thumb
+        thumb.inflate(-.scrollBoxPadding)
+        .painter.fillRect(thumb, HtmlPainter.withAlpha(thumbColor, shown))
     }
 
     // Draws one box and everything under it.

@@ -19,6 +19,16 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
     return try encode!{LzMatchFinder}(buffer)
 }
 
+// Compresses `buffer` into an owned LZ4 block using a match index capped at 8,192 entries.
+//
+// The smaller index can improve throughput on some inputs and produce larger output; the tradeoff
+// depends on the data. The block uses the same format as [[Core.Compress.Lz4.compress]] and decodes
+// with [[Core.Compress.Lz4.decompress]].
+func compressFast(buffer: const [..] u8)->Array!{u8} fail
+{
+    return try encode!{Lz4FastMatchFinder}(buffer)
+}
+
 // Compresses `buffer` into an owned LZ4 block using a deeper match search.
 //
 // Uses more CPU time and up to 384 KiB for the match index to look for longer matches.

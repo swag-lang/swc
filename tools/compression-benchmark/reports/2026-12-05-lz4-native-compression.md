@@ -39,3 +39,24 @@ slower. Swag Compact stays faster than liblz4 HC level 9 while producing larger 
 The rate and ratio pairs make the tradeoffs explicit: Fast prioritizes throughput, Compact
 prioritizes size, and Default is a middle choice. The native implementation remains a comparator
 only; no native code was added to the Swag implementation.
+
+## Full Silesia corpus
+
+The aggregate includes all 12 Silesia files (210,806,959 input bytes). Each encoder processed
+every file three times, with encoder order shuffled per input; rates use total input bytes divided
+by summed encode time. Every Swag and native output was decoded by its own implementation and
+matched the source.
+
+| Encoder | Packed ratio | Encode MiB/s |
+| --- | ---: | ---: |
+| Swag LZ4 | 46.95% | 451 |
+| Swag LZ4 Fast | 48.01% | 501 |
+| Swag LZ4 Compact | 40.77% | 177 |
+| liblz4 default | 47.72% | 772 |
+| liblz4 fast, acceleration 4 | 51.56% | 916 |
+| liblz4 HC, level 9 | 36.86% | 44 |
+
+On the full corpus, Swag Default produces slightly smaller output than liblz4 default, while
+liblz4 encodes 1.7x faster. Swag Fast gives a 3.55-point size advantage over liblz4 acceleration
+4, while liblz4 is 1.8x faster. Swag Compact encodes about 4x faster than HC level 9, at a cost
+of 3.91 percentage points in packed size.

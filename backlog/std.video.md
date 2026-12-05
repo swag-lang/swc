@@ -244,6 +244,11 @@ ms with a maximum per-sample difference of one level.
   measure -6.42% median intra and -1.56% median motion changes, but A/A median
   absolute variation is 15.35% and 6.13%; two motion candidates are +88% outliers.
   Reject this candidate as too noisy to establish a gain.
+- Experiment: skipping coefficient-payload clears for 16×16 and 32×32 normal DCTs
+  preserves all 25 Main/Main10/Annex-B reference cases. Seven one-worker triplets
+  on Release compiler `16e74cfb` put the candidate at +0.83% slower for intra and
+  +1.90% slower for motion, with four and five gains respectively. Median absolute
+  A/A variation is 2.52% for intra and 11.15% for motion. Reject this candidate.
 - Landed: signed SIMD angular prediction for 12-bit samples matches all
   298,598,400 native samples across the all-intra and I/P/B camera clips.
   In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.

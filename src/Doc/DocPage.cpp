@@ -1051,6 +1051,15 @@ body {
     result += R"(
 /* ------------------------------------------------------------- callouts --- */
 
+.site-banner {
+    padding: 8px 20px;
+    text-align: center;
+    font-size: 0.9em;
+    color: var(--swag-ink);
+    background: color-mix(in srgb, #d97706 14%, var(--swag-bg));
+    border-bottom: 1px solid color-mix(in srgb, #d97706 45%, var(--swag-bg));
+}
+
 .blockquote {
     margin: 20px 0;
     padding: 13px 16px;
@@ -1478,6 +1487,8 @@ Utf8 DocPage::construct(const DocPageOptions& options, const DocPageContent& con
     for (const NavLink& link : parseNavLinks(options.navLinks.empty() ? DEFAULT_NAV_LINKS : options.navLinks.view()))
         result.append(std::format("<a href=\"{}\">{}</a>\n", Utf8Helper::escapeHtml(link.url, true), Utf8Helper::escapeHtml(link.label)));
     result += "</div>\n</nav>\n</header>\n";
+    if (!options.banner.empty())
+        result.append(std::format("<div class=\"site-banner\" role=\"note\">{}</div>\n", Utf8Helper::escapeHtml(options.banner)));
 
     result += content.singlePage ? "<main class=\"container single-page\">\n" : "<main class=\"container\">\n";
     if (!content.singlePage)

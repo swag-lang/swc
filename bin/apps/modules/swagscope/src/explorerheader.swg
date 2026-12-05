@@ -130,6 +130,7 @@ impl Explorer
         .status.hide()
         .header.position.height = HeaderHeight
         .foot.position.height   = FootHeight
+        .foot.margin.w          = ViewerReadingLine.BottomInset
         .applyLayout()
         .refreshNavigation()
 
@@ -390,7 +391,7 @@ impl Explorer
 
         with .footLabel = Label.create(.foot, "", {0, 0, 0, FootHeight}, null, .SecondaryText | .Ellipsis)
         {
-            .style.setFont(me.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(me.theme().createDefaultFontFs(ViewerReadingLine.FontSize), .Regular)
             .style.addStyleSheetColors("label_TextLight $label_TextFaint")
             .setTextAlignment(.Left, .OpticalCenter)
         }

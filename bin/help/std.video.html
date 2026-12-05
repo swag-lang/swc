@@ -22,6 +22,7 @@
 </div>
 </nav>
 </header>
+<div class="site-banner" role="note">Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured.</div>
 <main class="container">
 <aside class="left"><nav class="left-page" aria-label="Contents">
 <h2>Video documentation</h2>
@@ -457,7 +458,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <h3 id="file_src_decode_h264_frame_swg"><code>src/decode/h264/frame.swg</code></h3>
 <p>Format: H.264/AVC decoder component. Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking. Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0. Role: This file owns reference-picture storage, cropping, planar export, and display conversion.</p>
 <h3 id="file_src_decode_h264_h264_swg"><code>src/decode/h264/h264.swg</code></h3>
-<p>Format: H.264/AVC decoder component. Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking. Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0. Separate colour planes: CAVLC IDR pictures with one complete slice per plane. Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.</p>
+<p>Format: H.264/AVC decoder component. Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking. Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0. Separate colour planes: CAVLC IDR and P pictures with one complete slice per plane. Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.</p>
 <h3 id="file_src_decode_h264_inter_swg"><code>src/decode/h264/inter.swg</code></h3>
 <p>Format: H.264/AVC decoder component. Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking. Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0. Role: This file owns motion compensation, interpolation, and weighted prediction.</p>
 <h3 id="file_src_decode_h264_intra_swg"><code>src/decode/h264/intra.swg</code></h3>

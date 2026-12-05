@@ -57,6 +57,13 @@ before relying on them.
   table and tuple entries in contiguous vectors. Both tables are lookup-only; full tuple equality
   still resolves hash collisions, and the sorted-tuple table keeps its first entry. This avoids
   one node allocation per tuple. The DevMode build, C++ suite and focused native SLP case passed.
+- Landed: SLP vectorized-store membership now uses a flag in the existing per-location record,
+  removing the separate four-keys-per-group hash set and its node allocations. The flag occupies
+  padding before the aligned instruction reference, so the record size is unchanged. The DevMode
+  build, C++ suite and focused native SLP case passed.
+- Landed: the SLP tuple memo reuses the hash computed for its initial miss when inserting the
+  resulting tuple, including the canonical in-memory load tuple. This avoids rehashing each newly
+  interned result; DevMode build, C++ suite and focused native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -129,8 +136,9 @@ before relying on them.
   by checking the preceding use, removing a growing linear search while preserving use order.
 - Landed: native backend preparation passes its unique dependency closure to lazy-body scheduling
   through a path that skips redundant membership insertions. The general sema helper retains
-  duplicate protection for callers that do not guarantee uniqueness. DevMode build, C++ suite and
-  focused native runtime-setup checks passed.
+  duplicate protection for callers that do not guarantee uniqueness; compile-time specialization
+  removes the set and per-body branch from the native path. DevMode build, C++ suite and focused
+  native runtime-setup checks passed.
 - Landed: rebuilding native function infos now inserts into the pointer map directly for the
   already-unique function list, avoiding the preliminary lookup performed by `emplace`.
 - Landed: the runtime-hook path uses the same direct insertion when it rebuilds that map from
@@ -147,6 +155,10 @@ before relying on them.
 - Landed: native code-generation waves now reuse their function-order and cost-estimate buffers,
   avoiding per-wave allocation as dependency discovery grows the function list. The buffers are
   released once dependency discovery stabilizes, before function-info records are retained.
+- Landed: codegen scheduling now relies on the eligibility check that built its ordered worklist
+  and the scheduled-bit claim before enqueue, instead of re-reading completion and machine-code
+  state for every function in a second pass. DevMode build, C++ suite and focused native runtime
+  setup checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

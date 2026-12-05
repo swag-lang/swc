@@ -8,6 +8,7 @@
     cfg.backendKind    = .Executable
 
     cfg.genDoc.kind              = .Examples
+    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.titleContent      = "Swag Language Reference"
     cfg.genDoc.css               = "css/style.css"
     cfg.genDoc.icon              = "favicon.svg"

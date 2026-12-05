@@ -21,11 +21,18 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
 
 // Compresses `buffer` into an owned LZ4 block using a match index capped at 8,192 entries.
 //
-// The smaller index can improve throughput on some inputs and produce larger output; the tradeoff
-// depends on the data. The block uses the same format as [[Core.Compress.Lz4.compress]] and decodes
-// with [[Core.Compress.Lz4.decompress]].
+// For large inputs, a sample with no repeated words skips match indexing. This can improve speed
+// and produce larger output than [[Core.Compress.Lz4.compress]]. The block uses the same format
+// and decodes with [[Core.Compress.Lz4.decompress]].
 func compressFast(buffer: const [..] u8)->Array!{u8} fail
 {
+    if buffer.count >= 64 * 1024 and buffer.count <= 0x7E000000 and not hasRepeatedWordSample(buffer)
+    {
+        var result: Array!{u8}
+        writeSequence(&result, buffer, 0, 0)
+        return result
+    }
+
     return try encode!{Lz4FastMatchFinder}(buffer)
 }
 

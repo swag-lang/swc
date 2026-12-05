@@ -184,6 +184,14 @@ struct RenderOgl
         boundProgram:            GLuint                    // Program bound by this submission.
         boundProgramValid:       bool                      // Whether `boundProgram` is known for this submission.
         shaderUniformsValid:     bool                      // Base uniforms match state in the current shader.
+        paintType0:              BrushType = .SolidColor   // Paint source last bound on texture unit 0.
+        paintBoundRect:          Vector4                   // Last texture-0 brush bounds.
+        paintTextureRect:        Vector4                   // Last normalized texture-0 source rectangle.
+        paintTexturePixelBounds: Vector4                   // Last texture-0 inclusive texel bounds.
+        paintTextureW:           f32                       // Last texture-0 width.
+        paintTextureH:           f32                       // Last texture-0 height.
+        paintUVMode:             UVMode = .Fill            // Last texture-0 UV mode.
+        paintInterpolation:      InterpolationMode = .Pixel // Last texture-0 interpolation.
         textureSamplers:         [6]GLuint                 // Brush filters plus bitmap/MSDF font filters.
         boundSampler0:           GLuint                    // Last unit-0 sampler bound in the current submission.
         boundSampler0Valid:      bool                      // Whether `boundSampler0` is known for unit 0.
@@ -2366,13 +2374,14 @@ impl RenderOgl
         case .DrawTriangles:
             let params = &cmd.drawTriangles
             var restoreAAShader = false
-            if .curShader == &.shaderAA and params.fullCoverageRect and
+            let canUseSimplePaint = params.fullCoverageRect or
+                                    (params.fullCoverageTexture and .paintType0 == .Texture)
+            if .curShader == &.shaderAA and canUseSimplePaint and
                .blendingMode == .Alpha and not .clipMaskOn and not .clipMaskWriting and
                not .overlapMode and not .alphaReplay
             {
                 .selectProgram(&.shaderSimple)
-                glUniform1f(cast(GLint, .shaderSimple.paintType), cast(GLfloat, cast(u32, BrushType.SolidColor)))
-                glUniform1i(cast(GLint, .shaderSimple.gradientCount), 0)
+                .setSimplePaintUniforms()
                 restoreAAShader = true
             }
 
@@ -2595,6 +2604,11 @@ impl RenderOgl
             cache.dirty = false
 
         case .ResetTexture0:
+            .paintType0        = .SolidColor
+            .paintUVMode       = .Fill
+            .paintInterpolation = .Pixel
+            .paintTextureW     = 0
+            .paintTextureH     = 0
             if .planarPrevShader
             {
                 .setShader(.planarPrevShader)
@@ -2611,6 +2625,14 @@ impl RenderOgl
 
         case .BindTexture0:
             let params         = &cmd.texture0
+            .paintType0         = params.type
+            .paintBoundRect     = params.boundRect
+            .paintTextureRect   = params.textureRect
+            .paintTexturePixelBounds = params.texturePixelBounds
+            .paintUVMode        = params.uvMode
+            .paintInterpolation = params.interpolationMode
+            .paintTextureW      = cast(f32, params.texture.width)
+            .paintTextureH      = cast(f32, params.texture.height)
             let textureCurrent = params.type == .Texture and params.texture.isValid()
 
             // A planar picture is three textures and its own program. Selecting it here, from the
@@ -3139,6 +3161,30 @@ impl RenderOgl
         .finishAdvancedBlendPass()
         .boundProgramValid   = false
         .shaderUniformsValid = false
+    }
+
+    // Mirrors the active texture-0 paint on the simple program after a temporary shader switch.
+    private mtd setSimplePaintUniforms()
+    {
+        let shader = &.shaderSimple
+        glUniform4fv(cast(GLint, shader.boundRect), 1, &.paintBoundRect.x)
+        glUniform4fv(cast(GLint, shader.textureRect), 1, &.paintTextureRect.x)
+        glUniform4fv(cast(GLint, shader.texturePixelBounds), 1, &.paintTexturePixelBounds.x)
+        glUniform1f(cast(GLint, shader.uvMode), cast(GLfloat, cast(u32, .paintUVMode)))
+
+        var interpolation = cast(GLfloat, cast(u32, .paintInterpolation))
+        if .paintInterpolation == .Pixel and .contentScale != 1
+        {
+            interpolation = 2.0
+        }
+        glUniform1f(cast(GLint, shader.interpolationMode), interpolation)
+        glUniform1f(cast(GLint, shader.paintType), cast(GLfloat, cast(u32, .paintType0)))
+        glUniform1i(cast(GLint, shader.gradientCount), 0)
+        if .paintType0 == .Texture
+        {
+            glUniform1f(cast(GLint, shader.textureW), .paintTextureW)
+            glUniform1f(cast(GLint, shader.textureH), .paintTextureH)
+        }
     }
 
     // Makes `shader` the program of the commands that follow, as a painter command asks.

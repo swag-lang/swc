@@ -235,7 +235,8 @@ struct TriangleBatch
 
     internal
     {
-        fullCoverageRect: bool = false     // Every triangle is an aligned solid-color fillRectRaw interior.
+        fullCoverageRect: bool = false      // Every triangle is an aligned solid-color fillRectRaw interior.
+        fullCoverageTexture: bool = false   // Every triangle uses the same full-coverage texture binding.
     }
 }
 
@@ -889,6 +890,7 @@ impl Painter
     {
         let batch = .pushTriangleBatch()
         batch.fullCoverageRect = false
+        batch.fullCoverageTexture = false
         batch.count += 3
         expandBounds(batch, p1)
         expandBounds(batch, p2)
@@ -913,16 +915,18 @@ impl Painter
         return .vertexBuffer.count - 3
     }
 
-    private mtd pushTriangle(p1, p2, p3: Vector2, color: Color, fullCoverageRect = false)->u64
+    private mtd pushTriangle(p1, p2, p3: Vector2, color: Color, fullCoverageRect = false, fullCoverageTexture = false)->u64
     {
         let batch = .pushTriangleBatch()
         if batch.count == 0
         {
             batch.fullCoverageRect = fullCoverageRect
+            batch.fullCoverageTexture = fullCoverageTexture
         }
         else
         {
             batch.fullCoverageRect = batch.fullCoverageRect and fullCoverageRect
+            batch.fullCoverageTexture = batch.fullCoverageTexture and fullCoverageTexture
         }
 
         batch.count += 3
@@ -961,6 +965,7 @@ impl Painter
     {
         let batch = .pushTriangleBatch()
         batch.fullCoverageRect = false
+        batch.fullCoverageTexture = false
         batch.count += 6
         expandBounds(batch, innerA)
         expandBounds(batch, outerA)
@@ -1015,6 +1020,7 @@ impl Painter
 
         let batch = .pushTriangleBatch()
         batch.fullCoverageRect = false
+        batch.fullCoverageTexture = false
         batch.count += 6
         expandBounds(batch, w0)
         expandBounds(batch, w1)

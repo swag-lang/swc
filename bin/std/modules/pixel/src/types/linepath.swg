@@ -70,6 +70,8 @@ public struct LinePath
         // placed by the antialiasing band rather than by the triangulation, and they are cached
         // beside the triangulation because they describe exactly its vertices.
         triangleOffsets: Array!{Vector2}
+        triangleInsetVertices: Array!{Vector2}
+        triangleInsetScale:    f32 = -1
 
         // Outward direction of every point of the flattened contour, and the revision it was
         // derived from. See [[Pixel.LinePath.offsetDirections]].
@@ -115,6 +117,7 @@ public impl LinePath
         result += .polygon.points.capacity * #sizeof(Vector2)
         result += .triangles.vertices.capacity * #sizeof(Vector2)
         result += .triangleOffsets.capacity * #sizeof(Vector2)
+        result += .triangleInsetVertices.capacity * #sizeof(Vector2)
         result += .offsetDirs.capacity * #sizeof(Vector2)
         return result
     }
@@ -130,6 +133,7 @@ public impl LinePath
     {
         .triangles.clear()
         .triangleOffsets.clear()
+        .clearTriangleInsetCache()
     }
 
     // Releases all cached polygon and tessellation data.
@@ -137,11 +141,18 @@ public impl LinePath
     {
         .triangles.clear()
         .triangleOffsets.clear()
+        .clearTriangleInsetCache()
         .polygon.clear()
         .hasPolygonMetrics = false
         .isFlatten         = false
         .isDirty           = true
         .revision          = nextContourRevision()
+    }
+
+    internal mtd clearTriangleInsetCache()
+    {
+        .triangleInsetVertices.clear()
+        .triangleInsetScale = -1
     }
 
     // Releases all path geometry and restores an empty value.
@@ -353,6 +364,7 @@ public impl LinePath
             .polygon.recompute()
             .triangles.clear()
             .triangleOffsets.clear()
+            .clearTriangleInsetCache()
             .minBounds = .polygon.minBounds
             .maxBounds = .polygon.maxBounds
             .isDirty   = false
@@ -742,6 +754,7 @@ public impl LinePath
         .maxBounds         = .polygon.maxBounds
         .triangles.clear()
         .triangleOffsets.clear()
+        .clearTriangleInsetCache()
         .revision = nextContourRevision()
     }
 

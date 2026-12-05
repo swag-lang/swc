@@ -108,6 +108,7 @@ private func offsetLinePathPoint(path: *LinePath, directions: const [..] Vector2
 // them is a page's worth of allocation for nothing.
 private func buildTriangleOffsets(directions: *HashTable!{u64, Vector2}, p: *LinePath, paths: const [..] *LinePath, contours: const [..] u64, outward: f32)
 {
+    p.clearTriangleInsetCache()
     p.triangleOffsets.clear()
     p.triangleOffsets.resize(p.triangles.vertices.count)
 
@@ -239,6 +240,7 @@ internal func tessellateFillSlabs(path: *LinePath, paths: const [..] *LinePath, 
 {
     var edges:   Array!{FillEdge}
     var heights: Array!{f32}
+    path.clearTriangleInsetCache()
     path.triangleOffsets.clear()
     for index in contours
     {
@@ -450,6 +452,19 @@ public impl Painter
         let aa     = .aaHalfPathSpace()
         let inset  = .curState.paintParams & .Antialiased ? aa : 0
         let offset = p.triangleOffsets.count == p.triangles.vertices.count
+        if not Math.isZeroEpsilon(inset) and offset and
+           (p.triangleInsetScale != inset or p.triangleInsetVertices.count != p.triangles.vertices.count)
+        {
+            p.triangleInsetVertices.clear()
+            p.triangleInsetVertices.resize(p.triangles.vertices.count)
+            for i in p.triangles.vertices.count
+            {
+                p.triangleInsetVertices[i] = p.triangles.vertices[i] - p.triangleOffsets[i] * inset
+            }
+
+            p.triangleInsetScale = inset
+        }
+
         for i in p.triangles.triangleCount()
         {
             let vertexIndex = i * 3
@@ -459,9 +474,9 @@ public impl Painter
                 continue
             }
 
-            let v0 = p.triangles.vertices[vertexIndex] - p.triangleOffsets[vertexIndex] * inset
-            let v1 = p.triangles.vertices[vertexIndex + 1] - p.triangleOffsets[vertexIndex + 1] * inset
-            let v2 = p.triangles.vertices[vertexIndex + 2] - p.triangleOffsets[vertexIndex + 2] * inset
+            let v0 = p.triangleInsetVertices[vertexIndex]
+            let v1 = p.triangleInsetVertices[vertexIndex + 1]
+            let v2 = p.triangleInsetVertices[vertexIndex + 2]
             discard .pushTriangle(v0, v1, v2, brush.color)
         }
 

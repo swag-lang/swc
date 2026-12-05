@@ -253,7 +253,8 @@ namespace
         return outReg;
     }
 
-    bool fixedArrayByteCountAvailable(CodeGen& codeGen, AstNodeRef pointerRef, uint64_t& outAvailableBytes, bool& outRejectAll)
+    bool fixedArrayByteCountAvailable(CodeGen& codeGen, AstNodeRef pointerRef, uint64_t& outAvailableBytes, bool& outRejectAll,
+                                     AstNodeRef& outDynamicIndexRef, uint64_t& outArrayBytes, uint64_t& outArrayCount, uint64_t& outElementSize)
     {
         AstNodeRef pointerSourceRef = pointerRef;
         while (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::ParenExpr))
@@ -276,18 +277,25 @@ namespace
         if (dimensions.empty())
             return false;
 
+        const uint64_t elementSize = codeGen.viewType(elementRef).type()->sizeOf(codeGen.ctx());
+        const uint64_t arraySize   = arrayView.type()->sizeOf(codeGen.ctx());
         const SemaNodeView indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
         if (!indexView.cst() || !indexView.cst()->isInt())
-            return false;
+        {
+            outDynamicIndexRef = indexNode.nodeArgRef;
+            outArrayBytes      = arraySize;
+            outArrayCount      = dimensions[0];
+            outElementSize     = elementSize;
+            return true;
+        }
 
         const ApsInt& index = indexView.cst()->getInt();
-        if (!index.fits64() || index.isNegative() || static_cast<uint64_t>(index.as64()) > dimensions[0])
+        if (!index.fits64() || index.isNegative() || static_cast<uint64_t>(index.as64()) >= dimensions[0])
         {
             outRejectAll = true;
             return true;
         }
 
-        const uint64_t elementSize = codeGen.viewType(elementRef).type()->sizeOf(codeGen.ctx());
         if (!elementSize)
         {
             outAvailableBytes = 0;
@@ -302,7 +310,6 @@ namespace
         }
 
         const uint64_t byteOffset = static_cast<uint64_t>(index.as64()) * elementSize;
-        const uint64_t arraySize  = arrayView.type()->sizeOf(codeGen.ctx());
         if (byteOffset > arraySize)
         {
             outRejectAll = true;
@@ -318,8 +325,46 @@ namespace
     {
         uint64_t availableBytes = 0;
         bool     rejectAll      = false;
-        if (!fixedArrayByteCountAvailable(codeGen, pointerRef, availableBytes, rejectAll))
+        AstNodeRef dynamicIndexRef;
+        uint64_t   arrayBytes  = 0;
+        uint64_t   arrayCount  = 0;
+        uint64_t   elementSize = 0;
+        if (!fixedArrayByteCountAvailable(codeGen, pointerRef, availableBytes, rejectAll, dynamicIndexRef, arrayBytes, arrayCount, elementSize))
             return Result::Continue;
+
+        if (dynamicIndexRef.isValid())
+        {
+            const CodeGenNodePayload& indexPayload = codeGen.payload(dynamicIndexRef);
+            const TypeRef             indexTypeRef = CodeGenExprView::payloadTypeRef(codeGen, indexPayload, dynamicIndexRef);
+            const TypeInfo&           indexType    = codeGen.typeMgr().get(indexTypeRef);
+            const MicroOpBits         indexBits    = CodeGenTypeHelpers::copyBits(indexType);
+            const MicroReg            indexReg     = codeGen.nextVirtualIntRegister();
+            if (indexPayload.isAddress())
+            {
+                if (indexBits == MicroOpBits::B64)
+                    codeGen.builder().emitLoadRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64);
+                else if (indexType.isIntSigned())
+                    codeGen.builder().emitLoadSignedExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
+                else
+                    codeGen.builder().emitLoadZeroExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
+            }
+            else if (indexBits == MicroOpBits::B64)
+            {
+                codeGen.builder().emitLoadRegReg(indexReg, indexPayload.reg, MicroOpBits::B64);
+            }
+            else if (indexType.isIntSigned())
+            {
+                codeGen.builder().emitLoadSignedExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
+            }
+            else
+            {
+                codeGen.builder().emitLoadZeroExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
+            }
+
+            SWC_RESULT(CodeGenSafety::emitDynamicFixedArrayByteCountCheck(codeGen, codeGen.curNodeRef(), indexReg, byteCountReg,
+                                                                          arrayCount, arrayBytes, elementSize));
+            return Result::Continue;
+        }
 
         const SemaNodeView sizeView = codeGen.viewTypeConstant(sizeRef);
         if (!rejectAll && sizeView.cst() && sizeView.cst()->isInt())

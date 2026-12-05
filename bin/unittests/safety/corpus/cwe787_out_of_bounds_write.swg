@@ -126,6 +126,88 @@ func memsetPastEnd()
     #run memsetPastEnd()
 }
 
+func memcpyDynamicPastEnd(index: u64)
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    Swag.memcpy(&destination[index], &source[0], 2)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memcpyDynamicPastEnd(opaqueU64(3))
+}
+
+func memmoveDynamicPastEnd(index: u64)
+{
+    var storage: [4] u8
+    Swag.memmove(&storage[index], &storage[0], 2)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memmoveDynamicPastEnd(opaqueU64(3))
+}
+
+func memsetDynamicPastEnd(index: u64)
+{
+    var destination: [4] u8
+    Swag.memset(&destination[index], 0, 2)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memsetDynamicPastEnd(opaqueU64(3))
+}
+
+func memsetDynamicNegative(index: s64)
+{
+    var destination: [4] u8
+    Swag.memset(&destination[index], 0, 1)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run memsetDynamicNegative(opaqueS64(-1))
+}
+
+func copyFromDynamicInterior(index: u64)->u8
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    Swag.memcpy(&destination[index], &source[index], 4 - index)
+    return destination[3]
+}
+
+func moveFromDynamicInterior(index: u64)->u8
+{
+    var storage: [4] u8
+    Swag.memmove(&storage[index], &storage[index], 4 - index)
+    return storage[3]
+}
+
+func fillDynamicInterior(index: u64)->u8
+{
+    var destination: [4] u8
+    Swag.memset(&destination[index], 0, 4 - index)
+    return destination[3]
+}
+
+func fillDynamicWideInterior(index: u64)->u16
+{
+    var destination: [4] u16
+    Swag.memset(&destination[index], 0, (4 - index) * 2)
+    return destination[3]
+}
+
+#test
+{
+    Swag.require(copyFromDynamicInterior(opaqueU64(2)) == 0)
+    Swag.require(moveFromDynamicInterior(opaqueU64(2)) == 0)
+    Swag.require(fillDynamicInterior(opaqueU64(2)) == 0)
+    Swag.require(fillDynamicWideInterior(opaqueU64(2)) == 0)
+}
+
 func copyArrayExactly()->u8
 {
     var source:      [4] u8

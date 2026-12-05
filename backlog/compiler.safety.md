@@ -203,8 +203,9 @@ is the current scorecard.
 - `Swag.makeSlice(&fixedArray[index], count)` checks a statically known array extent at runtime,
   including dynamic and signed indices. A view cannot start at or beyond the array's end, even
   when its length is zero. `Swag.memcpy`, `Swag.memmove` and `Swag.memset` check byte counts when
-  their direct fixed-array operands use constant element offsets. Raw-pointer operations and
-  pointer-derived offsets still have no compiler-visible extent.
+  their direct fixed-array operands use constant or dynamic element indices, including signed
+  negative indices. Raw-pointer operations and pointer-derived offsets still have no
+  compiler-visible extent.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
   lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 27 foreign
   declarations and tagged native integrations, then choose which boundary can cover the remaining

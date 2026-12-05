@@ -45,7 +45,7 @@ const SnappyBlock: [?] u8 = [50, 8, 'a', 'b', 'c', 166, 3, 0, 16, '1', '2', '3',
 #test
 {
     // Literal lengths, varint widths, and window boundaries all use different encodings.
-    const Sizes = [0_u64, 1, 4, 5, 12, 13, 15, 19, 59, 60, 61, 63, 64, 65, 127, 128, 255, 256, 270, 65535, 65536, 65537, 131137]
+    const Sizes = [0_u64, 1, 4, 5, 12, 13, 15, 19, 59, 60, 61, 63, 64, 65, 127, 128, 255, 256, 270, 4095, 4096, 4097, 8191, 8192, 8193, 12288, 16384, 16385, 65535, 65536, 65537, 131137]
     var data: Array!{u8}
     data.resize(131137)
 

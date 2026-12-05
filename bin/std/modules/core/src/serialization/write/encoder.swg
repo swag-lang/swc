@@ -495,6 +495,27 @@ impl Encoder
                         fail SerializationError{"missing data for type value"}
                     }
 
+                    if try .serializer.preparePlannedField(field.id, field.writeKind)
+                    {
+                        var handled = false
+                        .serializer.beginValue()
+                        scope
+                        {
+                            defer #nofail .serializer.endValue()
+                            handled = try .serializer.writePlannedField(field.id, field.writeKind,
+                                                                       unwrap fieldData)
+                        }
+
+                        if handled
+                        {
+                            continue
+                        }
+
+                        // The generic writer opens its own value; undo this attempt's node
+                        // accounting before falling back.
+                        .serializer.cancelValueNode()
+                    }
+
                     try .serializer.beginElementId(field.id)
                     try .writeValue(cast(const [*] void, unwrap fieldData), field.value.pointedType)
                     .serializer.endElementId()

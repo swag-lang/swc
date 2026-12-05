@@ -3,6 +3,16 @@
 
 using Swag, Core.Errors
 
+#[Swag.NoDoc]
+public enum TagBin2PlanWriteKind: u8
+{
+    Unsupported
+    Boolean
+    Signed64
+    Text
+    Bytes
+}
+
 // Describes one serialized field in a cached TagBin v2 schema plan.
 #[Swag.NoDoc]
 public struct TagBin2PlanField
@@ -12,6 +22,7 @@ public struct TagBin2PlanField
         value:      Swag.TypeValue     // Reflected field metadata used by the direct backend.
         id:         u32      // Stable nonzero field identifier written on the wire.
         compressed: bool     // Whether compression is requested by an attribute.
+        writeKind:  TagBin2PlanWriteKind // A direct scalar/blob encoding supported by the typed writer.
     }
 }
 
@@ -67,6 +78,26 @@ public impl TagBin2Plan
             planned.id         = assume cast(u32, idValue)
             planned.compressed = Reflection.hasAttribute(field, Serialization.Compress) or
                                  Reflection.hasAttribute(field.pointedType, Serialization.Compress)
+            if not planned.compressed and field.pointedType and field.pointedType.flags & .Nullable == 0
+            {
+                let fieldType = Reflection.resolveAliases(field.pointedType)
+                if fieldType == #typeof(bool)
+                {
+                    planned.writeKind = .Boolean
+                }
+                else if fieldType == #typeof(s64)
+                {
+                    planned.writeKind = .Signed64
+                }
+                else if fieldType == #typeof(Core.String)
+                {
+                    planned.writeKind = .Text
+                }
+                else if Reflection.dynamicArrayElementType(fieldType) == #typeof(u8)
+                {
+                    planned.writeKind = .Bytes
+                }
+            }
             .fields.add(planned)
         }
 

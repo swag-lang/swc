@@ -663,6 +663,131 @@ impl TagBin2
         .patchLength(frame.lengthOffset, frame.payloadStart)
     }
 
+    private mtd beginPlannedField(id: u32, length: u64) fail
+    {
+        if not id or length > Serialization.TagBin2.MaxValueBytes
+        {
+            fail SerializationError{"TagBin v2 planned field framing is invalid"}
+        }
+
+        .appendVarint(id)
+        .appendVarint(length)
+    }
+
+    #[Swag.NoDoc]
+    mtd preparePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind)->bool fail
+    {
+        if kind == .Unsupported
+        {
+            return false
+        }
+
+        if not id
+        {
+            fail SerializationError{"TagBin v2 field ID cannot be zero"}
+        }
+
+        try .emitUnknownBefore(id)
+        return true
+    }
+
+    #[Swag.NoDoc]
+    mtd writePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind,
+                          data: const [*]u8?)->bool fail
+    {
+        switch kind
+        {
+        case .Boolean:
+            if not data
+            {
+                fail SerializationError{"missing data for planned TagBin2 boolean field"}
+            }
+
+            try .beginPlannedField(id, 2)
+            .appendByte(cast(const *bool, data)[] ? 2 : 1)
+            .appendByte(0)
+            return true
+
+        case .Signed64:
+            if not data
+            {
+                fail SerializationError{"missing data for planned TagBin2 s64 field"}
+            }
+
+            let value = cast(const *s64, data)[]
+            var zigzag: u64
+            if value >= 0
+            {
+                zigzag = cast(u64, value) * 2
+            }
+            else
+            {
+                zigzag = cast(u64, -(value + 1)) * 2 + 1
+            }
+
+            let payloadWidth = .varintWidth(zigzag)
+            try .beginPlannedField(id, 2 + payloadWidth)
+            .appendByte(3)
+            .appendVarint(payloadWidth)
+            .appendVarint(zigzag)
+            return true
+
+        case .Text:
+            if not data
+            {
+                fail SerializationError{"missing data for planned TagBin2 text field"}
+            }
+
+            let text = cast(const *Core.String, data).toString()
+            let bytes = cast(const [..]u8, text)
+            if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
+            {
+                // Generic writeText records a deferred writer error that endRoot reports.
+                .writeError = true
+                return true
+            }
+
+            let nodeLength = 1 + .varintWidth(bytes.count) + bytes.count
+            try .beginPlannedField(id, nodeLength)
+            .appendByte(7)
+            .appendVarint(bytes.count)
+            .appendBytes(bytes)
+            return true
+
+        case .Bytes:
+            if not data
+            {
+                fail SerializationError{"missing data for planned TagBin2 byte array field"}
+            }
+
+            let array = cast(const *Array!{u8}, data)
+            if array.count > Serialization.TagBin2.MaxValueBytes or
+               (not array.buffer and array.count)
+            {
+                fail SerializationError{"TagBin v2 byte value is invalid or exceeds the limit"}
+            }
+
+            let nodeLength = 1 + .varintWidth(array.count) + array.count
+            if nodeLength > Serialization.TagBin2.MaxValueBytes
+            {
+                // Match the generic frame path, which reports oversized values at endRoot.
+                .writeError = true
+                return true
+            }
+            try .beginPlannedField(id, nodeLength)
+            .appendByte(8)
+            .appendVarint(array.count)
+            if array.count
+            {
+                .appendBytes(Swag.makeSlice(array.buffer, array.count))
+            }
+            return true
+
+        default:
+            return false
+        }
+    }
+
     #[Swag.NoDoc]
     mtd beginSequence(typeElem: typeinfo?, data: const *void?, count: u64)->bool fail
     {
@@ -856,6 +981,15 @@ impl TagBin2
         if .activeDepth
         {
             .activeDepth -= 1
+        }
+    }
+
+    #[Swag.NoDoc]
+    mtd cancelValueNode()
+    {
+        if .valueNodes
+        {
+            .valueNodes -= 1
         }
     }
 

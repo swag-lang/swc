@@ -284,20 +284,3 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   counts `opPostCopy` calls, then let `CodeGenMoveElision` treat a literal temporary as an owned
   value at a forwarding parameter.
 - Done when: forwarding a struct literal runs no `opPostCopy` and the test passes on every backend.
-
-### compiler.codegen.028 — Keep `let x = catch f() orelse V` from writing outside `x`
-
-- Evidence: on both the native and JIT backends, in release and devmode, a declaration
-  `let result = catch encodeAll(value) orelse Array!{u8}{}` whose call fails, with or without an
-  `as outcome` owner, zeroed a `String` field of the caller's struct that `encodeAll` had only read
-  through a `const` pointer (`encodeAll` returned `try convertText(&data.other)`, which failed).
-  When that field held a literal, the same write landed in read-only data and faulted. Declaring
-  the variable first, `var result: Array!{u8}; result = catch ... orelse Array!{u8}{}`, and
-  `discard catch f() as outcome` are both clean. A one-field struct, or `fail` raised directly by
-  the caught call, did not reproduce it.
-- Next: reduce the reproducer (two `String` fields, a forwarding `fail` function returning
-  `Array!{u8}`, and a caller that declares its result with `let ... = catch ... orelse`) to a
-  compiler test, then check where the `orelse` value is stored when the call fails.
-- Done when: the test passes on every backend and the declaration form leaves the caller's data
-  untouched.
-

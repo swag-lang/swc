@@ -1734,6 +1734,14 @@ Result CodeGenFunctionHelpers::emitFallibleWrapperPostNode(CodeGen& codeGen, Ast
         {
             builder.emitLoadAddressRegMem(resultPayload.reg, codeGen.localStackBaseReg(), resultStorage->offset(), MicroOpBits::B64);
         }
+        else if (resultPayload.isAddress() && resultStorage && CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *resultStorage))
+        {
+            // A declaration initialized by the call can live in the caller's return
+            // buffer. The callee hands that address back only when it succeeds.
+            const CodeGenNodePayload storagePayload = CodeGenFunctionHelpers::resolveCallerReturnStoragePayload(codeGen, *resultStorage);
+            SWC_ASSERT(storagePayload.isAddress());
+            builder.emitLoadRegReg(resultPayload.reg, storagePayload.reg, MicroOpBits::B64);
+        }
     }
 
     // A captured view and its owner exist only on the failure path. Register their

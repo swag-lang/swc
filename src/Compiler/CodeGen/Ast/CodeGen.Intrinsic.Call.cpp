@@ -146,7 +146,7 @@ namespace
 
     void collectRuntimeInterfaceSymbolsRec(const SymbolMap& symbolMap, SmallVector<const SymbolInterface*>& outSymbols, PointerSet<const SymbolInterface>& seenSymbols)
     {
-        SmallVector<const Symbol*, 4> symbols;
+        std::vector<const Symbol*> symbols;
         symbolMap.getAllSymbols(symbols);
         for (const Symbol* symbol : symbols)
         {
@@ -273,7 +273,7 @@ namespace
 
     void collectMakeInterfaceRuntimeCandidatesRec(CodeGen& codeGen, const SymbolMap& symbolMap, const SymbolInterface& dstItf, SmallVector<InterfaceMakeRuntimeCandidate>& outCandidates)
     {
-        SmallVector<const Symbol*, 4> symbols;
+        std::vector<const Symbol*> symbols;
         symbolMap.getAllSymbols(symbols);
         for (const Symbol* symbol : symbols)
         {
@@ -308,7 +308,7 @@ namespace
 
     void collectTableOfRuntimeCandidatesRec(CodeGen& codeGen, const SymbolMap& symbolMap, std::span<const SymbolInterface* const> interfaces, SmallVector<InterfaceTableRuntimeCandidate>& outCandidates)
     {
-        SmallVector<const Symbol*, 4> symbols;
+        std::vector<const Symbol*> symbols;
         symbolMap.getAllSymbols(symbols);
         for (const Symbol* symbol : symbols)
         {

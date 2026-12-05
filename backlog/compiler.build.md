@@ -183,9 +183,9 @@ before relying on them.
 - Landed: closure capture reuse now probes only symbols sharing the captured variable's identifier,
   avoiding a full symbol collection and sort for each capture. The DevMode build and focused native
   generic-closure capture check passed.
-- Landed: recursive runtime-interface codegen scans use four-entry inline symbol buffers at each
-  symbol map, preserving declaration order while avoiding temporary-vector allocation for small
-  scopes. The DevMode build and focused native `mkinterface` and `dynamic_cast` checks passed.
+- Rejected: four-entry inline buffers in recursive runtime-interface scans avoid leaf-map
+  allocations, but add 32 bytes to each recursion frame; without a bound on nesting, keep the
+  existing heap-backed buffers until the stack and allocation tradeoff is measured.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

@@ -410,7 +410,8 @@ impl TagBin2
         if record.sidecar
         {
             try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
-            record.sidecar.add({id: field.id, value: #move value})
+            var entry = Serialization.UnknownField{id: field.id, value: #move value}
+            record.sidecar.add(#move entry)
         }
     }
 
@@ -681,7 +682,8 @@ impl TagBin2
                 if sidecar
                 {
                     try .chargeAllocation(#typeof(Serialization.UnknownField).sizeof)
-                    sidecar.add({id: field.id, value: #move unknown})
+                    var entry = Serialization.UnknownField{id: field.id, value: #move unknown}
+                    sidecar.add(#move entry)
                 }
             }
         }

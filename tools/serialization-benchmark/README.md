@@ -125,6 +125,19 @@ the same shared host then gave, in µs per operation:
 | Protobuf 3.21 envelope, parse only | 43–72 | 158–283 |
 | FlatBuffers 2.0.8 envelope, verified `UnPack` only | 51–65 | 73–103 |
 
+The generic `Value` tree pass then stopped the decoder from deep-copying each subtree into its
+parent: record fields and map entries are moved into place, preserved wire bytes are attached
+through a pointer, and packed scalar items are built in place. The writer also reads a node's
+payload directly once its kind is known instead of going through an error-checked accessor per
+item. Three runs on the same shared host, pinned to one CPU, gave in µs per operation:
+
+| Generic `Value` tree (same host, three runs) | Encode | Decode |
+| --- | ---: | ---: |
+| Static corpus, before | 744–898 | 5,273–5,331 |
+| Static corpus, after | 519–597 | 1,243–1,452 |
+| Rich corpus, before | 1,825–2,206 | 13,780–14,663 |
+| Rich corpus, after | 1,602–2,014 | 3,991–4,567 |
+
 ### Static corpus with a TagBin2-like envelope
 
 The additional profiles wrap the existing Protobuf and FlatBuffers payloads in a 48-byte

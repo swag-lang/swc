@@ -271,7 +271,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   and the literal is then dropped. Moving the same value from a named variable,
   `var item = Holder{s: #move text}; array.add(#move item)`, keeps the original buffer. A borrowed
   view taken from the stored element must then survive array growth, which the TagBin v2 readers
-  relied on: they now add their string owners from a named variable.
+  relied on: they now add their string owners from a named variable. The same copy made the
+  generic TagBin v2 `Value` decode deep-copy every record field and map entry
+  (`.fields.add({id: id, value: #move value})`); building the entry in a variable cut that decode
+  from 5.3 ms to 1.3 ms on the static benchmark corpus.
+- Evidence: a `Value` passed with `#move` to a by-value parameter, then moved into a local with
+  `var result = #move value`, still ran the subtree's `opPostCopy` (TagBin v2 `preserveNode`, now
+  taking a pointer). Declaring that parameter `value: #move Value` instead removed the copy but made
+  the SCC empty-header test in `core` fail with a corrupted `InvalidFormatError` message, which
+  points to a wrong ownership transfer for a `#move` parameter returned with `return #move value`.
 - Next: reduce `Array.add(value: #fwd T)` called with a struct literal to a compiler test that
   counts `opPostCopy` calls, then let `CodeGenMoveElision` treat a literal temporary as an owned
   value at a forwarding parameter.

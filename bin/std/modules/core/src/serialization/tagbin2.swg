@@ -308,6 +308,8 @@ namespace TagBin2
 
         try appendValueBytes(output, payloadStart, [subtype])
         try appendPayloadVarint(output, payloadStart, count)
+        // `packedArraySubtype` checked that every item has the subtype's kind, so the loops below
+        // read the payload fields directly.
         let items = try value.arrayItems()
         switch subtype
         {
@@ -316,7 +318,7 @@ namespace TagBin2
             var index  = 0_u64
             while index < count
             {
-                if expect items[index].asBool()
+                if items[index].booleanValue
                 {
                     packed |= cast(u8, 1_u32 << cast(u32, index % 8))
                 }
@@ -335,7 +337,7 @@ namespace TagBin2
         case PackedSigned:
             for index in items.count
             {
-                let signed = expect items[index].asS64()
+                let signed = items[index].signedValue
                 var zigzag: u64
                 if signed >= 0
                 {
@@ -352,7 +354,7 @@ namespace TagBin2
         case PackedUnsigned:
             for index in items.count
             {
-                try appendPayloadVarint(output, payloadStart, expect items[index].asU64())
+                try appendPayloadVarint(output, payloadStart, items[index].unsignedValue)
             }
 
         case PackedFloat32:
@@ -371,7 +373,7 @@ namespace TagBin2
                 }
                 else
                 {
-                    let bits = cast #bit (u32, expect item.asF32())
+                    let bits = cast #bit (u32, item.float32Value)
                     try ensureOutputCapacity(output, 4)
                     try ensurePayloadCapacity(output, payloadStart, 4)
                     var stream = ByteStream.openWrite(output)
@@ -396,7 +398,7 @@ namespace TagBin2
                 }
                 else
                 {
-                    let bits = cast #bit (u64, expect item.asF64())
+                    let bits = cast #bit (u64, item.float64Value)
                     try ensureOutputCapacity(output, 8)
                     try ensurePayloadCapacity(output, payloadStart, 8)
                     var stream = ByteStream.openWrite(output)
@@ -501,29 +503,28 @@ namespace TagBin2
         fail SerializationError{"TagBin v2 varint is too long"}
     }
 
-    private func preserveNode(value: Value, kind: u8, payload: const [..] u8, state: *DecodeState)->Value fail
+    // Keeps the wire bytes of a decoded node that a re-encode must reproduce exactly. The node is
+    // updated in place: passing a `Value` by value would copy its whole subtree.
+    private func preserveNode(value: *Value, kind: u8, payload: const [..] u8, state: *DecodeState) fail
     {
         var shouldPreserve = kind == 5 or kind == 6
-        if kind == 9 and try packedArraySubtype(&value) != PackedUnsupported
+        if kind == 9 and try packedArraySubtype(value) != PackedUnsupported
         {
             shouldPreserve = true
         }
 
         if not shouldPreserve
         {
-            return #move value
+            return
         }
 
         // The retained wire node duplicates the input slice into owned storage.
         try chargeDecodedAllocation(state, 1 + varintWidth(payload.count) + payload.count)
-        var result = value
         var wire: Array!{u8}
         wire.add(kind)
         appendVarint(&wire, payload.count)
         wire.add(payload)
-        result.setPreservedWire(wire.toSlice())
-
-        return #move result
+        value.setPreservedWire(wire.toSlice())
     }
 
     private func writeRecordBody(output: *Array!{u8}, value: const *Value, state: *EncodeState, depth: u64, enclosingPayloadStart: u64 = Swag.U64.Max) fail
@@ -645,7 +646,7 @@ namespace TagBin2
             kind = 0
 
         case .Boolean:
-            kind = expect value.asBool() ? 2 : 1
+            kind = value.booleanValue ? 2 : 1
 
         case .Signed:
             kind = 3
@@ -696,7 +697,7 @@ namespace TagBin2
             output.add(cast(const [..] u8, ""))
 
         case .Signed:
-            let signed = expect value.asS64()
+            let signed = value.signedValue
             var zigzag: u64
             if signed >= 0
             {
@@ -710,10 +711,10 @@ namespace TagBin2
             try appendBoundedVarint(output, zigzag)
 
         case .Unsigned:
-            try appendBoundedVarint(output, expect value.asU64())
+            try appendBoundedVarint(output, value.unsignedValue)
 
         case .Float32:
-            let bits = cast #bit (u32, expect value.asF32())
+            let bits = cast #bit (u32, value.float32Value)
             try ensureOutputCapacity(output, 4)
             try ensurePayloadCapacity(output, payloadStart, 4)
             var stream = ByteStream.openWrite(output)
@@ -721,7 +722,7 @@ namespace TagBin2
             stream.writeLittleEndian(bits)
 
         case .Float64:
-            let bits = cast #bit (u64, expect value.asF64())
+            let bits = cast #bit (u64, value.float64Value)
             try ensureOutputCapacity(output, 8)
             try ensurePayloadCapacity(output, payloadStart, 8)
             var stream = ByteStream.openWrite(output)
@@ -823,7 +824,8 @@ namespace TagBin2
                     }
 
                     encodedKeyBytes += key.count
-                    entries.add({key: #move key, index: index})
+                    var encoded = EncodedMapEntry{key: #move key, index: index}
+                    entries.add(#move encoded)
                     order.add(index)
                 }
 
@@ -1014,7 +1016,7 @@ namespace TagBin2
             {
                 let byte = payload[dataStart + index / 8]
                 let mask = cast(u8, 1_u32 << cast(u32, index % 8))
-                try result.appendMove(Value.fromBool((byte & mask) != 0))
+                result.appendBoolItem((byte & mask) != 0)
                 index += 1
             }
 
@@ -1026,7 +1028,7 @@ namespace TagBin2
             {
                 let encoded = try readVarint(input)
                 let decoded = cast(s64, encoded >> 1) ^ -cast(s64, encoded & 1)
-                try result.appendMove(Value.fromS64(decoded))
+                result.appendSignedItem(decoded)
                 index += 1
             }
 
@@ -1034,7 +1036,7 @@ namespace TagBin2
             var index = 0_u64
             while index < count
             {
-                try result.appendMove(Value.fromU64(try readVarint(input)))
+                result.appendUnsignedItem(try readVarint(input))
                 index += 1
             }
 
@@ -1050,7 +1052,8 @@ namespace TagBin2
             {
                 let start = input.position()
                 let bits  = try input.readLittleEndian!{u32}()
-                var item  = try preserveNode(Value.fromF32(cast #bit (f32, bits)), 5, payload[start until start + 4], state)
+                var item  = Value.fromF32(cast #bit (f32, bits))
+                try preserveNode(&item, 5, payload[start until start + 4], state)
                 try result.appendMove(#move item)
                 index += 1
             }
@@ -1067,7 +1070,8 @@ namespace TagBin2
             {
                 let start = input.position()
                 let bits  = try input.readLittleEndian!{u64}()
-                var item  = try preserveNode(Value.fromF64(cast #bit (f64, bits)), 6, payload[start until start + 8], state)
+                var item  = Value.fromF64(cast #bit (f64, bits))
+                try preserveNode(&item, 6, payload[start until start + 8], state)
                 try result.appendMove(#move item)
                 index += 1
             }
@@ -1138,7 +1142,9 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 null payload must be empty"}
             }
 
-            return try preserveNode(Value.nullValue(), kind, payload, state)
+            var node = Value.nullValue()
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 1, 2:
             if length
@@ -1146,7 +1152,9 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 boolean payload must be empty"}
             }
 
-            return try preserveNode(Value.fromBool(kind == 2), kind, payload, state)
+            var node = Value.fromBool(kind == 2)
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 3:
             let encoded = try readVarint(&input)
@@ -1156,7 +1164,9 @@ namespace TagBin2
             }
 
             let decoded = cast(s64, encoded >> 1) ^ -cast(s64, encoded & 1)
-            return try preserveNode(Value.fromS64(decoded), kind, payload, state)
+            var node = Value.fromS64(decoded)
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 4:
             let decoded = try readVarint(&input)
@@ -1165,7 +1175,9 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 integer payload has trailing bytes"}
             }
 
-            return try preserveNode(Value.fromU64(decoded), kind, payload, state)
+            var node = Value.fromU64(decoded)
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 5:
             if length != 4
@@ -1174,7 +1186,9 @@ namespace TagBin2
             }
 
             let bits = try input.readLittleEndian!{u32}()
-            return try preserveNode(Value.fromF32(cast #bit (f32, bits)), kind, payload, state)
+            var node = Value.fromF32(cast #bit (f32, bits))
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 6:
             if length != 8
@@ -1183,7 +1197,9 @@ namespace TagBin2
             }
 
             let bits = try input.readLittleEndian!{u64}()
-            return try preserveNode(Value.fromF64(cast #bit (f64, bits)), kind, payload, state)
+            var node = Value.fromF64(cast #bit (f64, bits))
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 7:
             if length > MaxStringBytes or not Utf8.isValid(payload)
@@ -1192,11 +1208,15 @@ namespace TagBin2
             }
 
             try chargeDecodedAllocation(state, length)
-            return try preserveNode(try Value.fromText(cast(string, payload)), kind, payload, state)
+            var node = try Value.fromText(cast(string, payload))
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 8:
             try chargeDecodedAllocation(state, length)
-            return try preserveNode(Value.fromBytes(payload), kind, payload, state)
+            var node = Value.fromBytes(payload)
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case 9:
             let count = try readVarint(&input)
@@ -1221,7 +1241,8 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 array payload has trailing bytes"}
             }
 
-            return try preserveNode(result, kind, payload, state)
+            try preserveNode(&result, kind, payload, state)
+            return #move result
 
         case 10:
             let count = try readVarint(&input)
@@ -1266,7 +1287,8 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 map payload has trailing bytes"}
             }
 
-            return try preserveNode(result, kind, payload, state)
+            try preserveNode(&result, kind, payload, state)
+            return #move result
 
         case 11:
             if length < 16
@@ -1289,7 +1311,8 @@ namespace TagBin2
                 fail SerializationError{"TagBin v2 nested record payload contains trailing bytes"}
             }
 
-            return try preserveNode(#move result, kind, payload, state)
+            try preserveNode(&result, kind, payload, state)
+            return #move result
 
         case 12:
             if length < 16
@@ -1308,14 +1331,18 @@ namespace TagBin2
 
             let extensionBytes = input.remainingBytes()
             try chargeDecodedAllocation(state, extensionBytes.count)
-            return try preserveNode(try Value.extension(typeId, cast(u32, version), extensionBytes), kind, payload, state)
+            var node = try Value.extension(typeId, cast(u32, version), extensionBytes)
+            try preserveNode(&node, kind, payload, state)
+            return #move node
 
         case PackedArrayKind:
             return try decodePackedArray(&input, state, depth, payload)
 
         default:
             try chargeDecodedAllocation(state, length)
-            return try preserveNode(try Value.opaque(kind, payload), kind, payload, state)
+            var node = try Value.opaque(kind, payload)
+            try preserveNode(&node, kind, payload, state)
+            return #move node
         }
     }
 

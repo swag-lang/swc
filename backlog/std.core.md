@@ -321,8 +321,14 @@ outcomes owned by `core` together.
   so moving tuples changes behavior and needs a decision first. On the same shared host the typed
   decode (118-208 µs) sits between Protobuf parse (158-283 µs) and FlatBuffers' verified `UnPack`
   (73-103 µs); its packed `s32` loop and per-field frame are bound by the generated code quality.
-- Next: make the generic `Value` tree fast. Its decode of the static corpus takes 5 to 6 ms against
-  about 0.13 ms for the typed path: each node is a large struct with its own arrays and strings.
+- Done: the generic `Value` tree no longer deep-copies subtrees while decoding. Record fields and
+  map entries are moved into place, `preserveNode` updates a node through a pointer, packed scalar
+  items are built in place, and the writer reads a node's payload directly once its kind is known.
+  On the static corpus decode went from 5.3 ms to 1.2-1.5 ms and encode from 0.74-0.90 ms to
+  0.52-0.60 ms; on the rich corpus decode went from 13.8-14.7 ms to 4.0-4.6 ms.
+- Next: the generic `Value` tree is still about 10 times slower than the typed path: each node is a
+  large struct with its own arrays and strings, and the writer appends output byte by byte. A
+  compact node layout (one tagged payload, children in a shared arena) is the next step.
 - Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.
   Continue optimizing allocation-heavy paths and benchmark v2 on matching static and dynamic
   corpora; compare native same-language codecs when their official toolchains are available. Define

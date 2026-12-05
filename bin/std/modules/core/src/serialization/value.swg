@@ -380,6 +380,29 @@ public impl Value
         .preservedWire.clear()
     }
 
+    // Appends scalar items in place, without a temporary value to move and drop. Decoders call
+    // them on an array they created and reserved themselves.
+    internal mtd appendBoolItem(value: bool)
+    {
+        let slot = .items.emplaceInitAddress()
+        slot.kind         = .Boolean
+        slot.booleanValue = value
+    }
+
+    internal mtd appendSignedItem(value: s64)
+    {
+        let slot = .items.emplaceInitAddress()
+        slot.kind        = .Signed
+        slot.signedValue = value
+    }
+
+    internal mtd appendUnsignedItem(value: u64)
+    {
+        let slot = .items.emplaceInitAddress()
+        slot.kind          = .Unsigned
+        slot.unsignedValue = value
+    }
+
     internal mtd appendMove(value: #move Value) fail
     {
         if .kind != .Array
@@ -450,7 +473,8 @@ public impl Value
             fail SerializationError{"serialization value is not a map"}
         }
 
-        .entries.add({key: #move key, value: #move value})
+        var entry = ValueMapEntry{key: #move key, value: #move value}
+        .entries.add(#move entry)
         .preservedWire.clear()
     }
 
@@ -555,7 +579,8 @@ public impl Value
             fail SerializationError{"serialization record already contains this field ID"}
         }
 
-        .fields.add({id: id, value: #move value})
+        var field = ValueField{id: id, value: #move value}
+        .fields.add(#move field)
         .preservedWire.clear()
     }
 
@@ -573,7 +598,8 @@ public impl Value
             fail SerializationError{"serialization record field IDs must be nonzero and increasing"}
         }
 
-        .fields.add({id: id, value: #move value})
+        var field = ValueField{id: id, value: #move value}
+        .fields.add(#move field)
         .preservedWire.clear()
     }
 

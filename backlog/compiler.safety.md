@@ -198,8 +198,8 @@ is the current scorecard.
   first shipped-source inventory found 1,788 `assume cast` occurrences (1,029 outside tests),
   1,051 `Swag.makeSlice` calls, 968 byte-copy calls, 183 `#nodrop` or `#relocate` uses, 71 union
   declarations (6 outside tests), and 27 unqualified `#[Foreign]` declarations outside tests.
-  A current source scan finds 83 foreign declarations across 64 shipped `.swg` files outside
-  tests, help, and the reference: 27 unqualified `#[Foreign]` and 56 qualified
+  A current source scan finds 82 foreign declarations across 63 shipped `.swg` files outside
+  tests, help, and the reference: 27 unqualified `#[Foreign]` and 55 qualified
   `#[Swag.Foreign]`. These are candidate counts, not unsafe-site counts: most casts and slices
   are bounded or checked by their caller, while the same raw intrinsic is used by both safe
   wrappers and unchecked adapters.
@@ -210,7 +210,7 @@ is the current scorecard.
   indices. Raw-pointer operations and pointer-derived offsets still have no compiler-visible
   extent.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
-  lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 83 current
+  lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 82 current
   foreign declarations and tagged native integrations, then choose which boundary can cover the
   remaining sites without marking checked operations unsafe.
 - Done when: the unsafe operation list is fixed and documented, safe code cannot reach any of

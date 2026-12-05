@@ -267,20 +267,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 ### compiler.codegen.027 — Move a struct literal passed to a `#fwd` parameter instead of copying it
 
 - Evidence: `array.add({s: #move text})` stores a copy of the literal: the element's `String` runs
-  `opPostCopy`, so a heap buffer of 17 bytes holding 13 bytes comes back as inline storage of 16,
-  and the literal is then dropped. Moving the same value from a named variable,
-  `var item = Holder{s: #move text}; array.add(#move item)`, keeps the original buffer. A borrowed
-  view taken from the stored element must then survive array growth, which the TagBin v2 readers
-  relied on: they now add their string owners from a named variable. The same copy made the
-  generic TagBin v2 `Value` decode deep-copy every record field and map entry
-  (`.fields.add({id: id, value: #move value})`); building the entry in a variable cut that decode
-  from 5.3 ms to 1.3 ms on the static benchmark corpus.
-- Evidence: a `Value` passed with `#move` to a by-value parameter, then moved into a local with
-  `var result = #move value`, still ran the subtree's `opPostCopy` (TagBin v2 `preserveNode`, now
-  taking a pointer). Declaring that parameter `value: #move Value` instead removed the copy but made
-  the SCC empty-header test in `core` fail with a corrupted `InvalidFormatError` message, which
-  points to a wrong ownership transfer for a `#move` parameter returned with `return #move value`.
-- Next: reduce `Array.add(value: #fwd T)` called with a struct literal to a compiler test that
-  counts `opPostCopy` calls, then let `CodeGenMoveElision` treat a literal temporary as an owned
-  value at a forwarding parameter.
-- Done when: forwarding a struct literal runs no `opPostCopy` and the test passes on every backend.
+  `opPostCopy` and the literal is then dropped. Moving the same value from a named variable,
+  `var item = Holder{s: #move text}; array.add(#move item)`, keeps the original buffer. The same
+  copy made the generic TagBin v2 `Value` decode deep-copy every record field and map entry;
+  building the entry in a variable cut that decode from 5.3 ms to 1.3 ms on the static benchmark
+  corpus. A call result passed to a `#fwd` parameter is copied the same way.
+- Evidence: overload resolution can only pick the copy variant for these temporaries. An anonymous
+  literal `{...}` cannot bind a `#move T` parameter at all (`castToReference` requires the source
+  type to be `T` itself), and a call result binds it only as copy-to-move, which ranks below the
+  copy variant and whose call-site materializer (`materializePreparedCopyToMoveArg`) runs
+  `opPostCopy` on the temporary anyway.
+- Next: let a fresh temporary (an aggregate literal converted to `T`, or an owned call result)
+  bind a `#move T` parameter as a move: rank it above the `#fwd` copy variant, and have the
+  call-site materializer hand the temporary over without `opPostCopy`, cancelling its own drop.
+  Update the `#fwd` section of the language reference, which says calls without `#move` pick the
+  copy variant.
+- Done when: forwarding a struct literal or a call result runs no `opPostCopy`, a suite test
+  counting copies passes on every backend, and the reference states the rule.

@@ -15,6 +15,10 @@ if not exist "%compiler%" (
     exit /b 1
 )
 pushd "%~dp0.."
+rem Generate the Linux bindings with their declarations enabled.
+"%compiler%" doc --workspace bin\std --workspace-module linux --doc-output-dir bin\help --rebuild --num-cores 0 %arguments% --os linux
+set "result=%ERRORLEVEL%"
+if not "%result%"=="0" goto done
 "%compiler%" doc --workspace bin\std --doc-output-dir bin\help --rebuild --num-cores 0 %arguments%
 set "result=%ERRORLEVEL%"
 if not "%result%"=="0" goto done

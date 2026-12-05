@@ -256,7 +256,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">410</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">408</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Swag_Allocator_acquireBlock">Allocator.acquireBlock</a></li>
@@ -447,8 +447,6 @@
 <li><a href="#Swag_acos">Swag.acos</a></li>
 <li><a href="#Swag_Align">Swag.Align</a></li>
 <li><a href="#Swag_allocatorAcquireSegment">Swag.allocatorAcquireSegment</a></li>
-<li><a href="#Swag_allocatorCorruptedFreeList">Swag.allocatorCorruptedFreeList</a></li>
-<li><a href="#Swag_allocatorFreedBlockWritten">Swag.allocatorFreedBlockWritten</a></li>
 <li><a href="#Swag_allocatorIdleBytes">Swag.allocatorIdleBytes</a></li>
 <li><a href="#Swag_allocatorOsCommit">Swag.allocatorOsCommit</a></li>
 <li><a href="#Swag_allocatorOsDecommit">Swag.allocatorOsDecommit</a></li>
@@ -895,7 +893,7 @@
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#AllocatorHostCommitGranularity">AllocatorHostCommitGranularity</a></td><td><p>Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.</p>
+<tr><td class="code-type"><a href="#AllocatorHostCommitGranularity">AllocatorHostCommitGranularity</a></td><td><p>Windows implementation of the host primitives used by common allocator and TLS policy.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#BootstrapAllocationHeaderSize">BootstrapAllocationHeaderSize</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_F32_Bias">F32.Bias</a></td><td></td></tr>
@@ -922,7 +920,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_F64_NaN">F64.NaN</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_F64_NegInf">F64.NegInf</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#HostResumeStorageSize">HostResumeStorageSize</a></td><td><p>glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the</p>
+<tr><td class="code-type"><a href="#HostResumeStorageSize">HostResumeStorageSize</a></td><td><p>A resume point for <span class="code-inline">catchPanic</span>, in storage the caller keeps alive.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#MemoryVectorSize">MemoryVectorSize</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#MemoryWordSize">MemoryWordSize</a></td><td></td></tr>
@@ -1331,9 +1329,6 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorAcquireSegment">Swag.allocatorAcquireSegment</a></td><td><p>Hands the caller a segment shaped for <span class="code-inline">unitShift</span>, reusing an emptied one when possible.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Swag_allocatorCorruptedFreeList">Swag.allocatorCorruptedFreeList</a></td><td><p>Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their own frames.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Swag_allocatorFreedBlockWritten">Swag.allocatorFreedBlockWritten</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorIdleBytes">Swag.allocatorIdleBytes</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorOsCommit">Swag.allocatorOsCommit</a></td><td><p>Commits <span class="code-inline">size</span> bytes of a reservation, or returns false and changes nothing when the host refuses.</p>
 </td></tr>
@@ -1981,9 +1976,6 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorAcquireSegment">Swag.allocatorAcquireSegment</a></td><td><p>Hands the caller a segment shaped for <span class="code-inline">unitShift</span>, reusing an emptied one when possible.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Swag_allocatorCorruptedFreeList">Swag.allocatorCorruptedFreeList</a></td><td><p>Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their own frames.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Swag_allocatorFreedBlockWritten">Swag.allocatorFreedBlockWritten</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorIdleBytes">Swag.allocatorIdleBytes</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_allocatorOsCommit">Swag.allocatorOsCommit</a></td><td><p>Commits <span class="code-inline">size</span> bytes of a reservation, or returns false and changes nothing when the host refuses.</p>
 </td></tr>
@@ -2403,16 +2395,6 @@
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Swag_Build_Config_allocatorCaptureStack" class="code-type">allocatorCaptureStack</td><td class="code-type">bool</td><td><p>Capture a call stack for each tracked allocation</p>
-</td></tr>
-<tr><td id="Swag_Build_Config_allocatorElectricMode" class="code-type">allocatorElectricMode</td><td class="code-type">bool</td><td><p>Never reuse freed blocks</p>
-</td></tr>
-<tr><td id="Swag_Build_Config_allocatorFillMemory" class="code-type">allocatorFillMemory</td><td class="code-type">bool</td><td><p>Fill allocated/freed memory with debug patterns</p>
-</td></tr>
-<tr><td id="Swag_Build_Config_allocatorLeaks" class="code-type">allocatorLeaks</td><td class="code-type">bool</td><td><p>Report memory leaks at runtime shutdown</p>
-</td></tr>
-<tr><td id="Swag_Build_Config_allocatorTrackAllocations" class="code-type">allocatorTrackAllocations</td><td class="code-type">bool</td><td><p>Keep an exact allocation list for detailed leak reporting</p>
-</td></tr>
 <tr><td id="Swag_Build_Config_backend" class="code-type">backend</td><td class="code-type"><a href="#Swag_Build_Backend">Swag.Build.Backend</a></td><td><p>Backend options</p>
 </td></tr>
 <tr><td id="Swag_Build_Config_backendKind" class="code-type">backendKind</td><td class="code-type"><a href="#Swag_Build_BackendKind">Swag.Build.BackendKind</a></td><td><p>Backend type (executable, shared library, static library, export...)</p>
@@ -4384,7 +4366,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_SafetyWhat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.SafetyWhat</span> <a class="api-item-permalink" href="#Swag_SafetyWhat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L384">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_SafetyWhat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.SafetyWhat</span> <a class="api-item-permalink" href="#Swag_SafetyWhat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L389">src</a></div>
 <p>Safety checks, selected by <a href="#Swag_Safety">Safety</a> at runtime and by <a href="#Swag_Sanity">Sanity</a> at compile time.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_EnumFlags">EnumFlags</a>]</span>
 <span class="SKwd">enum</span> <span class="SCst">SafetyWhat</span>: <span class="STpe">u16</span></span></div>
@@ -4646,7 +4628,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Swag_WarningLevel" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.WarningLevel</span> <a class="api-item-permalink" href="#Swag_WarningLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L414">src</a></div>
+<div class="api-item api-item-enum"><span id="Swag_WarningLevel" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Swag.WarningLevel</span> <a class="api-item-permalink" href="#Swag_WarningLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L419">src</a></div>
 <p>How a warning is reported. See <a href="#Swag_Warning">Warning</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">WarningLevel</span>: <span class="STpe">u8</span></span></div>
 </section>
@@ -4664,8 +4646,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </table>
 <h3 id="constants">Constants</h3>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="AllocatorHostCommitGranularity" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">AllocatorHostCommitGranularity</span> <a class="api-item-permalink" href="#AllocatorHostCommitGranularity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.swg#L49">src</a></div>
-<p>Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.</p>
+<div class="api-item api-item-const"><span id="AllocatorHostCommitGranularity" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">AllocatorHostCommitGranularity</span> <a class="api-item-permalink" href="#AllocatorHostCommitGranularity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L158">src</a></div>
+<p>Windows implementation of the host primitives used by common allocator and TLS policy.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AllocatorHostCommitGranularity</span> = <span class="SNum">4096_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
@@ -4751,9 +4733,10 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NegInf</span>    = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="STpe">f64</span>, <span class="SNum">0xFFF0000000000000</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.exception.swg#L264">src</a></div>
-<p>glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the entire storage while the captured frame is live; no C++ frame is crossed by native recovery.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HostResumeStorageSize</span> = <span class="SNum">200</span> + <span class="SNum">7</span></span></div>
+<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L823">src</a></div>
+<p>A resume point for <span class="code-inline">catchPanic</span>, in storage the caller keeps alive.</p>
+<p>RtlCaptureContext and RtlRestoreContext need a 16-byte aligned CONTEXT, so the storage leaves room to align one.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HostResumeStorageSize</span> = <span class="SNum">1360</span> + <span class="SNum">15</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="MemoryVectorSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">MemoryVectorSize</span> <a class="api-item-permalink" href="#MemoryVectorSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/memory.swg#L7">src</a></div>
@@ -5389,7 +5372,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">mtd</span> <span class="SFct">usesHeaderPath</span>(request: *<span class="SCst"><a href="#Swag_AllocatorRequest">AllocatorRequest</a></span>, classIndex: <span class="STpe">u32</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.memory.swg#L330">src</a></div>
+<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L450">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">allocatorHostPageRelease</span>(address: *<span class="STpe">void</span>?, reservedSize, committedSize: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -6066,7 +6049,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">acos</span>(value: <span class="STpe">f64</span>)-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Align" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Align</span> <a class="api-item-permalink" href="#Swag_Align" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L441">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Align" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Align</span> <a class="api-item-permalink" href="#Swag_Align" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L446">src</a></div>
 <p>Sets the alignment of a struct or a struct field, in bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Struct">Struct</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_StructVariable">StructVariable</a>)]</span>
 <span class="SKwd">attr</span> <span class="SFct">Align</span>(value: <span class="STpe">u8</span>)</span></div>
@@ -6075,17 +6058,6 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="api-item api-item-func"><span id="Swag_allocatorAcquireSegment" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.allocatorAcquireSegment</span> <a class="api-item-permalink" href="#Swag_allocatorAcquireSegment" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L1012">src</a></div>
 <p>Hands the caller a segment shaped for <span class="code-inline">unitShift</span>, reusing an emptied one when possible.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">allocatorAcquireSegment</span>(owner: *<span class="STpe">void</span>, unitShift: <span class="STpe">u32</span>)-&gt;*<span class="SCst"><a href="#Swag_AllocatorSegment">AllocatorSegment</a></span>?</span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_allocatorCorruptedFreeList" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.allocatorCorruptedFreeList</span> <a class="api-item-permalink" href="#Swag_allocatorCorruptedFreeList" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L291">src</a></div>
-<p>Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their own frames.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoInline">NoInline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoReturn">NoReturn</a>]</span>
-<span class="SKwd">func</span> <span class="SFct">allocatorCorruptedFreeList</span>()</span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_allocatorFreedBlockWritten" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.allocatorFreedBlockWritten</span> <a class="api-item-permalink" href="#Swag_allocatorFreedBlockWritten" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L297">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoInline">NoInline</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_NoReturn">NoReturn</a>]</span>
-<span class="SKwd">func</span> <span class="SFct">allocatorFreedBlockWritten</span>()</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_allocatorIdleBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.allocatorIdleBytes</span> <a class="api-item-permalink" href="#Swag_allocatorIdleBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L177">src</a></div>
@@ -6301,12 +6273,12 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">attr</span> <span class="SFct">AttrUsage</span>(usage: <span class="SCst"><a href="#Swag_AttributeUsage">AttributeUsage</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_BorrowSummary" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.BorrowSummary</span> <a class="api-item-permalink" href="#Swag_BorrowSummary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L380">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_BorrowSummary" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.BorrowSummary</span> <a class="api-item-permalink" href="#Swag_BorrowSummary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L385">src</a></div>
 <p>Computed borrow summary of a function, consumed by the static borrow analysis.</p>
 <p>Bit <span class="code-inline">i</span> of <span class="code-inline">returns</span> means the return value may borrow parameter #i; bit <span class="code-inline">i</span> of <span class="code-inline">stores</span> means parameter #i may be stored in storage that outlives the call; bit <span class="code-inline">i*8+j</span> of <span class="code-inline">into</span> means parameter #j may be stored into storage reachable from parameter #i after the call returns (packed 8x8); bit <span class="code-inline">i</span> of <span class="code-inline">frees</span> means the call invalidates what parameter #i points to (it reaches <a href="#Swag_IAllocator_free">IAllocator.free</a> or <a href="#Swag_IAllocator_realloc">IAllocator.realloc</a>); bit <span class="code-inline">i</span> of <span class="code-inline">reallocates</span> means the call may move or release the heap payload parameter #i OWNS, which is what invalidates the views taken into it; bit <span class="code-inline">i</span> of <span class="code-inline">returnsPayload</span> means the returned value is a view INTO that payload rather than merely a value that can reach parameter #i, which is what tells a container accessor apart from a factory handing back an object that keeps a back-reference. Emitted automatically in generated module APIs so summaries cross module boundaries; can also be written manually on a <a href="#Swag_Foreign">Foreign</a> function. Bit <span class="code-inline">i</span> of <span class="code-inline">returnsStorage</span> means the result aliases parameter #i's storage, rather than carrying a reference to it in a separate allocation. It only applies to bits also set in <span class="code-inline">returns</span>. Its default preserves the direct-alias assumption of annotations that omit it; generated APIs emit the computed mask explicitly. <span class="code-inline">observesExternal</span> means the call may observe application borrowed storage through globals, thread-local state, hidden aliases, or callbacks. Its default is conservative. A manual <span class="code-inline">false</span> on a <a href="#Swag_Foreign">Foreign</a> declaration promises that the native operation only observes application storage through its explicit arguments and invokes no callback that can observe other application storage. Parameter retention remains governed by the other masks. Ordinary function bodies always contribute their computed effects, even when this argument is explicitly <span class="code-inline">false</span>.</p>
 <p><span class="code-inline">returnsIndirect</span> and <span class="code-inline">storesIndirect</span> use the same parameter bits as <span class="code-inline">returns</span> and <span class="code-inline">stores</span>, but describe borrows carried by the value reached after one dereference of the parameter, rather than the address of that value. Bit <span class="code-inline">i*8+j</span> of <span class="code-inline">intoIndirect</span> means those borrows from parameter #j's pointee may be retained in storage reachable from parameter #i. The destination remains direct. For example, copying <span class="code-inline">source[]</span> into <span class="code-inline">destination[]</span> can retain a pointer field inside the source value without retaining the source's address. These masks add facts; their zero defaults do not erase any direct-mask bits. Bit <span class="code-inline">i</span> of <span class="code-inline">freesIndirect</span> means the call invalidates the pointer held in parameter #i's pointee, without releasing the box holding that pointer. Its zero default preserves summaries generated before this mask existed. Deeper indirection without a separate proof remains conservative.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Function">Function</a>)]</span>
-<span class="SKwd">attr</span> <span class="SFct">BorrowSummary</span>(returns: <span class="STpe">u64</span>, stores: <span class="STpe">u64</span> = <span class="SNum">0</span>, into: <span class="STpe">u64</span> = <span class="SNum">0</span>, frees: <span class="STpe">u64</span> = <span class="SNum">0</span>, reallocates: <span class="STpe">u64</span> = <span class="SNum">0</span>, returnsPayload: <span class="STpe">u64</span> = <span class="SNum">0</span>, returnsStorage: <span class="STpe">u64</span> = <span class="SNum">0xFFFFFFFFFFFFFFFF</span>, observesExternal: <span class="STpe">bool</span> = <span class="SKwd">true</span>, returnsIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, storesIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, intoIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, freesIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, returnsFields: <span class="STpe">string</span> = <span class="SStr">""</span>, freesFields: <span class="STpe">string</span> = <span class="SStr">""</span>, resetsFields: <span class="STpe">string</span> = <span class="SStr">""</span>, writesFields: <span class="STpe">string</span> = <span class="SStr">""</span>, writesFieldsComplete: <span class="STpe">bool</span> = <span class="SKwd">false</span>)</span></div>
+<span class="SKwd">attr</span> <span class="SFct">BorrowSummary</span>(returns: <span class="STpe">u64</span>, stores: <span class="STpe">u64</span> = <span class="SNum">0</span>, into: <span class="STpe">u64</span> = <span class="SNum">0</span>, frees: <span class="STpe">u64</span> = <span class="SNum">0</span>, reallocates: <span class="STpe">u64</span> = <span class="SNum">0</span>, returnsPayload: <span class="STpe">u64</span> = <span class="SNum">0</span>, returnsStorage: <span class="STpe">u64</span> = <span class="SNum">0xFFFFFFFFFFFFFFFF</span>, observesExternal: <span class="STpe">bool</span> = <span class="SKwd">true</span>, returnsIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, storesIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, intoIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, freesIndirect: <span class="STpe">u64</span> = <span class="SNum">0</span>, returnsFields: <span class="STpe">string</span> = <span class="SStr">""</span>, freesFields: <span class="STpe">string</span> = <span class="SStr">""</span>, resetsFields: <span class="STpe">string</span> = <span class="SStr">""</span>, writesFields: <span class="STpe">string</span> = <span class="SStr">""</span>, writesFieldsComplete: <span class="STpe">bool</span> = <span class="SKwd">false</span>, returnsGlobals: <span class="STpe">string</span> = <span class="SStr">""</span>, freesGlobals: <span class="STpe">string</span> = <span class="SStr">""</span>, writesGlobals: <span class="STpe">string</span> = <span class="SStr">""</span>, resetsGlobals: <span class="STpe">string</span> = <span class="SStr">""</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_breakpoint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.breakpoint</span> <a class="api-item-permalink" href="#Swag_breakpoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/intrinsics.swg#L32">src</a></div>
@@ -6798,7 +6770,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <span class="SKwd">attr</span> <span class="SFct">Operators</span>(operators: <span class="STpe">string</span>...)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Optimize" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Optimize</span> <a class="api-item-permalink" href="#Swag_Optimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L411">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Optimize" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Optimize</span> <a class="api-item-permalink" href="#Swag_Optimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L416">src</a></div>
 <p>Enables or disables optimized code generation in a function, a block, or a file.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Function">Function</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_File">File</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Scope">Scope</a>), <a href="#Swag_AttrMulti">AttrMulti</a>]</span>
 <span class="SKwd">attr</span> <span class="SFct">Optimize</span>(level: <span class="STpe">bool</span>)</span></div>
@@ -6950,7 +6922,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">runtimeFlags</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Safety" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Safety</span> <a class="api-item-permalink" href="#Swag_Safety" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L407">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Safety" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Safety</span> <a class="api-item-permalink" href="#Swag_Safety" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L412">src</a></div>
 <p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_All">All</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_File">File</a> | <a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Scope">Scope</a>), <a href="#Swag_AttrMulti">AttrMulti</a>]</span>
 <span class="SKwd">attr</span> <span class="SFct">Safety</span>(what: <span class="SCst"><a href="#Swag_SafetyWhat">SafetyWhat</a></span>, value: <span class="STpe">bool</span>)</span></div>
@@ -7037,7 +7009,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">startWorkers</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Strict" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Strict</span> <a class="api-item-permalink" href="#Swag_Strict" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L437">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Strict" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Strict</span> <a class="api-item-permalink" href="#Swag_Strict" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L442">src</a></div>
 <p>Keeps the alias distinct from its target: no implicit conversion goes between them.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="#Swag_AttrUsage">AttrUsage</a>(<a href="#Swag_AttributeUsage">AttributeUsage</a>.<a href="#Swag_AttributeUsage_Alias">Alias</a>)]</span>
 <span class="SKwd">attr</span> <span class="SFct">Strict</span>()</span></div>
@@ -7576,7 +7548,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">wakeCancelledObservers</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-attr"><span id="Swag_Warning" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Warning</span> <a class="api-item-permalink" href="#Swag_Warning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L433">src</a></div>
+<div class="api-item api-item-attr"><span id="Swag_Warning" class="api-item-title"><span class="api-item-title-kind">attr</span> <span class="api-item-title-strong">Swag.Warning</span> <a class="api-item-permalink" href="#Swag_Warning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/attributes.swg#L438">src</a></div>
 <p>Sets how one warning, a list of warnings, or every warning is reported in a declaration, a block, or a file.</p>
 <p>A warning is named by its diagnostic identifier, the string printed in brackets after its severity; <span class="code-inline">"all"</span> names every warning at once.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Warning("sema_warn_unreachable_code", .Disable)]</span>
@@ -7748,7 +7720,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1185</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1186</div>
 </footer>
 </section>
 </main>
@@ -8074,11 +8046,6 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "v|Swag.Build.BackendMath.noSignedZero|Swag_Build_BackendMath_noSignedZero|Allow transformations that ignore the sign of zero.",
 "v|Swag.Build.BackendMath.unsafe|Swag_Build_BackendMath_unsafe|Reserved permission for unsafe floating-point transformations; currently unused.",
 "s|Swag.Build.Config|Swag_Build_Config|The current module build configuration.",
-"v|Swag.Build.Config.allocatorCaptureStack|Swag_Build_Config_allocatorCaptureStack|Capture a call stack for each tracked allocation",
-"v|Swag.Build.Config.allocatorElectricMode|Swag_Build_Config_allocatorElectricMode|Never reuse freed blocks",
-"v|Swag.Build.Config.allocatorFillMemory|Swag_Build_Config_allocatorFillMemory|Fill allocated/freed memory with debug patterns",
-"v|Swag.Build.Config.allocatorLeaks|Swag_Build_Config_allocatorLeaks|Report memory leaks at runtime shutdown",
-"v|Swag.Build.Config.allocatorTrackAllocations|Swag_Build_Config_allocatorTrackAllocations|Keep an exact allocation list for detailed leak reporting",
 "v|Swag.Build.Config.backend|Swag_Build_Config_backend|Backend options",
 "v|Swag.Build.Config.backendKind|Swag_Build_Config_backendKind|Backend type (executable, shared library, static library, export...)",
 "v|Swag.Build.Config.backendSubKind|Swag_Build_Config_backendSubKind|Backend sub kind",
@@ -8553,9 +8520,9 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "k|Swag.WarningLevel.Disable|Swag_WarningLevel_Disable|Do not report the warning",
 "k|Swag.WarningLevel.Error|Swag_WarningLevel_Error|Report the warning as an error",
 "k|Swag.WarningLevel.Warning|Swag_WarningLevel_Warning|Report the warning as a warning",
-"c|AllocatorHostCommitGranularity|AllocatorHostCommitGranularity|Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.",
+"c|AllocatorHostCommitGranularity|AllocatorHostCommitGranularity|Windows implementation of the host primitives used by common allocator and TLS policy.",
 "c|BootstrapAllocationHeaderSize|BootstrapAllocationHeaderSize|",
-"c|HostResumeStorageSize|HostResumeStorageSize|glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the",
+"c|HostResumeStorageSize|HostResumeStorageSize|A resume point for 'catchPanic', in storage the caller keeps alive.",
 "c|MemoryVectorSize|MemoryVectorSize|",
 "c|MemoryWordSize|MemoryWordSize|",
 "c|Swag.AllocatorArenaSize|Swag_AllocatorArenaSize|One reservation covers a gibibyte of address space and costs no memory until a segment inside it is committed.",
@@ -8763,8 +8730,6 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 "f|Swag.Allocator.userAddress|Swag_Allocator_userAddress|",
 "f|Swag.Allocator.usesHeaderPath|Swag_Allocator_usesHeaderPath|Reports whether a request needs the header path.",
 "f|Swag.allocatorAcquireSegment|Swag_allocatorAcquireSegment|Hands the caller a segment shaped for 'unitShift', reusing an emptied one when possible.",
-"f|Swag.allocatorCorruptedFreeList|Swag_allocatorCorruptedFreeList|Out of line, so the fast paths that can detect a corrupted list do not carry the panic's arguments in their ow...",
-"f|Swag.allocatorFreedBlockWritten|Swag_allocatorFreedBlockWritten|",
 "f|Swag.allocatorIdleBytes|Swag_allocatorIdleBytes|",
 "f|Swag.allocatorOsCommit|Swag_allocatorOsCommit|Commits 'size' bytes of a reservation, or returns false and changes nothing when the host refuses.",
 "f|Swag.allocatorOsDecommit|Swag_allocatorOsDecommit|",

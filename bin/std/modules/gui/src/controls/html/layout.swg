@@ -538,6 +538,26 @@ impl HtmlLayout
             .buildChild(box, child, &pending)
         }
 
+        // A text field shows its value; a button made from an input shows its label.
+        if .document.constNode(node).tag == .Input
+        {
+            let kind = .document.attribute(node, "type")
+            var shown = .document.attribute(node, "value")
+            if kind == "submit" and not shown.count
+            {
+                shown = "Submit"
+            }
+            else if kind == "reset" and not shown.count
+            {
+                shown = "Reset"
+            }
+
+            if shown.count and kind != "checkbox" and kind != "radio" and kind != "hidden" and kind != "image"
+            {
+                .appendText(&pending, node, style, shown)
+            }
+        }
+
         .emitPseudo(box, node, .After, &pending)
         .flushInline(box, &pending, true)
 

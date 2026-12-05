@@ -568,3 +568,25 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let image = host.renderSettled(&host.surfaceWnd)
     assertScopeImageGolden(&image, "scene.setup.explorerfile.text.encre")
 }
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, light: true, width: 960, height: 520)
+    defer host.shutdown()
+    let first  = scopeTestDataPath("comprehensive.txt")
+    let second = scopeTestDataPath("sample.cpp")
+    let third  = scopeTestDataPath("viewer.md")
+    workspace.openScene([first, second], .SideBySide)
+    openViews(&host, workspace)
+    workspace.openScene([first, second, third], .Columns3)
+    openViews(&host, workspace)
+    workspace.openScene([first, second], .Stacked)
+    openViews(&host, workspace)
+    workspace.openScene([first, second, third], .Grid2)
+    openViews(&host, workspace)
+    workspace.newTab(.Auto)
+    let image = host.renderSettled(&host.surfaceWnd)
+    assertScopeImageGolden(&image, "scene.tabs.layouts.paper")
+}

@@ -438,3 +438,38 @@ using Core, Gui, Pixel
     Swag.require(tabs.isLocallyVisible() and tabs.items.count == 2 and tabs.items[0].scene == 2)
     Swag.require(tabs.moreText == "3 / 5")
 }
+
+// A tab shows the glyph of its scene's layout, and none for a single view.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    defer host.shutdown()
+    let first  = scopeTestDataPath("comprehensive.txt")
+    let second = scopeTestDataPath("sample.cpp")
+    let third  = scopeTestDataPath("viewer.md")
+    workspace.openDocument(first)
+    openViews(&host, workspace)
+    workspace.openScene([first, second], .SideBySide)
+    openViews(&host, workspace)
+    workspace.openScene([first, second], .Stacked)
+    openViews(&host, workspace)
+    workspace.openScene([first, second, third], .Columns3)
+    openViews(&host, workspace)
+    workspace.openScene([first, second, third], .Grid2)
+    openViews(&host, workspace)
+    workspace.newTab(.Auto)
+
+    let tabs = workspace.tabs
+    let want = [SceneLayout.Single, .SideBySide, .Stacked, .Columns3, .Grid2, .Auto]
+    Swag.require(workspace.scenes.count == want.count)
+    for layout, index in want
+    {
+        Swag.require(tabs.glyphLayout(cast(u64, index)) == layout)
+        Swag.require(tabs.hasGlyph(cast(u64, index)) == (layout != .Single))
+    }
+
+    // A maximized view does not change what the tab says about its scene.
+    workspace.scenes[4]!.maximized = true
+    Swag.require(tabs.glyphLayout(4) == .Grid2)
+}

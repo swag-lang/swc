@@ -15,6 +15,8 @@ using Core, Gui, Viewers
         let window = plugin.key == "archive" ? framedViewerWindow(&host, file, false) :
                      picturedWindowAs(&host, file, plugin.key, false)
         defer host.shutdown()
+        registerAppStrings(&host.app.resources)
+        defer expect host.app.setLanguage(ReferenceLanguage)
         Swag.require(window.currentView != null or window.isExploring(), file)
         Swag.require(window.pluginIcon(plugin).isValid(), plugin.key)
         window.lens.open(">")
@@ -29,6 +31,18 @@ using Core, Gui, Viewers
         }
 
         Swag.require(commands > 10, file)
+
+        expect host.app.setLanguage("fr")
+        var quit = ""
+        for section in window.lens.results.sections where section
+        {
+            for &entry in section.entries where entry.id == ViewerCommands.Quit
+            {
+                quit = entry.title
+            }
+        }
+
+        Swag.require(quit == "Quitter", plugin.key)
         window.lens.close()
     }
 }

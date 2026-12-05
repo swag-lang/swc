@@ -568,6 +568,8 @@ impl Decoder
                     try .serializer.endElementId()
                 }
 
+                try .serializer.finishStruct()
+
                 if itf
                 {
                     try itf.postRead(data, idecoder)

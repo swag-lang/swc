@@ -65,12 +65,14 @@ source structure, and navigation to local references. Shared source text behavio
 - Done when: dragging navigates the whole file, markers remain proportional on huge inputs,
   visible-window position is clear, and disabling the overview removes its indexing cost.
 
-### app.scope.code.005 — Highlighting has no conformance corpus or semantic limits
+### app.scope.code.005 — Highlighting cannot reconstruct context after a distant seek
 
-- Evidence: tests cover representative keywords and a few source fixtures, but nested comments,
-  interpolation, raw strings, preprocessor branches, malformed tokens, and multi-chunk lexical
-  state are not specified per language.
-- Next: declare the lexer contract as lexical rather than semantic and add a compact adversarial
-  corpus for each language family plus chunk-boundary variants.
-- Done when: supported constructs and deliberate omissions are documented, state resumes
-  correctly after a streamed seek, and each shipped language family has golden style spans.
+- Evidence: an appended chunk inherits the preceding resident line's lexical state. A distant
+  seek starts a fresh window without that state, so a comment or literal whose opening delimiter
+  precedes the window can be mistaken for code. Interpolation expressions and conditional
+  preprocessor branches also need language context beyond delimiter matching.
+- Next: recover bounded checkpoints of lexical state at known byte offsets and test seeks into
+  comments and multiline literals. Extend the lexical conformance corpus where a dialect needs
+  more context, including tagged raw strings and embedded languages.
+- Done when: distant seeks restore the same style spans as a sequential read without synchronous
+  full-file passes, and the documented lexical limits match the conformance tests.

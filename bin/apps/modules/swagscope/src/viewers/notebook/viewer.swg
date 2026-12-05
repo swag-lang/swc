@@ -328,6 +328,7 @@ private func startsWithHeading(source: string)->bool
 // are deliberately represented as source notices; no kernel, widget, script, or resource runs.
 func renderMarkdown(document: const *Document)->String
 {
+    let labels = texts()
     var result: #returntype
     for cell, index in document.cells
     {
@@ -337,7 +338,7 @@ func renderMarkdown(document: const *Document)->String
             let source = markdownSafe(boundedText(joinLines(cell.source).toString()).toString())
             if not startsWithHeading(source.toString())
             {
-                result += Format.toString("## Markdown cell %\n\n", number)
+                result += Format.toString("## %\n\n", Format.toString(labels.ui_MarkdownCell, number))
             }
 
             result += source
@@ -348,10 +349,9 @@ func renderMarkdown(document: const *Document)->String
         if cell.cellType == "code"
         {
             let source = boundedText(joinLines(cell.source).toString())
-            let count  = cell.executionCount.isEmpty() or cell.executionCount == "null"
-                         ? String.from("In [ ]")
-                         : Format.toString("In [%]", cell.executionCount)
-            result += Format.toString("## Code cell % · %\n\n%\n\n", number, count, fenced(source.toString()))
+            let count  = cell.executionCount.isEmpty() or cell.executionCount == "null" ? " " : cell.executionCount.toString()
+            result += Format.toString("## % · %\n\n%\n\n", Format.toString(labels.ui_CodeCell, number),
+                                      Format.toString(labels.ui_In, count), fenced(source.toString()))
             for output in cell.outputs
             {
                 var plainText = joinLines(output.text)
@@ -364,7 +364,7 @@ func renderMarkdown(document: const *Document)->String
                 let trace = boundedText(joinLines(output.traceback).toString())
                 if plain.count
                 {
-                    result += "**Output**\n\n"
+                    result += Format.toString("**%**\n\n", labels.ui_Output)
                     result += fenced(plain.toString())
                     result += "\n\n"
                 }
@@ -378,19 +378,13 @@ func renderMarkdown(document: const *Document)->String
                     }
 
                     let error = boundedText(errorText.toString())
-                    result += Format.toString("**Error · %**\n\n%\n\n", output.errorName, fenced(error.toString()))
+                    result += Format.toString("**% · %**\n\n%\n\n", labels.ui_Error, output.errorName, fenced(error.toString()))
                 }
 
-                if output.outputType == "display_data" or output.outputType == "execute_result"
+                if output.outputType == "display_data" or output.outputType == "execute_result" or
+                   (not plain.count and not trace.count and not output.errorName.count and not output.errorValue.count)
                 {
-                    result += "**Rich output omitted** · HTML, SVG, images, widgets and other MIME data remain available in the notebook source; they are not rendered, executed or fetched.\n\n"
-                }
-                else if not plain.count and
-                        not trace.count and
-                        not output.errorName.count and
-                        not output.errorValue.count
-                {
-                    result += "**Rich output omitted** · HTML, SVG, images, widgets and other MIME data remain available in the notebook source; they are not rendered, executed or fetched.\n\n"
+                    result += Format.toString("**%** · %\n\n", labels.ui_RichOmitted, labels.ui_RichOmittedDetail)
                 }
             }
 
@@ -399,36 +393,36 @@ func renderMarkdown(document: const *Document)->String
 
         // Raw or future cell kinds remain visible as inert source with an explicit type label.
         let source = boundedText(joinLines(cell.source).toString())
-        result += Format.toString("## % cell % · source\n\n%\n\n", cell.cellType, number, fenced(source.toString()))
+        result += Format.toString("## %\n\n%\n\n", Format.toString(labels.ui_RawCell, cell.cellType, number), fenced(source.toString()))
     }
 
     var metadata = Format.toString("nbformat: %\n", document.nbformat)
     if not document.metadata.kernelspec.displayName.isEmpty()
     {
-        metadata += Format.toString("Kernel: %\n", boundedText(document.metadata.kernelspec.displayName.toString()))
+        metadata += Format.toString("%: %\n", labels.ui_Kernel, boundedText(document.metadata.kernelspec.displayName.toString()))
     }
 
     if not document.metadata.kernelspec.name.isEmpty()
     {
-        metadata += Format.toString("Kernel identifier: %\n", boundedText(document.metadata.kernelspec.name.toString()))
+        metadata += Format.toString("%: %\n", labels.ui_KernelId, boundedText(document.metadata.kernelspec.name.toString()))
     }
 
     if not document.metadata.kernelspec.language.isEmpty()
     {
-        metadata += Format.toString("Kernel language: %\n", boundedText(document.metadata.kernelspec.language.toString()))
+        metadata += Format.toString("%: %\n", labels.ui_KernelLanguage, boundedText(document.metadata.kernelspec.language.toString()))
     }
 
     if not document.metadata.languageInfo.name.isEmpty()
     {
-        metadata += Format.toString("Language: %\n", boundedText(document.metadata.languageInfo.name.toString()))
+        metadata += Format.toString("%: %\n", labels.ui_Language, boundedText(document.metadata.languageInfo.name.toString()))
     }
 
     if not document.metadata.languageInfo.version.isEmpty()
     {
-        metadata += Format.toString("Language version: %\n", boundedText(document.metadata.languageInfo.version.toString()))
+        metadata += Format.toString("%: %\n", labels.ui_LanguageVersion, boundedText(document.metadata.languageInfo.version.toString()))
     }
 
-    result += "## Notebook metadata\n\n"
+    result += Format.toString("## %\n\n", labels.ui_Metadata)
     result += fenced(metadata.toString())
     result += "\n\n"
 
@@ -446,12 +440,89 @@ private func pluginProbe(content: Viewer.ProbeContent)->bool
     return Utf8.contains(head, "\"cells\"") and Utf8.contains(head, "\"nbformat\"")
 }
 
+// Retains the decoded notebook so a language change can reword its generated reading without
+// reopening the file. The outline always addresses the current rendered source.
+struct Panel
+{
+    using wnd: Wnd
+    document:  Document
+    services:  Viewer.HostServices
+    late markdown: *Markdown.View
+    late outline:  *DocumentOutline
+}
+
+private impl Panel
+{
+    mtd countText()->String
+    {
+        return .document.cells.count == 1 ? String.from(texts().ui_OneCell) : Format.toString(texts().ui_Cells, .document.cells.count)
+    }
+
+    mtd refreshReading()
+    {
+        var heading = Swag.U64.Max
+        var focused = false
+        var padding: Math.Vector4
+        if .markdown != null
+        {
+            let offset = .markdown.readingOffset()
+            for entry, index in .outline.headings where entry.sourceOffset <= offset
+            {
+                heading = index
+            }
+
+            focused = .markdown.hasFocus()
+            padding = .markdown.padding
+            .markdown.destroyNow()
+        }
+
+        let rendered = renderMarkdown(&.document)
+        with .markdown = Markdown.View.createText(me, rendered, Markdown.Style.theme())
+        {
+            .dockStyle = .Center
+            .padding   = padding
+            .sigScrolled += func|panel = me|(_) { panel.outline.followOpenReading() }
+        }
+
+        let headings = Markdown.parseHeadings(rendered)
+        .outline.publish(headings.toSlice())
+        .applyLayout()
+        if heading < headings.count
+        {
+            discard .markdown.revealHeading(headings[heading].sourceOffset)
+        }
+
+        if focused
+        {
+            .markdown.setFocus()
+        }
+
+        .outline.followOpenReading()
+    }
+}
+
+impl IWnd for Panel
+{
+    mtd impl onNotifyEvent(evt: *NotifyEvent)
+    {
+        if evt.kind == .LanguageChanged
+        {
+            .refreshReading()
+            .services.showDetails(me, .countText())
+        }
+
+        .wnd.IWnd.onNotifyEvent(evt)
+    }
+}
+
 func viewerPlugin()->Viewer.Plugin
 {
     with var result: #returntype
     {
         .key          = "notebook"
         .staticName   = "Notebook"
+        .resolveName  = func()->string => texts().ui_Name
+        .attach       = &registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Notebook)
         .create       = &createViewer
@@ -469,38 +540,39 @@ func createViewer(host: Viewer.Host)
     let fileName = host.fileName()
     let info     = catch File.info(fileName)
     {
-        host.reject("Could not read notebook file information")
+        host.reject(texts().ui_InfoFailed)
         return
     }
 
     if info.size > FileLimit
     {
-        host.reject("Notebook is too large to open")
+        host.reject(texts().ui_TooLarge)
         return
     }
 
     let source = catch File.readAllText(fileName)
     {
-        host.reject("Could not read notebook source")
+        host.reject(texts().ui_ReadFailed)
         return
     }
 
-    let document = catch parseNotebook(source.toString())
+    var document = catch parseNotebook(source.toString())
     {
-        host.reject("Notebook JSON is invalid or uses an unsupported source shape")
+        host.reject(texts().ui_Invalid)
         return
     }
 
-    let rendered = renderMarkdown(&document)
-    let view     = Markdown.View.createText(host.contentParent(), rendered.toString(), Markdown.Style.theme())
-    host.attachView(view)
+    with let panel = Wnd.create!{Panel}(host.contentParent(), "scope.notebook")
+    {
+        .backgroundStyle = .View
+        .services = host.services()
+        .document = #move document
+    }
 
-    // The heading parser and Markdown view see the same in-memory text, so every outline target
-    // is a source offset that revealHeading can navigate to without reopening the notebook file.
-    let outline  = DocumentOutline.create(host)
-    let headings = Markdown.parseHeadings(rendered.toString())
-    outline.publish(headings.toSlice())
-    outline.trackMarkdown(view)
-
-    host.setDetails(document.cells.count == 1 ? texts().ui_OneCell : Format.toString(texts().ui_Cells, document.cells.count).toString())
+    host.attachView(panel)
+    panel.outline = DocumentOutline.create(host)
+    panel.outline.follow = func|panel|() { panel.outline.markReading(panel.markdown.readingOffset(), atEnd: panel.markdown.readingProgress() >= 1) }
+    panel.outline.sigSelected += func|panel|(_, offset) { discard panel.markdown.revealHeading(offset) }
+    panel.refreshReading()
+    host.setDetails(panel.countText())
 }

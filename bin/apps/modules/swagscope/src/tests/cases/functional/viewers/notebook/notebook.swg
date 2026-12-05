@@ -111,7 +111,7 @@ using Core, Gui, Viewers
     host.setup(960, 640)
     let fileName = scopeTestDataPath("viewer.field-notes.ipynb")
     let result   = openTestViewer(Notebook.viewerPlugin(), &host.root, fileName, commandParent: &host.root)
-    Swag.require(result.view != null and result.view is Markdown.View)
+    Swag.require(result.view != null and result.view is Notebook.Panel)
     Swag.require(result.details == "3 cells")
 }
 
@@ -121,7 +121,8 @@ using Core, Gui, Viewers
 {
     var host: Testing.HeadlessHost
     let window  = framedViewerWindow(&host, scopeTestDataPath("viewer.field-notes.ipynb"), false)
-    let view    = assume cast(*Markdown.View, window.currentView)
+    let panel   = assume cast(*Notebook.Panel, window.currentView)
+    let view    = panel.markdown
     let outline = assume cast(*DocumentOutline, window.currentSidePanelHost!.children[0].children[0])
     Swag.require(outline.rows.count >= 4 and outline.rowTitles[0].toString() == "Wetland survey")
     outline.toggle.setChecked(true)
@@ -132,6 +133,16 @@ using Core, Gui, Viewers
     Swag.require(view.readingOffset() == codeCell)
     outline.list.selectLine(0)     // An authored Markdown heading remains navigable after sanitization.
     Swag.require(view.readingOffset() == outline.headings[0].sourceOffset)
+
+    registerAppStrings(&host.app.resources)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    outline.list.selectLine(1)
+    expect host.app.setLanguage("fr")
+    Swag.require(window.currentView == panel)
+    Swag.require(outline.rowTitles[0].toString() == "Wetland survey")
+    Swag.require(Utf8.startsWith(outline.rowTitles[1], "Cellule de code"))
+    Swag.require(window.instances[window.activeChoiceIndex].details == "3 cellules")
+    Swag.require(panel.markdown.readingOffset() == outline.headings[1].sourceOffset)
 }
 
 #test

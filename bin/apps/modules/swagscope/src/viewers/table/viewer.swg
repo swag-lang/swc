@@ -10,6 +10,7 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "table"
         .staticName   = "Table"
+        .resolveName  = func()->string => texts().ui_Name
         .attach       = &registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Table)

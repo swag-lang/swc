@@ -848,6 +848,22 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(findRow(&doc.report, "IEND") != null and findRow(&doc.report, Binary.texts().png_Malformed) == null)
 }
 
+// PNG fields and chunk descriptions are rebuilt in French for an open report.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1100, 640)
+    let view = binaryTestViewer(&host, scopeTestDataPath("title.png"), 1100, 600)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    Swag.require(rowDetail(&view.doc.report, "IHDR") == "image header")
+    Swag.require(rowValue(&view.doc.report, "Width") == "5000")
+
+    expect host.app.setLanguage("fr")
+    finishBinaryViewer(&host, view)
+    Swag.require(rowDetail(&view.doc.report, "IHDR") == "en-tête de l’image")
+    Swag.require(rowValue(&view.doc.report, "Largeur") == "5000")
+}
+
 // A file the reader cannot open crosses the viewer boundary without a local error view.
 #test
 {

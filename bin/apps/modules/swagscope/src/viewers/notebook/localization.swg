@@ -9,6 +9,25 @@ struct Texts
     ui_Cells:     string = "% cells"
     ui_Search:    string = "Search cells and outputs"
     ui_SearchTip: string = "Search visible cell source and plain-text outputs. Prefix with source: or output: to choose one."
+    ui_Name:   string = "Notebook"
+    ui_MarkdownCell:        string = "Markdown cell %"
+    ui_CodeCell:            string = "Code cell %"
+    ui_In:                  string = "In [%]"
+    ui_Output:              string = "Output"
+    ui_Error:               string = "Error"
+    ui_RichOmitted:         string = "Rich output omitted"
+    ui_RichOmittedDetail:   string = "HTML, SVG, images, widgets and other MIME data remain available in the notebook source; they are not rendered, executed or fetched."
+    ui_RawCell:             string = "% cell % · source"
+    ui_Metadata:            string = "Notebook metadata"
+    ui_Kernel:              string = "Kernel"
+    ui_KernelId:            string = "Kernel identifier"
+    ui_KernelLanguage:      string = "Kernel language"
+    ui_Language:            string = "Language"
+    ui_LanguageVersion:     string = "Language version"
+    ui_InfoFailed:          string = "Could not read notebook file information"
+    ui_TooLarge:            string = "Notebook is too large to open"
+    ui_ReadFailed:          string = "Could not read notebook source"
+    ui_Invalid:             string = "Notebook JSON is invalid or uses an unsupported source shape"
 }
 
 private const FrenchStringsName = "lang/fr/scope.notebook.tweak"
@@ -17,7 +36,7 @@ private var g_Texts: Texts
 
 #run
 {
-    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }
 
 func texts()->const *Texts => &g_Texts

@@ -519,13 +519,18 @@ func assertColumnFits(window: *MainWindow, page: *Wnd, column: *Wnd)
     let window = testSetupMainWindow(&host)
     defer discard catch g_App.setLanguage(ReferenceLanguage)
 
-    // The window opens on the reference language rather than on the account.
     Swag.require(window.appearanceButton.language == ReferenceLanguage)
+    Swag.require(window.list.newVault.text() == "New Vault")
+    window.lens.open(">")
+    Swag.require(lensHasEntry(window, "New Vault"))
 
     expect window.appearanceButton.setAppearanceLanguage("fr", notify: true)
     Swag.require(window.language == "fr")
     Swag.require(activeLanguage() == "fr")
     Swag.require(window.appearanceButton.language == "fr")
+    Swag.require(window.list.newVault.text() == "Nouveau coffre")
+    Swag.require(lensHasEntry(window, "Nouveau coffre"))
+    window.lens.close()
 
     expect window.appearanceButton.setAppearanceLanguage("", notify: true)
     Swag.require(window.language.isEmpty())

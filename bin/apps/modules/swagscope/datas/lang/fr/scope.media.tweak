@@ -67,7 +67,7 @@ published   Publication
 created     Création
 application Application
 description Description
-tags        Tags
+tags Mots-clés
 artist      Artiste
 album       Album
 albumArtist Artiste de l'album
@@ -111,3 +111,5 @@ wordCount   % mots
 oneCharacter 1 caractère
 characterCount % caractères
 noFinalBreak pas de saut après la dernière ligne
+xmpPacket Paquet XMP
+xmpNoFields Aucun champ descriptif pris en charge

@@ -363,6 +363,7 @@ private impl Panel
         result.slideLabel = result.steps.createReading(controls, readings, "scope.pptx.page", .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
 
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
+        result.status.setLocalizedText(&texts().ui_Preparing)
 
         result.edges.attach(result, &result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)

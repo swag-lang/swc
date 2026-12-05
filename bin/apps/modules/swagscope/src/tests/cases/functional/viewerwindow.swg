@@ -1554,6 +1554,11 @@ func downwardArrows(wnd: *Wnd)->u64
     Swag.require(errorView.actions.isLocallyVisible() and errorView.actions.children.count >= 2)
     Swag.require(assume cast(*PushButton, errorView.actions.children.back()).text() == appStrings().ui_MenuOpenDefault)
 
+    registerAppStrings(&host.app.resources)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    expect host.app.setLanguage("fr")
+    Swag.require(assume cast(*PushButton, errorView.actions.children.back()).text() == "Ouvrir avec l'application par défaut")
+
     var hex = Swag.U64.Max
     for child, i in errorView.actions.children
     {
@@ -1566,8 +1571,10 @@ func downwardArrows(wnd: *Wnd)->u64
     }
 
     Swag.require(hex != Swag.U64.Max)
+    let alternative = assume cast(*PushButton, errorView.actions.children[hex])
+    Swag.require(alternative.text() == "Voir comme Hexadécimal")
     window.applyLayout()
-    host.click(errorView.actions.children[hex].surfaceRect().center())
+    host.clickWnd(alternative)
     completeQueuedViewerFile(&host, window)
     Swag.require(window.choices[window.activeChoiceIndex].key == "hex")
     Swag.require(not (window.currentView is ViewerErrorView))

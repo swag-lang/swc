@@ -8,3 +8,7 @@ ui_Preparing Préparation de la page…
 err_NoPages  Cette bande dessinée ne contient aucune page lisible.
 ui_OnePage   1 page
 ui_Pages     % pages
+ui_Series Série
+ui_Number Numéro
+ui_Volume Tome
+ui_Penciller Dessin

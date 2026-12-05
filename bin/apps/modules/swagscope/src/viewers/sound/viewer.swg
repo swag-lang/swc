@@ -13,6 +13,7 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "sound"
         .staticName   = "Sound"
+        .resolveName  = func()->string => texts().ui_Name
         .attach       = &registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Sound)

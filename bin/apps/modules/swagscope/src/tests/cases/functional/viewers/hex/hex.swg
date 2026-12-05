@@ -1358,7 +1358,7 @@ internal func writeSampleFile()->String
     var translated: OptionSheet.Page
     view.describeOptions(&translated)
     Swag.require(translated.rows[1].label == "Largeur des valeurs" and translated.rows[1].value == "8 bits")
-    Swag.require(translated.rows[3].value == "Little Endian")
+    Swag.require(translated.rows[3].value == "Petit-boutiste")
     Swag.require(view.optionsButton.toolTip == "Options")
     Swag.require(view.goToButton.toolTip == "Aller au décalage" and not view.goToButton.isEnabled())
     Swag.require(view.copyFormatsButton.toolTip == "Autres formats de copie" and not view.copyFormatsButton.isEnabled())

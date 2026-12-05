@@ -34,3 +34,5 @@ ui_NoEngine      Lecture indisponible
 
 word_Channel     canal
 word_Channels    canaux
+ui_Details % Hz · % · % bits
+ui_Name Son

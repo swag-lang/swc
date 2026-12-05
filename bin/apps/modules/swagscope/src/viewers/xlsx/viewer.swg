@@ -422,6 +422,7 @@ private impl Panel
         result.sheetStrip.hide()
 
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
+        result.status.setLocalizedText(&texts().ui_Preparing)
 
         result.hookOnChildEvent = func|result|(_, evt)
         {

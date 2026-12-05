@@ -5,3 +5,22 @@ ui_SearchTip Rechercher dans le texte visible des cellules et les sorties en tex
 
 ui_OneCell "1 cellule"
 ui_Cells "% cellules"
+ui_Name Carnet
+ui_MarkdownCell Cellule Markdown %
+ui_CodeCell Cellule de code %
+ui_In Entrée [%]
+ui_Output Sortie
+ui_Error Erreur
+ui_RichOmitted Sortie enrichie non affichée
+ui_RichOmittedDetail Les données HTML, SVG, les images, les widgets et les autres données MIME restent disponibles dans le fichier source du carnet. Elles ne sont ni affichées, ni exécutées, ni téléchargées.
+ui_RawCell Cellule % % · source
+ui_Metadata Métadonnées du carnet
+ui_Kernel Noyau
+ui_KernelId Identifiant du noyau
+ui_KernelLanguage Langage du noyau
+ui_Language Langage
+ui_LanguageVersion Version du langage
+ui_InfoFailed Impossible de lire les informations du carnet
+ui_TooLarge Le carnet est trop volumineux pour être ouvert
+ui_ReadFailed Impossible de lire le fichier source du carnet
+ui_Invalid Le JSON du carnet est invalide ou utilise une structure non prise en charge

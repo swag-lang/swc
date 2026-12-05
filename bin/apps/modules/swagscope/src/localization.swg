@@ -197,6 +197,7 @@ struct AppStrings
     options_Zoom:              string = "Zoom"
     options_PitchLabels:       string = "Pitch Labels"
     options_KeyboardWidth:     string = "Keyboard Width"
+    options_KeySignatureHighlight: string = "Key Signature Highlight"
     options_SubtitleFont:      string = "Subtitle Font"
     options_SubtitleSize:      string = "Subtitle Size"
     options_SubtitleEffect:    string = "Subtitle Effect"
@@ -447,6 +448,7 @@ private func resolveScopePropertyText(key: string)->string?
     case "Zoom":                                                     return texts.options_Zoom
     case "Pitch Labels":                                             return texts.options_PitchLabels
     case "Keyboard Width":                                           return texts.options_KeyboardWidth
+    case "Key Signature Highlight":                                  return texts.options_KeySignatureHighlight
     case "Subtitle Font":                                            return texts.options_SubtitleFont
     case "Subtitle Size":                                            return texts.options_SubtitleSize
     case "Subtitle Effect":                                          return texts.options_SubtitleEffect
@@ -478,5 +480,5 @@ func registerAppStrings(bundle: *Core.Resources.Bundle)
 
 #run
 {
-    expect Gui.validateStrings!{AppStrings}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{AppStrings}(cast(string, FrenchStrings), requireComplete: true)
 }

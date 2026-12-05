@@ -113,3 +113,7 @@ ui_CopyDumpMax   Copier les % premiers en dump
 
 err_Read      impossible de lire le fichier
 err_Truncated le fichier s'arrête avant la taille annoncée
+ui_EndianBig Gros-boutiste
+ui_EndianLittle Petit-boutiste
+ui_FormatHex Hexadécimal
+ui_Name Hexadécimal

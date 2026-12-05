@@ -12,6 +12,7 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "hex"
         .staticName   = "Hexadecimal"
+        .resolveName  = func()->string => texts().ui_Name
         .attach       = &registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Hex)

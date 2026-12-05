@@ -235,3 +235,4 @@ msg_DriverInstalled      WinFsp est installé.
 msg_WinFspInstallStopped L’installation de WinFsp n’a pas pu aboutir.
 msg_WinFspRestart        Redémarrez Windows pour terminer l’installation de WinFsp.
 ui_WinFspUnmountFirst    Démontez tous les coffres avant d’installer WinFsp.
+ui_WindowTitle         Swag Vault

@@ -29,6 +29,7 @@ func viewerPlugin()->Viewer.Plugin
     {
         .key          = "font"
         .staticName   = "Font"
+        .resolveName  = func()->string => texts().ui_Name
         .attach       = &registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Font)
@@ -213,7 +214,7 @@ struct ViewerContent
     cacheKey:          String
     selectionIdentity: String
     selectedFaceIndex: u32
-    details:           String
+    collectionCount:   u32
     pageStarts:        Array!{u32}
     glyphCharacters:   Array!{rune}          // First mapped Unicode scalar for each glyph ID.
     glyphNames:        Array!{GlyphName}     // Post/CFF names sorted on the font-loading worker.
@@ -239,6 +240,7 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
     result.source = try FontSource.loadFile(fileName, allocator)
     let bytes = result.source.bytes()
     let collectionCount = try Face.countFaces(bytes)
+    result.collectionCount = collectionCount
     var rememberedIndex = Swag.U32.Max
     if collectionCount > 1
     {
@@ -312,16 +314,6 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
     }
 
     result.typeFace = try TypeFace.createFromSource(result.cacheKey, &result.source, selectedMember)
-
-    let unreadable = collectionCount - result.faceCount
-    if unreadable
-    {
-        result.details = Format.toString(texts().ui_UnreadableFaces, unreadable, collectionCount)
-    }
-    else if collectionCount > 1
-    {
-        result.details = Format.toString(texts().ui_CollectionFaces, collectionCount)
-    }
 
     let face = unwrap result.face
     buildGlyphNameIndex(face, &result.glyphNames)
@@ -438,6 +430,7 @@ struct Panel
     fileName:          String
     facts:             FaceFacts
     faceCount:         u32
+    collectionCount:   u32
     faceIndex:         u32
     faceNames:         Array!{String}
     faceIndices:       Array!{u32}
@@ -609,9 +602,26 @@ private impl Panel
         .nextButton.toolTip     = appStrings().ui_NextPage
         if .document != null
         {
+            .refreshDetails()
             .refreshPageCommands()
             .document.invalidate()
         }
+    }
+
+    mtd refreshDetails()
+    {
+        .details.clear()
+        let unreadable = .collectionCount - .faceCount
+        if unreadable
+        {
+            .details = Format.toString(texts().ui_UnreadableFaces, unreadable, .collectionCount)
+        }
+        else if .collectionCount > 1
+        {
+            .details = Format.toString(texts().ui_CollectionFaces, .collectionCount)
+        }
+
+        .services.showDetails(me, .details)
     }
 
     mtd showFaceMenu()
@@ -909,7 +919,7 @@ private impl IWnd for Panel
         .updateSample()
         .document.sigMarked += func|view = me|(_) { view.services.informationChanged(view) }
         content.face        = null
-        .details            = #move content.details
+        .collectionCount    = content.collectionCount
         .facts              = content.facts
         .faceCount          = content.faceCount
         .faceNames          = #move content.faceNames
@@ -923,7 +933,7 @@ private impl IWnd for Panel
         .refreshPageCommands()
         .applyLayout()
 
-        .services.showDetails(me, .details)
+        .refreshDetails()
         .services.loadingChanged(me)
     }
 

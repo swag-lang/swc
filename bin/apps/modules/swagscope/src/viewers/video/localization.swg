@@ -79,6 +79,7 @@ struct Texts
     ui_SubtitleDelayReset:     string = "Reset Delay"
     err_AudioTrack:            string = "video audio-track index exceeds the track count"     // Diagnostics of a video that cannot play.
     err_AudioEngine:           string = "cannot create the audio engine for video playback"
+    ui_Name:   string = "Video"
 }
 
 private const FrenchStringsName = "lang/fr/scope.video.tweak"
@@ -231,5 +232,5 @@ func registerTexts(app: *Application)
 
 #run
 {
-    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }

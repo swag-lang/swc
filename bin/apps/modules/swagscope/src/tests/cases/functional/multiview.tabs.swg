@@ -3,6 +3,25 @@
 
 using Core, Gui, Pixel
 
+// Caption labels are refreshed on the same live workspace and on return to English.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host)
+    registerAppStrings(&host.app.resources)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+
+    workspace.newTab()
+    Swag.require(Utf8.startsWith(workspace.newTabButton.toolTip, "New Tab"))
+    let count = workspace.scenes.count
+    expect workspace.primary.appearanceButton.setAppearanceLanguage("fr")
+    Swag.require(Utf8.startsWith(workspace.newTabButton.toolTip, "Nouvel onglet"))
+    Swag.require(workspace.scenes.count == count)
+
+    expect workspace.primary.appearanceButton.setAppearanceLanguage(ReferenceLanguage)
+    Swag.require(Utf8.startsWith(workspace.newTabButton.toolTip, "New Tab"))
+}
+
 #test
 {
     var host: Testing.HeadlessHost

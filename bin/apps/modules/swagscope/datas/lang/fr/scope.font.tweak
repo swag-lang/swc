@@ -23,19 +23,19 @@ ui_NotInFont          Absent de cette police
 ui_GlyphNoCharacter   Ce glyphe n'a pas de caractère Unicode associé
 ui_GlyphIdAbsent      L'identifiant est hors de cette police
 ui_Regular            Normal
-ui_Faces              Faces
+ui_Faces Variantes
 ui_ChooseFace         Choisir une face de cette collection
-ui_FaceNumber         Face %
+ui_FaceNumber Variante %
 ui_InvalidFace        Cette face de police n'est pas valide
-ui_UnreadableFaces    % face(s) sur % n'ont pas pu être lues
+ui_UnreadableFaces Variantes illisibles : % sur %
 ui_NoValidFaces       La collection ne contient aucune face lisible
 ui_Metrics            % glyphes · % unités/em
-ui_CollectionFaces    % faces
+ui_CollectionFaces % variantes
 ui_Glyphs             Glyphes
 ui_WeightThin         Maigre
 ui_WeightExtraLight   Extra-léger
 ui_WeightLight        Léger
-ui_WeightMedium       Medium
+ui_WeightMedium Moyenne
 ui_WeightSemiBold     Demi-gras
 ui_WeightBold         Gras
 ui_WeightExtraBold    Extra-gras
@@ -47,3 +47,4 @@ ui_EmbedEditable      modifiable
 ui_EmbedNoSubset      sans sous-ensemble
 ui_EmbedBitmap        bitmaps seulement
 ui_CopyCharacter      Copier le caractère %
+ui_Name Police

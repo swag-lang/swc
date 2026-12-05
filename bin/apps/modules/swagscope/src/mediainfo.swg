@@ -213,6 +213,8 @@ struct MediaInfoStrings
     iccProfile:        string = "Embedded ICC profile"
     iccInspectionOnly: string = "% · inspection only"
     iccProfileError:   string = "Embedded ICC profile cannot be inspected: %"
+    xmpPacket:         string = "XMP packet"
+    xmpNoFields:       string = "No supported descriptive fields"
     xmpPacketError:    string = "XMP packet cannot be inspected: %"
 }
 
@@ -245,7 +247,7 @@ func registerMediaInfoStrings(bundle: *Core.Resources.Bundle)
 
 #run
 {
-    expect Gui.validateStrings!{MediaInfoStrings}(cast(string, FrenchMediaStrings))
+    expect Gui.validateStrings!{MediaInfoStrings}(cast(string, FrenchMediaStrings), requireComplete: true)
 }
 
 // One property of the panel, or the heading of a group of them.
@@ -1265,7 +1267,7 @@ impl MediaInfoData
 
                     if not fields.count
                     {
-                        .addText("XMP packet", "No supported descriptive fields")
+                        .addText(g_MediaInfoStrings.xmpPacket, g_MediaInfoStrings.xmpNoFields)
                     }
                 }
                 else

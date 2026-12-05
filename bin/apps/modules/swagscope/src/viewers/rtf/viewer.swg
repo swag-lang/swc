@@ -44,7 +44,7 @@ func createViewer(host: Viewer.Host)
 {
     discard Panel.create(host,
                          "scope.rtf",
-                         texts().ui_Preparing,
+                         &texts().ui_Preparing,
                          func(doc)->HtmlStyle
                          {
                              var style = HtmlStyle.theme()

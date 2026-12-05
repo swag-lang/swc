@@ -37,4 +37,4 @@ func registerTexts(app: *Application)
     Gui.registerStrings!{Texts}(&g_Texts, "scope.odt")
 }
 
-#run { expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings)) }
+#run { expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true) }

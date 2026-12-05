@@ -450,7 +450,7 @@ impl Encoder
 
             #static if T == Write.TagBin2
             {
-                let cachedPlan = tagBin2PlanIfCached(structType)
+                let cachedPlan = .serializer.planIfCached(structType)
                 if not cachedPlan or (unwrap cachedPlan).hasISerialize
                 {
                     // A structure with an implementation of ISerialize. On a plan-cache
@@ -472,7 +472,7 @@ impl Encoder
                 }
                 else
                 {
-                    plan = try tagBin2PlanFor(structType)
+                    plan = try .serializer.planFor(structType)
                 }
 
                 let treated = try .serializer.beginStructWithPlan(data, plan)

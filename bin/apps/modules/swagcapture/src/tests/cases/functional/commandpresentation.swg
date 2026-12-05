@@ -193,6 +193,19 @@ using Swag, Core
     host.app.sigFrame.clear()
     Swag.require(selected and main.appearanceButton.language == "fr")
     Swag.require(host.capturedOptionSheet() == null)
+
+    main.lens.open(">")
+    var quit = ""
+    for section in main.lens.results.sections where section
+    {
+        for &entry in section.entries where entry.id == ActionGlobal.Exit
+        {
+            quit = entry.title
+        }
+    }
+
+    Swag.require(quit == "Quitter")
+    main.lens.close()
 }
 
 // Audit the live command catalog rather than a second list that could miss a newly added action.

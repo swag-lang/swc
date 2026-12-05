@@ -6,6 +6,10 @@ using Core, Gui
 // Visible strings of the comic-book reader.
 struct Texts
 {
+    ui_Series:      string = "Series"
+    ui_Number:      string = "Number"
+    ui_Volume:      string = "Volume"
+    ui_Penciller:   string = "Penciller"
     ui_Name:        string = "Comic book"
     ui_Previous:    string = "Previous Page"
     ui_Next:        string = "Next Page"
@@ -31,5 +35,5 @@ func registerTexts(app: *Application)
 
 #run
 {
-    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings))
+    expect Gui.validateStrings!{Texts}(cast(string, FrenchStrings), requireComplete: true)
 }

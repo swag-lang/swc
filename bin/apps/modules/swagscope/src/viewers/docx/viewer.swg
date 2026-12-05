@@ -26,7 +26,7 @@ alias Panel = RichDocumentPage!{Document}
 
 func createViewer(host: Viewer.Host)
 {
-    let view = Panel.create(host, "scope.docx", texts().ui_Preparing, func(doc)->HtmlStyle
+    let view = Panel.create(host, "scope.docx", &texts().ui_Preparing, func(doc)->HtmlStyle
     {
         var style = HtmlStyle.theme()
         style.maxContentWidth = 680

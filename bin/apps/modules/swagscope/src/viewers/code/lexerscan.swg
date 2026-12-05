@@ -1,0 +1,715 @@
+#global namespace Viewers.Code
+#global private
+
+using Core, Gui
+
+alias State = GenericLexer.State
+alias Style = GenericLexer.Style
+
+// The low byte names the construct. The rest holds nesting depth or a delimiter length.
+struct LineState
+{
+    kind:  State
+    count: u32
+}
+
+struct CommentSyntax
+{
+    open:   string = ""
+    close:  string = ""
+    nested: bool
+}
+
+func runeAt(line: *RichEditLine, index: u64)->rune => index < line.length() ? line.runeAt(index) : 0
+
+func matches(line: *RichEditLine, at: u64, text: string)->bool
+{
+    if at + text.count > line.length()
+    {
+        return false
+    }
+
+    for value, offset in text
+    {
+        if line.runeAt(at + offset) != value
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+func paint(line: *RichEditLine, first, end: u64, style: Style)
+{
+    for index in first until end
+    {
+        line.setStyleAt(index, cast(RichEditStyleRef, style))
+    }
+}
+
+func skipSpaces(line: *RichEditLine, first: u64)->u64
+{
+    var seek = first
+    while Unicode.isSpace(runeAt(line, seek))
+    {
+        seek += 1
+    }
+
+    return seek
+}
+
+func isNameStart(c: rune)->bool => Unicode.isLetter(c) or c == '_' or c == '$' or c == '@' or c == '\\'
+func isNameRune(c: rune)->bool => isNameStart(c) or Unicode.isNumber(c)
+
+// Returns the first rune after a run of `character`, including an empty run.
+func runEnd(line: *RichEditLine, from: u64, character: rune)->u64
+{
+    var seek = from
+    while runeAt(line, seek) == character
+    {
+        seek += 1
+    }
+
+    return seek
+}
+
+// Accepts the significant delimiter of a Lua long bracket. The number of equals signs can be zero.
+func longBracketEnd(line: *RichEditLine, from: u64, bracket: rune)->u64
+{
+    if runeAt(line, from) != bracket
+    {
+        return from
+    }
+
+    let end = runEnd(line, from + 1, '=')
+    return runeAt(line, end) == bracket ? end + 1 : from
+}
+
+private impl GenericLexer
+{
+    mtd slashComment()->bool
+    {
+        switch .language
+        {
+        case .C, .Cpp, .CSharp, .Java, .JavaScript, .TypeScript, .Go, .Rust, .Php, .Json, .Kotlin, .Swift,
+             .Dart, .Shader, .Zig, .Scala, .Groovy, .Gradle, .Pascal, .D, .ObjectiveC, .Protobuf: return true
+        default: return false
+        }
+    }
+
+    mtd blockSyntax(alternate = false)->CommentSyntax
+    {
+        if alternate
+        {
+            return .language == .Pascal ? CommentSyntax{"(*", "*)"} : CommentSyntax{"/+", "+/", true}
+        }
+
+        switch .language
+        {
+        case .Haskell:    return {"{-", "-}", true}
+        case .Julia:      return {"#=", "=#", true}
+        case .Nim:        return {"#[", "]#", true}
+        case .Pascal:     return {"{", "}"}
+        case .PowerShell: return {"<#", "#>"}
+        case .Matlab:     return {"%{", "%}"}
+        case .Sql, .Rust, .Swift, .Kotlin, .Scala: return {"/*", "*/", true}
+        case .Css, .Nix: return {"/*", "*/"}
+        default: break
+        }
+
+        return .slashComment() and .language != .Zig ? CommentSyntax{"/*", "*/"} : CommentSyntax{}
+    }
+
+    mtd hashComment()->bool
+    {
+        switch .language
+        {
+        case .Python, .Ruby, .Shell, .PowerShell, .Perl, .R, .Php, .Yaml, .Toml, .Config, .CMake,
+             .Nim, .Elixir, .Julia, .Tcl, .Awk, .GraphQl, .Makefile, .Dockerfile, .Nix, .Vim: return true
+        default: return false
+        }
+    }
+
+    mtd startsLineComment(line: *RichEditLine, at, first: u64)->bool
+    {
+        let value = line.runeAt(at)
+        if value == '#' and .hashComment()
+        {
+            switch .language
+            {
+            case .Php: return runeAt(line, at + 1) != '['
+            case .Tcl:
+                var previous = at
+                while previous > 0 and Unicode.isSpace(line.runeAt(previous - 1))
+                {
+                    previous -= 1
+                }
+
+                return previous == 0 or line.runeAt(previous - 1) == ';'
+
+            case .Shell, .Yaml, .Vim:
+                return at == first or Unicode.isSpace(line.runeAt(at - 1)) or
+                       (.language == .Shell and Utf8.contains(";|&()", line.runeAt(at - 1)))
+            default: return true
+            }
+        }
+
+        if .language == .Batch
+        {
+            let command = runeAt(line, first) == '@' ? first + 1 : first
+            return at == command and (matches(line, at, "::") or
+                   (Unicode.toLower(runeAt(line, at)) == 'r' and Unicode.toLower(runeAt(line, at + 1)) == 'e' and
+                    Unicode.toLower(runeAt(line, at + 2)) == 'm' and
+                    (at + 3 == line.length() or Unicode.isSpace(runeAt(line, at + 3)))))
+        }
+
+        return (value == '/' and .slashComment() and matches(line, at, "//")) or
+               (value == '-' and (.language == .Sql or .language == .Lua or .language == .Haskell) and matches(line, at, "--")) or
+               (value == ';' and (.language == .Assembly or .language == .Clojure or (.language == .Config and at == first))) or
+               (value == '%' and (.language == .Erlang or .language == .Matlab or .language == .Latex)) or
+               (value == '!' and .language == .Fortran) or (value == '\'' and .language == .VisualBasic) or
+               (value == '"' and .language == .Vim and at == first)
+    }
+
+    mtd isCaseInsensitive()->bool
+    {
+        switch .language
+        {
+        case .Sql, .VisualBasic, .Batch, .Assembly, .Fortran, .Pascal, .Dockerfile, .PowerShell, .CMake, .Yaml, .Css:
+            return true
+        default: return false
+        }
+    }
+
+    mtd hasDataKeys()->bool => .language == .Json or .language == .Yaml or .language == .Toml or
+                              .language == .Config or .language == .Css or .language == .GraphQl
+
+    mtd nameRune(value: rune)->bool
+    {
+        if isNameRune(value)
+        {
+            return true
+        }
+
+        switch .language
+        {
+        case .Css, .PowerShell: return value == '-'
+        case .Haskell: return value == '\''
+        case .Nix: return value == '-' or value == '\''
+        case .Clojure: return value == '-' or value == '?' or value == '!' or value == '*' or value == '+' or value == '/'
+        default: return false
+        }
+    }
+
+    mtd paintWord(line: *RichEditLine, first, end, firstOnLine: u64)
+    {
+        var word: String
+        for index in first until end
+        {
+            word += line.runeAt(index)
+        }
+
+        if .isCaseInsensitive()
+        {
+            word = word.toLower()
+        }
+
+        let next  = skipSpaces(line, end)
+        let value = line.runeAt(first)
+        let soft  = .language == .Python and (word == "match" or word == "case" or word == "type")
+        if .keywords.tryFind(word) and (not soft or (first == firstOnLine and next > end and isNameStart(runeAt(line, next))))
+        {
+            paint(line, first, end, .Keyword)
+        }
+        else if runeAt(line, next) == '('
+        {
+            paint(line, first, end, .Function)
+        }
+        else if (Unicode.isLatin1(value) and Latin1.isUpper(cast(u8, value))) or
+                (.hasDataKeys() and (runeAt(line, next) == ':' or runeAt(line, next) == '='))
+        {
+            paint(line, first, end, .Type)
+        }
+    }
+
+    // Keeps a tag and its attribute quote across lines. A greater-than sign closes the tag only
+    // outside a value, comment or CDATA section.
+    mtd computeMarkup(line: *RichEditLine, state: *LineState)
+    {
+        var seek = 0_u64
+        while seek < line.length()
+        {
+            let first = seek
+            let value = line.runeAt(seek)
+            switch state.kind
+            {
+            case .MarkupComment, .MarkupCdata:
+                let comment = state.kind == .MarkupComment
+                let close = comment ? "-->" : "]]>"
+                while seek < line.length() and not matches(line, seek, close)
+                {
+                    seek += 1
+                }
+
+                if seek < line.length()
+                {
+                    seek += close.count
+                    state.kind = .Default
+                }
+
+                paint(line, first, seek, comment ? .Comment : .String)
+
+            case .MarkupTag:
+                seek += 1
+                if value == '"' or value == '\''
+                {
+                    state.kind = value == '"' ? .MarkupDoubleQuote : .MarkupSingleQuote
+                    paint(line, first, seek, .String)
+                }
+                else
+                {
+                    paint(line, first, seek, .Keyword)
+                    if value == '>'
+                    {
+                        state.kind = .Default
+                    }
+                }
+
+            case .MarkupSingleQuote, .MarkupDoubleQuote:
+                let quote = state.kind == .MarkupDoubleQuote ? '"' : '\''
+                while seek < line.length() and line.runeAt(seek) != quote
+                {
+                    seek += 1
+                }
+
+                if seek < line.length()
+                {
+                    seek += 1
+                    state.kind = .MarkupTag
+                }
+
+                paint(line, first, seek, .String)
+
+            default:
+                let next = runeAt(line, seek + 1)
+                if value == '<' and matches(line, seek, "<!--")
+                {
+                    seek += 4
+                    state.kind = .MarkupComment
+                    paint(line, first, seek, .Comment)
+                }
+                else if value == '<' and matches(line, seek, "<![CDATA[")
+                {
+                    seek += 9
+                    state.kind = .MarkupCdata
+                    paint(line, first, seek, .String)
+                }
+                else
+                {
+                    seek += 1
+                    if value == '<' and (isNameStart(next) or next == '/' or next == '!' or next == '?')
+                    {
+                        state.kind = .MarkupTag
+                        paint(line, first, seek, .Keyword)
+                    }
+                }
+            }
+        }
+    }
+
+    mtd tripleQuote(quote: rune)->bool
+    {
+        switch .language
+        {
+        case .Python, .Dart, .Groovy, .Gradle: return true
+        case .Java, .CSharp, .Kotlin, .Swift, .Scala, .Nim, .Julia, .Toml: return quote == '"' or .language == .Toml
+        default: return false
+        }
+    }
+
+    mtd backtickString()->bool => .language == .JavaScript or .language == .TypeScript or .language == .Go or .language == .Shell
+
+    // Paints a resumed construct and returns the first rune after it, or the end of the line.
+    mtd continueRun(line: *RichEditLine, first: u64, state: *LineState, block, alternate: CommentSyntax)->u64
+    {
+        let close = state.kind
+        var seek  = first
+        switch close
+        {
+        case .BlockComment, .AlternateBlockComment:
+            let syntax = close == .BlockComment ? block : alternate
+            while seek < line.length()
+            {
+                if matches(line, seek, syntax.close)
+                {
+                    seek += syntax.close.count
+                    state.count -= 1
+                    if state.count == 0
+                    {
+                        state.kind = .Default
+                        break
+                    }
+                }
+                else if syntax.nested and matches(line, seek, syntax.open)
+                {
+                    seek += syntax.open.count
+                    state.count += 1
+                }
+                else
+                {
+                    seek += 1
+                }
+            }
+
+            paint(line, first, seek, .Comment)
+
+        case .LuaLongComment, .LuaLongString, .RustRawString:
+            while seek < line.length()
+            {
+                if close == .RustRawString
+                {
+                    if line.runeAt(seek) == '"' and runEnd(line, seek + 1, '#') - seek - 1 >= state.count
+                    {
+                        seek += 1 + state.count
+                        state.kind = .Default
+                        break
+                    }
+                }
+                else
+                {
+                    let end = longBracketEnd(line, seek, ']')
+                    if end > seek and end - seek - 2 == state.count
+                    {
+                        seek = end
+                        state.kind = .Default
+                        break
+                    }
+                }
+
+                seek += 1
+            }
+
+            paint(line, first, seek, close == .LuaLongComment ? .Comment : .String)
+
+        case .CppRawString:
+            while seek < line.length() and not matches(line, seek, ")\"")
+            {
+                seek += 1
+            }
+
+            if seek < line.length()
+            {
+                seek += 2
+                state.kind = .Default
+            }
+
+            paint(line, first, seek, .String)
+
+        case .NixIndentedString:
+            while seek < line.length()
+            {
+                if matches(line, seek, "''")
+                {
+                    seek += 2
+                    if runeAt(line, seek) == '\'' or runeAt(line, seek) == '\\'
+                    {
+                        seek += 1
+                        continue
+                    }
+
+                    if matches(line, seek, "${")
+                    {
+                        seek += 2
+                        continue
+                    }
+
+                    state.kind = .Default
+                    break
+                }
+
+                seek += 1
+            }
+
+            paint(line, first, seek, .String)
+
+        case .PowerShellHereSingle, .PowerShellHereDouble:
+            let marker = close == .PowerShellHereSingle ? "'@" : "\"@"
+            if first == 0 and matches(line, first, marker)
+            {
+                state.kind = .Default
+                seek = 2
+            }
+            else
+            {
+                seek = line.length()
+            }
+
+            paint(line, first, seek, .String)
+
+        default:
+            let quote  = close == .BacktickString ? '`' : close == .TripleSingleQuote ? '\'' : '"'
+            let raw    = .language == .Go or .language == .CSharp or .language == .Kotlin or .language == .Scala or
+                         .language == .Nim or (.language == .Toml and quote == '\'')
+            while seek < line.length()
+            {
+                if line.runeAt(seek) == '\\' and not raw
+                {
+                    seek = Math.min(seek + 2, line.length())
+                    continue
+                }
+
+                let end = runEnd(line, seek, quote)
+                if end - seek >= state.count
+                {
+                    seek += state.count
+                    state.kind = .Default
+                    break
+                }
+
+                seek = Math.max(seek + 1, end)
+            }
+
+            paint(line, first, seek, .String)
+        }
+
+        return seek
+    }
+
+    mtd quotedEnd(line: *RichEditLine, first: u64, quote: rune)->u64
+    {
+        let doubled = .language == .Sql or .language == .Pascal or .language == .VisualBasic or .language == .PowerShell
+        let escape  = .language == .PowerShell ? (quote == '"' ? '`' : 0) :
+                      (.language == .Pascal or .language == .VisualBasic or (.language == .Toml and quote == '\'')) ? 0 : '\\'
+        var seek = first + 1
+        while seek < line.length()
+        {
+            let value = line.runeAt(seek)
+            seek += 1
+            if value == quote
+            {
+                if not doubled or runeAt(line, seek) != quote
+                {
+                    break
+                }
+
+                seek += 1
+            }
+            else if value == escape
+            {
+                seek = Math.min(seek + 1, line.length())
+            }
+        }
+
+        return seek
+    }
+
+    mtd rustLiteral(line: *RichEditLine, from: u64, state: *LineState)->u64
+    {
+        let value = runeAt(line, from)
+        let start = (value == 'b' or value == 'c') and runeAt(line, from + 1) == 'r' ? from + 1 : from
+        if runeAt(line, start) == 'r'
+        {
+            let quote = runEnd(line, start + 1, '#')
+            if runeAt(line, quote) == '"'
+            {
+                state[] = {.RustRawString, cast(u32, quote - start - 1)}
+                paint(line, from, quote + 1, .String)
+                return quote + 1
+            }
+        }
+
+        // A lifetime has an identifier after the apostrophe and no terminating apostrophe.
+        var seek = from + 1
+        let rawName = (value == '\'' or value == 'r') and matches(line, seek, value == '\'' ? "r#" : "#")
+        if rawName
+        {
+            seek += value == '\'' ? 2 : 1
+        }
+
+        if (value == '\'' or rawName) and isNameStart(runeAt(line, seek))
+        {
+            while isNameRune(runeAt(line, seek))
+            {
+                seek += 1
+            }
+
+            if runeAt(line, seek) != '\''
+            {
+                return seek
+            }
+        }
+
+        return from
+    }
+
+    mtd computeCode(line: *RichEditLine, state: *LineState)
+    {
+        let length    = line.length()
+        let firstCode = skipSpaces(line, 0)
+        let block     = .blockSyntax()
+        let alternate = .language == .D or .language == .Pascal ? .blockSyntax(true) : CommentSyntax{}
+        var seek = 0_u64
+        while seek < length
+        {
+            if state.kind != .Default
+            {
+                seek = .continueRun(line, seek, state, block, alternate)
+                continue
+            }
+
+            let first = seek
+            let value = line.runeAt(seek)
+            if Unicode.isSpace(value)
+            {
+                seek += 1
+                continue
+            }
+
+            let next  = runeAt(line, seek + 1)
+            let nativeBlock = block.open.count and value == block.open[0] and matches(line, seek, block.open) and
+                              (.language != .Matlab or (seek == firstCode and skipSpaces(line, seek + block.open.count) == length))
+            if nativeBlock or (alternate.open.count and value == alternate.open[0] and matches(line, seek, alternate.open))
+            {
+                state[] = {nativeBlock ? .BlockComment : .AlternateBlockComment, 1}
+                seek += nativeBlock ? block.open.count : alternate.open.count
+                paint(line, first, seek, .Comment)
+                continue
+            }
+
+            if .language == .Lua and (value == '[' or (value == '-' and next == '-'))
+            {
+                let begin = seek + (value == '[' ? 0 : 2)
+                let end   = longBracketEnd(line, begin, '[')
+                if end > begin
+                {
+                    let comment = value == '-'
+                    state[] = {comment ? .LuaLongComment : .LuaLongString, cast(u32, end - begin - 2)}
+                    paint(line, first, end, comment ? .Comment : .String)
+                    seek = end
+                    continue
+                }
+            }
+
+            if .startsLineComment(line, seek, firstCode)
+            {
+                paint(line, seek, length, .Comment)
+                break
+            }
+
+            if .language == .Batch and value == '@' and seek == firstCode
+            {
+                seek += 1
+                continue
+            }
+
+            if .language == .Rust and (value == 'r' or value == 'b' or value == 'c' or value == '\'')
+            {
+                seek = .rustLiteral(line, seek, state)
+                if seek != first
+                {
+                    continue
+                }
+            }
+
+            if (value == '\'' or value == '"') and next == value and runeAt(line, seek + 2) == value and .tripleQuote(value)
+            {
+                seek = .language == .CSharp ? runEnd(line, seek, value) : seek + 3
+                state[] = {value == '"' ? .TripleDoubleQuote : .TripleSingleQuote, cast(u32, seek - first)}
+                paint(line, first, seek, .String)
+            }
+            else if value == '`' and .backtickString()
+            {
+                state[] = {.BacktickString, 1}
+                seek += 1
+                paint(line, first, seek, .String)
+            }
+            else if value == 'R' and .language == .Cpp and matches(line, seek, "R\"(")
+            {
+                state.kind = .CppRawString
+                seek += 3
+                paint(line, first, seek, .String)
+            }
+            else if value == '\'' and next == '\'' and .language == .Nix
+            {
+                state.kind = .NixIndentedString
+                seek += 2
+                paint(line, first, seek, .String)
+            }
+            else if value == '@' and .language == .PowerShell and (next == '\'' or next == '"') and skipSpaces(line, seek + 2) == length
+            {
+                state.kind = next == '\'' ? .PowerShellHereSingle : .PowerShellHereDouble
+                paint(line, seek, length, .String)
+                break
+            }
+            else if value == '"' or (value == '\'' and .language != .Clojure and .language != .Nix)
+            {
+                seek = .quotedEnd(line, seek, value)
+                let key = .hasDataKeys() and (runeAt(line, skipSpaces(line, seek)) == ':' or runeAt(line, skipSpaces(line, seek)) == '=')
+                paint(line, first, seek, key ? .Type : .String)
+            }
+            else if Unicode.isNumber(value)
+            {
+                seek += 1
+                while seek < length
+                {
+                    let c = line.runeAt(seek)
+                    if c == '.' and runeAt(line, seek + 1) == '.'
+                    {
+                        break
+                    }
+
+                    let prior = line.runeAt(seek - 1)
+                    let exponentSign = (c == '+' or c == '-') and (prior == 'e' or prior == 'E') and
+                                       Unicode.isNumber(runeAt(line, seek + 1))
+                    if not (Unicode.isLetterOrDigit(c) or c == '.' or c == '_' or exponentSign)
+                    {
+                        break
+                    }
+
+                    seek += 1
+                }
+
+                paint(line, first, seek, .Number)
+            }
+            else if value == '#' and seek == firstCode and
+                    (.language == .C or .language == .Cpp or .language == .CSharp or .language == .Shader or .language == .ObjectiveC)
+            {
+                paint(line, seek, length, .Preprocessor)
+                break
+            }
+            else if isNameStart(value) or (.language == .Css and value == '-' and next == '-')
+            {
+                seek += 1
+                while .nameRune(runeAt(line, seek))
+                {
+                    seek += 1
+                }
+
+                .paintWord(line, first, seek, firstCode)
+            }
+            else
+            {
+                seek += 1
+            }
+        }
+    }
+}
+
+internal impl GenericLexer
+{
+    mtd computeLine(line: *RichEditLine, previous: s32)->s32
+    {
+        paint(line, 0, line.length(), .Default)
+        let bits = cast(u32, previous)
+        var state = LineState{cast(State, cast(s32, bits & 0xFF)), bits >> 8}
+        switch .language
+        {
+        case .PlainText: return 0
+        case .Html, .Xml: .computeMarkup(line, &state)
+        default: .computeCode(line, &state)
+        }
+
+        return state.kind == .Default ? 0 : cast(s32, state.count << 8) | cast(s32, state.kind)
+    }
+}

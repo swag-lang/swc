@@ -179,6 +179,10 @@ namespace InstructionCombine
                     if (MicroPassHelpers::isVariableScalarShiftOp(useOps[3].microOp))
                         return MicroOpBits::B8;
                 }
+                // An integer-to-float conversion names the float width: its
+                // integer source has a width of its own.
+                if (useOps[1].reg == reg && useOps[0].reg != reg)
+                    return partialDestination(MicroPassHelpers::binarySourceReadBits(useOps[3].microOp, useOps[2].opBits));
                 return partialDestination(useOps[2].opBits);
 
             case MicroInstrOpcode::LoadCondRegReg:

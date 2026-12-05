@@ -217,7 +217,7 @@ namespace PreRaPeephole
             case MicroInstrOpcode::CmpRegImm:
                 return fits(ops[1].opBits);
             case MicroInstrOpcode::OpBinaryRegReg:
-                return ops[0].reg != reg && fits(ops[2].opBits);
+                return ops[0].reg != reg && fits(MicroPassHelpers::binarySourceReadBits(ops[3].microOp, ops[2].opBits));
             default:
                 return false;
         }

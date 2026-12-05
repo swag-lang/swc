@@ -244,6 +244,50 @@ SWC_TEST_BEGIN(VecLoopPromote_LoadOnlyChunk_HoistsWithoutStore)
 }
 SWC_TEST_END()
 
+// The body reads the chunk through the frame base defined before the loop. The
+// hoisted load keeps that address: a read off the bare stack pointer is not
+// seen by the passes that look for the readers of a frame slot through its
+// base, and they removed the stores that built the chunk.
+SWC_TEST_BEGIN(VecLoopPromote_HoistedLoadKeepsFrameBase)
+{
+    const MicroReg     sp    = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg vBase = MicroReg::virtualIntReg(1);
+    constexpr MicroReg vCnt  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg vVec  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg vAcc  = MicroReg::virtualFloatReg(2);
+    MicroBuilder       builder(ctx);
+
+    const MicroLabelRef top = builder.createLabel();
+    builder.emitLoadAddressRegMem(vBase, sp, 0x20, MicroOpBits::B64);
+    builder.emitLoadRegImm(vCnt, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitLoadVecRegMem(vAcc, vBase, 0x40, MicroOpBits::B128);
+    builder.placeLabel(top);
+    builder.emitLoadVecRegMem(vVec, vBase, 0x10, MicroOpBits::B128);
+    builder.emitOpBinaryRegReg(vAcc, vVec, MicroOp::VecXor, MicroOpBits::B128);
+    builder.emitOpBinaryRegImm(vCnt, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegImm(vCnt, ApInt(10, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Less, MicroOpBits::B64, top);
+    builder.emitStoreVecMemReg(vBase, 0x40, vAcc, MicroOpBits::B128);
+    builder.emitRet();
+
+    SWC_RESULT(runVecLoopPromotePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg) != 1)
+        return Result::Error;
+    const MicroOperandStorage& operands = builder.operands();
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        if (inst.op != MicroInstrOpcode::LoadVecRegMem)
+            continue;
+        const MicroInstrOperand* ops = inst.ops(operands);
+        if (!ops || ops[1].reg != vBase)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(VecLoopPromote_StackPointerDefinitionInBody_Blocks)
 {
     const MicroReg      sp      = CallConv::get(CallConvKind::Swag).stackPointer;

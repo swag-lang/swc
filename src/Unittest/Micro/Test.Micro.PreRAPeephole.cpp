@@ -282,6 +282,37 @@ SWC_TEST_BEGIN(PreRAPeephole_ForwardsCopyIntoNextUseOnlySlots)
 }
 SWC_TEST_END()
 
+// A dword copy cleared the upper half the qword conversion reading it would see:
+// its source cannot replace it there, whatever float width the conversion names.
+SWC_TEST_BEGIN(PreRAPeephole_KeepsDwordCopyReadByQwordConversion)
+{
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg src  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg tmp  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg flt  = MicroReg::virtualFloatReg(4);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegImm(base, ApInt(0x4000, 64), MicroOpBits::B64);
+    builder.emitLoadRegMem(src, base, 32, MicroOpBits::B64);
+    builder.emitLoadRegReg(tmp, src, MicroOpBits::B32);
+    builder.emitConvertIntToFloat(flt, tmp, MicroOpBits::B32, MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 0, flt, MicroOpBits::B32);
+    builder.emitRet();
+
+    SWC_RESULT(runPreRaPeepholePass(builder));
+
+    const MicroInstr* convertInst = Backend::Unittest::findFirstOpcode(builder, MicroInstrOpcode::OpBinaryRegReg);
+    if (!convertInst)
+        return Result::Error;
+
+    const MicroInstrOperand* ops = convertInst->ops(builder.operands());
+    if (!ops || ops[1].reg == src)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PreRAPeephole_TransfersForbiddenPhysRegsAcrossCopyForward)
 {
     const CallConv&    callConv = CallConv::get(CallConvKind::Swag);

@@ -199,6 +199,24 @@ namespace MicroPassHelpers
         return isScalarShiftOp(op);
     }
 
+    // The width at which a binary register op reads its source register. The width
+    // operand names the destination; an integer-to-float conversion reads an integer
+    // source of its own width: 64 bits for cvtsi2ss from a qword, 32 bits for
+    // cvtsi2sd from a dword.
+    inline MicroOpBits binarySourceReadBits(MicroOp op, MicroOpBits opBits)
+    {
+        switch (op)
+        {
+            case MicroOp::ConvertInt64ToFloat32:
+            case MicroOp::ConvertUIntToFloat64:
+                return MicroOpBits::B64;
+            case MicroOp::ConvertInt32ToFloat64:
+                return MicroOpBits::B32;
+            default:
+                return opBits;
+        }
+    }
+
     inline uint64_t extendImmediateBits(uint64_t value, MicroOpBits srcBits, MicroOpBits dstBits, bool isSigned)
     {
         const uint64_t srcMask = getBitsMask(srcBits);

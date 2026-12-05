@@ -1625,6 +1625,36 @@ SWC_TEST_BEGIN(InstCombine_ZeroExtendOfQwordLoad_Kept)
 }
 SWC_TEST_END()
 
+// `cvtsi2ss xmm, r64` reads all 64 bits of its integer source although its width
+// operand names the 32-bit float it writes. The dword copy that truncates the
+// source stays a dword copy: widened, the conversion read the upper half.
+SWC_TEST_BEGIN(InstCombine_DwordCopyReadByQwordConversion_Kept)
+{
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg v1   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg v2   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg f1   = MicroReg::virtualFloatReg(4);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(v1, base, 8, MicroOpBits::B64);
+    builder.emitLoadRegReg(v2, v1, MicroOpBits::B32);
+    builder.emitConvertIntToFloat(f1, v2, MicroOpBits::B32, MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 16, f1, MicroOpBits::B32);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    const MicroOperandStorage& operands = builder.operands();
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const MicroInstrOperand* ops = inst.ops(operands);
+        if (inst.op == MicroInstrOpcode::LoadRegReg && ops[0].reg == v2 && ops[2].opBits != MicroOpBits::B32)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The `(u64(a) + u64(b)) & 0xFFFFFFFF` idiom: both widenings become copies and
 // the masked 64-bit addition narrows to the 32-bit one it computes.
 SWC_TEST_BEGIN(InstCombine_MaskedAddOfZeroExtendedWords_NarrowsToDword)

@@ -23,8 +23,9 @@
 // computation: body accesses become register copies in place, and the only
 // inserted instructions are one packed load before the loop header and one
 // packed store on the loop's unique fall-through exit edge - both addressed
-// directly off the stack pointer, whose value cannot change across a body
-// that contains neither call nor push.
+// through the frame address the body used when that address is defined before
+// the loop, else directly off the stack pointer, whose value cannot change
+// across a body that contains neither call nor push.
 
 SWC_BEGIN_NAMESPACE();
 
@@ -55,6 +56,8 @@ namespace
         uint32_t instIndex  = K_INVALID;
         MicroReg rootReg    = MicroReg::invalid();
         uint64_t offset     = 0;
+        MicroReg baseReg    = MicroReg::invalid();
+        uint64_t baseOffset = 0;
         uint32_t size       = 0;
         bool     isWrite    = false;
         bool     isVecLoad  = false;
@@ -280,8 +283,9 @@ namespace
         if (baseReg.isInstructionPointer())
             return !isWrite;
 
-        MicroReg rootReg;
-        RootKind rootKind = RootKind::Unknown;
+        const uint64_t baseOffset = offset;
+        MicroReg       rootReg;
+        RootKind       rootKind = RootKind::Unknown;
         if (!fn.resolveRoot(baseReg, offset, rootReg, rootKind))
             return false;
         if (rootKind == RootKind::Unknown)
@@ -291,6 +295,8 @@ namespace
         access.instIndex  = instIndex;
         access.rootReg    = rootReg;
         access.offset     = offset;
+        access.baseReg    = baseReg;
+        access.baseOffset = baseOffset;
         access.size       = std::max<uint32_t>(size, 1);
         access.isWrite    = isWrite;
         access.isVecLoad  = isRead && vecLoad;
@@ -495,15 +501,36 @@ namespace
             return false;
 
         // ---- Transform. Body accesses become copies in place; the packed
-        //      load and store are re-addressed directly off the stack pointer
-        //      (the accumulated chain offset is stack-relative, and a body
-        //      with neither call nor push cannot move the stack pointer). ----
+        //      load and store keep the body's frame address, or are
+        //      re-addressed directly off the stack pointer (the accumulated
+        //      chain offset is stack-relative, and a body with neither call
+        //      nor push cannot move the stack pointer). ----
         uint32_t nextVirtualFloatRegIndex = MicroPassHelpers::computeNextVirtualFloatRegIndex(context);
 
         for (const Chunk& chunk : promoted)
         {
             SWC_ASSERT(nextVirtualFloatRegIndex < MicroReg::K_MAX_INDEX);
             const MicroReg promotedReg = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
+
+            // The packed load and store keep the frame address the body used
+            // when its register is defined before the loop: every other pass
+            // sees the frame through that address chain, and a read off the
+            // bare stack pointer is invisible to the ones proving that no
+            // other reader is left for the frame slot.
+            MicroReg chunkBase       = fn.stackPointer;
+            uint64_t chunkBaseOffset = chunk.offset;
+            for (const MemAccess& access : accesses)
+            {
+                if ((!access.isVecLoad && !access.isVecStore) || access.rootReg != fn.stackPointer || access.offset != chunk.offset ||
+                    !access.baseReg.isVirtual())
+                    continue;
+                const RegDefInfo* baseDef = fn.regDefs.find(access.baseReg.packed);
+                if (!baseDef || baseDef->defCount != 1 || loop.inBody[baseDef->defIndex])
+                    continue;
+                chunkBase       = access.baseReg;
+                chunkBaseOffset = access.baseOffset;
+                break;
+            }
 
             for (const MemAccess& access : accesses)
             {
@@ -566,18 +593,18 @@ namespace
 
             std::array<MicroInstrOperand, 4> loadOps;
             loadOps[0].reg      = promotedReg;
-            loadOps[1].reg      = fn.stackPointer;
+            loadOps[1].reg      = chunkBase;
             loadOps[2].opBits   = MicroOpBits::B128;
-            loadOps[3].valueU64 = chunk.offset;
+            loadOps[3].valueU64 = chunkBaseOffset;
             storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadVecRegMem, loadOps);
 
             if (chunk.hasStore)
             {
                 std::array<MicroInstrOperand, 4> storeOps;
-                storeOps[0].reg      = fn.stackPointer;
+                storeOps[0].reg      = chunkBase;
                 storeOps[1].reg      = promotedReg;
                 storeOps[2].opBits   = MicroOpBits::B128;
-                storeOps[3].valueU64 = chunk.offset;
+                storeOps[3].valueU64 = chunkBaseOffset;
                 storage.insertDerivedBefore(operands, instrRefs[exitTo], MicroInstrOpcode::StoreVecMemReg, storeOps);
             }
         }

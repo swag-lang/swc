@@ -22,6 +22,9 @@ Swag decoder, and Snappy blocks were also decoded by the native comparator.
 | Swag `Snappy.compressFastest` | 592.6 MiB/s | 52.60% |
 | Native Snappy comparator | 716.5 MiB/s | 47.93% |
 
+On Silesia, `Fastest` is 18.2% faster than `Fast`, with a 4.20 percentage-point increase in
+packed ratio.
+
 On Canterbury, `compressFastest` measured 357.9 MiB/s versus 335.3 MiB/s for `compressFast`
 (+6.7%). The packed ratio rose from 50.30% to 53.54%. This uses 44 files, five interleaved trials,
 and at least 2 MiB of timed input per file; every block decoded byte-for-byte. The native

@@ -92,6 +92,7 @@ void Ast::appendSpan(SmallVector<T>& out, SpanRef spanRef) const
         return;
 
     const PagedStore::SpanView view = nodeSpan(spanRef);
+    out.reserve(out.size() + view.size());
     for (PagedStore::SpanView::ChunkIterator it = view.chunksBegin(); it != view.chunksEnd(); ++it)
     {
         const PagedStore::SpanView::Chunk& c = *it;

@@ -1,7 +1,8 @@
 # Compression benchmark
 
-This Swag CLI measures the Snappy encoder presets and decoder without adding any native codec to
-Swag. Native implementations used for comparison are external benchmark references only.
+This Swag CLI measures the Snappy encoder presets, Zstandard Fast mode, and their decoders without
+adding any native codec to Swag. Native implementations used for comparison are external benchmark
+references only.
 
 Build it from the repository root with the compiler from the active Swag checkout:
 
@@ -16,6 +17,8 @@ file:
 ```sh
 tools/.output/compression-benchmark_*/compression-benchmark encode snappy-fastest input.bin packed.bin 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode snappy-fastest packed.bin decoded.bin 1048576 100
+tools/.output/compression-benchmark_*/compression-benchmark encode zstd-fast input.bin packed.zst 0 100
+tools/.output/compression-benchmark_*/compression-benchmark decode zstd-fast packed.zst decoded.bin 1048576 100
 ```
 
 The `encode` size argument is ignored. The decode size must be the exact decoded byte count.

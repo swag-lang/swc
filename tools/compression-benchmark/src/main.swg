@@ -12,6 +12,8 @@ func encode(input: const [..] u8, preset: string)->Array!{u8}
         return expect Snappy.compressFast(input)
     case "snappy-fastest":
         return expect Snappy.compressFastest(input)
+    case "zstd-fast":
+        return Zstd.compress(input, .Fast)
     default:
         Swag.require(false)
     }
@@ -25,6 +27,8 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
     {
     case "snappy", "snappy-fast", "snappy-fastest":
         Swag.require(expect Snappy.decompressInto(output, input) == output.count)
+    case "zstd-fast":
+        Swag.require(expect Zstd.decompressInto(output, input) == output.count)
     default:
         Swag.require(false)
     }

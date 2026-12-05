@@ -27,10 +27,10 @@ packed ratio.
 
 On Canterbury, `compressFastest` measured 357.9 MiB/s versus 335.3 MiB/s for `compressFast`
 (+6.7%). The packed ratio rose from 50.30% to 53.54%. This uses 44 files, five interleaved trials,
-and at least 2 MiB of timed input per file; every block decoded byte-for-byte. The native
-comparison on that small-file corpus is omitted because per-call FFI overhead dominated its
-timings. Overall, `Fastest` trades compression ratio for encoding throughput and remains slower
-and less compact than the native comparator on Silesia.
+and about 2 MiB of timed input per file (at least one encode); every block decoded byte-for-byte.
+The native comparison on that small-file corpus is omitted because per-call FFI overhead dominated
+its timings. Overall, `Fastest` trades compression ratio for encoding throughput and remains
+slower and less compact than the native comparator on Silesia.
 
 A separate synthetic check confirmed the 8 KiB fallback boundary on incompressible inputs. Seven
 interleaved trials encoded 1 GiB per implementation and size; the median rates were:

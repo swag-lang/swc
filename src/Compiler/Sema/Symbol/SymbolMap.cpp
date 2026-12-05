@@ -92,8 +92,8 @@ namespace
         }
     }
 
-    template<typename T, typename Entries>
-    void sortSymbolsByDeclaration(std::vector<T*>& symbols, Entries& entries)
+    template<typename Symbols, typename Entries>
+    void sortSymbolsByDeclaration(Symbols& symbols, Entries& entries)
     {
         if (entries.size() < 2)
         {
@@ -440,6 +440,16 @@ void SymbolMap::forEachPublishedHead(const F& fn) const
 }
 
 void SymbolMap::getAllSymbols(std::vector<const Symbol*>& out, bool includeIgnored) const
+{
+    SmallVector<SymbolSortEntry, 4> ordered;
+    const uint32_t                  symbolCount = count();
+    if (symbolCount > ordered.capacity())
+        ordered.reserve(symbolCount);
+    forEachPublishedHead([&](Symbol* head) { appendSymbolsForSort<SymbolKind::Invalid>(ordered, head, includeIgnored); });
+    sortSymbolsByDeclaration(out, ordered);
+}
+
+void SymbolMap::getAllSymbols(SmallVector<const Symbol*, 4>& out, bool includeIgnored) const
 {
     SmallVector<SymbolSortEntry, 4> ordered;
     const uint32_t                  symbolCount = count();

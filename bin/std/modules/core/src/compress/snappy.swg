@@ -60,6 +60,7 @@ private func(Finder) compressFastWithFinder(buffer: const [..] u8)->Array!{u8} f
     if buffer.count <= Swag.U32.Max and not hasRepeatedWordSample(buffer)
     {
         var result: Array!{u8}
+        result.reserve(buffer.count + 10)
         writeSize(&result, buffer.count)
         writeLiterals(&result, buffer)
         return result

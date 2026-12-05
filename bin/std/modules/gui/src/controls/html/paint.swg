@@ -604,6 +604,26 @@ impl HtmlPainter
         for index in range.first until range.last
         {
             let item = &target.items[index]
+
+            // The edges of an inline element hold its padding and border: its background covers
+            // them, so the chip around a `code` run reaches past the glyphs.
+            if (item.kind == .OpenInline or item.kind == .CloseInline) and item.width > 0 and item.style != target.style
+            {
+                let edgeStyle = .layout.constStyle(item.style)
+                if edgeStyle.visible and edgeStyle.background.a
+                {
+                    let padTop    = item.ascent * 0.28
+                    let padBottom = item.descent * 0.4
+                    let edgeY     = item.y + offset.y
+                    if edgeY <= .visible.bottom() and edgeY + item.ascent + item.descent >= .visible.y
+                    {
+                        .painter.fillRect(Math.Rectangle{item.x + offset.x, edgeY - padTop, item.width, item.ascent + item.descent + padTop + padBottom}, HtmlPainter.withAlpha(edgeStyle.background, alpha))
+                    }
+                }
+
+                continue
+            }
+
             if not item.visible
             {
                 continue

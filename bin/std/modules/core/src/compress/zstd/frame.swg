@@ -6,6 +6,7 @@ internal const Magic           = 0xFD2FB528_u32
 internal const MaxBlock        = 128_u64 * 1024
 private const MinParallelBytes = 1024_u64 * 1024
 private const MaxBufferedBytes = 16 * MinParallelBytes
+private const MaxInitialDecodeReserve = 1024_u64 * 1024
 
 private struct FrameHeader
 {
@@ -215,6 +216,12 @@ private func decodeFrame(result: *Array!{u8}, frame: const [..] u8, limit: u64)-
     if header.known and header.size > limit - start
     {
         fail UnsupportedFormatError{"Zstandard output exceeds the configured limit"}
+    }
+
+    // Keep eager allocation bounded while avoiding repeated growth for small multi-block frames.
+    if header.known and header.size > MaxBlock and header.size <= MaxInitialDecodeReserve
+    {
+        result.reserve(start + header.size)
     }
 
     let maxBlock = Math.min(MaxBlock, header.window)

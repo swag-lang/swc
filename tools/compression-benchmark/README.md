@@ -12,11 +12,12 @@ SWAG_PATH="$PWD/bin" /path/to/swc build --module tools/compression-benchmark --b
 
 The executable accepts an operation, preset, input file, output file, decoded size, and iteration
 count. It prints elapsed nanoseconds and writes the final encoded or decoded bytes to the output
-file:
+file. Use `decode` for a caller-provided output buffer and `decode-owned` for allocating APIs:
 
 ```sh
 tools/.output/compression-benchmark_*/compression-benchmark encode snappy-fastest input.bin packed.bin 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode snappy-fastest packed.bin decoded.bin 1048576 100
+tools/.output/compression-benchmark_*/compression-benchmark decode-owned zstd-fast packed.zst decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark encode zstd-fast input.bin packed.zst 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode zstd-fast packed.zst decoded.bin 1048576 100
 ```

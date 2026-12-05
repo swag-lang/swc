@@ -34,6 +34,21 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
     }
 }
 
+func decodeOwned(input: const [..] u8, preset: string)->Array!{u8}
+{
+    switch preset
+    {
+    case "snappy", "snappy-fast", "snappy-fastest":
+        return expect Snappy.decompress(input)
+    case "zstd-fast":
+        return expect Zstd.decompress(input, Swag.U64.Max)
+    default:
+        Swag.require(false)
+    }
+
+    return {}
+}
+
 #main
 {
     let args = Env.arguments()
@@ -57,15 +72,30 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
     }
     else
     {
-        Swag.require(args[1] == "decode")
-        result.resize(size)
-        decode(input.toSlice(), result.toSlice(), args[2])
-        let start = Time.monotonicTicks()
-        for rounds
+        if args[1] == "decode-owned"
         {
-            decode(input.toSlice(), result.toSlice(), args[2])
+            result = decodeOwned(input.toSlice(), args[2])
+            Swag.require(result.count == size)
+            let start = Time.monotonicTicks()
+            for rounds
+            {
+                result = decodeOwned(input.toSlice(), args[2])
+                Swag.require(result.count == size)
+            }
+            elapsed = Time.monotonicTicks() - start
         }
-        elapsed = Time.monotonicTicks() - start
+        else
+        {
+            Swag.require(args[1] == "decode")
+            result.resize(size)
+            decode(input.toSlice(), result.toSlice(), args[2])
+            let start = Time.monotonicTicks()
+            for rounds
+            {
+                decode(input.toSlice(), result.toSlice(), args[2])
+            }
+            elapsed = Time.monotonicTicks() - start
+        }
     }
 
     expect File.writeAllBytes(args[4], result.toSlice())

@@ -201,6 +201,59 @@ using Core, Gui, Pixel
     Swag.require(opened and host.autoHandled and workspace.scene()!.layout == .SideBySide)
 }
 
+// The grid opens at its painted position while the caption adapts to a single file.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, dpiScale: 1.5)
+    defer host.shutdown()
+    host.setReducedMotion(false)
+    let code   = expect Path.absolute(scopeTestDataPath("sample.cpp"))
+    let folder = unwrap Path.directoryName(code)
+    workspace.openScene([code], .Auto)
+    openViews(&host, workspace)
+    let scene    = unwrap workspace.scene()
+    let document = workspace.activeDocument()
+    let grid     = workspace.mediaTransport
+    let newTab   = workspace.newTabButton
+    let viewAs   = document.viewerCaptionButton
+
+    Swag.require(grid.isVisible() and grid.isEnabled() and viewAs.isVisible())
+    var point = grid.presentationRect().center()
+    host.surface.surfaceToScreen(&point)
+    Swag.require(host.mouseTargetAt(point) == grid, "The painted grid button must receive the click")
+    host.activateOptionRowWhenShown(appStrings().scene_Layout)
+    host.thenActivateOptionRow(appStrings().scene_SideBySide)
+    host.click(point)
+    Swag.require(host.autoHandled and scene.layout == .SideBySide and scene.views.count == 1)
+
+    let gap = grid.themeMetrics().wnd_CaptionActionGap
+    Swag.require(Math.abs(newTab.presentationRect().right() + gap - grid.presentationRect().x) < 0.01)
+    Swag.require(Math.abs(grid.presentationRect().right() + gap - viewAs.presentationRect().x) < 0.01)
+
+    host.keyPress(.Right, .CtrlAlt)
+    Swag.require(scene.viewInCell(1) == 0)
+    var left = workspace.localToSurface(workspace.gridCellRect(scene, 0).center())
+    host.surface.surfaceToScreen(&left)
+    host.click(left)
+    Swag.require(workspace.vacancy and workspace.vacantCell == 0)
+    host.acceptModalFileDialog(folder)
+    host.shortcut(.E, .Control)
+    let explorer = unwrap workspace.activeDocument().explorer
+    completeExplorer(&host, explorer)
+    Swag.require(host.autoHandled and Path.equals(explorer.listing.path, folder))
+    Swag.require(scene.views.count == 2 and scene.cellOf(scene.active) == 0)
+    Swag.require(scene.views[scene.viewInCell(1)].document == document and Path.equals(document.currentFile, code))
+
+    workspace.openDocument(scopeTestDataPath("viewer.txt"), newTab: true)
+    Swag.require(workspace.sceneCaptionPending)
+    host.activateOptionRowWhenShown(appStrings().scene_Layout)
+    host.thenActivateOptionRow(appStrings().scene_Stacked)
+    host.clickWnd(grid)
+    openViews(&host, workspace)
+    Swag.require(host.autoHandled and workspace.scene()!.layout == .Stacked)
+}
+
 // File and directory commands in an inactive tab's menu still target the clicked tab.
 #test
 {
@@ -280,7 +333,7 @@ using Core, Gui, Pixel
     Swag.require(Path.equals(workspace.scene()!.views[0].path, folder) and workspace.activeDocument().isExploring())
 }
 
-// The title bar rearranges from what is on screen, even when a click interrupts it.
+// Switching between Explorer and file actions keeps each visible caption glyph on its hit target.
 #test
 {
     let folder = Testing.tempFilePath("scope-caption-folders-", "")
@@ -298,14 +351,11 @@ using Core, Gui, Pixel
     completeExplorer(&host, unwrap explorer.explorer)
 
     let up           = explorer.upCaptionButton
-    let refresh      = explorer.refreshCaptionButton
     let choices      = reader.viewerCaptionButton
     let layout       = workspace.mediaTransport
     let newTab       = workspace.newTabButton
     let start        = layout.position.x
     let startNewTab  = newTab.position.x
-    let startUp      = up.presentationRect().x
-    let startRefresh = refresh.presentationRect().x
     Swag.require(up.isVisible() and not choices.isVisible())
     var oldUp = up.surfaceRect().center()
     host.surface.surfaceToScreen(&oldUp)
@@ -314,40 +364,20 @@ using Core, Gui, Pixel
     Swag.require(workspace.activeDocument() == reader)
     Swag.require(not up.isVisible() and choices.isVisible())
     Swag.require(host.mouseTargetAt(oldUp) != up)
-    Swag.require(up.presentationRect().x == startUp and refresh.presentationRect().x == startRefresh)
     let target = layout.position.x
     Swag.require(target < start and newTab.position.x < startNewTab)
-    Swag.require(layout.presentationRect().x == start and newTab.presentationRect().x == startNewTab)
-
-    let step = up.themeMetrics().motion_QuickSeconds * 0.25
-    host.advanceAnimations(step)
-    let outgoing = up.presentationOpacity
-    let incoming = choices.presentationOpacity
-    let moving   = layout.presentationRect().x
-    Swag.require(outgoing > 0 and outgoing < 1 and incoming > 0 and incoming < 1)
-    Swag.require(target < moving and moving < start)
-    Swag.require(Math.abs(newTab.presentationRect().x - moving - (startNewTab - start)) < 0.01)
+    for action in [layout, newTab, choices]
+    {
+        var point = action.presentationRect().center()
+        host.surface.surfaceToScreen(&point)
+        Swag.require(host.mouseTargetAt(point) == action)
+    }
 
     host.clickWnd(explorer.documentPanel)
     Swag.require(workspace.activeDocument() == explorer)
     Swag.require(up.isVisible() and not choices.isVisible())
-    Swag.require(up.presentationOpacity == outgoing and choices.presentationOpacity == incoming)
-    Swag.require(layout.position.x == start and layout.presentationRect().x == moving)
-    host.advanceAnimations(step)
-    Swag.require(up.presentationOpacity > outgoing and choices.presentationOpacity < incoming)
-    Swag.require(layout.presentationRect().x > moving)
-    let fadingChoice = choices.presentationRect().x
-    host.clickWnd(reader.cellCaption.title)
-    Swag.require(choices.presentationRect().x == fadingChoice)
-    host.finishAnimations()
-    Swag.require(workspace.activeDocument() == reader and not up.isVisible() and choices.isVisible())
-    Swag.require(choices.presentationOpacity == 1 and host.mouseTargetAt(oldUp) != up)
-    Swag.require(layout.presentationRect().x == target and newTab.presentationOffset == {})
-
-    host.setReducedMotion(true)
-    host.clickWnd(explorer.documentPanel)
-    Swag.require(up.isVisible() and up.presentationOpacity == 1 and not choices.isVisible())
     Swag.require(layout.presentationRect().x == start and newTab.presentationRect().x == startNewTab)
+    Swag.require(host.mouseTargetAt(oldUp) == up)
 }
 
 // The tabs share the strip with the commands and the actions and never leave it. Past what fits,

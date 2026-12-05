@@ -125,9 +125,9 @@ Five interleaved Release trials compared the previous 64 MiB ceiling with the ne
 | Random bytes | 1,408.25 ms | 859.94 ms | +63.8% |
 | Repeated text | 2,844.73 ms | 789.98 ms | +260.1% |
 
-A separate short check used 572 Swag core source files concatenated and repeated to a 128 MiB input.
-Three interleaved Release trials decoded 256 MiB each; the median fell from 691.96 ms with the
-64 MiB ceiling to 509.58 ms with the 128 MiB ceiling. Its output hash matched the source. This
+A separate check used 572 Swag core source files concatenated and repeated to a 128 MiB input.
+Five interleaved Release trials decoded 512 MiB each; the median fell from 909.77 ms with the
+64 MiB ceiling to 816.20 ms with the 128 MiB ceiling. Its output hash matched the source. This
 smaller trial supports the large synthetic-frame results but is not part of their main timing table.
 
 With the 128 MiB ceiling, eager reservation remains conditional on a declared multi-block frame

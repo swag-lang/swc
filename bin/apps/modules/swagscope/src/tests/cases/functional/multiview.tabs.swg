@@ -175,7 +175,9 @@ using Core, Gui, Pixel
     Swag.require(name == "design")
     Swag.require(width == Math.ceil(Painter.measureStringSnapped(name, font, deviceScale: tabs.deviceScale())))
     Swag.require(Painter.elideString(name, font, width, tabs.deviceScale()) == name)
-    Swag.require(Math.abs(tabs.localToSurface(item.center()).x - host.surfaceWnd.clientRect().horzCenter()) <= 0.5)
+    let addRect = workspace.newTabButton.surfaceRect()
+    let groupCenter = (tabs.surfaceRect().x + addRect.right()) * 0.5
+    Swag.require(Math.abs(groupCenter - host.surfaceWnd.clientRect().horzCenter()) <= 0.5)
 
     let button = workspace.mediaTransport
     Swag.require(button.isVisible() and scene.layout == .Single)
@@ -227,8 +229,10 @@ using Core, Gui, Pixel
     host.click(point)
     Swag.require(host.autoHandled and scene.layout == .SideBySide and scene.views.count == 1)
 
-    let gap = grid.themeMetrics().wnd_CaptionActionGap
-    Swag.require(Math.abs(newTab.presentationRect().right() + gap - grid.presentationRect().x) < 0.01)
+    let gap     = grid.themeMetrics().wnd_CaptionActionGap
+    let tabRect = workspace.tabs.surfaceRect()
+    let addRect = newTab.surfaceRect()
+    Swag.require(Math.abs(addRect.x - tabRect.right() - SceneTabs.Gap) < 1)
     Swag.require(Math.abs(grid.presentationRect().right() + gap - viewAs.presentationRect().x) < 0.01)
 
     host.keyPress(.Right, .CtrlAlt)
@@ -361,13 +365,17 @@ using Core, Gui, Pixel
     Swag.require(workspace.activeDocument() == reader)
     Swag.require(choices.isVisible())
     let target = layout.position.x
-    Swag.require(target < start and newTab.position.x < startNewTab)
-    for action in [layout, newTab, choices]
-    {
-        var point = action.presentationRect().center()
-        host.surface.surfaceToScreen(&point)
-        Swag.require(host.mouseTargetAt(point) == action)
-    }
+    Swag.require(target < start)
+    Swag.require(Math.abs(newTab.surfaceRect().x - workspace.tabs.surfaceRect().right() - SceneTabs.Gap) < 0.5)
+    var point = layout.presentationRect().center()
+    host.surface.surfaceToScreen(&point)
+    Swag.require(host.mouseTargetAt(point) == layout)
+    point = newTab.presentationRect().center()
+    host.surface.surfaceToScreen(&point)
+    Swag.require(host.mouseTargetAt(point) == newTab)
+    point = choices.presentationRect().center()
+    host.surface.surfaceToScreen(&point)
+    Swag.require(host.mouseTargetAt(point) == choices)
 
     host.clickWnd(explorer.documentPanel)
     Swag.require(workspace.activeDocument() == explorer)
@@ -396,8 +404,11 @@ using Core, Gui, Pixel
     let frame = &host.surfaceWnd
     let room  = frame.captionContentRect()
     let rect  = tabs.surfaceRect()
+    let add    = workspace.newTabButton.surfaceRect()
     Swag.require(tabs.isLocallyVisible() and frame.titleHidden)
     Swag.require(rect.x >= room.x and rect.right() <= room.right() + 0.5 and rect.bottom() <= frame.stripInset())
+    Swag.require(add.x >= rect.right() and add.right() <= room.right() + 0.5)
+    Swag.require(Math.abs(add.x - rect.right() - SceneTabs.Gap) < 1)
     Swag.require(tabs.hidden.count > 0 and tabs.itemOf(workspace.active) < tabs.items.count)
     Swag.require(tabs.items.back().scene == Swag.U64.Max)
     Swag.require(tabs.moreText == Format.toString("+%", tabs.hidden.count))

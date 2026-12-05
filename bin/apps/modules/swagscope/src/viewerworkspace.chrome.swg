@@ -97,17 +97,21 @@ impl SceneTabs
         let caption = unwrap .surface?.wnd
         let room    = caption.captionContentRect()
         let count   = .workspace.scenes.count
+        let addSize = Math.min(ViewerWorkspace.ViewTitleHeight, room.width)
         .items.clear()
         .hidden.clear()
         .show(.workspace.showsSceneTabs() and room.width > 0 and room.height > 0 and count > 0)
         if not .isLocallyVisible()
         {
             .hovered = Swag.U64.Max
+            let top = room.vertCenter() - ViewerWorkspace.ViewTitleHeight * 0.5
+            .workspace.newTabButton.setPosition({room.x, top, addSize, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
             return
         }
 
-        let font   = .font()
-        let active = Math.min(.workspace.active, count - 1)
+        let tabsWidth = Math.max(room.width - addSize - Gap, 0)
+        let font      = .font()
+        let active    = Math.min(.workspace.active, count - 1)
         var widths: Array!{f32}
         var total:  f32
         for i in count
@@ -117,13 +121,13 @@ impl SceneTabs
         }
 
         total += Gap * cast(f32, count - 1)
-        widths[active] = Math.min(widths[active], room.width)
+        widths[active] = Math.min(widths[active], tabsWidth)
 
         // Too wide: the inactive tabs close up together, down to their narrowest.
-        if total > room.width and count > 1
+        if total > tabsWidth and count > 1
         {
             var inactive = total - widths[active] - Gap * cast(f32, count - 1)
-            let free     = room.width - widths[active] - Gap * cast(f32, count - 1)
+            let free     = tabsWidth - widths[active] - Gap * cast(f32, count - 1)
             var cap      = Math.max(free / cast(f32, count - 1), MinWidth)
             for 4
             {
@@ -168,7 +172,7 @@ impl SceneTabs
             shown.add(true)
         }
 
-        if total > room.width
+        if total > tabsWidth
         {
             for i in count
             {
@@ -183,13 +187,18 @@ impl SceneTabs
                 var added = false
                 for side in 2
                 {
-                    let index = side == 0 ? active + step : active - step
-                    if (side == 1 and step > active) or index >= count
+                    if side == 1 and step > active
                     {
                         continue
                     }
 
-                    if used + widths[index] + Gap <= room.width
+                    let index = side == 0 ? active + step : active - step
+                    if index >= count
+                    {
+                        continue
+                    }
+
+                    if used + widths[index] + Gap <= tabsWidth
                     {
                         shown[index] = true
                         used         += widths[index] + Gap
@@ -223,7 +232,7 @@ impl SceneTabs
         if .hidden.count
         {
             .moreText = .moreLabel()
-            let span = Math.min(.moreWidth(.moreText, font), Math.max(room.width - width, 0))
+            let span = Math.min(.moreWidth(.moreText, font), Math.max(tabsWidth - width, 0))
             .items.add({rect: {0, 0, span, ViewerWorkspace.ViewTitleHeight}})
             width += span + Gap
         }
@@ -236,10 +245,12 @@ impl SceneTabs
             x += item.rect.width + Gap
         }
 
-        // Centred on the window, as the title and a single file's chip are, within the room left.
-        let left = Math.clamp(caption.clientRect().horzCenter() - width * 0.5, room.x, Math.max(room.x, room.right() - width))
-        let top  = room.vertCenter() - ViewerWorkspace.ViewTitleHeight * 0.5
+        // Keep the new-tab action with the strip and center the complete group in the caption room.
+        let groupWidth = width + Gap + addSize
+        let left       = Math.clamp(caption.clientRect().horzCenter() - groupWidth * 0.5, room.x, Math.max(room.x, room.right() - groupWidth))
+        let top         = room.vertCenter() - ViewerWorkspace.ViewTitleHeight * 0.5
         .setPosition({Math.round(left), Math.round(top), width, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
+        .workspace.newTabButton.setPosition({Math.round(left + width + Gap), Math.round(top), addSize, ViewerWorkspace.ViewTitleHeight}, computeLayout: false)
         if .hovered >= .items.count
         {
             .hovered = Swag.U64.Max

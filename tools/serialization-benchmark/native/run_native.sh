@@ -30,4 +30,4 @@ if [[ ! -x "$OUT/benchmark" || "$ROOT/native/benchmark.cpp" -nt "$OUT/benchmark"
     "$PB_BUILD/libprotobuf.a" -Wl,--start-group "${ABSL_LIBS[@]}" -Wl,--end-group \
     -L "$FB/lib" -lflatbuffers -pthread -o "$OUT/benchmark"
 fi
-exec "$OUT/benchmark" "$ROOT/static.corpus.json" "$ROOT/corpus.json" "${1:-7}" "${2:-80}"
+exec "$OUT/benchmark" "$ROOT/static.corpus.json" "$ROOT/corpus.json" "${1:-7}" "${2:-80}" "$ROOT/static.schema.json"

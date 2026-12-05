@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core
+using Core, StaticApi
 
 // The FREES summary has to survive the module boundary: 'Memory.free' reaches
 // 'Swag.IAllocator.free' inside 'core', and what the importing module reads is the
@@ -64,4 +64,38 @@ func localFree(ptr: *void, size: u64)
     buffer[0] = 3
     localFree(buffer, 16)            // swc-expected-note {{sanity_note_pointer_released_here}}
     Swag.require(buffer[0] == 3)     // swc-expected-error {{sanity_err_use_after_free}}
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    depUafInitializeGlobalOwned()
+    let old = depUafBorrowGlobalOwned()
+    depUafReleaseGlobalOwned()     // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(old[] == 9)       // swc-expected-error {{sanity_err_use_after_free}}
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    depUafInitializeGlobalOwned()
+    let old = depUafBorrowGlobalOwned()
+    depUafReleaseAndRestoreGlobalOwned() // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(old[] == 9)             // swc-expected-error {{sanity_err_use_after_free}}
+
+    let stale = depUafBorrowGlobalOwned()
+    Swag.require(stale[] == 9)           // swc-expected-error {{sanity_err_use_after_free}}
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    depUafInitializeGlobalOwned()
+    let old = depUafBorrowGlobalOwned()
+    depUafReplaceAndReleaseGlobalOwned() // swc-expected-note {{sanity_note_pointer_released_here}}
+    Swag.require(old[] == 9)             // swc-expected-error {{sanity_err_use_after_free}}
+
+    let current = depUafBorrowGlobalOwned()
+    Swag.require(current[] == 12)
+    Memory.free(current, #sizeof(s32))
 }

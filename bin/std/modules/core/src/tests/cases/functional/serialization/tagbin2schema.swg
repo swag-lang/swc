@@ -1086,6 +1086,17 @@ struct TagBin2TypedOldReader
     unknown: Array!{Serialization.UnknownField}
 }
 
+#[Serialization.TagBinTypeId("a6b7c8d9-eafb-1c2d-3e4f-5061728394a5")]
+#[Serialization.Version(1)]
+struct TagBin2TypedPlannedSidecar
+{
+    #[Serialization.TagBinFieldId(3)]
+    text: String
+
+    #[Serialization.TagBinUnknownFields]
+    unknown: Array!{Serialization.UnknownField}
+}
+
 #[Serialization.TagBinTypeId("a5b6c7d8-e9fa-0b1c-2d3e-4f5061728394")]
 struct TagBin2TypedBorrowedString
 {
@@ -1214,6 +1225,51 @@ struct TagBin2TypedCompressedRootType
     expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2TypedOldReader))
     Swag.require(decoded.unknown.count == 2048)
     Swag.require(decoded.unknown[0].id == 2 and decoded.unknown[2047].id == 2049)
+}
+
+#test
+{
+    var source = TagBin2TypedPlannedSidecar{text: String.from("planned field")}
+    var before: Serialization.UnknownField
+    before.id    = 2
+    before.value = Serialization.Value.fromU64(21)
+    source.unknown.add(#move before)
+    var after: Serialization.UnknownField
+    after.id    = 5
+    after.value = Serialization.Value.fromU64(55)
+    source.unknown.add(#move after)
+
+    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
+                                                         #typeof(TagBin2TypedPlannedSidecar))
+    var directBuffer: ConcatBuffer
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    expect directEncoder.writeAll(&directBuffer, source)
+    directBuffer.makeLinear()
+    Swag.require(Slice.equals(bytes.toSlice(), unwrap directBuffer.toSlice()),
+                 "planned text fields must keep unknown sidecars in canonical ID order")
+
+    var decoded: TagBin2TypedPlannedSidecar
+    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded,
+                                               #typeof(TagBin2TypedPlannedSidecar))
+    Swag.require(decoded.text == source.text and decoded.unknown.count == 2 and
+                 decoded.unknown[0].id == 2 and decoded.unknown[1].id == 5,
+                 "planned field encoding must retain unknown fields before and after the known field")
+    let reencoded = expect Serialization.TagBin2.encodeTyped(&decoded,
+                                                             #typeof(TagBin2TypedPlannedSidecar))
+    Swag.require(Slice.equals(bytes.toSlice(), reencoded.toSlice()),
+                 "planned sidecar relay must preserve canonical bytes")
+
+    var collision = TagBin2TypedPlannedSidecar{text: String.from("collision")}
+    var duplicate: Serialization.UnknownField
+    duplicate.id    = 3
+    duplicate.value = Serialization.Value.fromU64(33)
+    collision.unknown.add(#move duplicate)
+    var error: Swag.Error
+    discard catch Serialization.TagBin2.encodeTyped(&collision,
+                                                     #typeof(TagBin2TypedPlannedSidecar)) as error
+    Swag.require(error.value() is Errors.SerializationError and
+                 Utf8.contains(Errors.message(error.value()), "collides"),
+                 "planned fields must preserve unknown-field collision diagnostics")
 }
 
 #test

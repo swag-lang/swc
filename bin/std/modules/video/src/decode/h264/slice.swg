@@ -163,14 +163,9 @@ impl Slice
 
         if sps.separateColourPlanes
         {
-            if pps.cabac
-            {
-                fail UnsupportedFormatError{"video decoder does not support CABAC in H.264 separate colour planes"}
-            }
-
             if not isIdr and .header.type != SliceTypeP
             {
-                fail UnsupportedFormatError{"video decoder can only decode IDR and P slices with CAVLC in H.264 separate colour planes"}
+                fail UnsupportedFormatError{"video decoder can only decode IDR and P slices in H.264 separate colour planes"}
             }
 
             let plane = .bits.read(2)

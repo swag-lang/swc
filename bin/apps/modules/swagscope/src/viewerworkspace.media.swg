@@ -685,7 +685,8 @@ impl ViewerWorkspace
                          }
                      },
                      icon: .activeDocument().sceneLayoutGlyph(layout))
-        page.addCommand(SceneCommands.ExplorerLeft, .activeDocument())
+        page.addCommand(SceneCommands.ExplorerFile, .activeDocument())
+        page.addCommand(SceneCommands.ExplorerExplorerFile, .activeDocument())
         if scene and scene.views.count > 1
         {
             page.addAction(scene.maximized ? text.scene_RestoreLayout : text.scene_Maximize,

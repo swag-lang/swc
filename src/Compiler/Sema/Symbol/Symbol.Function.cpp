@@ -999,6 +999,73 @@ void SymbolFunction::addWrittenGlobal(const SymbolVariable& global)
         writtenGlobals_.push_back(&global);
 }
 
+bool SymbolFunction::hasResetGlobal(const std::string_view key) const noexcept
+{
+    if (std::ranges::find(resetGlobalKeys_, key) != resetGlobalKeys_.end())
+        return true;
+    const AttributeList* attrs = attributesIfAny();
+    return attrs && std::ranges::find(attrs->resetGlobalKeys, key) != attrs->resetGlobalKeys.end();
+}
+
+void SymbolFunction::addResetGlobalCandidate(const SymbolVariable& global)
+{
+    if (std::ranges::find(resetGlobalCandidates_, &global) == resetGlobalCandidates_.end())
+        resetGlobalCandidates_.push_back(&global);
+}
+
+void SymbolFunction::removeResetGlobalCandidate(const SymbolVariable& global)
+{
+    std::erase(resetGlobalCandidates_, &global);
+    std::erase(resetGlobals_, &global);
+}
+
+void SymbolFunction::addResetGlobal(const SymbolVariable& global)
+{
+    if (std::ranges::find(resetGlobals_, &global) == resetGlobals_.end())
+        resetGlobals_.push_back(&global);
+}
+
+void SymbolFunction::addResetGlobalKey(const std::string_view key)
+{
+    if (!key.empty() && std::ranges::find(resetGlobalKeys_, key) == resetGlobalKeys_.end())
+        resetGlobalKeys_.emplace_back(key);
+}
+
+void SymbolFunction::removeResetGlobalKey(const std::string_view key)
+{
+    std::erase(resetGlobalKeys_, key);
+}
+
+void SymbolFunction::addReturnGlobalKey(std::string_view key)
+{
+    if (!key.empty() && std::ranges::find(returnGlobalKeys_, key) == returnGlobalKeys_.end())
+        returnGlobalKeys_.emplace_back(key);
+}
+
+std::span<const std::string> SymbolFunction::importedReturnGlobalKeys() const noexcept
+{
+    const AttributeList* attrs = attributesIfAny();
+    return attrs ? std::span<const std::string>{attrs->returnGlobalKeys} : std::span<const std::string>{};
+}
+
+std::span<const std::string> SymbolFunction::importedFreeGlobalKeys() const noexcept
+{
+    const AttributeList* attrs = attributesIfAny();
+    return attrs ? std::span<const std::string>{attrs->freeGlobalKeys} : std::span<const std::string>{};
+}
+
+std::span<const std::string> SymbolFunction::importedWriteGlobalKeys() const noexcept
+{
+    const AttributeList* attrs = attributesIfAny();
+    return attrs ? std::span<const std::string>{attrs->writeGlobalKeys} : std::span<const std::string>{};
+}
+
+std::span<const std::string> SymbolFunction::importedResetGlobalKeys() const noexcept
+{
+    const AttributeList* attrs = attributesIfAny();
+    return attrs ? std::span<const std::string>{attrs->resetGlobalKeys} : std::span<const std::string>{};
+}
+
 bool SymbolFunction::hasCompleteParamFieldWriteSummary() const noexcept
 {
     const AttributeList* attrs = attributesIfAny();

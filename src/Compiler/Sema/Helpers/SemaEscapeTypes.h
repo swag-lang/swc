@@ -215,6 +215,7 @@ struct SemaEscapeGlobalSummaryForwarding
     SymbolFunction*                    caller = nullptr;
     const SymbolFunction*              callee = nullptr;
     std::vector<const SymbolVariable*> callerWrittenGlobalsBeforeCall;
+    std::vector<const SymbolVariable*> callerResetGlobalsBeforeCall;
     std::vector<GlobalArgument>        globalArguments;
 };
 

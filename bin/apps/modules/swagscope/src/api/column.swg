@@ -15,13 +15,21 @@ const CodePitch     = 2.0
 // Air a reading column keeps from the edges of a window narrower than it.
 const ColumnInset = 24.0
 
+// Narrowest run of text a reading column keeps. A view narrower than this plus both insets
+// gives up its insets first, so a cell of a scene never reduces its text to a few letters a line.
+const ColumnMinimum = 120.0
+
 // Keeps the text of `editor` in a column of `width` centred in its view, the margins taking the
-// rest of the width and never less than [[Viewer.ColumnInset]]. Call it whenever the view or the
-// zoom changes; a margin that moved lays the lines out again.
+// rest of the width and never less than [[Viewer.ColumnInset]], unless the view is so narrow that
+// the text would drop under [[Viewer.ColumnMinimum]]. Call it with the size the editor really has,
+// whenever the editor is resized or the zoom changes: a window learns of its own resize before it
+// places its children, so the width read there is the previous one. A margin that moved lays the
+// lines out again.
 func centerColumn(editor: *RichEditCtrl, width: f32)
 {
     let view   = editor.clientRect().width
-    let margin = Math.round(Math.max(ColumnInset, (view - width) * 0.5))
+    let room   = Math.max((view - ColumnMinimum) * 0.5, 0)
+    let margin = Math.round(Math.min(Math.max(ColumnInset, (view - width) * 0.5), room))
     if margin == editor.marginLeft and margin == editor.marginRight
     {
         return

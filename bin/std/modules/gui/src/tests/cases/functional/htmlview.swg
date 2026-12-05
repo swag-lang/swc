@@ -2706,3 +2706,24 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     let bare = HtmlView.createText(&host.root, "<p>No head</p>").documentFacts()
     Swag.require(bare.title.isEmpty() and bare.language.isEmpty() and bare.description.isEmpty())
 }
+
+// A list names its marker with `type` and its first number with `start`; a bulleted list changes
+// its bullet with its depth.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 480)
+    const Source = """<ol type="a" start="5"><li id="a">x<ul><li id="b">y<ol type="I"><li id="c">z</li></ol></li></ul></li><li id="d">w</li></ol>
+<ul><li id="e">p<ul><li id="f">q<ul><li id="g">r</li></ul></li></ul></li></ul>"""
+    let view = HtmlView.createText(&host.root, Source)
+    func marker(view: *HtmlView, id: string)->String
+    {
+        return view.layout.constBox(view.boxOfNode(view.elementById(id))).marker
+    }
+
+    Swag.require(marker(view, "a") == "e.", marker(view, "a"))
+    Swag.require(marker(view, "d") == "f.", marker(view, "d"))
+    Swag.require(marker(view, "b") == "◦", marker(view, "b"))
+    Swag.require(marker(view, "c") == "I.", marker(view, "c"))
+    Swag.require(marker(view, "e") == "•" and marker(view, "f") == "◦" and marker(view, "g") == "▪")
+}

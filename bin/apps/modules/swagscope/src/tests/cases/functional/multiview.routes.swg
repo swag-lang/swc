@@ -810,7 +810,7 @@ using Core, Gui, Audio
     Swag.require(scene.columnCuts.fraction(1, 3) == 1.0 / 3 and scene.columnCuts.fraction(2, 3) == 2.0 / 3)
 
     // The same three views stack in one column, where the row cuts take over.
-    Swag.require(document.runCommand(SceneCommands.Layouts[2]))
+    Swag.require(document.runCommand(SceneCommands.Layouts[3]))
     Swag.require(scene.layout == .Stacked and scene.dimensions() == {1, 3} and not scene.usesSplit())
     host.paint(&host.surfaceWnd)
     Swag.require(workspace.dividerRect(columns: false, track: 2).height > 0 and workspace.dividerRect(columns: true, track: 1).height == 0)

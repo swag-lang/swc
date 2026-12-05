@@ -1,6 +1,6 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
-//! Supported: Progressive pictures, stable SPS, PPS renewal at IDR, multiple slices, picture reordering, and IDR seeks.
-//! Not supported: SPS changes, PPS identifier changes, picture order resets between IDRs, and container timestamps.
+//! Supported: Progressive pictures, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
+//! Not supported: SPS changes, picture order resets between IDRs, and container timestamps.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -36,6 +36,7 @@ private struct AnnexIndex
     pictureSet:   Array!{u8}
     renewedPps:   Array!{u8}
     ppsChanges:   Array!{AvcAnnexPictureSet}
+    ppsSources:   Array!{AvcAnnexPictureSet} // Last observed definition of each PPS ID once definitions vary.
     firstPps:     AvcAnnexPictureSet
     pictureSetId: u32
     ppsPending:   bool
@@ -137,19 +138,23 @@ impl AnnexIndex
             let entry = AvcAnnexPictureSet{unit.payload, cast(u32, .frames.count), cast(u16, unit.size)}
             if replaces
             {
-                if id != .pictureSetId
-                {
-                    fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
-                }
                 if not .ppsChanges.count
                 {
                     .ppsChanges.add(.firstPps)
+                    .ppsSources.resize(Math.max(id, .pictureSetId) + 1)
+                    .ppsSources[.pictureSetId] = .firstPps
+                }
+                else if .ppsSources.count <= id
+                {
+                    .ppsSources.resize(id + 1)
                 }
 
+                .ppsSources[id] = entry
                 .ppsChanges.add(entry)
                 .renewedPps.clear()
                 .renewedPps.add(nal)
-                .ppsPending = true
+                .pictureSetId = id
+                .ppsPending   = true
                 return
             }
 
@@ -211,6 +216,15 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.264 Annex B stream resets picture order outside an IDR"}
         }
 
+        if slice.header.ppsId != .pictureSetId
+        {
+            if not isIdr or .ppsPending
+            {
+                fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
+            }
+            try .selectEarlierPictureSet(source, slice.header.ppsId)
+        }
+
         if isIdr and .frames.count
         {
             .group += 1
@@ -226,6 +240,21 @@ impl AnnexIndex
         .firstHeader = slice.header
         .isReference = isReference
         .hasPicture  = true
+    }
+
+    // A prior PPS can be used again without an in-band copy at this IDR. Record its
+    // definition at the new sample so seeking installs it even on a fresh decode lane.
+    private mtd selectEarlierPictureSet(source: *ByteSource, id: u32) fail
+    {
+        Swag.assert(id < .ppsSources.count and .ppsSources[id].size)
+        var entry    = .ppsSources[id]
+        entry.sample = cast(u32, .frames.count)
+        try source.seek(entry.offset)
+        let bytes = try source.peek(entry.size)
+        .renewedPps.clear()
+        .renewedPps.add(bytes[until entry.size])
+        .ppsChanges.add(entry)
+        .pictureSetId = id
     }
 
     private mtd finishPicture(end: u64) fail

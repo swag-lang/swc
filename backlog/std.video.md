@@ -258,9 +258,9 @@ ms with a maximum per-sample difference of one level.
 - Experiment: skipping `substituteReference` scans when the corner, top and left
   HEVC intra references are all available preserves all 25 Main/Main10/Annex-B
   reference cases. Seven one-worker A/B/A triplets on Release compiler
-  `ba10a24b` show a 1.12% intra slowdown (two wins) and a 0.01% motion slowdown
-  (four wins); median absolute A/A variation is 3.99% and 5.05%. No gain is
-  established, so reject this candidate.
+  `ba10a24b` show a 1.13% intra slowdown (two wins) and an effectively neutral
+  motion result (0.01% faster, four wins); median absolute A/A variation is
+  3.99% and 5.05%. No gain is established, so reject this candidate.
 - Landed: signed SIMD angular prediction for 12-bit samples matches all
   298,598,400 native samples across the all-intra and I/P/B camera clips.
   In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.
@@ -1101,9 +1101,9 @@ ms with a maximum per-sample difference of one level.
 
 - Evidence: `.h264` and `.264` index progressive AVC with a stable SPS. `.hevc`
   and `.h265` index progressive Main and Main 10 HEVC with a stable VPS and SPS.
-  Both accept replacement of the same PPS identifier before IDR. HEVC also accepts it before CRA or BLA
-  following EOS.
-  Later access points can inherit that replacement on direct seek.
+  AVC IDRs can use a replacement PPS, including a different ID, or select a previously received PPS.
+  HEVC accepts replacement of the same PPS identifier before IDR and before CRA or BLA following EOS.
+  Both retain the active PPS on direct seek.
   Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses
   IDR and CRA access points and preserves RADL and internal RASL in the display
   index. The initial CRA omits its undecodable RASL pictures. FFmpeg 9.1 comparisons

@@ -556,7 +556,7 @@ public enum CompressionLevel
 // Compresses `buffer` into an owned Zstandard frame with a content checksum.
 //
 // All levels use greedy matches. `level` selects the effort spent coding literals and
-// sequences. `.Fast` skips match indexing for inputs of at least 4 KiB with no repeated sampled
+// sequences. `.Fast` skips match indexing for inputs of at least 1 KiB with no repeated sampled
 // words, which can improve speed and produce larger output. Other blocks are stored verbatim
 // when compression would increase their size. `.BestCompression` may use up to 768 KiB more in
 // the match index per encoder than `.Compact`.
@@ -568,7 +568,7 @@ public func compress(buffer: const [..] u8, level = CompressionLevel.Fast)->Arra
     let single          = size <= MaxBlock
     let repeatDistances = level == .Compact or level == .BestCompression
     let useFrameHistory = repeatDistances and size >= 65536
-    let skipSearch = level == .Fast and size >= 4096 and not hasRepeatedSparseWordSample(buffer)
+    let skipSearch = level == .Fast and size >= 1024 and not hasRepeatedSparseWordSample(buffer)
     let sizeWidth       = size < 256 ? 1_u32 : size < 65792 ? 2_u32 : size <= Swag.U32.Max ? 4_u32 : 8_u32
     let flags           = (Math.trailingZeros(sizeWidth) << 6) | (single ? 32 : 0) | 4
     result.add(cast(u8, flags))

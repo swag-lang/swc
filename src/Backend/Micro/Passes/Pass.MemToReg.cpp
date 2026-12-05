@@ -1916,14 +1916,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         const uint64_t pStart  = p.offset;
         const uint64_t pEnd    = p.offset + getNumBytes(p.bits);
         bool           overlap = false;
-        for (const auto& [otherOffset, otherSlot] : slots)
-        {
-            if (otherOffset == p.offset)
-                continue;
-            // All accesses at this key share their start. The largest end
-            // answers whether any of them overlaps, including rejected slots.
-            if (otherSlot.maxAccessEnd <= pStart || pEnd <= otherOffset)
-                continue;
+        const auto inspectOverlap = [&](const uint64_t otherOffset, const SlotInfo& otherSlot) {
+            if (otherOffset == p.offset || otherSlot.maxAccessEnd <= pStart || pEnd <= otherOffset)
+                return true;
 
             // Full-vector writes can share a register with aligned lane reads.
             // Every other overlapping access, especially a partial write, must
@@ -1941,11 +1936,39 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                             read->op == MicroInstrOpcode::LoadRegMem && read->ops(operands)[0].reg.isAnyInt();
             }
             if (!laneReads)
-            {
-                overlap = true;
-                break;
-            }
+                return false;
+
             p.hasLaneReads = true;
+            return true;
+        };
+
+        if (slots.size() <= 64)
+        {
+            for (const auto& [otherOffset, otherSlot] : slots)
+            {
+                if (!inspectOverlap(otherOffset, otherSlot))
+                {
+                    overlap = true;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            // Micro accesses are at most 32 bytes (B256). A slot starting
+            // earlier than pStart - 31 cannot reach the candidate, so probe
+            // only the byte offsets whose accesses could overlap it.
+            constexpr uint64_t K_MAX_ACCESS_BYTES = 32;
+            const uint64_t     firstOffset        = pStart >= K_MAX_ACCESS_BYTES - 1 ? pStart - (K_MAX_ACCESS_BYTES - 1) : 0;
+            for (uint64_t otherOffset = firstOffset; otherOffset < pEnd; ++otherOffset)
+            {
+                const auto it = slots.find(otherOffset);
+                if (it != slots.end() && !inspectOverlap(otherOffset, it->second))
+                {
+                    overlap = true;
+                    break;
+                }
+            }
         }
         if (!overlap)
             filtered.push_back(p);

@@ -49,23 +49,6 @@ private func fastVarintWidth(value: u64)->u64
     return width
 }
 
-// Short names are almost always ASCII: scan them inline and leave the SIMD validator for the rest.
-private func fastIsValidText(bytes: const [..]u8)->bool
-{
-    if bytes.count > 64
-    {
-        return Utf8.isValid(bytes)
-    }
-
-    var accumulated = 0_u8
-    for index in bytes.count
-    {
-        accumulated |= bytes.buffer[index]
-    }
-
-    return accumulated < 0x80 or Utf8.isValid(bytes)
-}
-
 // Returns the first element of an array field and stores its element count in `count`.
 private func fastArrayView(field: const *FastField, source: const [*]u8, count: *u64)->const [*]u8
 {
@@ -398,7 +381,7 @@ impl FastWriter
             {
                 let text = cast(const *Core.String, source + index * strideSize).toString()
                 let item = cast(const [..]u8, text)
-                if item.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(item)
+                if item.count > Serialization.TagBin2.MaxStringBytes or not fastIsValidText(item)
                 {
                     .invalid = true
                     return

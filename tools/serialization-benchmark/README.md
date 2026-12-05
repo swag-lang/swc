@@ -81,10 +81,13 @@ verifier checks buffer structure but does not add a document checksum.
 plain record once into a flat plan (field order, offsets, kinds, pre-encoded field IDs) and then
 run a loop over it, without serializer frames, per-field reflection, or per-byte array adds. The
 bytes are identical to the general path, and the reader applies the same framing, canonical-varint,
-ordering, UTF-8, and limit rules, including validation of unknown fields. A record that holds
-anything the plan does not cover (`rune`, enum arrays, nullable or borrowed strings, static
-arrays, tuples, custom `ISerialize`) keeps the general path. Unknown-field sidecars are covered and relay byte-identically. `TagBin2.setFastPathEnabled(false)` selects the general path, and the differential test in
-`tagbin2fast.swg` compares both on every single-byte corruption and every truncation.
+ordering, UTF-8, and limit rules, including validation of unknown fields. The plan covers
+scalars, `rune`, enums and enum arrays, `String`, borrowed `string` and `string?` (with their
+owners in the unknown-field sidecar), byte arrays, packed numeric, boolean and string arrays,
+static arrays, nested records, and the unknown-field sidecar, which is relayed byte-identically. A
+record that holds a tuple or a custom `ISerialize` keeps the general path.
+`TagBin2.setFastPathEnabled(false)` selects the general path, and the differential tests in
+`tagbin2fast.swg` compare both on every single-byte corruption and every truncation.
 
 Measured on a different, shared Linux host from the tables above (one process, CPU 2, seven rounds
 of 80 operations; the host was noisy, so treat the values as indicative), the static corpus gave:
@@ -109,6 +112,18 @@ differ from the pinned ones above, so these rows must not be mixed with them.
 
 On this host TagBin2 encodes in the same band as Protobuf and FlatBuffers and decodes in the band of
 Protobuf, but is still about 1.5 to 2 times slower than FlatBuffers' verified `UnPack`.
+
+A later decode pass (a bound-check-free window for one- and two-byte packed `s32` values, one-byte
+lengths and field headers read without a varint call, an inlined value header, and an ASCII
+shortcut before UTF-8 validation) cut the decode of the static corpus from 2.42 to 2.00 million
+instructions per document under Callgrind; encode stays at 0.93 million. Five interleaved runs on
+the same shared host then gave, in µs per operation:
+
+| Format and path (same host, five runs) | Encode | Decode |
+| --- | ---: | ---: |
+| TagBin2 typed API | 60–102 | 118–208 |
+| Protobuf 3.21 envelope, parse only | 43–72 | 158–283 |
+| FlatBuffers 2.0.8 envelope, verified `UnPack` only | 51–65 | 73–103 |
 
 ### Static corpus with a TagBin2-like envelope
 

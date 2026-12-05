@@ -86,6 +86,7 @@ impl FastReader
     }
 
     // Reads a value header and returns the offset just past its payload.
+    #[Inline]
     private mtd header(pos: *u64, end: u64, kind: *u8)->u64 fail
     {
         if pos[] >= end
@@ -93,9 +94,22 @@ impl FastReader
             fail SerializationError{"TagBin v2 value is truncated"}
         }
 
-        kind[] = .input.buffer[pos[]]
+        let buffer = .input.buffer
+        kind[] = buffer[pos[]]
         pos[] += 1
-        let length = try .varint(pos, end)
+
+        // Most value payloads are shorter than 128 bytes: a one-byte length needs no varint call.
+        var length: u64
+        if pos[] < end and buffer[pos[]] < 0x80
+        {
+            length = buffer[pos[]]
+            pos[]  += 1
+        }
+        else
+        {
+            length = try .varint(pos, end)
+        }
+
         if length > Serialization.TagBin2.MaxValueBytes or length > end - pos[]
         {
             fail SerializationError{"TagBin v2 value length is invalid"}
@@ -386,18 +400,43 @@ impl FastReader
             }
             else if field.kind == .PackedS32
             {
-                let source = .input
-                var cursor = pos[]
-                var out    = cast([*]s32, values)
-                for count
+                // Canonical ZigZag varints of at most five bytes, decoded in u32. One- and two-byte
+                // values dominate: while five bytes remain they skip the per-byte bound checks.
+                let buffer    = .input.buffer
+                let fastLimit = end >= 5 ? end - 4 : 0
+                var cursor    = pos[]
+                var out       = cast([*]s32, values)
+                var index     = 0_u64
+                while index < count
                 {
-                    // Canonical ZigZag varint of at most five bytes, decoded in u32.
+                    if cursor < fastLimit
+                    {
+                        let first = cast(u32, buffer[cursor])
+                        if first < 0x80
+                        {
+                            out[index] = cast(s32, first >> 1) ^ -cast(s32, first & 1)
+                            cursor     += 1
+                            index      += 1
+                            continue
+                        }
+
+                        let second = cast(u32, buffer[cursor + 1])
+                        if second < 0x80 and second
+                        {
+                            let encoded = (first & 0x7F) | (second << 7)
+                            out[index] = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
+                            cursor     += 2
+                            index      += 1
+                            continue
+                        }
+                    }
+
                     if cursor >= end
                     {
                         fail SerializationError{"TagBin v2 varint is truncated"}
                     }
 
-                    var byte = source.buffer[cursor]
+                    var byte = buffer[cursor]
                     cursor += 1
                     var encoded = cast(u32, byte & 0x7F)
                     if byte >= 0x80
@@ -410,7 +449,7 @@ impl FastReader
                                 fail SerializationError{"TagBin v2 varint is truncated"}
                             }
 
-                            byte = source.buffer[cursor]
+                            byte = buffer[cursor]
                             cursor += 1
                             if shift == 28 and byte > 0x0F
                             {
@@ -436,8 +475,8 @@ impl FastReader
                         }
                     }
 
-                    out[] = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
-                    out   += 1
+                    out[index] = cast(s32, encoded >> 1) ^ -cast(s32, encoded & 1)
+                    index      += 1
                 }
 
                 pos[] = cursor
@@ -691,7 +730,7 @@ impl FastReader
         }
 
         let bytes = Swag.makeSlice(.input.buffer + pos[], count)
-        if not Utf8.isValid(bytes)
+        if not fastIsValidText(bytes)
         {
             fail SerializationError{"TagBin v2 text is invalid UTF-8"}
         }
@@ -755,7 +794,7 @@ impl FastReader
         }
 
         let bytes = Swag.makeSlice(.input.buffer + pos[], count)
-        if not Utf8.isValid(bytes)
+        if not fastIsValidText(bytes)
         {
             fail SerializationError{"TagBin v2 text is invalid UTF-8"}
         }
@@ -883,6 +922,22 @@ impl FastReader
         try .readBody(record, destination, pos, end, depth)
     }
 
+    // Validates an unknown field and keeps it in the sidecar when the record has one. It lives out
+    // of the field loop so that the loop does not carry the decoded value's storage.
+    private mtd readUnknown(id: u32, start, length, depth: u64, sidecar: *Array!{Serialization.UnknownField}?) fail
+    {
+        // Unknown fields are skipped, but they must still be well-formed values.
+        let raw   = Swag.makeSlice(.input.buffer + start, length)
+        var value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes,
+                                                                               &.allocationBytes, depth)
+        if sidecar
+        {
+            try .charge(#typeof(Serialization.UnknownField).sizeof)
+            var entry = Serialization.UnknownField{id: id, value: #move value}
+            sidecar.add(#move entry)
+        }
+    }
+
     // Reads the field count and field entries of a record body ending at `end`.
     private mtd readBody(record: const *FastRecord, destination: [*]u8, pos: *u64, end: u64, depth: u64) fail
     {
@@ -923,10 +978,24 @@ impl FastReader
         let fields  = record.fields.storage()
         var cursor  = 0_u64
         var previous = 0_u64
+        let buffer = .input.buffer
         for count
         {
-            let id     = try .varint(pos, end)
-            let length = try .varint(pos, end)
+            // A field ID and a frame length below 128 are one byte each: read both without a call.
+            var id, length: u64
+            let at = pos[]
+            if end - at >= 2 and buffer[at] < 0x80 and buffer[at + 1] < 0x80
+            {
+                id     = buffer[at]
+                length = buffer[at + 1]
+                pos[]  = at + 2
+            }
+            else
+            {
+                id     = try .varint(pos, end)
+                length = try .varint(pos, end)
+            }
+
             if not id or
                id > Swag.U32.Max or
                id <= previous or
@@ -951,15 +1020,7 @@ impl FastReader
             }
             else
             {
-                // Unknown fields are skipped, but they must still be well-formed values.
-                let raw   = Swag.makeSlice(.input.buffer + pos[], length)
-                var value = try Serialization.TagBin2.decodeValueBytesWithSharedBudget(raw, &.valueNodes,
-                                                                                       &.allocationBytes, depth)
-                if sidecar
-                {
-                    try .charge(#typeof(Serialization.UnknownField).sizeof)
-                    sidecar.add({id: cast(u32, id), value: #move value})
-                }
+                try .readUnknown(cast(u32, id), pos[], length, depth, sidecar)
             }
 
             pos[] = fieldEnd

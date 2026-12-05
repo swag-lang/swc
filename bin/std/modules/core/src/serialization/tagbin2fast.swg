@@ -172,6 +172,23 @@ private func fastPackedKind(type: typeinfo?, kind: *FastKind)->bool
     return true
 }
 
+// Short names are almost always ASCII: scan them inline and leave the SIMD validator for the rest.
+internal func fastIsValidText(bytes: const [..]u8)->bool
+{
+    if bytes.count > 64
+    {
+        return Utf8.isValid(bytes)
+    }
+
+    var accumulated = 0_u8
+    for index in bytes.count
+    {
+        accumulated |= bytes.buffer[index]
+    }
+
+    return accumulated < 0x80 or Utf8.isValid(bytes)
+}
+
 private func fastAppendVarint(output: *Array!{u8}, value: u64)
 {
     var current = value

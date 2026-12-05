@@ -312,13 +312,17 @@ outcomes owned by `core` together.
   encodings. The TagBin2 prototype is 13% smaller than v1 and 2% smaller than FlatBuffers on that
   corpus, while its generic Value codec remains about 5.5x slower to encode and 3.9x slower to
   decode than v1. Cross-language competitor timings are not treated as format rankings.
-- Next: extend the flat typed fast path (`serialization/tagbin2fast*.swg`, used by `encodeTyped`,
-  `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll`) beyond plain records of scalars,
-  `String`, enums, byte arrays, packed numeric, boolean and string arrays, nested records, and the
-  unknown-field sidecar: `rune`, enum arrays, nullable and borrowed strings, static arrays, and
-  tuples still use the general path. The generic `Value` tree remains an order of magnitude slower and
-  needs its own allocation work. Re-run the native Protobuf and FlatBuffers profiles on the same
-  host as the Swag runner before claiming parity; the typed encode is the remaining gap.
+- Next: bring tuple fields onto the flat typed fast path (`serialization/tagbin2fast*.swg`, used by
+  `encodeTyped`, `decodeTyped`, `Encoder.writeAll`, and `Decoder.readAll`). Every other field kind
+  is covered: scalars, `rune`, enums and enum arrays, `String`, borrowed `string` and `string?`,
+  bytes, packed numeric, boolean and string arrays, static arrays, nested records, and the
+  unknown-field sidecar. A record holding a tuple still goes through the generic `Value` tree,
+  whose read rules differ (it rejects `null` for a `Core.String`, which the direct readers accept),
+  so moving tuples changes behavior and needs a decision first. On the same shared host the typed
+  decode (118-208 µs) sits between Protobuf parse (158-283 µs) and FlatBuffers' verified `UnPack`
+  (73-103 µs); its packed `s32` loop and per-field frame are bound by the generated code quality.
+- Next: make the generic `Value` tree fast. Its decode of the static corpus takes 5 to 6 ms against
+  about 0.13 ms for the typed path: each node is a large struct with its own arrays and strings.
 - Next: resolve TagBin v2's compression, type/field registry, floating-point, and migration policies.
   Continue optimizing allocation-heavy paths and benchmark v2 on matching static and dynamic
   corpora; compare native same-language codecs when their official toolchains are available. Define

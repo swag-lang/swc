@@ -129,6 +129,8 @@ before relying on them.
   already-unique function list, avoiding the preliminary lookup performed by `emplace`.
 - Landed: closure adapters now build their signature sort key without first computing the source
   location key that was immediately discarded.
+- Landed: native location-tie ordering reuses its temporary entry buffers across root lists and
+  the final function list, avoiding repeated allocation when generic instances share source tokens.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

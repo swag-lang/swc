@@ -185,10 +185,9 @@ namespace
     // location. The stable location sort leaves them in discovery order, which depends on
     // compilation scheduling, so order each such run by the symbols' own identity instead.
     template<typename T>
-    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values)
+    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values, std::vector<SymbolSort::Entry<T>>& ties)
     {
         const CompilerInstance&           compiler = ctx.compiler();
-        std::vector<SymbolSort::Entry<T>> ties;
         size_t                            first = 0;
         while (first < values.size())
         {
@@ -1879,11 +1878,13 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SymbolSort::sortAndUniqueByLocation(dropFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(mainFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(regularGlobals, *compiler_, sortKeys);
+    std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
+    std::vector<SymbolSort::Entry<SymbolVariable>> variableLocationTies;
     for (std::vector<SymbolFunction*>* roots : {&testFunctions, &initFunctions, &preMainFunctions, &dropFunctions, &mainFunctions})
-        orderLocationTies(ctx_, *roots);
+        orderLocationTies(ctx_, *roots, functionLocationTies);
     // Release hooks in the reverse source order of initialization hooks.
     std::ranges::reverse(dropFunctions);
-    orderLocationTies(ctx_, regularGlobals);
+    orderLocationTies(ctx_, regularGlobals, variableLocationTies);
     appendGlobalFunctionInitDependencies(*this, functions, seenCodeGenFunctions, regularGlobals);
     std::vector<SymbolFunction*> executableRoots;
     // Export-only modules can still run JIT tests. Their runtime entry points are lazy and
@@ -2019,7 +2020,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             // Code generation only needs symbols. Build artifact names and lookup tables
             // once the dependency set and executable reachability have stopped changing.
             SWC_SCHED_PHASE(ctx_.global().jobMgr(), "function infos");
-            orderLocationTies(ctx_, functions);
+            orderLocationTies(ctx_, functions, functionLocationTies);
             orderClosureAdapters(ctx_, functions);
             if (preparesArtifact)
                 SWC_RESULT(rebuildFunctionInfos(*this, functions, sortKeys));

@@ -912,6 +912,12 @@ ms with a maximum per-sample difference of one level.
   `lossyForward4x4` rearrangements preserve bitstream and reconstruction hashes
   but show no repeatable gain against A/A; continue with a different profiled
   encode kernel.
+- Experiment: removing the per-picture reset of lossy macroblock motion,
+  skip and mode metadata, while treating inter neighbors as Intra DC during
+  4x4 mode prediction, preserves all 60 MP4 pictures and packet bytes exactly
+  against FFmpeg 7.1.5. Seven one-worker 1080p QP 25 A/B/A triplets put the
+  candidate at +1.93% median encode time, slower in four of seven; median
+  absolute A/A variation is 3.20%. Reject this reset-elision candidate.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   The matched camera4K profile attributes 3.7% to `Core.Array.resize`; first evaluate reusing

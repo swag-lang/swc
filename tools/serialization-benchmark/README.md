@@ -95,8 +95,20 @@ of 80 operations; the host was noisy, so treat the values as indicative), the st
 | Typed API with the fast path | 54–69 µs | 116–126 µs |
 | `Encoder`/`Decoder` with the fast path | 60–74 µs | 130–148 µs |
 
-Protobuf and FlatBuffers were not re-run on that host, so their rows above are not directly
-comparable with these values.
+The native harness was then built on the same host from the Ubuntu 24.04 packages (Protobuf 3.21.12
+and FlatBuffers 2.0.8, GCC 14, `-O3 -march=native`) because the pinned release archives were not
+reachable from that sandbox, and run on the same pinned CPU, interleaved with the Swag runs. Ranges
+are the minimum and maximum of three to seven process medians; the host stayed noisy. The versions
+differ from the pinned ones above, so these rows must not be mixed with them.
+
+| Format and decode path (same host) | Encode | Decode |
+| --- | ---: | ---: |
+| TagBin2 typed API (CRC-32C and type checks included) | 55–85 µs | 118–192 µs |
+| Protobuf 3.21 generated message, parse only | 35–70 µs | 152–290 µs |
+| FlatBuffers 2.0.8 envelope, verified `UnPack` only | 44–72 µs | 57–122 µs |
+
+On this host TagBin2 encodes in the same band as Protobuf and FlatBuffers and decodes in the band of
+Protobuf, but is still about 1.5 to 2 times slower than FlatBuffers' verified `UnPack`.
 
 ### Static corpus with a TagBin2-like envelope
 

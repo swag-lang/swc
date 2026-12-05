@@ -2179,9 +2179,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             bool narrowRead = wide && (slot.accesses.size() > 1 || slots.contains(offset + getNumBytes(MicroOpBits::B128)));
             if (!wide)
             {
-                for (const auto& [other, otherSlot] : slots)
+                // Accepted B32/B64 lane reads begin at four-byte offsets
+                // inside the vector, so only these three slots can qualify.
+                for (uint64_t laneOffset = 4; laneOffset < getNumBytes(MicroOpBits::B128); laneOffset += 4)
                 {
-                    if (other > offset && other < end)
+                    if (slots.contains(offset + laneOffset))
                     {
                         narrowRead = true;
                         break;

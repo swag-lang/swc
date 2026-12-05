@@ -1081,6 +1081,30 @@ impl HtmlLayout
         return result
     }
 
+    // Returns the shrink-to-fit width a box asks of its container: its content width plus
+    // borders, padding and margins, kept within `available`.
+    //
+    // Intrinsic widths are border-box measures, while `layoutBlockBox` takes the width of the
+    // container and takes the margins out of it. Without the margins here, a box that has some
+    // ends up narrower than its content and wraps text that fits.
+    private mtd const shrinkToFit(box: u32, intrinsicMax, available: f32)->f32
+    {
+        let styleIndex = .boxes[box].style
+        let style      = &.styles[styleIndex]
+        var margins    = 0.0_f32
+        if not style.margin.left.isAuto()
+        {
+            margins += .resolveLength(style.margin.left, styleIndex, available)
+        }
+
+        if not style.margin.right.isAuto()
+        {
+            margins += .resolveLength(style.margin.right, styleIndex, available)
+        }
+
+        return Math.clamp(intrinsicMax + margins, 0, available)
+    }
+
     private mtd const verticalExtra(box: u32, containingWidth: f32)->f32
     {
         let style  = &.styles[.boxes[box].style]
@@ -1903,7 +1927,7 @@ impl HtmlLayout
         if style.width.isAuto() or style.width.isNone()
         {
             let intrinsic = .intrinsicWidths(box)
-            available = Math.clamp(intrinsic.max, 0, frame.width)
+            available = .shrinkToFit(box, intrinsic.max, frame.width)
         }
 
         .layoutBlockBox(box, x, y, available, inner)
@@ -1984,7 +2008,7 @@ impl HtmlLayout
         let style      = &.styles[styleIndex]
 
         let intrinsic = .intrinsicWidths(child)
-        let target    = style.width.isAuto() or style.width.isNone() ? Math.clamp(intrinsic.max, 0, contentWidth) : contentWidth
+        let target    = style.width.isAuto() or style.width.isNone() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
         .layoutBlockBox(child, 0, 0, target, containing)
 
         // The band is the margin box: what it occupies is what nothing else may use.
@@ -2242,7 +2266,7 @@ private impl HtmlLayout
             {
                 let child     = .boxes[box].items[index].box
                 let intrinsic = .intrinsicWidths(child)
-                let target    = .styles[.boxes[child].style].width.isAuto() ? Math.clamp(intrinsic.max, 0, contentWidth) : contentWidth
+                let target    = .styles[.boxes[child].style].width.isAuto() ? .shrinkToFit(child, intrinsic.max, contentWidth) : contentWidth
                 .layoutBlockBox(child, 0, 0, target, containing)
                 .boxes[box].items[index].width = .boxes[child].rect.width
             }
@@ -2850,7 +2874,7 @@ private impl HtmlLayout
             var width = contentWidth
             if align != .Stretch and (childStyle.width.isAuto() or childStyle.width.isNone())
             {
-                width = Math.clamp(.intrinsicWidths(child).max, 0, contentWidth)
+                width = .shrinkToFit(child, .intrinsicWidths(child).max, contentWidth)
             }
 
             .layoutBlockBox(child, contentX, y, width, containing)

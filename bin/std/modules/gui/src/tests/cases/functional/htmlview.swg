@@ -736,6 +736,30 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(moved.lines.count == 2)
 }
 
+// A shrink-to-fit box keeps its content on one line however many margins it carries.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 300)
+
+    var source: String = "<style>body { margin: 0 } .b { margin: 10px 6px; padding: 9px 17px 9px 16px; border: 1px solid #888 }"
+    source += ".in { display: inline-block } .fl { float: left } .abs { position: absolute; left: 0; top: 120px }</style>"
+    source += "<div id=\"inline\" class=\"b in\"><a>Get Started now</a></div>"
+    source += "<div id=\"floated\" class=\"b fl\"><a>Get Started now</a></div>"
+    source += "<div id=\"abs\" class=\"b abs\"><a>Get Started now</a></div>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(800, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    for name in ["inline", "floated", "abs"]
+    {
+        let box = view.layout.constBox(view.boxOfNode(view.elementById(name)))
+        Swag.require(box.lines.count == 1, name)
+    }
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

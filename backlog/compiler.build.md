@@ -173,6 +173,9 @@ before relying on them.
   switch-coverage and TypeInfo checks passed.
 - Landed: closure value construction now uses a four-entry inline symbol buffer while retaining
   declaration order, avoiding an output-vector allocation for closures with at most four symbols.
+- Landed: quoted generic member resolution now walks the impl's existing homonym chain for the
+  requested identifier, instead of collecting, sorting and filtering every symbol in each impl.
+  The DevMode build and focused native static-member checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

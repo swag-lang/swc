@@ -499,7 +499,10 @@ ms with a maximum per-sample difference of one level.
   matches the 18,432-byte JM YUV exactly across repeated forward and random
   seeks; all 4 focused tests and all 604 Video module functional tests pass.
   FFmpeg 7.1.5 rejects this separate-plane SPS.
-- Next: add CABAC and multiple-slice separate-plane fixtures, then model the
+- Next: use JM 19.0 to add a textured separate-plane CABAC IDR/P fixture and
+  verify every plane against `ldecod`; the CABAC parser and residual path already
+  exist. Keep one complete slice per plane. Defer multi-slice support until
+  picture assembly can track multiple slice starts per plane, then model the
   per-plane motion state needed for B pictures.
 - Done when: fixtures match reference planes across the newly supported slice
   forms, incomplete plane sets fail safely, and common-mode pictures remain exact.

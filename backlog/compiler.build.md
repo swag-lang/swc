@@ -62,8 +62,10 @@ before relying on them.
   padding before the aligned instruction reference, so the record size is unchanged. The DevMode
   build, C++ suite and focused native SLP case passed.
 - Landed: the SLP tuple memo reuses the hash computed for its initial miss when inserting the
-  resulting tuple, including the canonical in-memory load tuple. This avoids rehashing each newly
-  interned result; DevMode build, C++ suite and focused native SLP checks passed.
+  resulting tuple, including the canonical in-memory load tuple. The sorted-tuple memo also reuses
+  the hash from its permutation lookup when retaining the tuple, without changing first-entry
+  behavior. This avoids rehashing each newly interned result; DevMode build, C++ suite and focused
+  native SLP checks passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -159,6 +161,9 @@ before relying on them.
   and the scheduled-bit claim before enqueue, instead of re-reading completion and machine-code
   state for every function in a second pass. DevMode build, C++ suite and focused native runtime
   setup checks passed.
+- Landed: recursive sema wait waves now share one escape-summary callee vector, avoiding a fresh
+  allocation at each recursive drain while releasing its capacity when the outer wait returns.
+  DevMode build, C++ suite and focused native runtime setup checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

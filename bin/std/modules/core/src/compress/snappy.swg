@@ -29,13 +29,22 @@ func compress(buffer: const [..] u8)->Array!{u8} fail
 
 // Compresses `buffer` into a Snappy raw block with sparser match searches for higher throughput.
 //
-// Large inputs can produce larger output than [[Core.Compress.Snappy.compress]]. Inputs up to
-// 64 KiB use the default search. The result uses the same raw block format and decoder.
+// Large inputs with no repeated sampled words skip match indexing. Inputs up to 64 KiB use the
+// default search. The result uses the same raw block format and decoder and can be larger than
+// [[Core.Compress.Snappy.compress]].
 func compressFast(buffer: const [..] u8)->Array!{u8} fail
 {
     if buffer.count <= 64 * 1024
     {
         return try compress(buffer)
+    }
+
+    if not hasRepeatedWordSample(buffer)
+    {
+        var result: Array!{u8}
+        writeSize(&result, buffer.count)
+        writeLiterals(&result, buffer)
+        return result
     }
 
     return try encode!{SnappyFastMatchFinder}(buffer)

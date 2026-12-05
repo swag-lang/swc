@@ -426,6 +426,8 @@ struct Painter
         overlapMode:       bool            // Whether overlap-safe alpha rendering is active.
         canSetTexture0:    bool = true     // Whether drawing operations may change the brush texture.
         curState:          PaintState      // Current mutable drawing state.
+        lastTransformCommand: Transform2   // Last transform recorded in this stream.
+        lastTransformValid:  bool          // Whether that command state is known.
 
         // Physical device pixels per painter path-space unit. The renderer multiplies
         // every recorded coordinate by it at draw time, so the whole stream stays in
@@ -1256,6 +1258,7 @@ impl Painter
 
         .drawingBegin      = true
         .submissionPending = false
+        .lastTransformValid = false
         .layoutOnly        = layoutOnly
         .canSetTexture0    = true
         .overlapMode       = false
@@ -1542,7 +1545,18 @@ impl Painter
 
     private mtd emitTransform()
     {
-        .newCommand(.Transform, true).op = .Transform{.curState.transform}
+        let tr = .curState.transform
+        if .lastTransformValid and
+           .lastTransformCommand.m11 == tr.m11 and .lastTransformCommand.m12 == tr.m12 and
+           .lastTransformCommand.m21 == tr.m21 and .lastTransformCommand.m22 == tr.m22 and
+           .lastTransformCommand.tx == tr.tx and .lastTransformCommand.ty == tr.ty
+        {
+            return
+        }
+
+        .lastTransformCommand = tr
+        .lastTransformValid = true
+        .newCommand(.Transform, true).op = .Transform{tr}
     }
 
     // Returns the current path-to-surface transform.
@@ -1765,6 +1779,8 @@ impl Painter
     // the draws recorded while the target was bound.
     mtd bindRenderTarget(tgt: *RenderTarget, paintAlpha = false)
     {
+        // The backend recomputes its model matrix when the target changes.
+        .lastTransformValid = false
         .pushState()
         .newCommand(.BindRenderTarget, true).op = .BindRenderTarget{tgt, paintAlpha}
         .resetState()
@@ -1782,6 +1798,8 @@ impl Painter
     // Restores the target and drawing state active before the matching [[Pixel.Painter.bindRenderTarget]].
     mtd unbindRenderTarget()
     {
+        // Unbinding recalculates the backend matrix before `popState` restores this one.
+        .lastTransformValid = false
         .newCommand(.UnbindRenderTarget, true).op = .UnbindRenderTarget
         .popState()
 
@@ -1892,12 +1910,14 @@ impl Painter
     // Records a new value for one uniform of the current custom shader.
     mtd setShaderParam(param: ShaderParamHandle, val: s32)
     {
+        .lastTransformValid = false
         .newCommand(.SetShaderParam).op = .SetShaderParam{param: param, type: s32, _s32: val}
     }
 
     // Records a new floating-point value for one uniform of the current custom shader.
     mtd setShaderParam(param: ShaderParamHandle, val: f32)
     {
+        .lastTransformValid = false
         .newCommand(.SetShaderParam).op = .SetShaderParam{param: param, type: f32, _f32: val}
     }
 }

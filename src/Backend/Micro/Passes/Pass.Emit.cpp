@@ -75,6 +75,12 @@ namespace
         return 0;
     }
 
+    bool isReturningCall(const MicroInstrOpcode op)
+    {
+        return op == MicroInstrOpcode::CallLocal || op == MicroInstrOpcode::CallExtern || op == MicroInstrOpcode::CallIndirect ||
+               op == MicroInstrOpcode::CallAlignedIndirect;
+    }
+
     // LLVM's MCAssembler needPadding: a branch group must neither cross a boundary nor end on one.
     bool needsBoundaryPadding(const uint32_t start, const uint32_t end)
     {
@@ -1123,6 +1129,49 @@ bool MicroEmitPass::pinLoopBranchGroups()
     return pinned;
 }
 
+// An innermost loop longer than half a line but within one runs fastest from the start of
+// its line, even when it already fits where it is: the bench3 `atoi` digit loop (35 bytes)
+// ran 115-117 ms at 16 modulo 64 and 112 ms at 0, and at 16 it also fell into the slow
+// path-history placements (160 ms at 2 of 8 positions) that the line start avoided at all
+// of them. The outer header moves the whole nest, padded outside it as below. A loop that
+// fits a 32-byte window keeps its place (bench3 `strcmp` went from 92 to 106 ms with its
+// compare loop moved too), and so does a loop around a call, whose time goes to the callee
+// (the 45-byte `strcmp` word loop lost 2%).
+bool MicroEmitPass::startLineWithLoop(const LoopSpan& loop, const LoopSpan& outer)
+{
+    const uint32_t phase = loop.start & (K_LOOP_FETCH_BOUNDARY - 1);
+    const uint32_t size  = loop.end - loop.start;
+    if (!phase || size <= K_BRANCH_BOUNDARY || size > K_LOOP_FETCH_BOUNDARY)
+        return false;
+    if (std::ranges::any_of(callOffsets_, [&](const uint32_t offset) { return offset >= loop.start && offset < loop.end; }))
+        return false;
+
+    // Every header between the two moves with them, so each keeps its own window.
+    const uint32_t shift = K_LOOP_FETCH_BOUNDARY - phase;
+    if (shift % K_LOOP_HEADER_ALIGNMENT)
+        return false;
+    for (const LabelInfo& label : labels_)
+    {
+        if (label.offsetStamp == layoutStamp_ && label.loopHeaderStamp == functionStamp_ && label.pinnedStamp == functionStamp_ &&
+            label.offset >= outer.start && label.offset < loop.start && shift % label.pinnedAlignment)
+            return false;
+    }
+
+    LabelInfo& outerLabel      = labelInfo(outer.labelRef);
+    outerLabel.pinnedStamp     = functionStamp_;
+    outerLabel.pinnedAlignment = K_LOOP_FETCH_BOUNDARY;
+    outerLabel.pinnedPhase     = (outer.start + shift) & (K_LOOP_FETCH_BOUNDARY - 1);
+
+    // The header is pinned too, so that a closing branch group now across a 32-byte boundary
+    // does not pin it back: within one line that compare and branch still fuse.
+    LabelInfo& loopLabel = labelInfo(loop.labelRef);
+    if (loopLabel.pinnedStamp != functionStamp_)
+        loopLabel.pinnedAlignment = K_BRANCH_BOUNDARY;
+    loopLabel.pinnedStamp = functionStamp_;
+    loopLabel.pinnedPhase = 0;
+    return true;
+}
+
 // An innermost loop of at most two 64-byte lines runs fastest when it touches no more
 // lines than its size needs: one extra line cost 9% on a 105-byte loop and 17% on a
 // 35-byte one, with identical bytes. Which lines a loop touches depends on where the
@@ -1162,14 +1211,21 @@ bool MicroEmitPass::fitInnerLoopsInFetchLines()
             continue;
         pinnedAlignment_ = std::max(pinnedAlignment_, K_LOOP_FETCH_BOUNDARY);
 
-        const uint32_t shift = loopLineShift(loop.start, loop.end - loop.start);
-        if (!shift)
-            continue;
-
         const LoopSpan* outer = &loop;
         for (const LoopSpan& other : loopSpans_)
             if (other.start < outer->start && other.end >= loop.end)
                 outer = &other;
+
+        // A loop of more than half a line starts its line.
+        if (startLineWithLoop(loop, *outer))
+        {
+            moved = true;
+            continue;
+        }
+
+        const uint32_t shift = loopLineShift(loop.start, loop.end - loop.start);
+        if (!shift)
+            continue;
 
         // A header already pinned for its branch groups keeps its 32-byte phase.
         LabelInfo& label = labelInfo(outer->labelRef);
@@ -1249,6 +1305,7 @@ Result MicroEmitPass::run(MicroPassContext& context)
 
         nextLayoutStamp();
         pendingLabelJumps_.clear();
+        callOffsets_.clear();
         paddingBudget_   = 0;
         barrierMismatch_ = false;
         prevInstrStart_  = 0;
@@ -1258,6 +1315,8 @@ Result MicroEmitPass::run(MicroPassContext& context)
         // Emit with the short branches already proved by the preceding layout.
         for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
         {
+            if (isReturningCall(it->op))
+                callOffsets_.push_back(static_cast<uint32_t>(encoder.currentOffset()));
             encodeInstruction(context, it.current, *it);
             encodeBarrierPadding(encoder, it.current);
         }

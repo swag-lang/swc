@@ -3,11 +3,10 @@
 
 using Core, Gui, Pixel
 
-#[Swag.TestTag("golden")]
-#test
+// The archive page of the charter and its golden: a member chosen, its sheet open, its picture not asked for.
+internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*ViewerWindow
 {
-    var host: Testing.HeadlessHost
-    let window   = archivePage(&host, false)
+    let window   = archivePage(host, light)
     let explorer = unwrap window.explorer
     Swag.require(explorer.extractAll.isLocallyVisible() and explorer.extractAll.name.text == appStrings().cmd_ExtractAll)
     for &entry in explorer.entries
@@ -17,7 +16,7 @@ using Core, Gui, Pixel
 
     // The chosen member, its picture not asked for so the page holds still.
     explorer.navigate(explorer.listing.path, "docs/")
-    completeExplorer(&host, explorer)
+    completeExplorer(host, explorer)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("viewer.archive.zip")
     explorer.address.breadcrumb.addItem("docs", hasArrow: false)
@@ -30,13 +29,21 @@ using Core, Gui, Pixel
     explorer.selected = 0
     explorer.fill()
     explorer.showInformation()
-    completeInformation(&host, window)
+    completeInformation(host, window)
     Swag.require(not explorer.title.isLocallyVisible())
     let sheet = window.infoSheet.text()
     Swag.require(Utf8.contains(sheet, appStrings().cmd_OpenChosen) and Utf8.contains(sheet, appStrings().cmd_Extract))
     Swag.require(Utf8.contains(sheet, "CRC-32"))
     window.applyLayout()
-    var image = host.renderSettled(window)
+    return window
+}
+
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = archiveSheetPage(&host, false)
+    var image  = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(&image, "explorer.archive")
     var frame = host.render(&host.surfaceWnd)
     Pixel.Testing.assertImageGolden(&frame, "explorer.frame.encre")

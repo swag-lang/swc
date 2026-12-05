@@ -101,6 +101,7 @@ private:
     void             collectHeaderEntries(const MicroPassContext& context);
     void             encodeBarrierPadding(Encoder& encoder, MicroInstrRef instructionRef);
     void             encodeHeaderPadding(Encoder& encoder, LabelInfo& label);
+    bool             startLineWithLoop(const LoopSpan& loop, const LoopSpan& outer);
 
     std::vector<LabelInfo>        labels_;
     std::vector<SlotInfo>         slots_;
@@ -108,6 +109,7 @@ private:
     std::vector<PendingLabelJump> pendingLabelJumps_;
     std::vector<PinCandidate>     pinCandidates_;
     std::vector<LoopSpan>         loopSpans_;
+    std::vector<uint32_t>         callOffsets_; // layout
     uint32_t                      functionStamp_    = 0;
     uint32_t                      layoutStamp_      = 0;
     uint32_t                      shortJumpEpoch_   = 0;

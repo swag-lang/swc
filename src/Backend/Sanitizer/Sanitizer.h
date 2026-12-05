@@ -243,6 +243,8 @@ private:
 
     RefPointerMap<MicroInstrRef, const Symbol>      callTargets_;
     std::unordered_map<const MicroInstr*, uint64_t> globalAddressRelocations_;
+    std::unordered_map<const MicroInstr*, SanitizerLocation> globalAddressLocations_;
+    std::unordered_map<uint64_t, SanitizerLocation> globalAddressLocationIdentities_;
 };
 
 SWC_END_NAMESPACE();

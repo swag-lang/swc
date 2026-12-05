@@ -22,6 +22,7 @@
 </div>
 </nav>
 </header>
+<div class="site-banner" role="note">Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured.</div>
 <main class="container">
 <aside class="left"><nav class="left-page" aria-label="Contents">
 <h2>Pixel documentation</h2>
@@ -312,7 +313,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">596</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">594</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Pixel_Gif_AnimationWriter_addFrame">AnimationWriter.addFrame</a></li>
@@ -443,6 +444,7 @@
 <li><a href="#Pixel_FontCatalog_clear">FontCatalog.clear</a></li>
 <li><a href="#Pixel_FontCatalog_familyNames">FontCatalog.familyNames</a></li>
 <li><a href="#Pixel_FontCatalog_findFace">FontCatalog.findFace</a></li>
+<li><a href="#Pixel_FontCatalog_loadSystem">FontCatalog.loadSystem</a></li>
 <li><a href="#Pixel_FontCatalog_toSlice">FontCatalog.toSlice</a></li>
 <li><a href="#Pixel_FontFamily_createTypeFace">FontFamily.createTypeFace</a></li>
 <li><a href="#Pixel_FontFamily_enumerateSystemFontNames">FontFamily.enumerateSystemFontNames</a></li>
@@ -497,7 +499,6 @@
 <li><a href="#Pixel_Image_fittedInside">Image.fittedInside</a></li>
 <li><a href="#Pixel_Image_flip">Image.flip</a></li>
 <li><a href="#Pixel_Image_flipped">Image.flipped</a></li>
-<li><a href="#Pixel_Image_from">Image.from</a></li>
 <li><a href="#Pixel_Image_fromDataUri">Image.fromDataUri</a></li>
 <li><a href="#Pixel_Image_gamma">Image.gamma</a></li>
 <li><a href="#Pixel_Image_grayscale">Image.grayscale</a></li>
@@ -533,7 +534,6 @@
 <li><a href="#Pixel_Image_setTransparentColor">Image.setTransparentColor</a></li>
 <li><a href="#Pixel_Image_smartCrop">Image.smartCrop</a></li>
 <li><a href="#Pixel_Image_smartCropRect">Image.smartCropRect</a></li>
-<li><a href="#Pixel_Image_toHicon">Image.toHicon</a></li>
 <li><a href="#Pixel_Image_visitPixels">Image.visitPixels</a></li>
 <li><a href="#Pixel_Image_withKernelApplied">Image.withKernelApplied</a></li>
 <li><a href="#Pixel_ImageCanvas_clear">ImageCanvas.clear</a></li>
@@ -884,7 +884,6 @@
 <li><a href="#Pixel_TypeFace_buildStringOutline">TypeFace.buildStringOutline</a></li>
 <li><a href="#Pixel_TypeFace_create">TypeFace.create</a></li>
 <li><a href="#Pixel_TypeFace_createAt">TypeFace.createAt</a></li>
-<li><a href="#Pixel_TypeFace_createFromHfont">TypeFace.createFromHfont</a></li>
 <li><a href="#Pixel_TypeFace_createFromSource">TypeFace.createFromSource</a></li>
 <li><a href="#Pixel_TypeFace_exists">TypeFace.exists</a></li>
 <li><a href="#Pixel_TypeFace_familyName">TypeFace.familyName</a></li>
@@ -1194,7 +1193,7 @@ renderer.<span class="SFct">begin</span>(context)
 
 painter.<span class="SFct">begin</span>()
 painter.<span class="SFct">clear</span>(<span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct">fromRgb</span>(<span class="SNum">20</span>, <span class="SNum">22</span>, <span class="SNum">30</span>))
-painter.<span class="SFct">fillRect</span>(<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst">Rectangle</span>{<span class="SNum">24</span>, <span class="SNum">24</span>, <span class="SNum">120</span>, <span class="SNum">48</span>}, <span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct">fromRgb</span>(<span class="SNum">60</span>, <span class="SNum">140</span>, <span class="SNum">240</span>))
+painter.<span class="SFct">fillRect</span>(<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>{<span class="SNum">24</span>, <span class="SNum">24</span>, <span class="SNum">120</span>, <span class="SNum">48</span>}, <span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct">fromRgb</span>(<span class="SNum">60</span>, <span class="SNum">140</span>, <span class="SNum">240</span>))
 painter.<span class="SFct">end</span>()
 <span class="SKwd">try</span> painter.<span class="SFct">render</span>()
 
@@ -1226,12 +1225,12 @@ renderer.<span class="SFct">end</span>()</span></div>
 layer.<span class="SFct">begin</span>(&amp;painter, {width: <span class="SNum">320</span>, height: <span class="SNum">180</span>})
 <span class="SCmt">// Record layer content with painter.</span>
 layer.<span class="SFct">end</span>()
-layer.<span class="SFct">draw</span>({dstRect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst">Rectangle</span>{<span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">320</span>, <span class="SNum">180</span>}})</span></div>
+layer.<span class="SFct">draw</span>({dstRect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>{<span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">320</span>, <span class="SNum">180</span>}})</span></div>
 <p>Textures created by <a href="#Pixel_IRenderer_addImage">Pixel.IRenderer.addImage</a> and targets created by <a href="#Pixel_IRenderer_createRenderTarget">Pixel.IRenderer.createRenderTarget</a> belong to that renderer. Release them through the same interface. CPU and OpenGL handles are not interchangeable.</p>
 <h3 id="guide_Rendering_recorded_commands_Backdrop_materials">Backdrop materials</h3>
 <p><a href="#Pixel_BackdropEffect_draw">Pixel.BackdropEffect.draw</a> filters already painted opaque content, then returns control to the painter for a sharp foreground. <a href="#Pixel_BackdropBlur_Gaussian">Pixel.BackdropBlur.Gaussian</a> uses normalized separable weights; <a href="#Pixel_BackdropBlur_DualKawase">Pixel.BackdropBlur.DualKawase</a> uses complementary downsampling and reconstruction kernels. Radius is in logical pixels and follows the painter's content scale.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> material = <span class="SCst"><a href="#Pixel_BackdropEffect">BackdropEffect</a></span>{radius: <span class="SNum">12</span>, saturation: <span class="SNum">1</span>}
-material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst">Rectangle</span>{<span class="SNum">24</span>, <span class="SNum">24</span>, <span class="SNum">320</span>, <span class="SNum">180</span>})</span></div>
+material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>{<span class="SNum">24</span>, <span class="SNum">24</span>, <span class="SNum">320</span>, <span class="SNum">180</span>})</span></div>
 <p>Leave saturation at one and tint transparent for pure blur. A lower saturation quiets color; an optional tint composes a frosted material. Opacity mixes the finished material with the original backdrop. The destination alpha coverage is preserved. The effect samples only the current target, with clamped edges, and requires a translation-only painter transform. Repaint the source scene before each application to avoid accumulating blur across frames.</p>
 <h3 id="guide_Rendering_recorded_commands_Pixel_goldens">Pixel goldens</h3>
 <p><a href="#Pixel_Testing_assertImageGolden">Pixel.Testing.assertImageGolden</a> stores a rendered PNG beside the calling test. The default comparison is exact; pass <a href="#Pixel_Testing_ImageGoldenOptions">Pixel.Testing.ImageGoldenOptions</a> only when a workflow has a justified bounded tolerance.</p>
@@ -1931,9 +1930,9 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_StringPainter">Pixel.StringPainter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Provides a compact fluent wrapper for drawing one rich string.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_SystemFontFaceInfo">Pixel.SystemFontFaceInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one Windows face discovered for a font-family style.</p>
+<tr><td class="code-type"><a href="#Pixel_SystemFontFaceInfo">Pixel.SystemFontFaceInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one installed Linux font face with owned names and file metadata.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_SystemFontFamilyInfo">Pixel.SystemFontFamilyInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a Windows font family and the native faces available for its style slots.</p>
+<tr><td class="code-type"><a href="#Pixel_SystemFontFamilyInfo">Pixel.SystemFontFamilyInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a Linux font family and the closest installed face for each style.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TextDrawInfo">Pixel.TextDrawInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Contains resolved font and scaling choices for one text draw.</p>
 </td></tr>
@@ -2439,15 +2438,17 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontCatalog_findFace">FontCatalog.findFace</a></td><td><p>Borrows the closest available face of a family, or returns <span class="code-inline">null</span> if it is absent.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_FontCatalog_loadSystem">FontCatalog.loadSystem</a></td><td><p>Scans conventional Linux system and user font directories into a fresh catalog.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontCatalog_toSlice">FontCatalog.toSlice</a></td><td><p>Borrows all faces, sorted by family name, path, and collection index.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_FontFamily_createTypeFace">FontFamily.createTypeFace</a></td><td><p>Loads the closest installed face for a family name and style, or returns <span class="code-inline">null</span> if absent.</p>
+<tr><td class="code-type"><a href="#Pixel_FontFamily_createTypeFace">FontFamily.createTypeFace</a></td><td><p>Loads a process-cached typeface from an owned Linux family descriptor.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontFamily_enumerateSystemFontNames">FontFamily.enumerateSystemFontNames</a></td><td><p>Returns owned installed-family names without native font descriptors.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_FontFamily_enumerateSystemFonts">FontFamily.enumerateSystemFonts</a></td><td><p>Returns the font families currently available from Windows.</p>
+<tr><td class="code-type"><a href="#Pixel_FontFamily_enumerateSystemFonts">FontFamily.enumerateSystemFonts</a></td><td><p>Returns owned descriptors for the installed Linux font families in case-insensitive order.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_FontFamily_findSystemFont">FontFamily.findSystemFont</a></td><td><p>Finds a Windows font family by name.</p>
+<tr><td class="code-type"><a href="#Pixel_FontFamily_findSystemFont">FontFamily.findSystemFont</a></td><td><p>Finds an installed Linux family by typographic or legacy name, ignoring case.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontFamily_getFont">FontFamily.getFont</a></td><td><p>Returns the font of the requested style, falling back to the closest available face.</p>
 </td></tr>
@@ -2547,8 +2548,6 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_flipped">Image.flipped</a></td><td><p>Returns an upside-down copy of the image.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_Image_from">Image.from</a></td><td><p>Creates an image from a Windows icon handle.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_fromDataUri">Image.fromDataUri</a></td><td><p>Decodes an image carried inline in a <span class="code-inline">data:</span> URI.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_gamma">Image.gamma</a></td><td><p>Applies gamma correction to the color channels.</p>
@@ -2618,8 +2617,6 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 <tr><td class="code-type"><a href="#Pixel_Image_smartCrop">Image.smartCrop</a></td><td><p>Reframes and crops the image to the aspect ratio of <span class="code-inline">rect</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_smartCropRect">Image.smartCropRect</a></td><td><p>Returns the largest crop with the supplied width-to-height ratio, in source pixel coordinates.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Pixel_Image_toHicon">Image.toHicon</a></td><td><p>Creates a Windows icon from this image while preserving its logical color channels and alpha.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_visitPixels">Image.visitPixels</a></td><td><p>Visits pixel indexes <span class="code-inline">0</span>, <span class="code-inline">stride</span>, <span class="code-inline">2 * stride</span>, and so on while they remain in the image.</p>
 </td></tr>
@@ -3321,8 +3318,6 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_createAt">TypeFace.createAt</a></td><td><p>Returns the shared typeface for one zero-based face in an in-memory font collection.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_TypeFace_createFromHfont">TypeFace.createFromHfont</a></td><td><p>Creates or reuses a cached typeface from a borrowed Windows font handle.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_createFromSource">TypeFace.createFromSource</a></td><td><p>Returns the cached typeface for a zero-based face of an immutable font source.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_exists">TypeFace.exists</a></td><td><p>Reports whether <a href="#Pixel_TypeFace_load">Pixel.TypeFace.load</a> has a font to load for <span class="code-inline">fullName</span>.</p>
@@ -3566,9 +3561,9 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_StringPainter">Pixel.StringPainter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Provides a compact fluent wrapper for drawing one rich string.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_SystemFontFaceInfo">Pixel.SystemFontFaceInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one Windows face discovered for a font-family style.</p>
+<tr><td class="code-type"><a href="#Pixel_SystemFontFaceInfo">Pixel.SystemFontFaceInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes one installed Linux font face with owned names and file metadata.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_SystemFontFamilyInfo">Pixel.SystemFontFamilyInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a Windows font family and the native faces available for its style slots.</p>
+<tr><td class="code-type"><a href="#Pixel_SystemFontFamilyInfo">Pixel.SystemFontFamilyInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a Linux font family and the closest installed face for each style.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TextDrawInfo">Pixel.TextDrawInfo</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Contains resolved font and scaling choices for one text draw.</p>
 </td></tr>
@@ -4678,7 +4673,7 @@ transform.<span class="SFct">execute</span>(.<span class="SCst"><a href="#Pixel_
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_ImageStatistics_HaarFeatures" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ImageStatistics.HaarFeatures</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_HaarFeatures" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L128">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_ImageStatistics_HaarFeatures" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">ImageStatistics.HaarFeatures</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_HaarFeatures" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L125">src</a></div>
 <p>Holds the multi-scale Haar wavelet coefficients of a grayscale image thumbnail.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">HaarFeatures</span></span></div>
 </section>
@@ -5367,6 +5362,8 @@ painter.<span class="SFct">drawString</span>(<span class="SNum">20</span>, <span
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontCatalog_findFace">findFace</a></td><td><p>Borrows the closest available face of a family, or returns <span class="code-inline">null</span> if it is absent.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_FontCatalog_loadSystem">loadSystem</a></td><td><p>Scans conventional Linux system and user font directories into a fresh catalog.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontCatalog_toSlice">toSlice</a></td><td><p>Borrows all faces, sorted by family name, path, and collection index.</p>
 </td></tr>
 </tbody>
@@ -5433,13 +5430,13 @@ painter.<span class="SFct">drawString</span>(<span class="SNum">20</span>, <span
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Pixel_FontFamily_createTypeFace">createTypeFace</a></td><td><p>Loads the closest installed face for a family name and style, or returns <span class="code-inline">null</span> if absent.</p>
+<tr><td class="code-type"><a href="#Pixel_FontFamily_createTypeFace">createTypeFace</a></td><td><p>Loads a process-cached typeface from an owned Linux family descriptor.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontFamily_enumerateSystemFontNames">enumerateSystemFontNames</a></td><td><p>Returns owned installed-family names without native font descriptors.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_FontFamily_enumerateSystemFonts">enumerateSystemFonts</a></td><td><p>Returns the font families currently available from Windows.</p>
+<tr><td class="code-type"><a href="#Pixel_FontFamily_enumerateSystemFonts">enumerateSystemFonts</a></td><td><p>Returns owned descriptors for the installed Linux font families in case-insensitive order.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_FontFamily_findSystemFont">findSystemFont</a></td><td><p>Finds a Windows font family by name.</p>
+<tr><td class="code-type"><a href="#Pixel_FontFamily_findSystemFont">findSystemFont</a></td><td><p>Finds an installed Linux family by typographic or legacy name, ignoring case.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_FontFamily_getFont">getFont</a></td><td><p>Returns the font of the requested style, falling back to the closest available face.</p>
 </td></tr>
@@ -5720,8 +5717,6 @@ image.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_flipped">flipped</a></td><td><p>Returns an upside-down copy of the image.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_Image_from">from</a></td><td><p>Creates an image from a Windows icon handle.</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_fromDataUri">fromDataUri</a></td><td><p>Decodes an image carried inline in a <span class="code-inline">data:</span> URI.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_gamma">gamma</a></td><td><p>Applies gamma correction to the color channels.</p>
@@ -5791,8 +5786,6 @@ image.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <tr><td class="code-type"><a href="#Pixel_Image_smartCrop">smartCrop</a></td><td><p>Reframes and crops the image to the aspect ratio of <span class="code-inline">rect</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_smartCropRect">smartCropRect</a></td><td><p>Returns the largest crop with the supplied width-to-height ratio, in source pixel coordinates.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Pixel_Image_toHicon">toHicon</a></td><td><p>Creates a Windows icon from this image while preserving its logical color channels and alpha.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_visitPixels">visitPixels</a></td><td><p>Visits pixel indexes <span class="code-inline">0</span>, <span class="code-inline">stride</span>, <span class="code-inline">2 * stride</span>, and so on while they remain in the image.</p>
 </td></tr>
@@ -7597,32 +7590,33 @@ label.<span class="SFct">append</span>(status, {bold: <span class="SKwd">true</s
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_SystemFontFaceInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.SystemFontFaceInfo</span> <a class="api-item-permalink" href="#Pixel_SystemFontFaceInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.win32.swg#L42">src</a></div>
-<p>Describes one Windows face discovered for a font-family style.</p>
+<div class="api-item api-item-struct"><span id="Pixel_SystemFontFaceInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.SystemFontFaceInfo</span> <a class="api-item-permalink" href="#Pixel_SystemFontFaceInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.linux.swg#L6">src</a></div>
+<p>Describes one installed Linux font face with owned names and file metadata.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SystemFontFaceInfo</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Pixel_SystemFontFaceInfo_face" class="code-type">face</td><td class="code-type"><a href="std.win32.html#Win32_Gdi32_LOGFONTW">Win32.Gdi32.LOGFONTW</a></td><td><p>Native descriptor returned by GDI.</p>
+<tr><td id="Pixel_SystemFontFaceInfo_face" class="code-type">face</td><td class="code-type"><a href="#Pixel_FontFileFace">Pixel.FontFileFace</a></td><td><p>Owned file path, collection index, and style metadata.</p>
 </td></tr>
-<tr><td id="Pixel_SystemFontFaceInfo_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Windows face name.</p>
+<tr><td id="Pixel_SystemFontFaceInfo_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Typographic style name of the selected face.</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_SystemFontFamilyInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.SystemFontFamilyInfo</span> <a class="api-item-permalink" href="#Pixel_SystemFontFamilyInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.win32.swg#L52">src</a></div>
-<p>Describes a Windows font family and the native faces available for its style slots.</p>
+<div class="api-item api-item-struct"><span id="Pixel_SystemFontFamilyInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.SystemFontFamilyInfo</span> <a class="api-item-permalink" href="#Pixel_SystemFontFamilyInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.linux.swg#L19">src</a></div>
+<p>Describes a Linux font family and the closest installed face for each style.</p>
+<p>Descriptors own their metadata independently of the process-wide discovery snapshot. Several style slots may refer to the same physical face when a family has fewer styles.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SystemFontFamilyInfo</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Pixel_SystemFontFamilyInfo_faces" class="code-type">faces</td><td class="code-type">[6] <a href="#Pixel_SystemFontFaceInfo">Pixel.SystemFontFaceInfo</a></td><td><p>Face descriptor indexed by <a href="#Pixel_FontFamilyStyle">Pixel.FontFamilyStyle</a>.</p>
+<tr><td id="Pixel_SystemFontFamilyInfo_faces" class="code-type">faces</td><td class="code-type">[6] <a href="#Pixel_SystemFontFaceInfo">Pixel.SystemFontFaceInfo</a></td><td><p>Faces indexed by <a href="#Pixel_FontFamilyStyle">Pixel.FontFamilyStyle</a>.</p>
 </td></tr>
-<tr><td id="Pixel_SystemFontFamilyInfo_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Family name.</p>
+<tr><td id="Pixel_SystemFontFamilyInfo_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Typographic family name, or empty for an unsuccessful lookup.</p>
 </td></tr>
 </tbody>
 </table>
@@ -7778,8 +7772,6 @@ label.<span class="SFct">append</span>(status, {bold: <span class="SKwd">true</s
 <tr><td class="code-type"><a href="#Pixel_TypeFace_create">create</a></td><td><p>Returns the shared typeface for an in-memory TrueType program, parsing it on first use.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_createAt">createAt</a></td><td><p>Returns the shared typeface for one zero-based face in an in-memory font collection.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Pixel_TypeFace_createFromHfont">createFromHfont</a></td><td><p>Creates or reuses a cached typeface from a borrowed Windows font handle.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_createFromSource">createFromSource</a></td><td><p>Returns the cached typeface for a zero-based face of an immutable font source.</p>
 </td></tr>
@@ -11018,13 +11010,24 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">findFace</span>(family: <span class="STpe">string</span>, style = <span class="SCst"><a href="#Pixel_FontFamilyStyle">FontFamilyStyle</a></span>.<span class="SCst"><a href="#Pixel_FontFamilyStyle_Regular">Regular</a></span>)-&gt;<span class="SKwd">const</span> *<span class="SCst"><a href="#Pixel_FontFileFace">FontFileFace</a></span>?</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_FontCatalog_loadSystem" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontCatalog.loadSystem</span> <a class="api-item-permalink" href="#Pixel_FontCatalog_loadSystem" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontcatalog.linux.swg#L46">src</a></div>
+<p>Scans conventional Linux system and user font directories into a fresh catalog.</p>
+<p>Searches <span class="code-inline">/usr/local/share/fonts</span>, <span class="code-inline">/usr/share/fonts</span>, the user's XDG data directory followed by <span class="code-inline">fonts</span>, and <span class="code-inline">$HOME/.fonts</span> when HOME is absolute. The XDG base follows <a href="std.core.html#Core_Env_realSpecialDirectory">Core.Env.realSpecialDirectory</a> with <span class="code-inline">UserAppData</span>, including its fallback rules. Missing or unreadable directory trees and invalid font files are skipped. An empty catalog means no readable supported faces were found. Does not consult Fontconfig, resolve its aliases, or retain a process-wide snapshot; callers may keep their result.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> catalog = <span class="SCst"><a href="#namespace_Pixel">Pixel</a></span>.<span class="SCst"><a href="#Pixel_FontCatalog">FontCatalog</a></span>.<span class="SFct">loadSystem</span>()
+<span class="SKwd">let</span> families = catalog.<span class="SFct">familyNames</span>()</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">loadSystem</span>()-&gt;<span class="SCst"><a href="#Pixel_FontCatalog">FontCatalog</a></span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_FontCatalog_toSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontCatalog.toSlice</span> <a class="api-item-permalink" href="#Pixel_FontCatalog_toSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontcatalog.swg#L171">src</a></div>
 <p>Borrows all faces, sorted by family name, path, and collection index.</p>
 <p>The slice remains valid until this catalog is mutated or destroyed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toSlice</span>()-&gt;<span class="SKwd">const</span> [..] <span class="SCst"><a href="#Pixel_FontFileFace">FontFileFace</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_FontFamily_createTypeFace" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.createTypeFace</span> <a class="api-item-permalink" href="#Pixel_FontFamily_createTypeFace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.system.swg#L65">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_FontFamily_createTypeFace" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.createTypeFace</span> <a class="api-item-permalink" href="#Pixel_FontFamily_createTypeFace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.linux.swg#L122">src</a></div>
+<p>Loads a process-cached typeface from an owned Linux family descriptor.</p>
+<p>Selects the requested slot, or the closest available face when that slot is empty. Returns <span class="code-inline">null</span> for an empty descriptor. File and font decoding errors fail. Missing bold and italic traits are synthesized without changing other cached styles. Never delete the returned pointer; it remains valid until module shutdown. Invalid style values fail.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createTypeFace</span>(fontFamily: <span class="SCst"><a href="#Pixel_SystemFontFamilyInfo">SystemFontFamilyInfo</a></span>, style: <span class="SCst"><a href="#Pixel_FontFamilyStyle">FontFamilyStyle</a></span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span>? <span class="SKwd">fail</span></span></div>
 <p>Loads the closest installed face for a family name and style, or returns <span class="code-inline">null</span> if absent.</p>
 <p>Available on Windows and Linux. Missing bold or italic traits are synthesized on a separate cached typeface; an ordinary file load and other styles remain unchanged. Linux accepts typographic and legacy family names and preserves collection indices. The result belongs to Pixel until module shutdown; never delete it. File, font, or native loading failures are reported through <span class="code-inline">fail</span>. Invalid style values also fail. Without <a href="#Pixel_FontFamily_hasSystemFontAccess">Pixel.FontFamily.hasSystemFontAccess</a> every family is absent.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> cache: <span class="SCst"><a href="#namespace_Pixel">Pixel</a></span>.<span class="SCst"><a href="#Pixel_FontCache">FontCache</a></span>
@@ -11033,9 +11036,6 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
     <span class="SKwd">let</span> font = cache.<span class="SFct">createFont</span>(face, <span class="SNum">20</span>)
 }</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createTypeFace</span>(fontFamily: <span class="STpe">string</span>, style: <span class="SCst"><a href="#Pixel_FontFamilyStyle">FontFamilyStyle</a></span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span>? <span class="SKwd">fail</span></span></div>
-<p>Creates a cached typeface for the requested descriptor and style.</p>
-<p>Falls back to the closest available style and returns <span class="code-inline">null</span> when the descriptor contains no usable face. Invalid style values fail.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createTypeFace</span>(fontFamily: <span class="SCst"><a href="#Pixel_SystemFontFamilyInfo">SystemFontFamilyInfo</a></span>, style: <span class="SCst"><a href="#Pixel_FontFamilyStyle">FontFamilyStyle</a></span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span>? <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_FontFamily_enumerateSystemFontNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.enumerateSystemFontNames</span> <a class="api-item-permalink" href="#Pixel_FontFamily_enumerateSystemFontNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.system.swg#L92">src</a></div>
@@ -11046,15 +11046,15 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">enumerateSystemFontNames</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_FontFamily_enumerateSystemFonts" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.enumerateSystemFonts</span> <a class="api-item-permalink" href="#Pixel_FontFamily_enumerateSystemFonts" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.win32.swg#L248">src</a></div>
-<p>Returns the font families currently available from Windows.</p>
-<p>Without <a href="#Pixel_FontFamily_hasSystemFontAccess">Pixel.FontFamily.hasSystemFontAccess</a> the array is empty.</p>
+<div class="api-item api-item-func"><span id="Pixel_FontFamily_enumerateSystemFonts" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.enumerateSystemFonts</span> <a class="api-item-permalink" href="#Pixel_FontFamily_enumerateSystemFonts" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.linux.swg#L52">src</a></div>
+<p>Returns owned descriptors for the installed Linux font families in case-insensitive order.</p>
+<p>Discovery uses <a href="#Pixel_FontCatalog_loadSystem">Pixel.FontCatalog.loadSystem</a> once per process. Unreadable trees and unsupported files are skipped; no readable faces produces an empty array. Each slot selects the closest installed slant, width, and weight using <a href="#Pixel_FontCatalog_findFace">Pixel.FontCatalog.findFace</a>. Fontconfig aliases are not resolved. Later filesystem changes do not refresh this snapshot. Without <a href="#Pixel_FontFamily_hasSystemFontAccess">Pixel.FontFamily.hasSystemFontAccess</a> the array is empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">enumerateSystemFonts</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_SystemFontFamilyInfo">SystemFontFamilyInfo</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_FontFamily_findSystemFont" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.findSystemFont</span> <a class="api-item-permalink" href="#Pixel_FontFamily_findSystemFont" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.win32.swg#L271">src</a></div>
-<p>Finds a Windows font family by name.</p>
-<p>Returns an empty descriptor when no matching family exists, as every family does without <a href="#Pixel_FontFamily_hasSystemFontAccess">Pixel.FontFamily.hasSystemFontAccess</a>.</p>
+<div class="api-item api-item-func"><span id="Pixel_FontFamily_findSystemFont" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.findSystemFont</span> <a class="api-item-permalink" href="#Pixel_FontFamily_findSystemFont" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.linux.swg#L90">src</a></div>
+<p>Finds an installed Linux family by typographic or legacy name, ignoring case.</p>
+<p>Uses the same discovery snapshot as <a href="#Pixel_FontFamily_enumerateSystemFonts">Pixel.FontFamily.enumerateSystemFonts</a>. Returns an empty descriptor when absent, as every family is without <a href="#Pixel_FontFamily_hasSystemFontAccess">Pixel.FontFamily.hasSystemFontAccess</a>; otherwise each slot owns its closest installed face.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">findSystemFont</span>(fontFamily: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Pixel_SystemFontFamilyInfo">SystemFontFamilyInfo</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -11350,13 +11350,6 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">flipped</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_from" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.from</span> <a class="api-item-permalink" href="#Pixel_Image_from" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.win32.swg#L75">src</a></div>
-<p>Creates an image from a Windows icon handle.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">from</span>(hicon: <span class="SCst"><a href="std.win32.html#Win32_HICON">HICON</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
-<p>Creates an image from a Windows bitmap handle.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">from</span>(hbitmap: <span class="SCst"><a href="std.win32.html#Win32_HBITMAP">HBITMAP</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Image_fromDataUri" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.fromDataUri</span> <a class="api-item-permalink" href="#Pixel_Image_fromDataUri" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L273">src</a></div>
 <p>Decodes an image carried inline in a <span class="code-inline">data:</span> URI.</p>
 <p>This is how HTML and SVG documents embed a picture in their own source. Only the base64 form is read: <span class="code-inline">data:image/png;base64,...</span>. The media type selects the decoder the same way a file extension does, and the payload is decoded with <a href="std.core.html#Core_Base64_decode">Core.Base64.decode</a>. A reference that is not an image data URI or names a media type with no decoder reports <span class="code-inline">UnsupportedFormatError</span>; a malformed payload reports the codec's own failure.</p>
@@ -11565,11 +11558,6 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">smartCropRect</span>(aspect: <span class="STpe">f32</span>, mode = <span class="SCst"><a href="#Pixel_Image_SmartCropMode">SmartCropMode</a></span>.<span class="SCst"><a href="#Image_SmartCropMode_Attention">Attention</a></span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_toHicon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.toHicon</span> <a class="api-item-permalink" href="#Pixel_Image_toHicon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.win32.swg#L45">src</a></div>
-<p>Creates a Windows icon from this image while preserving its logical color channels and alpha.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">toHicon</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_HICON">HICON</a></span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Image_visitPixels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.visitPixels</span> <a class="api-item-permalink" href="#Pixel_Image_visitPixels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L599">src</a></div>
 <p>Visits pixel indexes <span class="code-inline">0</span>, <span class="code-inline">stride</span>, <span class="code-inline">2 * stride</span>, and so on while they remain in the image.</p>
 <p><span class="code-inline">stride</span> must be positive. Each injected invocation receives:</p>
@@ -11694,36 +11682,36 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">readRegion</span>(index: <span class="STpe">u32</span>, x, y, width, height: <span class="STpe">s32</span>, step = <span class="SNum">1_</span><span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_compareHaarCoefficients" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.compareHaarCoefficients</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_compareHaarCoefficients" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L172">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_compareHaarCoefficients" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.compareHaarCoefficients</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_compareHaarCoefficients" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L169">src</a></div>
 <p>Returns the similarity of two feature sets, from 0 to 1.</p>
 <p>The DC term and every detail level contribute the absolute normalized correlation of their coefficients. Level <span class="code-inline">l</span> weighs <span class="code-inline">2^(levels - l)</span>: the DC term weighs most, then the detail levels from the finest to the coarsest. Both sets must have the same size.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compareHaarCoefficients</span>(haar1, haar2: <span class="SCst"><a href="#Pixel_ImageStatistics_HaarFeatures">HaarFeatures</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_extractHaarFeatures" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.extractHaarFeatures</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_extractHaarFeatures" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L142">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_extractHaarFeatures" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.extractHaarFeatures</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_extractHaarFeatures" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L139">src</a></div>
 <p>Returns the Haar coefficients of a grayscale thumbnail of <span class="code-inline">image</span>.</p>
 <p>The thumbnail side is the smaller image dimension rounded up to a power of two, capped at <span class="code-inline">windowSize</span>, which must be a power of two of at least 32.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">extractHaarFeatures</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, windowSize: <span class="STpe">u32</span> = <span class="SNum">128</span>)-&gt;<span class="SCst"><a href="#Pixel_ImageStatistics_HaarFeatures">HaarFeatures</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_haarCompareTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.haarCompareTo</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_haarCompareTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L271">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_haarCompareTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.haarCompareTo</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_haarCompareTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L268">src</a></div>
 <p>Returns the Haar similarity of two images, from 0 to 1.</p>
 <p>See <a href="#Pixel_ImageStatistics_extractHaarFeatures">Pixel.ImageStatistics.extractHaarFeatures</a> for <span class="code-inline">windowSize</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">haarCompareTo</span>(one, two: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, windowSize: <span class="STpe">u32</span> = <span class="SNum">128</span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_quickCompareHaarCoefficients" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.quickCompareHaarCoefficients</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_quickCompareHaarCoefficients" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L321">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_quickCompareHaarCoefficients" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.quickCompareHaarCoefficients</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_quickCompareHaarCoefficients" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L318">src</a></div>
 <p>Returns the absolute normalized correlation of all coefficients of two feature sets, from 0 to 1.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">quickCompareHaarCoefficients</span>(haar1, haar2: <span class="SCst"><a href="#Pixel_ImageStatistics_HaarFeatures">HaarFeatures</a></span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_quickExtractHaarFeatures" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.quickExtractHaarFeatures</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_quickExtractHaarFeatures" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L284">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_quickExtractHaarFeatures" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.quickExtractHaarFeatures</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_quickExtractHaarFeatures" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L281">src</a></div>
 <p>Returns the Haar coefficients of a <span class="code-inline">windowSize</span> grayscale thumbnail sampled by nearest neighbor.</p>
 <p>This is faster and coarser than <a href="#Pixel_ImageStatistics_extractHaarFeatures">Pixel.ImageStatistics.extractHaarFeatures</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">quickExtractHaarFeatures</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, windowSize: <span class="STpe">u32</span> = <span class="SNum">32</span>)-&gt;<span class="SCst"><a href="#Pixel_ImageStatistics_HaarFeatures">HaarFeatures</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_quickHaarCompareTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.quickHaarCompareTo</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_quickHaarCompareTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L347">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageStatistics_quickHaarCompareTo" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageStatistics.quickHaarCompareTo</span> <a class="api-item-permalink" href="#Pixel_ImageStatistics_quickHaarCompareTo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/haar.swg#L344">src</a></div>
 <p>Returns the quick Haar similarity of two images, from 0 to 1.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">quickHaarCompareTo</span>(one, two: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, windowSize: <span class="STpe">u32</span> = <span class="SNum">32</span>)-&gt;<span class="STpe">f32</span></span></div>
 </section>
@@ -13237,54 +13225,54 @@ painter.<span class="SFct">resetClippingRegion</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">takeSurfaceImage</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_blitRenderTargetToWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.blitRenderTargetToWindow</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_blitRenderTargetToWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L1066">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_blitRenderTargetToWindow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.blitRenderTargetToWindow</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_blitRenderTargetToWindow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L1088">src</a></div>
 <p>Copies the visible top-left rectangle of a render target into the window back buffer.</p>
 <p>Call after unbinding the target, with its window context current. The target may be larger than the drawable. Returns false when the rectangle is invalid or OpenGL rejects the copy. Call <a href="#Pixel_IRenderer_end">Pixel.IRenderer.end</a> to present the copied frame.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">blitRenderTargetToWindow</span>(target: <span class="SKwd">const</span> *<span class="SCst"><a href="#Pixel_RenderTarget">RenderTarget</a></span>, width, height: <span class="STpe">s32</span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_finishFrameWithoutPresent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.finishFrameWithoutPresent</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_finishFrameWithoutPresent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L1035">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_finishFrameWithoutPresent" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.finishFrameWithoutPresent</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_finishFrameWithoutPresent" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L1057">src</a></div>
 <p>Finishes the current frame while retaining the contents of the native front buffer.</p>
 <p>Use when recording into an offscreen target for a later presentation or when abandoning a frame that could not be rendered. GPU commands remain ordered with later submissions.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">finishFrameWithoutPresent</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.opDrop</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L887">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.opDrop</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L909">src</a></div>
 <p>Releases queued and currently bound render-target descriptors, and the glyph atlases.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_recoverLostDevice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.recoverLostDevice</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_recoverLostDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L750">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_recoverLostDevice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.recoverLostDevice</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_recoverLostDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L769">src</a></div>
 <p>Rebuilds the renderer after the driver reset its graphics device, and reports whether it had to.</p>
 <p>A reset — a GPU timeout under heavy load, a driver update, an adapter removal — destroys every resource of the context without making a single call fail: drawing then produces nothing and every readback returns stale bytes, for good. Call this before recording a frame. It answers <span class="code-inline">false</span> while the device is healthy, and always on a context that cannot report a reset.</p>
 <p>After it answers <span class="code-inline">true</span>, every <a href="#Pixel_Texture">Pixel.Texture</a> and <a href="#Pixel_RenderTarget">Pixel.RenderTarget</a> created before reads as invalid. The renderer restores its own shaders, buffers and glyph atlases; owners upload their textures again, and every drawable must be repainted completely. It fails when no replacement context can be created: the renderer then draws nothing, and the next call tries again.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">recoverLostDevice</span>()-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_resetScratchCounters" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.resetScratchCounters</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_resetScratchCounters" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L725">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_resetScratchCounters" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.resetScratchCounters</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_resetScratchCounters" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L744">src</a></div>
 <p>Resets the scratch-clear counters, so a caller measures a frame rather than a session.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">resetScratchCounters</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_selectProgram" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.selectProgram</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_selectProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L3071">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_selectProgram" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.selectProgram</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_selectProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L3107">src</a></div>
 <p>Makes <span class="code-inline">shader</span> the program of the commands that follow, as a painter command asks.</p>
 <p>A planar texture swaps in its own program and restores the displaced one when the next texture is bound; a program chosen after it supersedes that restore. Otherwise the reset that follows a font program's start would bring back the program the picture displaced, and the glyphs would be drawn by it: text right after a video frame came out as raw, blurred distance fields.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">selectProgram</span>(shader: *<span class="SCst"><a href="#Pixel_ShaderBase">ShaderBase</a></span>?)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_setOffscreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.setOffscreen</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_setOffscreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L718">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_setOffscreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.setOffscreen</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_setOffscreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L737">src</a></div>
 <p>Selects GPU rendering without a visible native window.</p>
 <p>Call before creating any context. When enabled, <a href="#Pixel_IRenderer_createContext">Pixel.IRenderer.createContext</a> accepts a null drawable and owns an invisible platform context host. Frames are read through render targets; <span class="code-inline">end</span> does not swap a desktop back buffer. Disabling restores the normal window-backed contract. Context creation still fails when OpenGL is unavailable.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setOffscreen</span>(enabled = <span class="SKwd">true</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_setShader" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.setShader</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_setShader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L3080">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_setShader" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.setShader</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_setShader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L3116">src</a></div>
 <p>Makes <span class="code-inline">shader</span> the current OpenGL program, or the built-in antialiased program when <span class="code-inline">null</span>.</p>
 <p>The matrices, blending, and clipping uniforms of the program are refreshed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setShader</span>(shader: *<span class="SCst"><a href="#Pixel_ShaderBase">ShaderBase</a></span>? = <span class="SKwd">null</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_RenderOgl_supportsAdvancedBlending" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.supportsAdvancedBlending</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_supportsAdvancedBlending" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L735">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_RenderOgl_supportsAdvancedBlending" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderOgl.supportsAdvancedBlending</span> <a class="api-item-permalink" href="#Pixel_RenderOgl_supportsAdvancedBlending" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/render/ogl/renderogl.swg#L754">src</a></div>
 <p>Reports whether the current context provides advanced blend equations.</p>
 <p>Call this after <a href="#Pixel_IRenderer_init">Pixel.IRenderer.init</a>. A <span class="code-inline">false</span> result means <a href="#Pixel_RenderCpu">Pixel.RenderCpu</a> remains available for the artistic blend modes, while this OpenGL context can use the traditional modes only.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">supportsAdvancedBlending</span>()-&gt;<span class="STpe">bool</span></span></div>
@@ -13729,12 +13717,6 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <p>Returns the shared typeface for one zero-based face in an in-memory font collection.</p>
 <p>The cache identity is the pair (<span class="code-inline">fullName</span>, <span class="code-inline">faceIndex</span>); repeated calls reuse that face. Bytes are copied on the first call. Index zero follows <a href="#Pixel_TypeFace_create">Pixel.TypeFace.create</a>, including its rendering-subset fallback name. Other indices require a collection; invalid indices fail without adding a cache entry. The returned pointer belongs to Pixel until shutdown.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createAt</span>(fullName: <span class="STpe">string</span>, bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>, faceIndex: <span class="STpe">u32</span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span> <span class="SKwd">fail</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_TypeFace_createFromHfont" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.createFromHfont</span> <a class="api-item-permalink" href="#Pixel_TypeFace_createFromHfont" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.win32.swg#L125">src</a></div>
-<p>Creates or reuses a cached typeface from a borrowed Windows font handle.</p>
-<p>For a font collection, matches the face by family, then by the handle's requested weight and slant.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createFromHfont</span>(fullName: <span class="STpe">string</span>, hfont: <span class="SCst"><a href="std.win32.html#Win32_Gdi32_HFONT">HFONT</a></span>)-&gt;*<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_TypeFace_createFromSource" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TypeFace.createFromSource</span> <a class="api-item-permalink" href="#Pixel_TypeFace_createFromSource" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/typeface.swg#L157">src</a></div>
@@ -14783,12 +14765,12 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "v|Pixel.RichStyle.italic|Pixel_RichStyle_italic|Selects the italic face of the family.",
 "v|Pixel.RichStyle.paletteIndex|Pixel_RichStyle_paletteIndex|Slot of Pixel.RichStringFormat.palette, from 0 to 3; zero is the default text color.",
 "v|Pixel.RichStyle.underline|Pixel_RichStyle_underline|Decoration drawn with the run.",
-"s|Pixel.SystemFontFaceInfo|Pixel_SystemFontFaceInfo|Describes one Windows face discovered for a font-family style.",
-"v|Pixel.SystemFontFaceInfo.face|Pixel_SystemFontFaceInfo_face|Native descriptor returned by GDI.",
-"v|Pixel.SystemFontFaceInfo.name|Pixel_SystemFontFaceInfo_name|Windows face name.",
-"s|Pixel.SystemFontFamilyInfo|Pixel_SystemFontFamilyInfo|Describes a Windows font family and the native faces available for its style slots.",
-"v|Pixel.SystemFontFamilyInfo.faces|Pixel_SystemFontFamilyInfo_faces|Face descriptor indexed by Pixel.FontFamilyStyle.",
-"v|Pixel.SystemFontFamilyInfo.name|Pixel_SystemFontFamilyInfo_name|Family name.",
+"s|Pixel.SystemFontFaceInfo|Pixel_SystemFontFaceInfo|Describes one installed Linux font face with owned names and file metadata.",
+"v|Pixel.SystemFontFaceInfo.face|Pixel_SystemFontFaceInfo_face|Owned file path, collection index, and style metadata.",
+"v|Pixel.SystemFontFaceInfo.name|Pixel_SystemFontFaceInfo_name|Typographic style name of the selected face.",
+"s|Pixel.SystemFontFamilyInfo|Pixel_SystemFontFamilyInfo|Describes a Linux font family and the closest installed face for each style.",
+"v|Pixel.SystemFontFamilyInfo.faces|Pixel_SystemFontFamilyInfo_faces|Faces indexed by Pixel.FontFamilyStyle.",
+"v|Pixel.SystemFontFamilyInfo.name|Pixel_SystemFontFamilyInfo_name|Typographic family name, or empty for an unsuccessful lookup.",
 "s|Pixel.TypeFace|Pixel_TypeFace|Loaded font-face data used to create fonts and rasterize glyphs.",
 "s|Pixel.Brush|Pixel_Brush|Describes a reusable fill source for painter shapes.",
 "v|Pixel.Brush.color|Pixel_Brush_color|Color or multiplicative tint.",
@@ -15443,7 +15425,6 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.Image.clear|Pixel_Image_clear|Sets every byte of the pixel buffer to zero.",
 "f|Pixel.Image.create|Pixel_Image_create|Creates a tightly packed image with positive dimensions.",
 "f|Pixel.Image.describe|Pixel_Image_describe|Describes a packed image without allocating pixel storage.",
-"f|Pixel.Image.from|Pixel_Image_from|Creates an image from a Windows icon handle.",
 "f|Pixel.Image.isSquare|Pixel_Image_isSquare|Reports whether the image owns pixels and has equal width and height.",
 "f|Pixel.Image.isValid|Pixel_Image_isValid|Reports whether the image has complete packed pixel storage matching its geometry.",
 "f|Pixel.Image.opDrop|Pixel_Image_opDrop|Releases temporary working storage when the image leaves scope.",
@@ -15451,7 +15432,6 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.Image.opVisit|Pixel_Image_opVisit|Visits every pixel in storage order.",
 "f|Pixel.Image.pixelColor|Pixel_Image_pixelColor|Returns the color at a top-left pixel coordinate, clamped to the image bounds.",
 "f|Pixel.Image.release|Pixel_Image_release|Releases all owned image content and restores an empty value.",
-"f|Pixel.Image.toHicon|Pixel_Image_toHicon|Creates a Windows icon from this image while preserving its logical color channels and alpha.",
 "f|Pixel.Image.visitPixels|Pixel_Image_visitPixels|Visits pixel indexes 0, stride, 2 * stride, and so on while they remain in the image.",
 "f|Pixel.ImageCanvas.clear|Pixel_ImageCanvas_clear|Lays a solid ground under the drawing recorded so far.",
 "f|Pixel.ImageCanvas.create|Pixel_ImageCanvas_create|Opens an off-screen canvas with positive dimensions.",
@@ -15877,11 +15857,12 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.FontCatalog.clear|Pixel_FontCatalog_clear|Removes all metadata and invalidates previously borrowed face pointers and slices.",
 "f|Pixel.FontCatalog.familyNames|Pixel_FontCatalog_familyNames|Returns owned family names in Unicode case-insensitive order.",
 "f|Pixel.FontCatalog.findFace|Pixel_FontCatalog_findFace|Borrows the closest available face of a family, or returns null if it is absent.",
+"f|Pixel.FontCatalog.loadSystem|Pixel_FontCatalog_loadSystem|Scans conventional Linux system and user font directories into a fresh catalog.",
 "f|Pixel.FontCatalog.toSlice|Pixel_FontCatalog_toSlice|Borrows all faces, sorted by family name, path, and collection index.",
-"f|Pixel.FontFamily.createTypeFace|Pixel_FontFamily_createTypeFace|Loads the closest installed face for a family name and style, or returns null if absent.",
+"f|Pixel.FontFamily.createTypeFace|Pixel_FontFamily_createTypeFace|Loads a process-cached typeface from an owned Linux family descriptor.",
 "f|Pixel.FontFamily.enumerateSystemFontNames|Pixel_FontFamily_enumerateSystemFontNames|Returns owned installed-family names without native font descriptors.",
-"f|Pixel.FontFamily.enumerateSystemFonts|Pixel_FontFamily_enumerateSystemFonts|Returns the font families currently available from Windows.",
-"f|Pixel.FontFamily.findSystemFont|Pixel_FontFamily_findSystemFont|Finds a Windows font family by name.",
+"f|Pixel.FontFamily.enumerateSystemFonts|Pixel_FontFamily_enumerateSystemFonts|Returns owned descriptors for the installed Linux font families in case-insensitive order.",
+"f|Pixel.FontFamily.findSystemFont|Pixel_FontFamily_findSystemFont|Finds an installed Linux family by typographic or legacy name, ignoring case.",
 "f|Pixel.FontFamily.getFont|Pixel_FontFamily_getFont|Returns the font of the requested style, falling back to the closest available face.",
 "f|Pixel.FontFamily.hasSystemFontAccess|Pixel_FontFamily_hasSystemFontAccess|Reports whether the fonts installed on the machine answer lookups in this process.",
 "f|Pixel.FontFamily.setFont|Pixel_FontFamily_setFont|Assigns a font to the given style slot.",
@@ -15914,7 +15895,6 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.TypeFace.buildStringOutline|Pixel_TypeFace_buildStringOutline|Builds the outlines of a UTF-8 string at the requested size.",
 "f|Pixel.TypeFace.create|Pixel_TypeFace_create|Returns the shared typeface for an in-memory TrueType program, parsing it on first use.",
 "f|Pixel.TypeFace.createAt|Pixel_TypeFace_createAt|Returns the shared typeface for one zero-based face in an in-memory font collection.",
-"f|Pixel.TypeFace.createFromHfont|Pixel_TypeFace_createFromHfont|Creates or reuses a cached typeface from a borrowed Windows font handle.",
 "f|Pixel.TypeFace.createFromSource|Pixel_TypeFace_createFromSource|Returns the cached typeface for a zero-based face of an immutable font source.",
 "f|Pixel.TypeFace.exists|Pixel_TypeFace_exists|Reports whether Pixel.TypeFace.load has a font to load for fullName.",
 "f|Pixel.TypeFace.familyName|Pixel_TypeFace_familyName|Returns the family name stored in the font.",

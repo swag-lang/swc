@@ -317,8 +317,8 @@ struct HtmlComputedStyle
 
     // Masks remain an unsupported image operation. A polygonal clip path is kept separately so
     // the painter can cut ordinary fills and outlines instead of dropping the decorated box.
-    masked:   bool
-    clipPath: u32 = HtmlNoNode
+    masked:    bool
+    clipPath:  u32 = HtmlNoNode
     maskImage: u32 = HtmlNoNode     // The `url()` of a mask, whose alpha shapes the background color.
 }
 
@@ -750,10 +750,25 @@ impl HtmlComputedStyle
     // Gives every border that names no color of its own the element's final text color.
     mtd settleCurrentColor()
     {
-        if not .borderTop.hasColor    { .borderTop.color    = .color }
-        if not .borderRight.hasColor  { .borderRight.color  = .color }
-        if not .borderBottom.hasColor { .borderBottom.color = .color }
-        if not .borderLeft.hasColor   { .borderLeft.color   = .color }
+        if not .borderTop.hasColor
+        {
+            .borderTop.color = .color
+        }
+
+        if not .borderRight.hasColor
+        {
+            .borderRight.color = .color
+        }
+
+        if not .borderBottom.hasColor
+        {
+            .borderBottom.color = .color
+        }
+
+        if not .borderLeft.hasColor
+        {
+            .borderLeft.color = .color
+        }
     }
 
     // Reads the one, two, three, or four values of a box shorthand.
@@ -1210,32 +1225,15 @@ impl HtmlComputedStyle
         let from   = initial or not parent ? HtmlComputedStyle.inherited({}) : parent[]
         switch property
         {
-        case .Color:
-            .color = initial ? context.defaults.text : from.color
-
-        case .FontWeight:
-            .fontWeight = initial ? 400 : from.fontWeight
-
-        case .FontStyle:
-            .italic = initial ? false : from.italic
-
-        case .FontFamily:
-            .fontFamily = from.fontFamily
-
-        case .LineHeight:
-            .lineHeight = from.lineHeight
-
-        case .LetterSpacing:
-            .letterSpacing = from.letterSpacing
-
-        case .WordSpacing:
-            .wordSpacing = from.wordSpacing
-
-        case .TextAlign:
-            .textAlign = from.textAlign
-
-        default:
-            return false
+        case .Color:         .color = initial ? context.defaults.text : from.color
+        case .FontWeight:    .fontWeight = initial ? 400 : from.fontWeight
+        case .FontStyle:     .italic = initial ? false : from.italic
+        case .FontFamily:    .fontFamily = from.fontFamily
+        case .LineHeight:    .lineHeight = from.lineHeight
+        case .LetterSpacing: .letterSpacing = from.letterSpacing
+        case .WordSpacing:   .wordSpacing = from.wordSpacing
+        case .TextAlign:     .textAlign = from.textAlign
+        default:             return false
         }
 
         return true
@@ -1321,7 +1319,7 @@ impl HtmlComputedStyle
         case .Mask, .MaskImage, .WebkitMask, .WebkitMaskImage:
             .masked    = value != "none"
             .maskImage = HtmlNoNode
-            let url    = htmlCssUrl(value)
+            let url = htmlCssUrl(value)
             if url.count
             {
                 .maskImage = context.pool.addString(url)

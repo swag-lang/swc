@@ -344,13 +344,18 @@ SWC_TEST_BEGIN(MicroEmit_LoopEntryShiftPreservesNestedFetchWindow)
 }
 SWC_TEST_END()
 
-// A short loop that would straddle a 64-byte line moves into the next one.
-// The function starts on a line, so the line seen here is the real one.
+// A short loop that would straddle a 64-byte line moves into the next one, and a loop
+// longer than half a line starts its line even when it already fits. The function starts
+// on a line, so the line seen here is the real one.
 SWC_TEST_BEGIN(MicroEmit_ShortLoopFitsOneFetchLine)
 {
     EmittedNest fits;
-    SWC_RESULT(emitNest(ctx, 1, 0, 40, false, fits));
+    SWC_RESULT(emitNest(ctx, 1, 0, 20, false, fits));
     if (fits.codeAlignment != 64 || fits.innerStart != 16 || !insideOneLine(fits))
+        return Result::Error;
+    EmittedNest halfLine;
+    SWC_RESULT(emitNest(ctx, 1, 0, 40, false, halfLine));
+    if (halfLine.codeAlignment != 64 || halfLine.innerStart != 64 || !insideOneLine(halfLine))
         return Result::Error;
     EmittedNest straddles;
     SWC_RESULT(emitNest(ctx, 1, 0, 52, false, straddles));
@@ -367,6 +372,22 @@ SWC_TEST_BEGIN(MicroEmit_ShortLoopShiftPadsOutsideOuterLoop)
     EmittedNest loop;
     SWC_RESULT(emitNest(ctx, 1, 16, 40, true, loop));
     if (loop.codeAlignment != 64 || !insideOneLine(loop) || loop.innerStart - loop.outerStart != 16 || loop.outerStart <= 16)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The bench3 `atoi` number loop: a 35-byte inner loop at 16 modulo 64 fits its line, but ran
+// 3% slower there than at the line start, and 40% slower at two placements of eight. The outer
+// header moves instead, padded outside both loops. The inner header leaves its 32-byte branch
+// phase: its closing compare and branch now cross that boundary, within the line.
+SWC_TEST_BEGIN(MicroEmit_HalfLineLoopStartsLine)
+{
+    EmittedNest loop;
+    SWC_RESULT(emitNest(ctx, 33, 32, 30, true, loop));
+    if (loop.codeAlignment != 64 || loop.innerStart % 64 != 0 || loop.innerStart - loop.outerStart != 32 || !insideOneLine(loop))
+        return Result::Error;
+    if ((loop.innerEnd - 5) / 32 == (loop.innerEnd - 1) / 32)
         return Result::Error;
     return Result::Continue;
 }

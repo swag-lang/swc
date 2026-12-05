@@ -599,6 +599,38 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
 
 #test
 {
+    var scores: Array!{s32}
+    scores.add([-64, 63, 64, -8192, 8192, -8193, 8193])
+    let source = TagBin2BulkScores{scores: scores}
+    let encoded = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    const ExpectedPayload = [
+        1_u8, 1, 19, 14, 17, 1, 7,
+        0x7F, 0x7E,
+        0x80, 0x01,
+        0xFF, 0x7F,
+        0x80, 0x80, 0x01,
+        0x81, 0x80, 0x01,
+        0x82, 0x80, 0x01]
+    Swag.require(Slice.equals(encoded.toSlice()[Serialization.TagBin2.HeaderSize to],
+                              ExpectedPayload),
+                 "packed s32 writer must encode one-, two-, and three-byte ZigZag boundaries canonically")
+
+    var directBuffer: ConcatBuffer
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    expect directEncoder.writeAll(&directBuffer, source)
+    directBuffer.makeLinear()
+    Swag.require(Slice.equals(unwrap directBuffer.toSlice(), encoded.toSlice()),
+                 "packed s32 specialized writer must preserve typed/direct bytes")
+
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    let decoded = expect decoder.readAll!{TagBin2BulkScores}(encoded.toSlice())
+    defer Memory.delete(decoded)
+    Swag.require(Slice.equals(decoded.scores.toSlice(), scores.toSlice()),
+                 "packed s32 width-boundary values must round trip")
+}
+
+#test
+{
     // Keep the document CRC valid while truncating the packed s32 varint at its frame
     // boundary. The bulk reader must reject it without reading into the following bytes.
     var scores: Array!{s32}

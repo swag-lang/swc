@@ -45,6 +45,7 @@ enum ViewerIcons
     Names
     Details
     Captions
+    ThreeColumns
 }
 
 const ViewerIconValues: [25] ViewerIcons = [

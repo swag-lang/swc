@@ -3968,6 +3968,52 @@ namespace
                node.is(AstNodeId::InfiniteLoopStmt);
     }
 
+    bool hasUnconditionalGlobalResetBody(Sema& sema, const AstNodeRef assignmentRef)
+    {
+        const SymbolFunction* function = sema.currentFunction();
+        const AstNodeRef      declRef  = function ? function->declNodeRef() : AstNodeRef::invalid();
+        if (declRef.isInvalid() || sema.node(declRef).isNot(AstNodeId::FunctionDecl))
+            return false;
+        const AstNodeRef bodyRef = sema.node(declRef).cast<AstFunctionDecl>().nodeBodyRef;
+        if (bodyRef.isInvalid())
+            return false;
+        const SourceCodeRange assignmentRange = sema.node(assignmentRef).codeRange(sema.ctx());
+
+        SmallVector<AstNodeRef> worklist{bodyRef};
+        SmallVector<AstNodeRef> children;
+        uint32_t                budget = 8192;
+        while (!worklist.empty() && budget--)
+        {
+            const AstNodeRef ref = worklist.back();
+            worklist.pop_back();
+            if (ref.isInvalid())
+                continue;
+
+            const AstNode& node = sema.node(ref);
+            if (ref != bodyRef && (node.is(AstNodeId::FunctionDecl) || node.is(AstNodeId::FunctionExpr) || node.is(AstNodeId::ClosureExpr)))
+                continue;
+            const bool abortingAssertion = node.is(AstNodeId::ErrorManagementExpr) && Token::isPresenceAssertion(sema.token(node.codeRef()).id);
+            if (node.is(AstNodeId::IfStmt) || node.is(AstNodeId::IfVarDecl) || node.is(AstNodeId::SwitchStmt) ||
+                node.is(AstNodeId::ConditionalExpr) || node.is(AstNodeId::NullCoalescingExpr) || isLoopStatement(node) ||
+                node.is(AstNodeId::FailExpr) || node.is(AstNodeId::DeferStmt) ||
+                node.is(AstNodeId::ErrorManagementStmt) || (node.is(AstNodeId::ErrorManagementExpr) && !abortingAssertion))
+                return false;
+            if (node.is(AstNodeId::ReturnStmt))
+            {
+                const SourceCodeRange returnRange = node.codeRange(sema.ctx());
+                if (returnRange.srcView == assignmentRange.srcView && returnRange.offset < assignmentRange.offset)
+                    return false;
+            }
+
+            children.clear();
+            node.collectChildrenFromAst(children, sema.ast());
+            for (const AstNodeRef child : children)
+                worklist.push_back(child);
+        }
+
+        return budget != 0;
+    }
+
     // Which alternative of one branch statement holds this position. Arms exclude each
     // other by construction, so at most one can contain it.
     size_t armContaining(std::span<const SourceCodeRange> arms, const SourceCodeRange& site)
@@ -5440,7 +5486,20 @@ namespace SemaEscape
             const TypeInfo& globalType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), dstVar->typeRef());
             if (globalType.isPointerOrReference())
                 if (SymbolFunction* function = sema.currentFunction())
+                {
                     function->addWrittenGlobal(*dstVar);
+                    if (hasUnconditionalGlobalResetBody(sema, rightRef))
+                    {
+                        uint32_t       budget = K_EXPR_BUDGET;
+                        const SemaEscapeInfo source = expressionEscapeInfoWithTarget(sema, rightRef, dstVar->typeRef(), budget);
+                        if (!source.hasBorrow())
+                            function->addResetGlobalCandidate(*dstVar);
+                        else
+                            function->removeResetGlobalCandidate(*dstVar);
+                    }
+                    else
+                        function->removeResetGlobalCandidate(*dstVar);
+                }
         }
 
         SemaEscapeProjection projection;
@@ -5979,6 +6038,10 @@ namespace SemaEscape
             return Result::Continue;
         }
 
+        if (!inlineSourceFn && info.borrowedGlobalPointer)
+            if (SymbolFunction* currentFn = sema.currentFunction())
+                currentFn->addReturnGlobalKey(info.borrowedGlobalPointer->getFullScopedName(sema.ctx()).view());
+
         // Inline returns produce intermediate caller values. Only the caller's own
         // return contributes origins after accounting for how it consumes that value.
         if (!inlineSourceFn && info.kind == SemaEscapeKind::Parameter)
@@ -6017,6 +6080,7 @@ namespace SemaEscape
         globalForwarding.caller = caller;
         globalForwarding.callee = callee;
         globalForwarding.callerWrittenGlobalsBeforeCall.assign(caller->writtenGlobals().begin(), caller->writtenGlobals().end());
+        globalForwarding.callerResetGlobalsBeforeCall.assign(caller->resetGlobalCandidates().begin(), caller->resetGlobalCandidates().end());
         if (!callee)
         {
             sema.ctx().compiler().addEscapeGlobalSummaryForwarding(globalForwarding);
@@ -6193,7 +6257,7 @@ namespace SemaEscape
         return pendingCount;
     }
 
-    void applyGlobalSummaryForwardings(std::span<const SemaEscapeGlobalSummaryForwarding> forwardings)
+    void applyGlobalSummaryForwardings(TaskContext& ctx, std::span<const SemaEscapeGlobalSummaryForwarding> forwardings)
     {
         const auto hasBody = [](const SymbolFunction& function) {
             if (function.isForeignOrEmptyOrAttribute())
@@ -6265,6 +6329,74 @@ namespace SemaEscape
                 }
             }
         }
+
+        // Resolve reset candidates only after the release fixpoint is known. Calls
+        // later in a straight-line body invalidate an earlier reset if they can
+        // write, free, or opaquely reach that global again.
+        changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (const SemaEscapeGlobalSummaryForwarding& forwarding : forwardings)
+            {
+                if (!forwarding.caller)
+                    continue;
+                if (!forwarding.callee || !forwarding.callee->isSemaCompleted())
+                {
+                    for (const SymbolVariable* global : forwarding.callerResetGlobalsBeforeCall)
+                        if (global)
+                        {
+                            const size_t before = forwarding.caller->resetGlobalCandidates().size();
+                            forwarding.caller->removeResetGlobalCandidate(*global);
+                            forwarding.caller->removeResetGlobalKey(global->getFullScopedName(ctx).view());
+                            changed |= before != forwarding.caller->resetGlobalCandidates().size();
+                        }
+                    continue;
+                }
+
+                const auto callMayWrite = [&](const SymbolVariable& global) {
+                    const std::string key(global.getFullScopedName(ctx).view());
+                    if (forwarding.callee->hasWrittenGlobal(global) || forwarding.callee->hasFreedGlobal(global) ||
+                        std::ranges::find(forwarding.callee->importedWriteGlobalKeys(), key) != forwarding.callee->importedWriteGlobalKeys().end() ||
+                        std::ranges::find(forwarding.callee->importedFreeGlobalKeys(), key) != forwarding.callee->importedFreeGlobalKeys().end())
+                        return true;
+                    const uint64_t freedParams         = forwarding.callee->freesParamsMask();
+                    const uint64_t freedIndirectParams = forwarding.callee->freesIndirectParamsMask();
+                    return std::ranges::any_of(forwarding.globalArguments, [&](const auto& argument) {
+                        const uint64_t mask = argument.indirect ? freedIndirectParams : freedParams;
+                        return argument.global == &global && argument.paramIndex < 64 && (mask & (1ULL << argument.paramIndex));
+                    });
+                };
+
+                for (const SymbolVariable* global : forwarding.callerResetGlobalsBeforeCall)
+                    if (global && callMayWrite(*global))
+                    {
+                        const size_t before = forwarding.caller->resetGlobalCandidates().size();
+                        forwarding.caller->removeResetGlobalCandidate(*global);
+                        forwarding.caller->removeResetGlobalKey(global->getFullScopedName(ctx).view());
+                        changed |= before != forwarding.caller->resetGlobalCandidates().size();
+                    }
+
+                for (const SymbolVariable* global : forwarding.callee->resetGlobals())
+                    if (global)
+                    {
+                        const size_t before = forwarding.caller->resetGlobalCandidates().size();
+                        forwarding.caller->addResetGlobalCandidate(*global);
+                        changed |= before != forwarding.caller->resetGlobalCandidates().size();
+                    }
+            }
+
+            for (const SemaEscapeGlobalSummaryForwarding& forwarding : forwardings)
+                for (SymbolFunction* function : {forwarding.caller, const_cast<SymbolFunction*>(forwarding.callee)})
+                    if (function)
+                        for (const SymbolVariable* global : function->resetGlobalCandidates())
+                            if (global && function->hasFreedGlobal(*global))
+                            {
+                                function->addResetGlobal(*global);
+                                function->addResetGlobalKey(global->getFullScopedName(ctx).view());
+                            }
+        }
+
     }
 
     void propagateCompletedFreesSummaries(TaskContext& ctx, std::span<SymbolFunction* const> completedFunctions, const uint64_t orderFingerprint)
@@ -6622,7 +6754,7 @@ namespace SemaEscape
         const std::vector<SemaEscapeSummaryEdge>             edges                   = ctx.compiler().takeEscapeSummaryEdges();
         const std::vector<SemaEscapeFieldSummaryForwarding>  pendingFieldForwardings = ctx.compiler().takeEscapeFieldSummaryForwardings();
         const std::vector<SemaEscapeGlobalSummaryForwarding> globalForwardings       = ctx.compiler().takeEscapeGlobalSummaryForwardings();
-        applyGlobalSummaryForwardings(globalForwardings);
+        applyGlobalSummaryForwardings(ctx, globalForwardings);
 
         // A pointer argument may have been resolved while its payload declaration
         // was still appending fields. The module drain makes that list stable here.

@@ -176,12 +176,13 @@ impl ViewerWindow
     }
 
     // A grid cell keeps its reading line for its name and cross, even with nothing else to read.
-    mtd hasCellFooter()->bool => .hasViewCaption() and (.workspace?.usesCellCaptions() orelse false)
+    // A folder cell has none: its own foot counts what it holds.
+    mtd hasCellFooter()->bool => .hasViewCaption() and not .isExploring() and (.workspace?.usesCellCaptions() orelse false)
 
     // Sets the name of the view and the cross that closes it: centred in the strip on its chip for
     // a single file, at the start of the reading line for a grid cell. A single view without a
-    // file, the home or a folder, names nothing and has no cross; a folder cell in a grid is
-    // named after its folder so the cell can still be closed.
+    // file, the home or a folder, names nothing and has no cross; a folder cell shows its path in
+    // its own header instead.
     mtd layoutCellCaption()
     {
         if .cellCaption == null
@@ -200,7 +201,7 @@ impl ViewerWindow
         }
 
         let name = path.count == 0 ? path : (Path.fileName(path) orelse path)
-        if not .hasViewCaption() or (exploring and not footer) or name.count == 0
+        if not .hasViewCaption() or exploring or name.count == 0
         {
             caption.hide()
             caption.close.hide()
@@ -276,7 +277,7 @@ impl ViewerWindow
         with .readingLine = ViewerReadingLine.create(me)
         {
             .dockStyle = .Bottom
-            .margin    = Math.Vector4{me.themeMetrics().floating_Inset, 0, me.themeMetrics().floating_Inset, 4}
+            .margin    = Math.Vector4{me.themeMetrics().floating_Inset, 0, me.themeMetrics().floating_Inset, ViewerReadingLine.BottomInset}
             .hide()
         }
 

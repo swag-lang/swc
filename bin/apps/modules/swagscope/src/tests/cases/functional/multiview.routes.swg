@@ -795,10 +795,14 @@ using Core, Gui, Audio
     // Maximize and restore keep the row and its views in place.
     workspace.selectView(1)
     workspace.toggleMaximized()
-    Swag.require(scene.maximized and scene.dimensions() == {1, 1} and scene.dimensions(useMaximized: false) == {3, 1})
+    Swag.require(scene.maximized and
+                 scene.dimensions() == {1, 1} and
+                 scene.dimensions(useMaximized: false) == {3, 1})
     workspace.toggleMaximized()
     Swag.require(not scene.maximized and scene.dimensions() == {3, 1} and scene.cellOf(scene.active) == 1)
-    Swag.require(workspace.neighbourCell(.Right) == 2 and workspace.neighbourCell(.Left) == 0 and workspace.neighbourCell(.Down) == Swag.U64.Max)
+    Swag.require(workspace.neighbourCell(.Right) == 2 and
+                 workspace.neighbourCell(.Left) == 0 and
+                 workspace.neighbourCell(.Down) == Swag.U64.Max)
 
     // Equalize resets every track.
     let document = workspace.activeDocument()
@@ -806,7 +810,7 @@ using Core, Gui, Audio
     Swag.require(scene.columnCuts.fraction(1, 3) == 1.0 / 3 and scene.columnCuts.fraction(2, 3) == 2.0 / 3)
 
     // The same three views stack in one column, where the row cuts take over.
-    Swag.require(document.runCommand(SceneCommands.Layouts[2]))
+    Swag.require(document.runCommand(SceneCommands.Layouts[3]))
     Swag.require(scene.layout == .Stacked and scene.dimensions() == {1, 3} and not scene.usesSplit())
     host.paint(&host.surfaceWnd)
     Swag.require(workspace.dividerRect(columns: false, track: 2).height > 0 and workspace.dividerRect(columns: true, track: 1).height == 0)
@@ -835,5 +839,64 @@ using Core, Gui, Audio
     Swag.require(workspace.activeDocument().runCommand(SceneCommands.Layouts[1]))
     Swag.require(scene.layout == .SideBySide and scene.dimensions() == {3, 1})
     workspace.closeView(2)
-    Swag.require(scene.views.count == 2 and scene.layout == .SideBySide and scene.dimensions() == {2, 1} and scene.usesSplit())
+    Swag.require(scene.views.count == 2 and
+                 scene.layout == .SideBySide and
+                 scene.dimensions() == {2, 1} and
+                 scene.usesSplit())
+}
+
+// A chosen hole invites with a faint sentence above its two direct actions, never a shortcut. A
+// small cell gives up the sentence first and keeps the actions stacked, inside the cell.
+#test
+{
+    func chooseHole(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace, layout: SceneLayout, cell: u64)->*ViewerHome
+    {
+        workspace.openScene([scopeTestDataPath("viewer.png")], layout)
+        openViews(host, workspace)
+        let scene = unwrap workspace.scene()
+        var point = workspace.localToSurface(workspace.gridCellRect(scene, cell).center())
+        host.surface.surfaceToScreen(&point)
+        host.click(point)
+        Swag.require(workspace.vacancy and workspace.vacantCell == cell)
+        discard host.renderSettled(&host.surfaceWnd)
+        return workspace.vacancy.home
+    }
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, light: true, width: 780, height: 500)
+    defer host.shutdown()
+    let home = chooseHole(&host, workspace, .Grid2, 3)
+    Swag.require(home.isLocallyVisible() and home.isVacant() and home.rows.isEmpty() and home.places.isEmpty())
+    Swag.require(home.openButton.isVisible() and home.exploreButton.isVisible())
+    Swag.require(not home.resumeButton.isVisible() and not home.clearButton.isVisible())
+    let place = home.layout()
+    Swag.require(place.invite and place.line < home.openButton.position.y)
+    Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
+    Swag.require(home.openButton.position.x == home.exploreButton.position.x)
+
+    // Return in the hole still asks for a file.
+    host.acceptModalFileDialog(scopeTestDataPath("sample.cpp"))
+    host.keyPress(.Return)
+    openViews(&host, workspace)
+    Swag.require(not workspace.vacancy and workspace.scene()!.views.count == 2)
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(&host, light: true, width: 780, height: 330)
+    defer host.shutdown()
+    workspace.openScene([scopeTestDataPath("viewer.png")], .Grid3)
+    openViews(&host, workspace)
+    let scene = unwrap workspace.scene()
+    var point = workspace.localToSurface(workspace.gridCellRect(scene, 8).center())
+    host.surface.surfaceToScreen(&point)
+    host.click(point)
+    Swag.require(workspace.vacancy and workspace.vacantCell == 8)
+    discard host.renderSettled(&host.surfaceWnd)
+    let home  = workspace.vacancy.home
+    let place = home.layout()
+    Swag.require(not place.invite)
+    Swag.require(home.openButton.position.bottom() <= home.exploreButton.position.y)
+    Swag.require(home.exploreButton.position.bottom() <= home.clientRect().bottom())
 }

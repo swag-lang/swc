@@ -1961,34 +1961,12 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             return true;
         };
 
-        if (slots.size() <= 64)
-        {
-            for (const auto& [otherOffset, otherSlot] : slots)
-            {
-                if (!inspectOverlap(otherOffset, otherSlot))
-                {
-                    overlap = true;
-                    break;
-                }
-            }
-        }
-        else
-        {
-            // Micro accesses are at most 32 bytes (B256). A slot starting
-            // earlier than pStart - 31 cannot reach the candidate, so probe
-            // only the byte offsets whose accesses could overlap it.
-            constexpr uint64_t K_MAX_ACCESS_BYTES = 32;
-            const uint64_t     firstOffset        = pStart >= K_MAX_ACCESS_BYTES - 1 ? pStart - (K_MAX_ACCESS_BYTES - 1) : 0;
-            for (uint64_t otherOffset = firstOffset; otherOffset < pEnd; ++otherOffset)
-            {
-                const auto it = slots.find(otherOffset);
-                if (it != slots.end() && !inspectOverlap(otherOffset, it->second))
-                {
-                    overlap = true;
-                    break;
-                }
-            }
-        }
+        visitOverlappingSlots(pStart, pEnd, [&](const uint64_t otherOffset, const SlotInfo& otherSlot) {
+            if (inspectOverlap(otherOffset, otherSlot))
+                return true;
+            overlap = true;
+            return false;
+        });
         if (!overlap)
             filtered.push_back(p);
     }

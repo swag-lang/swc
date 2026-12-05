@@ -137,13 +137,33 @@ namespace
                 h *= 1099511628211ull;
             };
             mix(static_cast<uint64_t>(v.kind));
-            mix(static_cast<uint64_t>(v.op));
-            mix(v.lhs);
-            mix(v.rhs);
-            mix(v.imm);
-            mix(v.loadRootKey);
-            mix(v.loadOffset);
-            mix(v.loadEpoch);
+            switch (v.kind)
+            {
+                case SlpValueKind::Const:
+                    mix(v.imm);
+                    break;
+                case SlpValueKind::Load:
+                    mix(v.loadRootKey);
+                    mix(v.loadOffset);
+                    mix(v.loadEpoch);
+                    break;
+                case SlpValueKind::Unary:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    break;
+                case SlpValueKind::BinaryRegReg:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    mix(v.rhs);
+                    break;
+                case SlpValueKind::BinaryRegImm:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    mix(v.imm);
+                    break;
+                case SlpValueKind::Opaque:
+                    break;
+            }
             return h;
         }
 
@@ -223,6 +243,7 @@ namespace
         uint32_t      epoch            = 0;
         bool          hasNonPlainStore = false;
         bool          lastIsLaneStore  = false;
+        bool          vectorized       = false;
         MicroInstrRef lastStoreRef     = MicroInstrRef::invalid();
     };
 
@@ -889,7 +910,12 @@ namespace
 
         const V* find(const TupleKey& key) const
         {
-            const Bucket* bucket = findBucket(key.hash());
+            return find(key, key.hash());
+        }
+
+        const V* find(const TupleKey& key, const uint64_t hash) const
+        {
+            const Bucket* bucket = findBucket(hash);
             for (uint64_t link = bucket ? bucket->head : 0; link; link = entries[link - 1].previous)
             {
                 const Entry& candidate = entries[link - 1];
@@ -899,15 +925,16 @@ namespace
             return nullptr;
         }
 
-        void emplace(const TupleKey& key, const V& value)
+        // Call after a failed find so a new tuple's collision chain is not walked twice.
+        void emplaceAbsent(const TupleKey& key, const uint64_t hash, const V& value)
         {
-            insert(key, value);
+            insert<false>(key, hash, value);
         }
 
         template<typename... Args>
         void try_emplace(const TupleKey& key, Args&&... args)
         {
-            insert(key, V{std::forward<Args>(args)...});
+            insert<true>(key, key.hash(), V{std::forward<Args>(args)...});
         }
 
         const V& at(const TupleKey& key) const
@@ -918,16 +945,19 @@ namespace
         }
 
     private:
-        void insert(const TupleKey& key, const V& value)
+        template<bool checkExisting>
+        void insert(const TupleKey& key, const uint64_t hash, const V& value)
         {
-            const uint64_t hash = key.hash();
             if (buckets.empty())
                 rehash(K_INITIAL_BUCKETS);
             Bucket* destination = &bucketForInsert(hash);
-            for (uint64_t link = destination->head; link; link = entries[link - 1].previous)
+            if constexpr (checkExisting)
             {
-                if (entries[link - 1].key == key)
-                    return;
+                for (uint64_t link = destination->head; link; link = entries[link - 1].previous)
+                {
+                    if (entries[link - 1].key == key)
+                        return;
+                }
             }
 
             if (!destination->head && (bucketCount + 1) * 4 > buckets.size() * 3)
@@ -1070,7 +1100,8 @@ namespace
             if (planInstructions > maxPlanInstructions_)
                 return K_INVALID_ID;
 
-            if (const uint32_t* memoReg = plan_->tupleRegs.find(tuple))
+            const uint64_t tupleHash = tuple.hash();
+            if (const uint32_t* memoReg = plan_->tupleRegs.find(tuple, tupleHash))
             {
                 if (stats_ && stats_->activePass)
                     ++stats_->activePass->treeMemoHits;
@@ -1098,7 +1129,7 @@ namespace
                     {
                         const uint32_t dstReg = allocReg();
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left->reg, .scalarReg2 = right->reg, .scalarDefinition = left->definition, .scalarPosition = left->position, .scalarDefinition2 = right->definition, .scalarPosition2 = right->position});
-                        remember(tuple, sortedKeyOf(tuple), dstReg);
+                        remember(tuple, tupleHash, sortedKeyOf(tuple), dstReg);
                         return dstReg;
                     }
                 }
@@ -1109,7 +1140,7 @@ namespace
             {
                 const uint32_t dstReg = allocReg();
                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = available->reg, .scalarDefinition = available->definition, .scalarPosition = available->position});
-                remember(tuple, sortedKeyOf(tuple), dstReg);
+                remember(tuple, tupleHash, sortedKeyOf(tuple), dstReg);
                 return dstReg;
             }
 
@@ -1124,7 +1155,7 @@ namespace
                     const uint32_t dstReg = allocReg();
                     plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = srcReg, .imm = control});
                     // This sorted class already has its first tuple.
-                    plan_->tupleRegs.emplace(tuple, dstReg);
+                    plan_->tupleRegs.emplaceAbsent(tuple, tupleHash, dstReg);
                     return dstReg;
                 }
             }
@@ -1146,10 +1177,10 @@ namespace
                     {
                         const uint32_t dstReg = allocReg();
                         plan_->loads.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadBroadcast, .dst = dstReg, .rootKey = n0.loadRootKey, .baseOffset = n0.loadOffset});
-                        remember(tuple, sorted, dstReg);
+                        remember(tuple, tupleHash, sorted, dstReg);
                         return dstReg;
                     }
-                    return buildLoad(tuple, sorted);
+                    return buildLoad(tuple, tupleHash, sorted);
 
                 case SlpValueKind::Unary:
                 {
@@ -1176,7 +1207,7 @@ namespace
                     const uint32_t dstReg = allocReg();
                     plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::VecUnary, .dst = dstReg, .src = inputReg, .op = vecOp});
                     plan_->arithmeticOps++;
-                    remember(tuple, sorted, dstReg);
+                    remember(tuple, tupleHash, sorted, dstReg);
                     return dstReg;
                 }
 
@@ -1250,7 +1281,7 @@ namespace
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = vecOp});
                     }
                     plan_->arithmeticOps++;
-                    remember(tuple, sorted, dstReg);
+                    remember(tuple, tupleHash, sorted, dstReg);
                     return dstReg;
                 }
 
@@ -1312,7 +1343,7 @@ namespace
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = splatReg, .op = vecOp});
                             }
                             plan_->arithmeticOps++;
-                            remember(tuple, sorted, dstReg);
+                            remember(tuple, tupleHash, sorted, dstReg);
                             return dstReg;
                         }
 
@@ -1321,7 +1352,7 @@ namespace
                             const uint32_t dstReg = allocReg();
                             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = dstReg, .src = lhsReg, .op = MicroOp::VecRoundF32, .imm = n0.imm});
                             plan_->arithmeticOps++;
-                            remember(tuple, sorted, dstReg);
+                            remember(tuple, tupleHash, sorted, dstReg);
                             return dstReg;
                         }
 
@@ -1332,7 +1363,7 @@ namespace
                             const uint32_t dstReg  = allocReg();
                             emitShift(dstReg, lhsReg, shiftOp, n0.imm);
                             plan_->arithmeticOps++;
-                            remember(tuple, sorted, dstReg);
+                            remember(tuple, tupleHash, sorted, dstReg);
                             return dstReg;
                         }
 
@@ -1343,7 +1374,7 @@ namespace
                                 const uint32_t dstReg = allocReg();
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::RotateBytes, .dst = dstReg, .src = lhsReg, .imm = n0.imm});
                                 plan_->arithmeticOps++;
-                                remember(tuple, sorted, dstReg);
+                                remember(tuple, tupleHash, sorted, dstReg);
                                 return dstReg;
                             }
                             if (n0.imm == 16)
@@ -1355,7 +1386,7 @@ namespace
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = lowReg, .src = lhsReg, .op = MicroOp::VecShuffleLow16, .imm = 0xB1});
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegImm, .dst = highReg, .src = lowReg, .op = MicroOp::VecShuffleHigh16, .imm = 0xB1});
                                 plan_->arithmeticOps += 2;
-                                remember(tuple, sorted, highReg);
+                                remember(tuple, tupleHash, sorted, highReg);
                                 return highReg;
                             }
                             // rol k == (x << k) | (x >> (32 - k)). Both halves
@@ -1372,12 +1403,12 @@ namespace
                                 const uint32_t orReg = allocReg();
                                 plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = orReg, .src = leftReg, .src2 = rightReg, .op = MicroOp::VecOr});
                                 plan_->arithmeticOps += 3;
-                                remember(tuple, sorted, orReg);
+                                remember(tuple, tupleHash, sorted, orReg);
                                 return orReg;
                             }
                             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = leftReg, .src = rightReg, .op = MicroOp::VecOr});
                             plan_->arithmeticOps += 3;
-                            remember(tuple, sorted, leftReg);
+                            remember(tuple, tupleHash, sorted, leftReg);
                             return leftReg;
                         }
 
@@ -1404,7 +1435,7 @@ namespace
                         plan_->splatRegs.emplace(splatValue, splatReg);
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue});
                     }
-                    remember(tuple, sorted, splatReg);
+                    remember(tuple, tupleHash, sorted, splatReg);
                     return splatReg;
                 }
                 case SlpValueKind::Opaque:
@@ -1423,7 +1454,7 @@ namespace
                             return K_INVALID_ID;
                         const uint32_t dstReg = allocReg();
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::GatherPair, .dst = dstReg, .scalarReg = left, .scalarReg2 = right});
-                        remember(tuple, sorted, dstReg);
+                        remember(tuple, tupleHash, sorted, dstReg);
                         return dstReg;
                     }
                     // A scalar live at block entry can feed every packed lane.
@@ -1438,7 +1469,7 @@ namespace
                         MicroReg       scalar;
                         scalar.packed = *packedReg;
                         plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Broadcast, .dst = dstReg, .scalarReg = scalar});
-                        remember(tuple, sorted, dstReg);
+                        remember(tuple, tupleHash, sorted, dstReg);
                         return dstReg;
                     }
                     return K_INVALID_ID;
@@ -1463,13 +1494,13 @@ namespace
             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::BinaryRegImm, .dst = dstReg, .op = shiftOp, .imm = imm});
         }
 
-        void remember(const TupleKey& tuple, const TupleKey& sorted, uint32_t reg) const
+        void remember(const TupleKey& tuple, const uint64_t tupleHash, const TupleKey& sorted, uint32_t reg) const
         {
-            plan_->tupleRegs.emplace(tuple, reg);
+            plan_->tupleRegs.emplaceAbsent(tuple, tupleHash, reg);
             plan_->firstTupleBySortedKey.try_emplace(sorted, tuple);
         }
 
-        uint32_t buildLoad(const TupleKey& tuple, const TupleKey& sortedTuple) const
+        uint32_t buildLoad(const TupleKey& tuple, const uint64_t tupleHash, const TupleKey& sortedTuple) const
         {
             // Lane loads of block-entry memory covering one contiguous chunk,
             // in any lane order.
@@ -1502,7 +1533,8 @@ namespace
             }
 
             uint32_t   straightReg = K_INVALID_ID;
-            if (const uint32_t* straightRegFound = plan_->tupleRegs.find(straight))
+            const uint64_t straightHash = straight.hash();
+            if (const uint32_t* straightRegFound = plan_->tupleRegs.find(straight, straightHash))
             {
                 straightReg = *straightRegFound;
             }
@@ -1510,7 +1542,7 @@ namespace
             {
                 straightReg = allocReg();
                 plan_->loads.push_back(PlanInstr{.kind = PlanInstr::Kind::LoadVec, .dst = straightReg, .rootKey = first.loadRootKey, .baseOffset = sorted[0]});
-                remember(straight, sortedKeyOf(straight), straightReg);
+                remember(straight, straightHash, sortedKeyOf(straight), straightReg);
             }
 
             if (straight == tuple)
@@ -1522,7 +1554,7 @@ namespace
 
             const uint32_t dstReg = allocReg();
             plan_->ops.push_back(PlanInstr{.kind = PlanInstr::Kind::Shuffle, .dst = dstReg, .src = straightReg, .imm = control});
-            remember(tuple, sortedTuple, dstReg);
+            remember(tuple, tupleHash, sortedTuple, dstReg);
             return dstReg;
         }
 
@@ -2278,15 +2310,21 @@ namespace
             return false;
 
         // Grow the trees; a group that fails simply keeps its scalar stores.
-        size_t                                           retainedGroups = 0;
-        std::unordered_set<LocationKey, LocationKeyHash> claimedLocations;
+        // Groups are emitted by root in increasing offset order, so the final lane start of the
+        // last retained group gives the exact overlap boundary without a per-lane set.
+        size_t   retainedGroups           = 0;
+        uint32_t claimedRootKey           = K_INVALID_ID;
+        uint64_t lastClaimedLaneOffset    = 0;
+        bool     hasClaimedGroupForRoot   = false;
         for (size_t groupIndex = 0; groupIndex < vectorized.size(); ++groupIndex)
         {
-            SeedGroup& group           = vectorized[groupIndex];
-            bool       overlapsClaimed = false;
-            for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                overlapsClaimed |= claimedLocations.contains(BlockScan::locationKey(group.rootKey, group.offset + lane * fn.shape.bytes));
-            if (overlapsClaimed)
+            SeedGroup& group = vectorized[groupIndex];
+            if (group.rootKey != claimedRootKey)
+            {
+                claimedRootKey         = group.rootKey;
+                hasClaimedGroupForRoot = false;
+            }
+            if (hasClaimedGroupForRoot && group.offset <= lastClaimedLaneOffset)
                 continue;
             group.planReg = builder.build(group.tuple, 0);
             if (fn.context->optimizerStats && fn.context->optimizerStats->activePass)
@@ -2297,8 +2335,8 @@ namespace
             }
             if (group.planReg != K_INVALID_ID)
             {
-                for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                    claimedLocations.insert(BlockScan::locationKey(group.rootKey, group.offset + lane * fn.shape.bytes));
+                lastClaimedLaneOffset  = group.offset + (fn.shape.count() - 1) * fn.shape.bytes;
+                hasClaimedGroupForRoot = true;
                 if (retainedGroups != groupIndex)
                     vectorized[retainedGroups] = group;
                 ++retainedGroups;
@@ -2371,12 +2409,16 @@ namespace
                 return false;
         }
 
-        // The deleted set: every plain lane-sized store to a vectorized location.
-        std::unordered_set<LocationKey, LocationKeyHash> vectorizedLocations;
+        // Mark selected lanes in the location records already built by the scan. This avoids
+        // allocating and hashing a second key set for the same locations.
         for (const SeedGroup& group : vectorized)
         {
             for (uint32_t lane = 0; lane < fn.shape.count(); ++lane)
-                vectorizedLocations.insert(BlockScan::locationKey(group.rootKey, group.offset + static_cast<uint64_t>(lane) * fn.shape.bytes));
+            {
+                const auto found = scan.locations.find(BlockScan::locationKey(group.rootKey, group.offset + static_cast<uint64_t>(lane) * fn.shape.bytes));
+                SWC_ASSERT(found != scan.locations.end());
+                found->second.vectorized = true;
+            }
         }
 
         FlatKeySet                deletedStoreRefs;
@@ -2385,7 +2427,10 @@ namespace
         MicroInstrRef             firstDeletedRef = MicroInstrRef::invalid();
         for (const StoreRecord& record : scan.stores)
         {
-            if (!record.plainLane || !vectorizedLocations.contains(BlockScan::locationKey(record.rootKey, record.offset)))
+            if (!record.plainLane)
+                continue;
+            const auto location = scan.locations.find(BlockScan::locationKey(record.rootKey, record.offset));
+            if (location == scan.locations.end() || !location->second.vectorized)
                 continue;
             const MicroInstr* store = fn.storage->ptr(record.instRef);
             if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(*store, store->ops(*fn.operands)) &&

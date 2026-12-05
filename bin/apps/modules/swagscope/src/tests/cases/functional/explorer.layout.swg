@@ -31,7 +31,7 @@ using Core, Gui, Pixel
     Swag.require(Math.abs(explorer.tools.position.right() - line.clientRect().right()) < 0.5)
 }
 
-// The sheet keeps its top margin below the filter row, including a borderless explorer.
+// The sheet keeps its top margin below the header line, including a borderless explorer.
 #test
 {
     for language, index in [ReferenceLanguage, "fr"]
@@ -56,8 +56,7 @@ using Core, Gui, Pixel
             window.applyLayout()
             let sheet = window.infoSheet.surfaceRect()
             let inset = window.themeMetrics().floating_Inset
-            Swag.require(sheet.y == explorer.tools.surfaceRect().bottom() + inset)
-            Swag.require(sheet.y == window.searchGroup.surfaceRect().bottom() + inset)
+            Swag.require(sheet.y == explorer.header.surfaceRect().bottom() + inset)
             Swag.require(sheet.bottom() == window.documentPanel.surfaceRect().bottom() - inset)
         }
 
@@ -66,7 +65,7 @@ using Core, Gui, Pixel
         host.surface.showNormalAt(viewport)
         window.applyLayout()
         let sheet = window.infoSheet.surfaceRect()
-        Swag.require(sheet.y == window.searchGroup.surfaceRect().bottom() + window.themeMetrics().floating_Inset)
+        Swag.require(sheet.y == explorer.header.surfaceRect().bottom() + window.themeMetrics().floating_Inset)
     }
 }
 
@@ -90,7 +89,7 @@ using Core, Gui, Pixel
     let address = explorer.address
     let bounds  = address.surfaceRect()
     Swag.require(address.isLocallyVisible() and document.surfaceRect().contains(bounds.center()))
-    Swag.require(bounds.bottom() < document.searchGroup.surfaceRect().y)
+    Swag.require(explorer.header.surfaceRect().contains(bounds))
     Swag.require(host.surfaceWnd.titleHidden and host.surfaceWnd.name == workspace.sceneName(unwrap workspace.scene()))
 
     let crumb = address.breadcrumb
@@ -108,18 +107,11 @@ using Core, Gui, Pixel
     host.moveMouse(pointer)
     host.finishAnimations()
 
-    // A folder cell is named after its folder at the start of its foot, and its cross follows
-    // that name.
-    let caption = document.cellCaption
-    let button  = caption.close
-    Swag.require(button.isVisible() and caption.isVisible() and caption.parent == document.readingLine)
-    let close = button.surfaceRect()
-    let name  = caption.title.surfaceRect()
-    Swag.require(close.x >= name.right() and close.x - name.right() <= ViewerFileCaption.CloseGap)
-    Swag.require(close.right() < document.readingLine.surfaceRect().right())
-    Swag.require(close.y >= explorer.grid.surfaceRect().bottom())
-    Swag.require(host.surfaceWnd.windowAt(close.horzCenter(), close.vertCenter()) == button)
-    host.clickWnd(button)
+    // A folder cell has no name or cross at its foot: its path is in its header and its foot counts
+    // what it holds. The close command still closes it.
+    Swag.require(not document.cellCaption.isVisible() and not document.readingLine.isLocallyVisible())
+    Swag.require(explorer.foot.isLocallyVisible() and explorer.foot.surfaceRect().y >= explorer.grid.surfaceRect().bottom())
+    Swag.require(document.runCommand(ViewerCommands.Close))
     Swag.require(workspace.documentCount() == 1 and Path.equals(workspace.activeDocument().currentFile, expect Path.absolute(left)))
 }
 
@@ -163,16 +155,26 @@ using Core, Gui, Pixel
     completeExplorer(&host, explorer)
     scene.split = 0.18
     workspace.layoutScene()
-    Swag.require(not explorer.kindMenu.isVisible() and not explorer.sortMenu.isVisible())
-    Swag.require(not document.searchOptionsButton.isVisible() and explorer.modeMenu.isVisible())
-    Swag.require(document.searchBox.position.width >= 60, Format.toString("cell % line % tools % field %", document.position, explorer.tools.parent!.position, explorer.tools.position, document.searchBox.position))
+
+    // At this extreme width the navigation gives up Forward and keeps Back and the parent folder;
+    // the tools keep their place and the field is closed until asked.
+    let header = explorer.header.surfaceRect()
+    Swag.require(explorer.upButton.isVisible() and
+                 explorer.backButton.isVisible() and
+                 not explorer.forwardButton.isVisible())
+    Swag.require(explorer.modeMenu.isVisible() and
+                 explorer.searchButton.isVisible() and
+                 not document.searchGroup.isVisible())
+    Swag.require(header.contains(explorer.upButton.surfaceRect()) and header.contains(explorer.searchButton.surfaceRect()))
+    Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)
+    Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     Swag.require(document.documentHost.position.width == document.clientRect().width)
-    let field = document.searchBox.surfaceRect()
-    Swag.require(field.right() <= explorer.modeMenu.surfaceRect().x)
-    let reading = document.readingLine
-    let cross   = document.cellCaption.close
-    Swag.require(cross.isVisible() and reading.surfaceRect().contains(cross.surfaceRect()))
-    Swag.require(reading.details.surfaceRect().x >= cross.surfaceRect().right())
+    explorer.openFilter()
+    Swag.require(document.searchGroup.isVisible() and
+                 document.searchBox.hasFocus() and
+                 document.searchBox.position.width >= 60)
+    Swag.require(document.searchGroup.surfaceRect().right() <= explorer.tools.surfaceRect().x)
+    explorer.closeFilter()
     explorer.setMode(.Details)
     explorer.list.setColumnWidth(0, 284)
     explorer.setMode(.Names)
@@ -180,8 +182,8 @@ using Core, Gui, Pixel
     Swag.require(explorer.list.header.itemWidthForColumn(0) == explorer.list.listView.paddedClientRect().width)
     explorer.setMode(.Details)
     Swag.require(explorer.list.header.itemWidthForColumn(0) == 284 and not explorer.list.scrollWnd.flags.has(.DisableHorizontal))
-    host.clickWnd(document.searchBox)
-    Swag.require(document.searchBox.hasFocus())
+    host.clickWnd(explorer.searchButton)
+    Swag.require(document.searchBox.hasFocus() and explorer.filterOpen)
     host.keyPress(.F6)
     Swag.require(not scene.maximized and document.searchBox.hasFocus())
     host.keyPress(.F)
@@ -195,9 +197,7 @@ using Core, Gui, Pixel
     Swag.require(explorer.kindFilter == .Images)
     sheet.destroy()
     workspace.closeView(1)
-    Swag.require(explorer.kindMenu.isVisible() and
-                 explorer.sortMenu.isVisible() and
-                 document.searchOptionsButton.isVisible())
+    Swag.require(explorer.kindChip.isVisible() and document.searchOptionsButton.isVisible())
 }
 
 // With tabs in the strip the folder address belongs to the page, leaving each tab clickable, one

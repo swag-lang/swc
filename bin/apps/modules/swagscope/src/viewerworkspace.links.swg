@@ -4,7 +4,8 @@ using Core, Gui
 
 impl ViewerWorkspace
 {
-    mtd leftExplorerFolder()->string?
+    // The folder an Explorer setup starts from: the folder of the file a lone view shows.
+    mtd explorerSetupFolder()->string?
     {
         let scene = .scene()
         if not scene or scene.views.count != 1
@@ -13,7 +14,12 @@ impl ViewerWorkspace
         }
 
         let document = scene.views[0].document
-        if not document or document.isExploring() or document.currentFile.isEmpty() or not document.pendingFile.isEmpty()
+        if not document
+        {
+            return null
+        }
+
+        if document.isExploring() or document.currentFile.isEmpty() or not document.pendingFile.isEmpty()
         {
             return null
         }
@@ -21,9 +27,14 @@ impl ViewerWorkspace
         return Path.directoryName(document.currentFile)
     }
 
-    mtd openExplorerOnLeft()->bool
+    mtd explorerSetupsHidden()->bool => .explorerSetupFolder() == null
+
+    // A setup is nothing but a generic layout, its cells and the Explorer links set in one go: the
+    // Explorers fill the first cells, the content fills the one after them, and the scene is linked
+    // so that a file chosen in any Explorer opens in that content cell.
+    mtd openExplorerSetup(explorers: u64)->bool
     {
-        let directory = .leftExplorerFolder()
+        let directory = .explorerSetupFolder()
         if not directory
         {
             return false
@@ -33,15 +44,21 @@ impl ViewerWorkspace
         let scene  = unwrap .scene()
         .dismissVacancy()
         .stopDividerDrags()
-        scene.layout                    = .SideBySide
+        scene.layout                    = explorers == 1 ? .SideBySide : .Columns3
         scene.maximized                 = false
-        scene.views[0].cellPlusOne      = 2
         scene.linked                    = true
         scene.links.explorer            = true
         scene.links.explorerSingleClick = true
-        .focusVacancy(0)
-        let explorer = unwrap .vacancy
-        explorer.openExplorer(folder)
+
+        scene.views[0].cellPlusOne = explorers + 1
+        for cell in explorers
+        {
+            .focusVacancy(cell)
+            let explorer = unwrap .vacancy
+            explorer.openExplorer(folder)
+        }
+
+        scene.active = scene.viewInCell(0)
         .showScene()
         catch .primary.saveState()
         return true

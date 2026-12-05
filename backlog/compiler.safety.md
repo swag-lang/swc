@@ -109,7 +109,7 @@ is the current scorecard.
   reports a conflict. Tiny-call ratios must not stand in for application overhead.
 - Done when: reproducible measurements state the workload, compiler and program configurations,
   guard settings and variability, and give a bounded assessment of the runtime overhead.
-- Related: compiler.safety.033, compiler.safety.020,
+- Related: compiler.safety.033,
   language.parallelism.015.
 
 ### compiler.safety.019 — Bound current sanity cost and attribute retained-state storage
@@ -148,70 +148,6 @@ is the current scorecard.
   the residual cost of runtime guards is measured on the affected loops with behavior
   preserved.
 
-### compiler.safety.020 — A release through storage a callee could re-establish is not judged
-
-- Evidence: caller-side use after a call can escape detection for receiver fields and globals.
-  The body-local release/use check is already covered; this entry is only about what the caller can
-  prove after a callee returns. A focused `use_after_free.swg` probe with a global pointer and two
-  known helpers (one frees it; one frees and replaces it) confirms that caller aliases used after
-  either call currently receive no use-after-free diagnostic. Because a missing diagnostic lets
-  the test execute the invalid access, its regression must use a retaining allocator, as the
-  double-free corpus does, rather than freeing the block physically.
-- A release summary alone cannot prove the storage remains empty on return. An earlier prototype
-  omitted that post-call write proof and failed the reset-safe sanity case. Establishing the proof
-  requires excluding writes through aliases, so a release-only summary is insufficient.
-- Release-safe probes confirm the boundary: a helper freeing `n.data` or a global pointer is not
-  reported by the caller; counterparts that free and replace the field or global remain silent.
-  At a call, the sanitizer drops facts about heap locations when their owner is passed, because the
-  callee may change them. `freesParamsMask` summarizes a pointer parameter, and its indirect form
-  summarizes a pointer held in a pointer parameter; neither carries struct-field offsets or global
-  effects. A sound field summary has to mark aliases of the old pointer as released while leaving a
-  field that the callee reset usable. A global needs the same before/after distinction. The summary
-  also has to survive module API publication and unknown call targets.
-- Prototype: `BorrowSummary` now has `freesFields` and `resetsFields` entries for first-level
-  pointer fields, and caller-side sanitizer transfer distinguishes a released field from a reset
-  field. Same-module positive and reset-safe probes pass in Release-safe with summaries supplied.
-  Consumer probes with explicit summaries confirm that the generated API imports the field effect,
-  diagnoses a reload and a copy of the old pointer, keeps a replacement field usable, and leaves a
-  sibling field alone. An imported `freesIndirect` summary also catches a copy of the old pointer
-  held in the passed box; the box itself stays unclassified because the callee may reassign it.
-  Inferred summaries now retain a first-level field identity through `AllocatorRequest.address`:
-  the static-provider API emits `freesFields` for a release-only method, and the consumer diagnoses
-  its field reload. If the method writes that field or passes its carrier to another call, inference
-  suppresses the field release because no must-reset proof exists. The field remains usable after
-  an unannotated release-and-replace method, but aliases copied before that call are not yet
-  diagnosed. Known direct wrappers now forward explicit and inferred field effects after module
-  analysis; release-and-replace wrappers preserve both the old-alias diagnostic and safe field
-  reload. A pointer value projected from a field also carries a callee's direct `frees` effect back
-  to that field through wrappers. For body-visible carrier calls, possible field writes now
-  propagate separately from releases: a known read-only call no longer suppresses a later
-  field-release summary. Generated APIs publish possible writes in `writesFields`; the
-  `writesFieldsComplete` marker lets the backend preserve alias provenance through bodyless calls
-  for fields outside that complete list. An incomplete or unavailable summary remains
-  conservative. Consumer regressions verify a no-write API preserves release diagnostics and a
-  writer of `data` does not suppress a release through `other`; a wrapper API exports both effects
-  together and the consumer keeps `data` usable while diagnosing the released `other`. Replacement
-  and refill-before-release cases keep aliases to the old allocation valid. Global storage now has
-  stable summary identities for returned, freed and written globals; generated module APIs carry
-  those identities, and imported call effects distinguish stale aliases from a replacement global.
-  Guaranteed resets are a separate inferred/API effect from possible writes: straight-line pointer
-  assignments with a non-borrowed value can reset a global, while restoring a value borrowed from
-  that global cannot. Global release facts survive intervening calls and local stores until a
-  proven reset clears them. A focused static-provider workspace test covers release-and-restore,
-  release-to-null, and release-and-replace across the generated API in DevMode. Aggregate `into`
-  effects deliberately omit the complete-write marker when their field set cannot be proven. Linux
-  `release-safe` validation passes the complete
-  `workspace` suite (56/56 stages), the complete `sanity` suite, the focused `use_after_free.swg`
-  corpus from the preceding validation pass, and 1,699 C++ unit tests.
-- One `api_static_provider` Release-safe compile sample measured 1.42 s before and 1.52 s after
-  projected-field forwarding, with peak compiler-session RSS of 261244 and 230592 KiB. This is a
-  single run; repeat it before treating the small timing difference as a regression.
-- Next: add same-module global release cases to the `sanity` corpus and review branch/error exits
-  for reset inference. Keep unknown targets and incomplete write summaries conservative.
-- Done when: caller-side releases through receiver fields and globals are diagnosed without
-  rejecting a reset that restores valid storage, with both cases covered in
-  `bin/unittests/sanity/use_after_free.swg`.
-- Related: compiler.safety.017.
 
 ### compiler.safety.017 — Allocation ownership has no static leak proof
 

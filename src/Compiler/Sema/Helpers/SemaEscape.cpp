@@ -6081,6 +6081,7 @@ namespace SemaEscape
         globalForwarding.callee = callee;
         globalForwarding.callerWrittenGlobalsBeforeCall.assign(caller->writtenGlobals().begin(), caller->writtenGlobals().end());
         globalForwarding.callerResetGlobalsBeforeCall.assign(caller->resetGlobalCandidates().begin(), caller->resetGlobalCandidates().end());
+        globalForwarding.callerResetCallUnconditional = hasUnconditionalGlobalResetBody(sema, resolvedRef);
         if (!callee)
         {
             sema.ctx().compiler().addEscapeGlobalSummaryForwarding(globalForwarding);
@@ -6377,13 +6378,14 @@ namespace SemaEscape
                         changed |= before != forwarding.caller->resetGlobalCandidates().size();
                     }
 
-                for (const SymbolVariable* global : forwarding.callee->resetGlobals())
-                    if (global)
-                    {
-                        const size_t before = forwarding.caller->resetGlobalCandidates().size();
-                        forwarding.caller->addResetGlobalCandidate(*global);
-                        changed |= before != forwarding.caller->resetGlobalCandidates().size();
-                    }
+                if (forwarding.callerResetCallUnconditional)
+                    for (const SymbolVariable* global : forwarding.callee->resetGlobals())
+                        if (global)
+                        {
+                            const size_t before = forwarding.caller->resetGlobalCandidates().size();
+                            forwarding.caller->addResetGlobalCandidate(*global);
+                            changed |= before != forwarding.caller->resetGlobalCandidates().size();
+                        }
             }
 
             for (const SemaEscapeGlobalSummaryForwarding& forwarding : forwardings)

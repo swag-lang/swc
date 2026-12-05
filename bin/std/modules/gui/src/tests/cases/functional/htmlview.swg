@@ -2744,3 +2744,47 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
     Swag.require(summary.rect.x >= plain.rect.x, "the triangle is not outside the summary")
     Swag.require(summary.items[0].x > plain.items[0].x + 4, "the first line starts after the triangle")
 }
+
+// A linear gradient runs from its first color to its last across the box, along the named side.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 100)
+    const Source = "<style>body { margin: 0; background: #ffffff } #g { width: 100px; height: 20px; background: linear-gradient(to right, #ff0000, #0000ff) } #v { width: 100px; height: 20px; background: linear-gradient(180deg, #000000 0%, #000000 50%, #ffffff 50%, #ffffff 100%) }</style><div id=\"g\"></div><div id=\"v\"></div>"
+    let view = HtmlView.createText(&host.root, Source)
+    view.resize(200, 100)
+    view.applyLayout()
+    view.rebuild()
+
+    let image = host.renderSettled(view)
+    let left  = image.pixelColor(3, 10)
+    let right = image.pixelColor(96, 10)
+    Swag.require(((left.argb >> 16) & 0xFF) > 200 and (left.argb & 0xFF) < 40, "the left end is red")
+    Swag.require(((right.argb >> 16) & 0xFF) < 40 and (right.argb & 0xFF) > 200, "the right end is blue")
+    Swag.require(image.pixelColor(50, 24).argb == 0xFF000000, "the first half stops are hard")
+    Swag.require(image.pixelColor(50, 36).argb == 0xFFFFFFFF, "the second half stops are hard")
+}
+
+// A box's opacity dims its own text once, not twice.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 60)
+    const Source = "<style>body { margin: 0; background: #000000; color: #ffffff } p { margin: 0; font-size: 40px; font-weight: 900; opacity: .5 }</style><p>MMMM</p>"
+    let view = HtmlView.createText(&host.root, Source)
+    view.resize(200, 60)
+    view.applyLayout()
+    view.rebuild()
+
+    let image = host.renderSettled(view)
+    var brightest = 0_u32
+    for y in 60
+    {
+        for x in 200
+        {
+            brightest = Math.max(brightest, image.pixelColor(x, y).argb & 0xFF)
+        }
+    }
+
+    Swag.require(brightest >= 110 and brightest <= 145, "half opacity gives half the white")
+}

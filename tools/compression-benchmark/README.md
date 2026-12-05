@@ -20,6 +20,9 @@ tools/.output/compression-benchmark_*/compression-benchmark decode snappy-fastes
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned zstd-fast packed.zst decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark encode zstd-fast input.bin packed.zst 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode zstd-fast packed.zst decoded.bin 1048576 100
+tools/.output/compression-benchmark_*/compression-benchmark encode zlib input.bin packed.zlib 0 100
+tools/.output/compression-benchmark_*/compression-benchmark decode zlib packed.zlib decoded.bin 1048576 100
+tools/.output/compression-benchmark_*/compression-benchmark decode-owned zlib packed.zlib decoded.bin 1048576 100
 ```
 
 The `encode` size argument is ignored. The decode size must be the exact decoded byte count.

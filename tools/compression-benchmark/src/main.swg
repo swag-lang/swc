@@ -14,6 +14,9 @@ func encode(input: const [..] u8, preset: string)->Array!{u8}
         return expect Snappy.compressFastest(input)
     case "zstd-fast":
         return Zstd.compress(input, .Fast)
+    case "zlib":
+        var codec: ZLib
+        return expect codec.compress(input)
     default:
         Swag.require(false)
     }
@@ -29,6 +32,9 @@ func decode(input: const [..] u8, output: [..] u8, preset: string)
         Swag.require(expect Snappy.decompressInto(output, input) == output.count)
     case "zstd-fast":
         Swag.require(expect Zstd.decompressInto(output, input) == output.count)
+    case "zlib":
+        var codec: ZLib
+        Swag.require(expect codec.decompressInto(output, input) == output.count)
     default:
         Swag.require(false)
     }
@@ -42,6 +48,9 @@ func decodeOwned(input: const [..] u8, preset: string)->Array!{u8}
         return expect Snappy.decompress(input)
     case "zstd-fast":
         return expect Zstd.decompress(input, Swag.U64.Max)
+    case "zlib":
+        var codec: ZLib
+        return expect codec.decompress(input, maxOutputSize: Swag.U64.Max)
     default:
         Swag.require(false)
     }

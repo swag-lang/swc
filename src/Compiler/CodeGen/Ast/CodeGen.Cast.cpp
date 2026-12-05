@@ -1526,11 +1526,28 @@ namespace
 
     void emitAggregateFieldsCast(CodeGen& codeGen, MicroReg destination, MicroReg source, const TypeInfo& srcType, const TypeInfo& dstType)
     {
+        const size_t dstFieldCount = CodeGenStructHelpers::structLikeFieldCount(dstType);
+        bool         sameFieldOrder = dstFieldCount >= 8 && CodeGenStructHelpers::structLikeFieldCount(srcType) == dstFieldCount &&
+                              !dstType.isPositionalTuple();
+        if (sameFieldOrder)
+        {
+            for (size_t i = 0; i < dstFieldCount; ++i)
+            {
+                const IdentifierRef srcName = srcType.isStruct() ? srcType.payloadSymStruct().fields()[i]->idRef() : srcType.payloadAggregate().names[i];
+                const IdentifierRef dstName = dstType.isStruct() ? dstType.payloadSymStruct().fields()[i]->idRef() : dstType.payloadAggregate().names[i];
+                if (!srcName.isValid() || srcName != dstName)
+                {
+                    sameFieldOrder = false;
+                    break;
+                }
+            }
+        }
+
         CodeGenStructHelpers::StructLikeFieldLayoutCursor dstCursor;
-        for (size_t i = 0; i < CodeGenStructHelpers::structLikeFieldCount(dstType); ++i)
+        for (size_t i = 0; i < dstFieldCount; ++i)
         {
             size_t sourceIndex = i;
-            if (!dstType.isPositionalTuple())
+            if (!dstType.isPositionalTuple() && !sameFieldOrder)
             {
                 const IdentifierRef name  = dstType.isStruct() ? dstType.payloadSymStruct().fields()[i]->idRef() : dstType.payloadAggregate().names[i];
                 const bool          found = srcType.isStruct() ? srcType.payloadSymStruct().tryGetFieldIndexByName(sourceIndex, name) : srcType.tryGetAggregateMemberIndexByName(sourceIndex, codeGen.ctx(), name);

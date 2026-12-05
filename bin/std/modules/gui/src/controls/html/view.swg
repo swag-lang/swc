@@ -331,6 +331,16 @@ internal impl HtmlView
         result.selection      = colors.edit_SelectedBk
         result.fontSize       = cast(f32, .documentStyle.bodyFontSize)
         result.monoFontSize   = cast(f32, .documentStyle.codeFontSize)
+
+        // The `ch` unit is the advance of a zero in each face; the Cjk face keeps the half-em guess.
+        let theme = .theme()
+        for kind in 0 until 3
+        {
+            let font = kind == cast(s32, HtmlFontFamilyKind.Mono) ? theme.createDefaultFontFs(64) : theme.createDefaultFont(64)
+            let zero = Painter.measureStringSnapped("0", font, Swag.U64.Max, DefaultTextTabSize, 0, 1.0)
+            result.chRatios[kind] = zero / 64
+        }
+
         return result
     }
 

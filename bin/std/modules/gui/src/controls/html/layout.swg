@@ -421,11 +421,16 @@ impl HtmlLayout
         let leftEdge  = .resolveLength(.styles[style].padding.left, style, basis) + .styles[style].borderLeft.width
         let rightEdge = .resolveLength(.styles[style].padding.right, style, basis) + .styles[style].borderRight.width
 
+        // The edges carry the face's extent so the element's background can cover its padding.
+        let face = .font(style)
+
         var open: HtmlInlineItem
-        open.kind  = .OpenInline
-        open.style = style
-        open.node  = node
-        open.width = leftEdge
+        open.kind    = .OpenInline
+        open.style   = style
+        open.node    = node
+        open.width   = leftEdge
+        open.ascent  = face.ascent
+        open.descent = -face.descent
         pending.add(#move open)
 
         .emitPseudo(parentBox, node, .Before, pending)
@@ -433,10 +438,12 @@ impl HtmlLayout
         .emitPseudo(parentBox, node, .After, pending)
 
         var close: HtmlInlineItem
-        close.kind  = .CloseInline
-        close.style = style
-        close.node  = node
-        close.width = rightEdge
+        close.kind    = .CloseInline
+        close.style   = style
+        close.node    = node
+        close.width   = rightEdge
+        close.ascent  = face.ascent
+        close.descent = -face.descent
         pending.add(#move close)
     }
 

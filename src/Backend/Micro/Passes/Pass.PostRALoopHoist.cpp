@@ -2631,23 +2631,37 @@ namespace
             }
         }
 
-        // A redirected load stops writing its destination, so later decisions in
-        // this round may not take that register for that value.
-        std::vector<uint32_t>          stale(numValues, 0);
+        // A load into a register that already holds its value changes no
+        // register state, so every such load can go at once. A redirected load
+        // does change state: its destination stops holding the value, and that
+        // can void a decision taken anywhere the load reaches, earlier ones
+        // included through a back edge. Erasing a redundant load at a loop's
+        // head because the end of the body reloads the register, while the
+        // reload is redirected to another register, left the head reading a
+        // value the body had overwritten. So a round with redundant loads only
+        // erases them; redirects wait for a round whose analysis sees that.
         SmallVector<MicroInstrRef, 16> erasures;
-        SmallVector<uint32_t, 4>       readers;
         for (uint32_t i = 0; i < n; ++i)
+        {
+            const uint32_t v = loadedValue[i];
+            if (v != UINT8_MAX && (held[static_cast<size_t>(i) * numValues + v] & loadedMask[i]))
+                erasures.push_back(refs[i]);
+        }
+
+        // Within a round of redirects, one may neither read a register another
+        // stops writing, nor stop writing a register another reads, whichever
+        // comes first in the stream.
+        std::vector<uint32_t>          stale(numValues, 0);
+        std::vector<uint32_t>          taken(numValues, 0);
+        SmallVector<MicroInstrRef, 16> redirected;
+        SmallVector<uint32_t, 4>       readers;
+        for (uint32_t i = 0; i < n && erasures.empty(); ++i)
         {
             const uint32_t v = loadedValue[i];
             if (v == UINT8_MAX)
                 continue;
             const uint32_t holding = held[static_cast<size_t>(i) * numValues + v] & ~stale[v];
-            if (holding & loadedMask[i])
-            {
-                erasures.push_back(refs[i]);
-                continue;
-            }
-            if (!holding)
+            if (!holding || (loadedMask[i] & taken[v]))
                 continue;
 
             const MicroReg dead = storage.ptr(refs[i])->ops(operands)[0].reg;
@@ -2670,12 +2684,15 @@ namespace
                 }
             }
             stale[v] |= loadedMask[i];
-            erasures.push_back(refs[i]);
+            taken[v] |= regMask;
+            redirected.push_back(refs[i]);
         }
 
-        if (erasures.empty())
+        if (erasures.empty() && redirected.empty())
             return false;
         for (const MicroInstrRef ref : erasures)
+            storage.erase(ref);
+        for (const MicroInstrRef ref : redirected)
             storage.erase(ref);
         context.builder->invalidateControlFlowGraph();
         return true;

@@ -1782,6 +1782,67 @@ SWC_TEST_BEGIN(PostRALoopHoist_HeldConstantReplacesLaterLoad)
 }
 SWC_TEST_END()
 
+// The loop reloads the constant at its head and again at the end of its body,
+// overwriting the register in between. The head reload is redundant only while
+// the end one writes the register; redirecting the end one to another register
+// that holds the value removes that write. One round used to do both, and every
+// trip after the first multiplied by the overwritten value.
+SWC_TEST_BEGIN(PostRALoopHoist_HeldConstantKeepsTheReloadItRelies)
+{
+    constexpr uint64_t multiplier = 0x100000001B3ull;
+    const MicroReg     arg        = CallConv::get(CallConvKind::C).intArgRegs[0];
+    constexpr MicroReg acc        = MicroReg::intReg(0);
+    constexpr MicroReg holder     = MicroReg::intReg(10);
+    constexpr MicroReg other      = MicroReg::intReg(9);
+    constexpr MicroReg counter    = MicroReg::intReg(11);
+    constexpr uint64_t input      = 5;
+
+    uint64_t      values[2] = {input, 0};
+    MicroBuilder  builder(ctx);
+    MicroLabelRef top = builder.createLabel();
+    builder.emitLoadRegImm(acc, ApInt(1, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(holder, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitLoadRegImm(counter, ApInt(3, 64), MicroOpBits::B64);
+    builder.placeLabel(top);
+
+    // Every other free register is busy, so no fresh one can carry the value.
+    for (const MicroReg reg : CallConv::get(CallConvKind::Swag).intTransientRegs)
+    {
+        if (reg != acc && reg != holder && reg != other && reg != counter && reg != arg)
+            builder.emitLoadRegImm(reg, ApInt(0, 64), MicroOpBits::B64);
+    }
+
+    builder.emitOpBinaryRegImm(acc, ApInt(13, 64), MicroOp::Xor, MicroOpBits::B64);
+    builder.emitLoadRegImm(holder, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::MultiplySigned, MicroOpBits::B64);
+    builder.emitLoadRegMem(holder, arg, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::Xor, MicroOpBits::B64);
+    builder.emitLoadRegImm(other, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, other, MicroOp::MultiplySigned, MicroOpBits::B64);
+    builder.emitLoadRegMem(holder, arg, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::Xor, MicroOpBits::B64);
+    builder.emitLoadRegImm(holder, ApInt(multiplier, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(acc, holder, MicroOp::MultiplySigned, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+    builder.emitLoadMemReg(arg, 8, acc, MicroOpBits::B64);
+    builder.emitRet();
+
+    X64Encoder encoder(ctx);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroPostRaLoopHoistPass>(builder, &encoder, CallConvKind::Swag));
+    SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values));
+
+    uint64_t expected = 1;
+    for (uint32_t trip = 0; trip < 3; ++trip)
+    {
+        expected = ((expected ^ 13) * multiplier ^ input) * multiplier;
+        expected = (expected ^ input) * multiplier;
+    }
+
+    return values[1] == expected ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

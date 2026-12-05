@@ -121,6 +121,10 @@ before relying on them.
   is unchanged.
 - Landed: compare/select flag reuse now collapses repeated SSA use sites from the same instruction
   by checking the preceding use, removing a growing linear search while preserving use order.
+- Landed: native backend preparation passes its unique dependency closure to lazy-body scheduling
+  through a path that skips redundant membership insertions. The general sema helper retains
+  duplicate protection for callers that do not guarantee uniqueness. DevMode build, C++ suite and
+  focused native runtime-setup checks passed.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

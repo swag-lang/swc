@@ -59,6 +59,105 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: cons
     Swag.require(rejected.value() is BadParameterError)
 }
 
+func requireRenewedPpsDigest(picture: const *PlanarFrame, hashes: const [..] u8, rank: u64)
+{
+    Swag.require(picture.width == Width and picture.height == Height)
+    Swag.require(picture.luma.count == Luma and picture.chromaB.count == Chroma and picture.chromaR.count == Chroma)
+    Swag.require(rank < hashes.count / 32)
+    var hash: Hash.Sha256
+    hash.reset()
+    hash.update(picture.luma.toSlice())
+    hash.update(picture.chromaB.toSlice())
+    hash.update(picture.chromaR.toSlice())
+    let actual = hash.finalize()
+    for word in 8_u64
+    {
+        let at       = rank * 32 + word * 4
+        let expected = (cast(u32, hashes[at]) << 24) | (cast(u32, hashes[at + 1]) << 16) |
+                       (cast(u32, hashes[at + 2]) << 8) | cast(u32, hashes[at + 3])
+        Swag.require(actual[word] == expected)
+    }
+}
+
+// Two slices per picture. The second IDR replaces PPS ID zero, and the third IDR inherits it.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.sha256"))
+    Swag.require(reader.frameCount() == 18 and reader.frameRate() == expect FrameRate.create(24, 1))
+    Swag.require(reader.syncFrameAt(1) == 6 and reader.syncFrameAt(7) == 12)
+    Swag.require(hashes.count == 18 * 32)
+    var picture: PlanarFrame
+    for rank in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+    }
+    for rank in [16_u64, 1, 7, 0, 13, 5]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+    }
+}
+
+// A fresh seek starts at its requested IDR before any pictures decode.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.sha256"))
+    for start in [6_u64, 12]
+    {
+        var source                  = ByteSource.openMemory(bytes.toSlice())
+        var reader:  H264.AnnexBReader
+        let decoder: IDecoder       = &reader
+        let planar:  IPlanarDecoder = &reader
+        discard expect decoder.open(&source)
+        expect decoder.seekFrame(&source, start)
+        Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
+
+        var picture: PlanarFrame
+        for rank in start until start + 6
+        {
+            expect planar.decodeFramePlanes(&source, &picture)
+            requireRenewedPpsDigest(&picture, hashes.toSlice(), rank)
+        }
+    }
+}
+
+// A later IDR can restore the first PPS. Replaying the first GOP supplies its original oracle.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.h264"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.sha256"))
+    const FirstGopEnd = 6164_u64
+    bytes.add(bytes.toSlice()[until FirstGopEnd])
+    var reader = expect Reader.openMemory("restore-pps.h264", bytes.toSlice())
+    Swag.require(reader.frameCount() == 24)
+    var picture: PlanarFrame
+    for rank in [18_u64, 22, 8, 1, 15, 23]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        requireRenewedPpsDigest(&picture, hashes.toSlice(), rank % 18)
+    }
+}
+
+// A new weighted-P flag leaves this B picture unchanged. The reader limits PPS renewal to IDRs.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.h264"))
+    const LastFirstGopPicture = 5486_u64
+    const FirstGopEnd = 6164_u64
+    var midGop: Array!{u8}
+    midGop.add(bytes.toSlice()[until LastFirstGopPicture])
+    midGop.add(bytes.toSlice()[6199 until 6209])
+    midGop.add(bytes.toSlice()[LastFirstGopPicture until FirstGopEnd])
+
+    var rejected: Swag.Error
+    discard catch Reader.openMemory("mid-gop-pps.h264", midGop.toSlice()) as rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    Swag.require(Core.Errors.message(rejected.value()) == "H.264 Annex B stream changes its parameter sets")
+}
+
 #test
 {
     let invalidPrefix: [5] u8 = [4, 0, 0, 1, 7]

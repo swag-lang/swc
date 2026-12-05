@@ -165,12 +165,18 @@ is the current scorecard.
   allocator through that same method, and a block from an arena is legitimately never released —
   the arena is reset whole. A rule seeded on the interface would therefore report every temporary
   allocation as a leak, which is the false positive that decides a sanity rule's fate.
-- Next: settle the ownership question before the analysis. Either the interface distinguishes an
-  owning allocator from an arena (a property on `IAllocator`, or a distinct interface for one that
-  never requires a release), or the leak rule is seeded on the standard entry points that promise
-  ownership rather than on the interface, or leak detection stays with the allocator report. Count
-  the arena and temporary allocation sites in `bin/` before choosing: that count is what says
-  whether an interface split is affordable.
+- Inventory: `bin/std`, `bin/apps`, `bin/examples`, and `bin/runtime` contain 28 production
+  `Memory.alloc` calls and 17 test calls. The only two direct `Memory.tempAlloc` calls are tests;
+  `Memory.withTemporaryAllocator` has no call sites. Twelve production `Memory.withAllocator`
+  call sites install a general `IAllocator`. There are three non-test `IAllocator` implementations
+  in the runtime and core (the default heap, `ScratchAllocator`, and the panic-buffer allocator);
+  the rest of the checked-in implementations are test doubles. This makes a built-in distinction
+  small to implement, but does not make ownership knowable through the public runtime interface:
+  custom allocators remain possible and calls through `IAllocator` are dynamically dispatched.
+- Next: decide how a compile-time proof learns whether an allocation must be individually freed
+  when it crosses `IAllocator`. Compare a built-in allocator contract with a rule seeded only on
+  standard entry points whose contract already promises ownership; preserve custom allocator
+  implementations and the arena case in the corpus before implementing either route.
 - Done when: the compiler either diagnoses a documented set of proven leak shapes with sound
   counterparts, or the reference explicitly limits leak detection to allocator diagnostics and
   the corpus reflects that decision.

@@ -136,8 +136,9 @@ before relying on them.
   the unique function-info list.
 - Landed: closure adapters now build their signature sort key without first computing the source
   location key that was immediately discarded.
-- Landed: native location-tie ordering reuses its temporary entry buffers across root lists and
-  the final function list, avoiding repeated allocation when generic instances share source tokens.
+- Landed: native location-tie ordering reuses one temporary entry buffer across the root lists,
+  avoiding repeated allocation when generic instances share source tokens, then releases it before
+  codegen begins.
 - Landed: function-info lookup now binary-searches the source-sorted prefix and retains a scan of
   the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks. A
   focused DebugInfo C++ case clears the direct index and verifies that the fallback returns the

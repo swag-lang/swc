@@ -37,12 +37,11 @@ impl ViewerHomeRow
     }
 }
 
-// One folder the home offers to explore: one the reader explored lately, or, on a first launch,
-// one of the system's own places.
 struct ViewerHomePlace
 {
-    folder: String
-    glyph:  Icon
+    folder:           String
+    glyph:            Icon
+    specialDirectory: Env.SpecialDirectory  // Only the known places have a localized label.
 }
 
 // Probes an immutable history snapshot away from the GUI thread, including when the shared
@@ -57,15 +56,19 @@ struct ViewerHomeFolders
     generation:      u64
     explored:        bool
     useSystemPlaces: bool
+    folderKinds:     [ViewerHome.MaxPlaces] Env.SpecialDirectory
 }
 
 impl ViewerHomeFolders
 {
+    const SystemPlaceKinds = [Env.SpecialDirectory.UserPictures, Env.SpecialDirectory.UserVideos, Env.SpecialDirectory.UserMusic,
+                              Env.SpecialDirectory.UserDocuments, Env.SpecialDirectory.Downloads]
+
     mtd start(home: *ViewerHome)
     {
         .recent = home.window.exploredFolders
         .system = home.window.systemPlaces
-        .useSystemPlaces = home.useSystemPlaces and .system.isEmpty()
+        .useSystemPlaces = home.useSystemPlaces
         .folders.clear()
         .generation = home.placesGeneration
         .explored   = false
@@ -89,10 +92,9 @@ impl ViewerHomeFolders
 
         // Known folders can be redirected to an offline share. Even asking Windows for their
         // paths belongs here, rather than in the window constructor.
-        if .useSystemPlaces
+        if .useSystemPlaces and .system.isEmpty()
         {
-            for kind in [Env.SpecialDirectory.UserPictures, Env.SpecialDirectory.UserVideos, Env.SpecialDirectory.UserMusic,
-                         Env.SpecialDirectory.UserDocuments, Env.SpecialDirectory.Downloads]
+            for kind in SystemPlaceKinds
             {
                 if Swag.isCancelled()
                 {
@@ -103,12 +105,12 @@ impl ViewerHomeFolders
             }
         }
 
-        .collect(.system.toSlice())
+        .collect(.system.toSlice(), knownPlaces: .useSystemPlaces)
     }
 
-    private mtd collect(paths: const [..] String)
+    private mtd collect(paths: const [..] String, knownPlaces = false)
     {
-        for path in paths
+        for path, index in paths
         {
             if Swag.isCancelled() or .folders.count == ViewerHome.MaxPlaces
             {
@@ -117,6 +119,7 @@ impl ViewerHomeFolders
 
             if Directory.exists(path[])
             {
+                .folderKinds[.folders.count] = knownPlaces ? SystemPlaceKinds[index] : Env.SpecialDirectory.Temp
                 .folders.add(path[])
             }
         }
@@ -363,18 +366,26 @@ impl ViewerHome
         }
 
         .places.clear()
-        if .folders.useSystemPlaces
+        if .folders.useSystemPlaces and .window.systemPlaces.isEmpty()
         {
             .window.systemPlaces = .folders.system
         }
 
-        for folder in .folders.folders
+        for folder, index in .folders.folders
         {
-            .places.add(ViewerHomePlace{folder[], .theme().fileGlyph(folder[], true)})
+            .places.add(ViewerHomePlace{folder[], .theme().fileGlyph(folder[], true), .folders.folderKinds[index]})
         }
 
         .explored     = .folders.explored
         .hoveredPlace = Swag.U64.Max
+        .layoutChildren()
+        .invalidate()
+    }
+
+    // Remeasures the translated actions and chips without starting a new directory probe.
+    mtd retranslate()
+    {
+        .refreshButtons()
         .layoutChildren()
         .invalidate()
     }
@@ -393,6 +404,7 @@ impl ViewerHome
         .exploreButton.setText(texts.cmd_Explore)
         .exploreButton.fitWidthToLabel(120)
         .clearButton.setQuietText(texts.home_Clear)
+        .removeButton.toolTip = texts.home_RemoveRecent
 
         let history = not .rows.isEmpty()
         .resumeButton.show(history)
@@ -559,10 +571,22 @@ impl ViewerHome
                .placeRect(index).right() <= place.column.right() + PlaceInset
     }
 
-    // Names folder `index` as the reader recognises it: its own name, or a drive by itself.
+    // Uses the same labels as the file chooser for known places, and path names for history.
     mtd placeName(index: u64)->string
     {
-        let folder = .places[index].folder.toString()
+        let place  = &.places[index]
+        let labels = Gui.strings()
+        switch place.specialDirectory
+        {
+        case .UserPictures:  return labels.browser_Pictures
+        case .UserVideos:    return labels.browser_Videos
+        case .UserMusic:     return labels.browser_Music
+        case .UserDocuments: return labels.browser_Documents
+        case .Downloads:     return labels.browser_Downloads
+        default: break
+        }
+
+        let folder = place.folder.toString()
         let name   = Path.fileName(folder) orelse ""
         return name.count ? name : folder
     }

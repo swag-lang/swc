@@ -214,6 +214,7 @@ home_Invite Déposez un fichier ou un dossier pour le regarder
 home_Continue Reprendre
 home_LastOpened Dernier ouvert
 home_Open Ouvrir
+home_OpenFile Ouvrir un fichier…
 home_StartOver Depuis le début
 home_ResumeAt Reprendre à %
 home_ResumePage Reprendre page % sur %

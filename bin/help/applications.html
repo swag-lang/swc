@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" style="--swag-code-default: #222222">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Applications</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" type="text/css" href="css/style.css">
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header">
+<nav class="site-nav" aria-label="Main navigation">
+<a class="site-brand" href="index.html">SWAG</a>
+<div class="site-links">
+<a href="index.html">Home</a>
+<a href="language.html">Documentation</a>
+<a href="swag.runtime.html">Runtime</a>
+<a href="std.html">Std</a>
+<a href="https://www.youtube.com/channel/UC9dkBu1nNfJDxUML7r7QH1Q">YouTube</a>
+<a href="https://github.com/swag-lang/swc">GitHub</a>
+</div>
+</nav>
+</header>
+<div class="site-banner" role="note">Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured.</div>
+<main class="container single-page">
+<section class="right"><article class="right-page" id="content">
+<h1 id="Built_with_Swag">Built with Swag</h1>
+<p>A language earns trust by what has been built with it. Swag's standard library and its desktop applications are written in Swag, and the compiler you build builds all of them. When something is slow, broken or awkward, the people who feel it are the same people who fix the compiler.</p>
+<p>The applications are products, not samples. They share one GUI toolkit, one renderer, one design language and one test discipline, and each is a native executable.</p>
+<h2 id="Swag_Scope">Swag Scope</h2>
+<p>A fast, universal file viewer. Open a file and read it: no editor chrome, no installer for each format, and no network needed to read a document.</p>
+<p>Scope registers 25 viewers: HTML, source code, Markdown, notebooks, subtitles, images, video, PDF, sound, fonts, MIDI, tables, EPUB, comic books, DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF, archives, hexadecimal and structured binary data. Every decoder is implemented in Swag, so there is no separately installed codec, renderer or helper binary. Opening and scrolling stay bounded in memory, and unsupported content is reported where it occurs rather than dropped.</p>
+<p>Open a folder instead and Scope explores it, with thumbnails, filters, archive navigation and optional online lookups for film posters and album covers.</p>
+<h2 id="Swag_Capture">Swag Capture</h2>
+<p>The universal capture, as Scope is the universal viewer. One gesture aims at a screen, a window, an area, or an area anchored to a window. One key chooses what to keep, and one editor annotates the result. Pictures and animated recordings work today; video and sound are next on the roadmap.</p>
+<p>A capture is a timeline, and a picture is a timeline of zero length. Recordings of several hours are a design requirement: recorded media is appended to a file while the recording runs, so memory does not grow with the duration.</p>
+<h2 id="Swag_Vault">Swag Vault</h2>
+<p>Encrypted container files that mount as drives, through WinFsp on Windows and libfuse3 on Linux. A container holds four key slots that wrap one master key, so more than one password can open it, and it can hold a hidden volume that leaves no entry in the outer filesystem. Keys derive from passwords and optional key files with Argon2id, and records are sealed with ChaCha20-Poly1305. The container format is specified in full in the repository.</p>
+<h2 id="One_design__on_purpose">One design, on purpose</h2>
+<p>The applications follow a charter called Silence: the work comes first, details appear when asked for, every command lives in one searchable lens opened with <span class="code-inline">Ctrl Space</span>, and one accent is on screen at a time. The toolkit ships two themes, Encre (dark) and Papier (light), and every control is judged in both.</p>
+<p>That discipline is also the proof that the GUI toolkit is a real one. The <a href="std.gui.html">`gui`</a> module is what the applications are made of.</p>
+<h2 id="Examples_to_run_today">Examples to run today</h2>
+<p>Not everything needs an installer. The repository's <a href="https://github.com/swag-lang/swc/tree/master/bin/examples">`bin/examples`</a> tree runs straight from the compiler:</p>
+<ul>
+<li><b>Scripts</b> are single files you start with <span class="code-inline">swc file.swgs</span>: 2048, chess, Pac-Man, Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.</li>
+<li><b>Module examples</b> show the GUI toolkit (<span class="code-inline">gui1</span> to <span class="code-inline">gui11</span>), the vector renderer (<span class="code-inline">pixel1</span> to <span class="code-inline">pixel8</span>) and OpenGL (<span class="code-inline">opengl1</span> to <span class="code-inline">opengl3</span>).</li>
+<li><b>Advent of Code</b> solutions for every year from 2015 to 2024 exercise the language on algorithmic work.</li>
+</ul>
+<p>For example, from the repository root:</p>
+<div class="code-block"><span class="SCde">swc bin/examples/scripts/snake.swgs</span></div>
+<p>The <a href="flappy.html">Flappy Bird walkthrough</a> reads one complete script from imports to audio, line by line.</p>
+<h2 id="Build_the_applications">Build the applications</h2>
+<p>Each application lives in the <span class="code-inline">bin/apps</span> workspace and builds with the repository's tools. Swag Scope and Swag Capture also package for Linux. See <a href="how-to-build-swag.html">Build Swag from source</a> for the compiler, then:</p>
+<div class="code-block"><span class="SCde">tools\apps.bat build swagscope -bc release
+tools\apps.bat run swagscope</span></div>
+<p>On Linux, use <span class="code-inline">python3 tools/tool.py apps build swagscope -bc release</span> and <span class="code-inline">python3 tools/tool.py apps run swagscope</span>.</p>
+</article>
+<footer class="site-footer">
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1185</div>
+</footer>
+</section>
+</main>
+</body>
+</html>

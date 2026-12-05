@@ -25,5 +25,6 @@
     cfg.moduleNamespace   = "ConsumerExe"
     cfg.backendKind       = .Executable
     cfg.genDoc.kind       = .Api
+    cfg.genDoc.banner = "Work in progress: Swag is pre-1.0. Syntax, libraries and these pages change often, and some claims are still being measured."
     cfg.genDoc.outputName = "workspace.consumer"
 }

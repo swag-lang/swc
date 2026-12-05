@@ -48,6 +48,7 @@ struct DocPageOptions
     Utf8 brandUrl;
     Utf8 navLinks;
     Utf8 footer;
+    Utf8 banner;
 
     uint32_t syntaxDefaultColor = 0x00222222;
     uint32_t accentColor        = 0;

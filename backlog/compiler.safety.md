@@ -197,10 +197,11 @@ is the current scorecard.
   `try`, `expect`, and `assume` forms and must be distinguished from unchecked assumptions. The
   first shipped-source inventory found 1,788 `assume cast` occurrences (1,029 outside tests),
   1,051 `Swag.makeSlice` calls, 968 byte-copy calls, 183 `#nodrop` or `#relocate` uses, 71 union
-  declarations (6 outside tests), and 27 unqualified `#[Foreign]` declarations outside tests.
-  A current source scan finds 82 foreign declarations across 63 shipped `.swg` files outside
+  declarations (6 outside tests), and 27 unqualified `#[Foreign]` attribute sites outside tests.
+  A current source scan finds 82 foreign attribute sites across 63 shipped `.swg` files outside
   tests, help, and the reference: 27 unqualified `#[Foreign]` and 55 qualified
-  `#[Swag.Foreign]`. These are candidate counts, not unsafe-site counts: most casts and slices
+  `#[Swag.Foreign]`. A site can annotate a foreign block with multiple functions; these are
+  candidate site counts, not function or unsafe-site counts. Most casts and slices
   are bounded or checked by their caller, while the same raw intrinsic is used by both safe
   wrappers and unchecked adapters. A trust-boundary example is Swag Vault's WinFsp adapter:
   `stringFromWide` and `cString` scan native zero-terminated pointers before constructing views,
@@ -214,7 +215,7 @@ is the current scorecard.
   extent.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
   lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 82 current
-  foreign declarations and tagged native integrations, then choose which boundary can cover the
+  foreign attribute sites and tagged native integrations, then choose which boundary can cover the
   remaining sites without marking checked operations unsafe.
 - Done when: the unsafe operation list is fixed and documented, safe code cannot reach any of
   them without a visible marker, `bin/` compiles with the boundary enforced, and the reference

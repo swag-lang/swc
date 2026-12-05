@@ -174,11 +174,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   5,505 descriptors for 3,583 types among its inputs. Workspace, native, dynamic-library, core,
   gui and pixel suites behave as before. The PE path is covered by linker unit tests only; no
   Windows image has been measured.
-- Evidence: a content unit is an archive member holding one function or one read-only allocation.
-  A Linux executable splits its own code and read-only data the same way, so its descriptors take
-  part. A Windows executable merges its own into image sections, so on Windows only the copies
-  coming from static dependencies are unified, and the executable's own copy stays beside the
-  survivor.
+- Evidence: a content unit is an object holding one function or one read-only allocation: an
+  archive member, or one of the executable's own. An executable that links static dependencies
+  without debug information is partitioned that way on both targets. The ELF linker reads the
+  objects back from its link directory; the PE linker builds them in memory, lowers only the
+  startup code and the writable data into the image, and merges the rest after the reduction. The
+  executable's own objects are never left out for being unreached. Unit tests cover the PE path;
+  a Windows target cannot be compiled from Linux, so no Windows image has been linked or measured,
+  and neither has the cost of building and reading one object per function at link time.
+- Evidence: a Windows relink of an unchanged executable against changed static dependencies
+  reuses one whole-module object, so its own content is not split and that image is larger than a
+  full link's.
 - Evidence: pruning by type is not available soundly. Fields connect the type graph into one
   component: treating descriptors rooted only by an interface table as identity-only frees 37 of
   2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
@@ -186,8 +192,8 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Decisions: which copy stands for the others. The declaring module's copy wins, then the richest
   one; neither is a proof that it lists everything another copy does, for instance when an importer
   implements an interface for a type it does not define. A union of the copies would be.
-- Next: split a Windows executable's own functions and read-only allocations per object when it
-  links static dependencies, then measure a Windows image. Compare the 64-bit key against the
+- Next: link and run Release Swag Capture on Windows, and measure image size and link time
+  against the previous compiler. Compare the 64-bit key against the
   earlier byte-read grouping, which freed 185 KB more on the same image, to see which copies the
   key keeps apart. Extend the cyclic fold to classes that mix functions and type metadata, in the
   shared code.

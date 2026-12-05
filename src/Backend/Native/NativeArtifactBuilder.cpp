@@ -858,8 +858,7 @@ Result NativeArtifactBuilder::partitionObjects() const
     // Give the executable the same granularity so its own copies of an imported declaration,
     // and the type graph that names them, can share the copies of its dependencies.
     const CompilerInstance& compiler   = builder_->compiler();
-    const bool              splitRData = compiler.cmdLine().targetOs == Runtime::TargetOs::Linux &&
-                            compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
+    const bool              splitRData = compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
                             !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs();
     // Object 0 keeps the writable data and the startup code, which leaves it out of folding.
     const size_t   jobLimit    = splitRData ? functionCount + 1 : std::min<size_t>(functionCount, maxJobs);

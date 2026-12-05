@@ -1201,6 +1201,32 @@ SWC_TEST_BEGIN(PeLinker_KeepsOneDescriptorPerTypeAndDropsWhatItNoLongerReaches)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PeLinker_AnExecutableSharesTheDescriptorsOfItsDependenciesAndKeepsItsOwnContent)
+{
+    // The executable's own objects come first. Its view of the type gives way to the declaring
+    // module's, but nothing of its own is left out for being unreached.
+    constexpr std::string_view own      = "__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_00000001";
+    constexpr std::string_view owner    = "__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_80000002";
+    constexpr std::string_view other    = "__swc_rdata_type_bbbbbbbb_00000040_00000000000000c3_80000001";
+    constexpr std::string_view function = "__swc_fn_bbbbbbbb_000001_11111111";
+    std::vector<CoffObject>    objects  = {
+        makeReadOnlyAllocation(own, 1),
+        makeReadOnlyAllocation("__swc_rdata_aaaaaaaa_1", 4, Utf8(function)),
+        makeFoldableFunction("__swc_fn_aaaaaaaa_000001_22222222", own),
+        makeReadOnlyAllocation(owner, 2, "__swc_rdata_bbbbbbbb_1"),
+        makeReadOnlyAllocation(other, 3),
+        makeReadOnlyAllocation("__swc_rdata_bbbbbbbb_1", 5),
+        makeFoldableFunction(function),
+    };
+    std::unordered_map<Utf8, Utf8> aliases;
+    PELinker::reduceArchiveContentForTest(objects, aliases, {}, 3);
+    if (liveObjectCount(objects) != 5 || aliases.size() != 1 || !aliases.contains(Utf8(own)) || aliases.at(Utf8(own)).view() != owner)
+        return Result::Error;
+    if (!objects[0].sections.empty() || objects[1].sections.empty() || objects[2].sections.empty() || !objects[4].sections.empty())
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PeLinker_FunctionSelfKeysCannotCollideWithForeignSymbols)
 {
     std::vector<CoffObject> objects = {
@@ -1902,7 +1928,7 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_KeepsOneDescriptorPerTypeInAnExecutable)
     roots.flags = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write;
     roots.bytes.resize(24);
     constexpr std::array<std::string_view, 3> types = {"__swc_rdata_type_aaaaaaaa_00000000_00000000000000a1_00000001", "__swc_rdata_type_bbbbbbbb_00000000_00000000000000a1_80000002", "__swc_rdata_type_cccccccc_00000000_00000000000000c3_00000003"};
-    roots.relocs = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[0])}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[1])}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[2])}};
+    roots.relocs                                    = {{.offset = 0, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[0])}, {.offset = 8, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[1])}, {.offset = 16, .kind = LinkRelocKind::Abs64, .symbolName = Utf8(types[2])}};
     image.sections.push_back(std::move(roots));
     image.symbols = {{.name = "main"}};
 

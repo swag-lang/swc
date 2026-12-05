@@ -630,12 +630,33 @@ the screen to its work.
   and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
-- Explorer: the path occupies at most 420 px of the window strip, with 32 px of air after the
-  leading navigation actions. Only the last three levels are shown; earlier ancestors remain accessible in the overflow;
-  the full location stays editable. The folder name appears only in the path. A permanent
-  filename filter shares one line with the quiet sort, kind and view menus above the grid.
-  `Ctrl F` or `/` focuses the filter; Escape returns to the listing without hiding the field.
-  The chosen item is ringed in Arc at a 2 px gap; its details belong to the sheet.
+- Explorer: every cell carries its own header line and its own foot line; the window strip holds
+  none of the explorer's navigation. The header reads, from the start: the cell's Back, Forward
+  and Parent Folder buttons as one group (a very narrow cell drops Forward, then Back); the
+  breadcrumb on the same line, without a folder icon, which keeps the last levels, sends earlier
+  ancestors to its overflow and stays editable (`Ctrl L`); the filter as a search glyph, then,
+  at the end of the line, the **View** button. The folder name appears only in the breadcrumb,
+  and the chosen item is ringed in Arc at a 2 px gap, its details belonging to the sheet.
+  - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/` (or a
+    printable key typed on the listing) opens the filename field in place on the header line,
+    with its match options; Escape puts it away and gives the keys back to the listing. A query
+    in force stays as a chip.
+  - **Chips.** Each filter in force, the text query and a file kind, stands as a small chip
+    on the Arc selection ground between the breadcrumb and the View button. Pressing a chip or
+    its cross lifts that filter. A narrow cell squeezes the chips, then drops them, before it
+    squeezes the path further.
+  - **View.** One button names how the listing is shown ("Names", "Details", "Small thumbnails",
+    "Medium thumbnails", "Large thumbnails"), then its first word, then its chevron alone as the
+    room shrinks. It opens one sheet whose rows lead to the other choices: **View** (the mode),
+    **Sort**, **Filter by type** and the search options (match case, whole word, regular
+    expression) in every mode; **Extract All** in an archive; in thumbnails, **Organization**
+    (the arrangement: automatic, grid, covers or posters; not offered in an archive) and
+    **Framing** (crop by attention, by entropy, centre crop, or the whole image); **Artwork**
+    (online or local pictures) where the thumbnails show films or music; the thumbnail **Captions** switch; **Columns** in
+    Details (the columns to show, fit to the width, reset); and **Refresh** at the foot.
+  - **Foot.** A single quiet line under the listing: the count of its items, then what is chosen
+    ("1 selected, 24 MB"), or "N of M items" while a filter is in force. With several files
+    chosen, **Open** and **Compare** stand as links at its end. The foot carries no key reminder.
 - The cell takes the shape of what the folder holds, as a media player would show it:
   - **A mixed folder**: one even grid of 4:3 cells on the raised ground. Each cell shows what its
     file is: a picture its picture, a PDF its first page on a paper card, code a few lines in
@@ -653,8 +674,23 @@ the screen to its work.
     (number, title, duration in mono), the playing one on the Arc ground with ▶.
   - **Photos**: a justified mosaic that keeps every picture's shape, grouped by day under a
     spaced-capitals label with its count; the camera facts of the hovered one in a mono tip.
-  The kind is read from what most of the folder holds; the view menu can always force grid,
+  The kind is read from what most of the folder holds; the View sheet can always force grid,
   covers, posters, mosaic or details.
+  - **Details** is a list of rows whose columns the reader chooses under **Columns** in the
+    View sheet (Type, Size, Modified, Duration, Created, Accessed, Attributes, Dimensions,
+    Lines; the name always stays), with fit to the width and reset beside them.
+- Scenes: tiled scenes place explorers and viewers side by side, stacked, in a grid, and with
+  three views a side-by-side scene is a row of three cells and a stacked one a column of three.
+  A scene's views can be linked. With **Link Explorer to Content** a file chosen in an explorer
+  opens in the cell after it, and the explorer can also lead another explorer: a selected folder
+  takes the next explorer to that folder, so an explorer, a second explorer and a viewer chain
+  from left to right, each taking what the one before selects. A single click follows the choice
+  when **Open in Linked Pane with a Single Click** is on. An archive listing keeps its own
+  navigation and does not take part in the chain.
+- A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
+  two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
+  is the first to give way when the cell is small, and the cell keeps neither history nor
+  folders.
 
 ![A mixed folder](imgs/scope.explorer.mixed.png)
 
@@ -705,9 +741,10 @@ the screen to its work.
 
 ![Archive](imgs/scope.archive.png) ![Archive on Papier](imgs/scope.archive.paper.png)
 
-- Archive: the explorer's page grammar inside the archive — the path in the archive as a mono
-  breadcrumb in the window strip, a permanent filename filter, a mono line of counts and sizes (compressed, extracted,
-  method), quiet "Extract All…" and sort; rows with a glyph, the name, a thin Arc bar for the
+- Archive: the explorer's page grammar inside the archive — the cell header with the path in
+  the archive as a breadcrumb, the search glyph and the View button, where "Extract All…" stands
+  beside it until the cell is narrow and then moves into the View sheet, and a foot line of counts
+  and sizes (compressed, extracted, method); rows with a glyph, the name, a thin Arc bar for the
   compression ratio, mono size and date. The chosen entry is described on a floating card: a
   preview, the name, its identity line, sizes before and after, ratio, date, checksum, and
   "Open" (primary) and "Extract…". Backspace climbs a folder.
@@ -809,7 +846,7 @@ the screen to its work.
   the chosen captures — open, export, tags, favourite, move to a folder, delete — and their
   rating as one row of segments, then what the page shows as another; every other command of
   the page (view, sort, folders, dates, applications, tags) is one word away. The page keeps no
-  hint line: `↵` opens, `Del` deletes, `F2` renames, `0–5` rate and `/` filters, and the lens names
+  hint line and no footer reminder: `↵` opens, `Del` deletes, `F2` renames, `0–5` rate and `/` filters, and the lens names
   those keys.
 - Shape editing, per kind: arrow (curve handles, start/end glyph pickers, sizes), callout (inline
   text, tail handle, font/size/style "Aa" segments), masks (image, blur, pixelation, magnifier,
@@ -918,7 +955,7 @@ the screen to its work.
   "New Vault" is the primary action, with "Open a File…" beside it as a secondary button.
   Under a hairline, a faint hint invites the user to drop a vault file on the window. About
   describes the algorithms that protect the vault.
-  The home keeps no hint line.
+  The home keeps no hint line, and neither does the list of vaults.
 - Create, progress and options are pages with a back link, not tabs: a calm form with the
   capacity in large type; the randomisation progress as a huge percentage over an Arc line;
   options as rows with a title, a help paragraph and an Arc switch.

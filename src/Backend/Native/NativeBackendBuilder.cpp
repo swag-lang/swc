@@ -169,11 +169,11 @@ namespace
         return name;
     }
 
-    void orderClosureAdapters(const TaskContext& ctx, std::vector<SymbolFunction*>& functions)
+    size_t orderClosureAdapters(const TaskContext& ctx, std::vector<SymbolFunction*>& functions)
     {
         const auto adapters = std::ranges::stable_partition(functions, [&](const SymbolFunction* function) { return !isClosureAdapter(ctx, *function); });
         if (adapters.empty())
-            return;
+            return functions.size();
 
         std::vector<SymbolSort::Entry<SymbolFunction>> entries;
         entries.reserve(adapters.size());
@@ -181,16 +181,16 @@ namespace
             entries.push_back({.symbol = adapter, .key = closureAdapterName(ctx, *adapter)});
         std::ranges::stable_sort(entries, {}, &SymbolSort::Entry<SymbolFunction>::key);
         std::ranges::transform(entries, adapters.begin(), &SymbolSort::Entry<SymbolFunction>::symbol);
+        return static_cast<size_t>(adapters.begin() - functions.begin());
     }
 
     // Generic instances, and other symbols generated from one declaration, share a source
     // location. The stable location sort leaves them in discovery order, which depends on
     // compilation scheduling, so order each such run by the symbols' own identity instead.
     template<typename T>
-    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values)
+    void orderLocationTies(const TaskContext& ctx, std::vector<T*>& values, std::vector<SymbolSort::Entry<T>>& ties)
     {
         const CompilerInstance&           compiler = ctx.compiler();
-        std::vector<SymbolSort::Entry<T>> ties;
         size_t                            first = 0;
         while (first < values.size())
         {
@@ -565,12 +565,15 @@ namespace
                                    size_t& nextFunctionIndex, std::vector<SymbolFunction*>* pendingFunctions = nullptr)
     {
         bool changed = false;
+        SmallVector<SymbolFunction*> deps;
         for (; nextFunctionIndex < functions.size(); ++nextFunctionIndex)
         {
             const SymbolFunction* function = functions[nextFunctionIndex];
             SWC_ASSERT(function != nullptr);
 
-            SmallVector<SymbolFunction*> deps;
+            // Reuse storage across functions so large dependency lists do not
+            // allocate and release a buffer once per function.
+            deps.clear();
             function->appendCallDependencies(deps);
             for (SymbolFunction* dep : deps)
             {
@@ -936,10 +939,11 @@ namespace
         NativeFunctionInfo info;
         info.symbol               = &symbol;
         info.machineCode          = &symbol.loweredCode();
-        info.sortKey              = options.sortKeys ? options.sortKeys->key(symbol) : SymbolSort::locationKey(builder.compiler(), symbol);
         const bool closureAdapter = isClosureAdapter(builder.ctx(), symbol);
         if (closureAdapter)
             info.sortKey = closureAdapterName(builder.ctx(), symbol);
+        else
+            info.sortKey = options.sortKeys ? options.sortKeys->key(symbol) : SymbolSort::locationKey(builder.compiler(), symbol);
         info.compilerFn               = isCompilerFunction(symbol);
         const bool exportPublicSymbol = isExportedLibraryFunction(builder, symbol, options.supportsExportedFunctions);
         if (exportPublicSymbol)
@@ -977,7 +981,8 @@ namespace
             builder.functionInfos.push_back(std::move(info));
             // The complete capacity was reserved above, so these addresses stay
             // stable while the remaining function records are constructed.
-            builder.functionBySymbol.emplace(symbol, &builder.functionInfos.back());
+            // The prepared function list is unique, so set avoids emplace's redundant lookup.
+            builder.functionBySymbol.set(symbol, &builder.functionInfos.back());
         }
         return Result::Continue;
     }
@@ -1023,7 +1028,8 @@ namespace
     // analysis can name further functions, so the caller walks the call graph again after it.
     Result materializeLazyBodies(NativeBackendBuilder& builder, const std::span<SymbolFunction* const> functions, bool& outMaterialized)
     {
-        outMaterialized = Sema::scheduleLazyBodies(builder.ctx(), std::span<const SymbolFunction* const>(functions.data(), functions.size()));
+        // The native dependency closure is unique by construction (`seenCodeGenFunctions`).
+        outMaterialized = Sema::scheduleLazyBodiesUnique(builder.ctx(), std::span<const SymbolFunction* const>(functions.data(), functions.size()));
         if (!outMaterialized)
             return Result::Continue;
 
@@ -1436,10 +1442,17 @@ const NativeFunctionInfo* NativeBackendBuilder::tryFindFunctionInfo(const Symbol
         return nullptr;
 
     const Utf8 sortKey = SymbolSort::locationKey(compiler(), targetFunction);
-    for (const NativeFunctionInfo& info : functionInfos)
+    const auto sourceSortedEnd = functionInfos.begin() + std::min(sourceSortedFunctionInfoCount, functionInfos.size());
+    const auto found = std::lower_bound(functionInfos.begin(), sourceSortedEnd, sortKey, [](const NativeFunctionInfo& info, const Utf8& key) {
+        return info.sortKey < key;
+    });
+    if (found != sourceSortedEnd && found->sortKey == sortKey)
+        return &*found;
+
+    for (auto it = sourceSortedEnd; it != functionInfos.end(); ++it)
     {
-        if (info.sortKey == sortKey)
-            return &info;
+        if (it->sortKey == sortKey)
+            return &*it;
     }
 
     return nullptr;
@@ -1832,6 +1845,7 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     runtimeDependencyDropOrder.clear();
     functionInfos.clear();
     functionBySymbol.clear();
+    sourceSortedFunctionInfoCount = 0;
     generatedMachineCodes.clear();
     const bool preparesArtifact = outJitFunctions == nullptr;
     prepareFunctionCache(preparesArtifact);
@@ -1875,11 +1889,13 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
     SymbolSort::sortAndUniqueByLocation(dropFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(mainFunctions, *compiler_, sortKeys);
     SymbolSort::sortAndUniqueByLocation(regularGlobals, *compiler_, sortKeys);
+    std::vector<SymbolSort::Entry<SymbolFunction>> functionLocationTies;
+    std::vector<SymbolSort::Entry<SymbolVariable>> variableLocationTies;
     for (std::vector<SymbolFunction*>* roots : {&testFunctions, &initFunctions, &preMainFunctions, &dropFunctions, &mainFunctions})
-        orderLocationTies(ctx_, *roots);
+        orderLocationTies(ctx_, *roots, functionLocationTies);
     // Release hooks in the reverse source order of initialization hooks.
     std::ranges::reverse(dropFunctions);
-    orderLocationTies(ctx_, regularGlobals);
+    orderLocationTies(ctx_, regularGlobals, variableLocationTies);
     appendGlobalFunctionInitDependencies(*this, functions, seenCodeGenFunctions, regularGlobals);
     std::vector<SymbolFunction*> executableRoots;
     // Export-only modules can still run JIT tests. Their runtime entry points are lazy and
@@ -2015,8 +2031,8 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             // Code generation only needs symbols. Build artifact names and lookup tables
             // once the dependency set and executable reachability have stopped changing.
             SWC_SCHED_PHASE(ctx_.global().jobMgr(), "function infos");
-            orderLocationTies(ctx_, functions);
-            orderClosureAdapters(ctx_, functions);
+            orderLocationTies(ctx_, functions, functionLocationTies);
+            sourceSortedFunctionInfoCount = orderClosureAdapters(ctx_, functions);
             if (preparesArtifact)
                 SWC_RESULT(rebuildFunctionInfos(*this, functions, sortKeys));
             if (microStage)

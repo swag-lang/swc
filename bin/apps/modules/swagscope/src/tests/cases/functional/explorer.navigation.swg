@@ -151,7 +151,7 @@ using Core, Gui, Pixel
         Swag.require(not explorer.title.isLocallyVisible())
         let information = window.informationCaptionButton.surfaceRect()
         Swag.require(information.x > window.clientRect().width / 2)
-        Swag.require(window.backCaptionButton.surfaceRect().right() < information.x)
+        Swag.require(explorer.upButton.surfaceRect().right() <= address.surfaceRect().x)
         var point = address.breadcrumb.localToSurface(address.breadcrumb.items.back().bodyRect.center())
         Swag.require(address.focusPolicy == .Click)
         host.surface.surfaceToScreen(&point)

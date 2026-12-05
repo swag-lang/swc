@@ -42,13 +42,14 @@ before relying on them.
 - Done when: each remaining map has an equivalent replacement, or code evidence shows that no
   lower-work representation preserves its traversal contract.
 - Landed: large MemToReg slot tables now probe only possible starts in a narrow overlap window
-  for vector narrowing, zero-fill splitting, record-copy checks and field splitting. Tables with
-  at most 64 slots retain their linear scan. The DevMode build and C++ suite passed; this removes
-  repeated whole-table visits without changing slot or access order in emitted rewrites.
-- Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in `FlatKeyMap` and entries in
-  contiguous vectors. Both tables are lookup-only; full tuple equality still resolves hash
-  collisions, and the sorted-tuple table keeps its first entry. This avoids one node allocation
-  per tuple. The DevMode build, C++ suite and focused native SLP case passed.
+  for promotion conflicts, vector narrowing, zero-fill splitting, record-copy checks and field
+  splitting. Tables with at most 64 slots retain their linear scan. The DevMode build and C++ suite
+  passed; this removes repeated whole-table visits without changing slot or access order in emitted
+  rewrites.
+- Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in a compact open-addressed
+  table and tuple entries in contiguous vectors. Both tables are lookup-only; full tuple equality
+  still resolves hash collisions, and the sorted-tuple table keeps its first entry. This avoids
+  one node allocation per tuple. The DevMode build, C++ suite and focused native SLP case passed.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -115,6 +116,23 @@ before relying on them.
   it retains the full rescan that discovers helpers added during lowering. The DevMode build,
   C++ suite and focused native runtime-setup case passed. This is structural work reduction; no
   timing claim is made.
+- Landed: the dependency scanner also reuses one `SmallVector` while visiting functions, avoiding
+  per-function buffer allocation for call lists that exceed its inline capacity. Discovery order
+  is unchanged.
+- Landed: compare/select flag reuse now collapses repeated SSA use sites from the same instruction
+  by checking the preceding use, removing a growing linear search while preserving use order.
+- Landed: native backend preparation passes its unique dependency closure to lazy-body scheduling
+  through a path that skips redundant membership insertions. The general sema helper retains
+  duplicate protection for callers that do not guarantee uniqueness. DevMode build, C++ suite and
+  focused native runtime-setup checks passed.
+- Landed: rebuilding native function infos now inserts into the pointer map directly for the
+  already-unique function list, avoiding the preliminary lookup performed by `emplace`.
+- Landed: closure adapters now build their signature sort key without first computing the source
+  location key that was immediately discarded.
+- Landed: native location-tie ordering reuses its temporary entry buffers across root lists and
+  the final function list, avoiding repeated allocation when generic instances share source tokens.
+- Landed: function-info lookup now binary-searches the source-sorted prefix and retains a scan of
+  the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

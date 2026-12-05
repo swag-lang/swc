@@ -39,6 +39,12 @@ struct BreadcrumbCtrl
         // the hidden levels. The command uses the usual menu command routing.
         overflowCommand: WndId?
 
+        // Keeps the overflow button standing even when every level fits.
+        //
+        // It applies while [[Gui.BreadcrumbCtrl.overflowCommand]] is set and the path fits to its width. Clear it
+        // to show the button only once a level is gathered into the menu.
+        overflowAlways: bool = true
+
         readonly
         {
             items: Array!{BreadcrumbItem}     // Ordered path levels.
@@ -187,7 +193,7 @@ impl BreadcrumbCtrl
 
         .overflowRect = {}
         .firstVisible = 0
-        let persistent = .overflowCommand != null
+        let persistent = .overflowCommand != null and .overflowAlways
         let limited    = .maxVisibleItems != 0 and .items.count > .maxVisibleItems
         if not .fitToWidth or (not persistent and (x <= client.right() and not limited))
         {
@@ -377,7 +383,7 @@ impl IWnd for BreadcrumbCtrl
             }
         }
 
-        if .fitToWidth and .overflowCommand
+        if .fitToWidth and .overflowCommand and .overflowAlways
         {
             width += .themeMetrics().control_DialogHeight
         }

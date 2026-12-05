@@ -394,6 +394,7 @@ using Core, Gui, Pixel
         host.shutdown()
     }
 
+    window.applyLayout()
     for index in 8
     {
         let name = Format.toString("Film-%.mkv", index)

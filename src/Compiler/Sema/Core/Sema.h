@@ -739,6 +739,8 @@ public:
     // Enqueues the analysis of each deferred body in 'functions' that nothing completed yet, for
     // a consumer that reads it without a calling analysis. Returns whether a job was enqueued.
     static bool scheduleLazyBodies(TaskContext& ctx, std::span<const SymbolFunction* const> functions);
+    // Use when the input span's functions are already unique.
+    static bool scheduleLazyBodiesUnique(TaskContext& ctx, std::span<const SymbolFunction* const> functions);
 
 private:
     friend struct SemaNodeView;

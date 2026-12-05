@@ -1528,7 +1528,7 @@ Result SemaCheck::unusedVariables(Sema& sema, const SymbolFunction& sym)
     // Sort captures into declaration order only when the body has any.
     if (sym.hasClosureCapture())
     {
-        std::vector<const Symbol*> symbols;
+        SmallVector<const Symbol*, 4> symbols;
         sym.getAllSymbols(symbols, true);
 
         for (const Symbol* symbol : symbols)

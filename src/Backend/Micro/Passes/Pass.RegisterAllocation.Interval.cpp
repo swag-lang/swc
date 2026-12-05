@@ -159,6 +159,8 @@ bool MicroRegisterAllocationPass::LiveInterval::covers(const uint32_t pos) const
         return false;
     if (pos < ranges.front().to)
         return pos >= ranges.front().from;
+    if (ranges.size() == 1)
+        return false;
 
     const auto range = std::ranges::upper_bound(ranges.begin() + 1, ranges.end(), pos, {}, &IntervalRange::to);
     return range != ranges.end() && pos >= range->from;

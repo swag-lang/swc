@@ -137,13 +137,33 @@ namespace
                 h *= 1099511628211ull;
             };
             mix(static_cast<uint64_t>(v.kind));
-            mix(static_cast<uint64_t>(v.op));
-            mix(v.lhs);
-            mix(v.rhs);
-            mix(v.imm);
-            mix(v.loadRootKey);
-            mix(v.loadOffset);
-            mix(v.loadEpoch);
+            switch (v.kind)
+            {
+                case SlpValueKind::Const:
+                    mix(v.imm);
+                    break;
+                case SlpValueKind::Load:
+                    mix(v.loadRootKey);
+                    mix(v.loadOffset);
+                    mix(v.loadEpoch);
+                    break;
+                case SlpValueKind::Unary:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    break;
+                case SlpValueKind::BinaryRegReg:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    mix(v.rhs);
+                    break;
+                case SlpValueKind::BinaryRegImm:
+                    mix(static_cast<uint64_t>(v.op));
+                    mix(v.lhs);
+                    mix(v.imm);
+                    break;
+                case SlpValueKind::Opaque:
+                    break;
+            }
             return h;
         }
 

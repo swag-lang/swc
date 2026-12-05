@@ -1092,8 +1092,8 @@ namespace
             {
                 SymbolFunction* symbol = functions[index];
                 SWC_ASSERT(symbol != nullptr);
-                if (symbol->isCodeGenCompleted() || !symbol->loweredCode().bytes.empty())
-                    continue;
+                // Eligibility was checked while building order. A competing wave claims the
+                // scheduled bit before enqueueing, so this atomic claim handles that race.
                 if (!symbol->tryMarkCodeGenJobScheduled())
                     continue;
 

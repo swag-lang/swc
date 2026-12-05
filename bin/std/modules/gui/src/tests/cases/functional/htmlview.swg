@@ -711,6 +711,30 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     Swag.require(text.rect.width == 680)
 }
 
+// Punctuation touching an inline element never wraps alone onto the next line.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(400, 300)
+
+    var source: String = "<style>body { margin: 0 } p { width: 60px; margin: 0; font: 16px monospace }</style>"
+    source += "<p id=\"glued\"><code>wwwwwwwwwwww</code>.</p>"
+    source += "<p id=\"moved\">aa <code>wwwwwwww</code>.</p>"
+
+    let view = HtmlView.createText(&host.root, source.toString())
+    view.resize(400, 300)
+    view.applyLayout()
+    view.rebuild()
+
+    // Nothing earlier on the line can take the break, so the period overflows beside its element.
+    let glued = view.layout.constBox(view.boxOfNode(view.elementById("glued")))
+    Swag.require(glued.lines.count == 1)
+
+    // The break falls on the space before the element, carrying the period with it.
+    let moved = view.layout.constBox(view.boxOfNode(view.elementById("moved")))
+    Swag.require(moved.lines.count == 2)
+}
+
 // A table sizes its columns from what their cells need.
 #test
 {

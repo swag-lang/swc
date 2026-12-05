@@ -52,6 +52,9 @@ struct HtmlInlineItem
     softHyphen:    bool
     hyphenAtBreak: bool
 
+    // A `<wbr>` followed this item in the source: a line may break after it.
+    breakAfter:    bool
+
     // The tail of a run the line breaker split mid-word. A later, wider layout merges it back
     // into its head first, so every layout starts from the same items.
     continuation: bool

@@ -192,8 +192,25 @@ impl TagBin2
             return first
         }
 
-        var value = cast(u32, first & 0x7F)
-        var index = 1_u32
+        if cursor[] >= bytes.count
+        {
+            fail SerializationError{"TagBin v2 varint is truncated"}
+        }
+
+        let second = bytes.buffer[cursor[]]
+        cursor[] += 1
+        if second < 0x80
+        {
+            if second == 0
+            {
+                fail SerializationError{"TagBin v2 contains a noncanonical varint"}
+            }
+
+            return cast(u32, first & 0x7F) | (cast(u32, second) << 7)
+        }
+
+        var value = cast(u32, first & 0x7F) | (cast(u32, second & 0x7F) << 7)
+        var index = 2_u32
         while index < 5
         {
             if cursor[] >= bytes.count

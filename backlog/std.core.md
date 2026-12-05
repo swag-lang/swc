@@ -327,7 +327,8 @@ outcomes owned by `core` together.
   map entries are moved into place, `preserveNode` updates a node through a pointer, packed scalar
   items are built in place, and the writer reads a node's payload directly once its kind is known.
   On the static corpus decode went from 5.3 ms to 1.2-1.5 ms and encode from 0.74-0.90 ms to
-  0.52-0.60 ms; on the rich corpus decode went from 13.8-14.7 ms to 4.0-4.6 ms.
+  0.43-0.45 ms (varints and length reservations now grow the output once, not per byte); on the
+  rich corpus decode went from 13.8-14.7 ms to 4.0-4.6 ms.
 - Next: the generic `Value` tree is still about 10 times slower than the typed path: each node is a
   large struct with its own arrays and strings, and the writer appends output byte by byte. A
   compact node layout (one tagged payload, children in a shared arena) is the next step.

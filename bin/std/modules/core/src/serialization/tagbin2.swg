@@ -191,29 +191,35 @@ namespace TagBin2
 
     private func appendVarint(destination: *Array!{u8}, value: u64)
     {
+        // One growth check for the whole varint instead of one per byte.
+        if value < 0x80
+        {
+            destination.emplaceAddress()[0] = cast(u8, value)
+            return
+        }
+
+        let output  = destination.emplaceAddress(cast(u32, varintWidth(value)))
         var current = value
+        var index   = 0_u64
         while current >= 0x80
         {
-            destination.add(cast(u8, (current & 0x7F) | 0x80))
+            output[index] = cast(u8, (current & 0x7F) | 0x80)
             current >>= 7
+            index   += 1
         }
 
-        destination.add(cast(u8, current))
+        output[index] = cast(u8, current)
     }
 
+    #[Swag.Inline]
     private func varintWidth(value: u64)->u64
     {
-        var width     = 1_u64
-        var remaining = value
-        while remaining >= 0x80
-        {
-            width     += 1
-            remaining >>= 7
-        }
-
-        return width
+        // Seven payload bits per byte; zero still needs one byte.
+        let bits = 64 - Math.leadingZeros(value | 1)
+        return (bits + 6) / 7
     }
 
+    #[Swag.Inline]
     private func ensureOutputCapacity(output: *Array!{u8}, additional: u64) fail
     {
         if additional > MaxDocumentBytes + TemporaryPrefixBytes or
@@ -223,6 +229,7 @@ namespace TagBin2
         }
     }
 
+    #[Swag.Inline]
     private func ensurePayloadCapacity(output: *Array!{u8}, payloadStart: u64, additional: u64) fail
     {
         let current = output.count - payloadStart
@@ -435,12 +442,7 @@ namespace TagBin2
             fail SerializationError{"TagBin v2 document exceeds the document limit"}
         }
 
-        var index = 0
-        while index < 10
-        {
-            output.add(0)
-            index += 1
-        }
+        Memory.clear(output.emplaceAddress(10), 10)
     }
 
     private func backpatchVarint(output: *Array!{u8}, offset: u64, payloadStart: u64, value: u64)

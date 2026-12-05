@@ -1025,6 +1025,36 @@ namespace
         else
             builder.emitLoadRegReg(sizeReg, sizePayload.reg, MicroOpBits::B64);
 
+        AstNodeRef pointerSourceRef = ptrRef;
+        while (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::ParenExpr))
+            pointerSourceRef = codeGen.node(pointerSourceRef).cast<AstParenExpr>().nodeExprRef;
+
+        if (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::UnaryExpr) &&
+            codeGen.token(codeGen.node(pointerSourceRef).codeRef()).id == TokenId::SymAmpersand)
+        {
+            const AstNodeRef elementRef = codeGen.node(pointerSourceRef).cast<AstUnaryExpr>().nodeExprRef;
+            if (elementRef.isValid() && codeGen.node(elementRef).is(AstNodeId::IndexExpr))
+            {
+                const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
+                const SemaNodeView arrayView = codeGen.viewType(indexNode.nodeExprRef);
+                const SemaNodeView indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
+                if (arrayView.type() && arrayView.type()->isArray() && indexView.cst() && indexView.cst()->isInt())
+                {
+                    const ApsInt& index = indexView.cst()->getInt();
+                    const auto& dimensions = arrayView.type()->payloadArrayDims();
+                    if (!dimensions.empty() && index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) < dimensions[0])
+                    {
+                        const uint64_t availableCount = dimensions[0] - static_cast<uint64_t>(index.as64());
+                        const SemaNodeView countView = codeGen.viewTypeConstant(sizeRef);
+                        const bool countFits = countView.cst() && countView.cst()->isInt() && countView.cst()->getInt().fits64() &&
+                                               !countView.cst()->getInt().isNegative() && static_cast<uint64_t>(countView.cst()->getInt().as64()) <= availableCount;
+                        if (!countFits)
+                            SWC_RESULT(CodeGenSafety::emitKnownSliceStorageCheck(codeGen, codeGen.curNodeRef(), sizeReg, availableCount));
+                    }
+                }
+            }
+        }
+
         const MicroReg runtimeStorageReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());
         const uint64_t countOffset       = forString ? offsetof(Runtime::String, length) : offsetof(Runtime::Slice<std::byte>, count);
         builder.emitLoadMemReg(runtimeStorageReg, offsetof(Runtime::Slice<std::byte>, ptr), ptrReg, MicroOpBits::B64);

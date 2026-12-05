@@ -832,6 +832,20 @@ Result CodeGenSafety::emitBoundCheck(CodeGen& codeGen, AstNodeRef indexRef, cons
     return Result::Continue;
 }
 
+Result CodeGenSafety::emitKnownSliceStorageCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg countReg, uint64_t availableCount)
+{
+    MicroBuilder&       builder   = codeGen.builder();
+    const MicroLabelRef inBounds = builder.createLabel();
+    builder.emitCmpRegImm(countReg, ApInt(availableCount, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, inBounds);
+
+    SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
+    SWC_ASSERT(panicFunction != nullptr);
+    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), "view length exceeds the remaining elements in its array"));
+    builder.placeLabel(inBounds);
+    return Result::Continue;
+}
+
 Result CodeGenSafety::emitLoopBoundCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg lowerReg, MicroReg upperReg, const TypeInfo& indexType, bool dynamicCount)
 {
     // The loop initializer passes the index type after resolving its aliases.

@@ -18,24 +18,13 @@ using Corpus
 // --- Faults ---
 
 // The count comes from the source buffer, and the view addresses the destination.
-#[Swag.Safety(.BoundCheck, true)]
 func viewWithSourceCount(index: u64)->u8
 {
     var source:      [16] u8
     var destination: [4] u8
-    let view = Swag.makeSlice(&destination[0], source.count)
-    return view[index]     // reads past 'destination', but 'view' says it is in range
+    let view = Swag.makeSlice(&destination[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+    return view[index]
 }
-
-// GAP compiler.safety.033 - 'Swag.makeSlice' takes the count on trust, so the read above is
-// checked against a count that does not describe the storage. The bound check answers
-// truthfully and the answer is wrong. The call is what needs the marker; the access after it
-// cannot be blamed. Left commented because it really does read out of bounds.
-//
-// #test
-// {
-//     Swag.assert(viewWithSourceCount(opaqueU64(8)) == 0)
-// }
 
 // Once the pair is honest, the same access IS judged: the fault is the count, not the index.
 #[Swag.Safety(.BoundCheck, true)]
@@ -44,6 +33,11 @@ func viewWithOwnCount(index: u64)->u8
     var destination: [4] u8
     let view = Swag.makeSlice(&destination[0], destination.count)
     return view[index]     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run viewWithSourceCount(opaqueU64(8))
 }
 
 #test
@@ -62,7 +56,15 @@ func viewFromSizedValue()->s64
     return view.count
 }
 
+func viewFromInteriorElement(index: u64)->u8
+{
+    var destination: [4] u8
+    let view = Swag.makeSlice(&destination[1], 3)
+    return view[index]
+}
+
 #test
 {
     Swag.require(viewFromSizedValue() == 4)
+    Swag.require(viewFromInteriorElement(opaqueU64(2)) == 0)
 }

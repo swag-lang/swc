@@ -101,6 +101,27 @@ in display order, recorded as `ffmpeg-h264-annexb.yuv`.
 | `ffmpeg-h264-annexb-no-vui.h264` | 3,614 | `afc266478de75e0a101533bb33a1043dfc52c0f354fd753010c8faa4ba54b61e` |
 | `ffmpeg-h264-annexb.yuv` | 72,000 | `07c10342ee781be3aca4b55630dfcb228b56a0f3008cc629f70af3e35f045a19` |
 
+`ffmpeg-h264-annexb-renewed-pps.h264` contains 18 synthetic 80×50 pictures at 24 fps.
+Use `nullsrc=size=80x50:rate=24,format=yuv420p` and apply `geq` with
+`lum=16+mod(5*X+7*Y+11*N+phase,220)`, `cb=16+mod(3*X+9*Y+19*N+phase,224)` and
+`cr=16+mod(11*X+5*Y+17*N+phase,224)`. Encode six pictures with phase 0 and `weightp=0`,
+then 12 with phase 66 and `weightp=1`. FFmpeg 7.1.5 uses libx264 with `-threads 1`,
+`-preset medium` and `-profile:v high`, and parameters
+`threads=1:sliced-threads=0:slices=2:open-gop=0:scenecut=0:keyint=6:min-keyint=6:bframes=2:b-adapt=0:b-pyramid=none:weightb=0:repeat-headers=1:aud=1:force-cfr=1:qp=23`.
+Concatenate the streams with four-byte start codes and omit the PPS ahead of the third IDR.
+The SPS bytes stay identical, and both PPS definitions have ID zero. Only
+`weighted_pred_flag` changes. The first GOP ends at byte 6,164 and can be appended again
+at the end to restore the original PPS. FFmpeg 9.1 decodes this restoration exactly.
+It also decodes the final B picture of the first GOP unchanged when the new PPS precedes it,
+since that picture does not use weighted P prediction. The per-picture SHA-256 hashes
+cover Y, Cb and Cr in display order. Independent FFmpeg starts at IDR ranks 6 and 12 match
+continuous decode when supplied with the effective PPS. These fixtures use the same license as the repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-annexb-renewed-pps.h264` | 18,000 | `a2b4350f8631b27cd336ca3718ee799c9993be1d117fe0d9bee8350fa5a80ab0` |
+| `ffmpeg-h264-annexb-renewed-pps.sha256` | 576 | `2d059e98211c1a61bd0ead1e4c211f1ccc82a5384c2288db0014d83b6f5aabc9` |
+
 ### H.264 transform bypass
 
 The transform-bypass streams are generated from `h264-transform-bypass.nv12`, a synthetic
@@ -161,6 +182,32 @@ The official HHI JM 19.0 tag points to `ef2362d1`; that GitLab remote was unavai
 fixture generation. The stream is 3,367 bytes (SHA-256
 `3387f4448d797ef9b6150a73a7021d2763f90825b8fb9c853a35c3a9e453bd51`) and the YUV reference is
 18,432 bytes (SHA-256 `ee767c04efe8c86187e8f2e2200cf7c906a22483bc50aca3e481b592574c7dc9`).
+
+The fixture `jm19-separate-planes-idr-p-multislice-cavlc.h264` and its
+`goldens/jm19-separate-planes-idr-p-multislice-cavlc.yuv` reference use the same procedural source formula. JM 19.0
+encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4
+Predictive, `SeparateColourPlane=1`, CAVLC, one reference picture, QP 28, one IDR followed by
+three P pictures, and two full-coverage slices per plane per picture. `SliceMode=1` and
+`SliceArgument=3` split each six-macroblock plane into slices starting at macroblocks 0 and 3.
+`HMEEnable=0` and `EPZSUseHMEPredictors=0` avoid the small-frame HME crash in this encoder. JM
+`ldecod` reproduces all 18,432 reference samples exactly. The source mirror is pinned to GitHub
+commit `465438ab744787403f00b27c6d17e41b9a749ceb` (`cyining/JM`, import of JM 19.0, 2015-06-19).
+The stream is 3,537 bytes (SHA-256
+`24e53566e4022a4a864542e7bc73a4cbc3093b94aa72c3d4433a71fbe0e2c20b`) and the YUV reference is
+18,432 bytes (SHA-256 `c350db37d44552f74ed5220f5704f5fcf83756b650d92579eb99e5e717e221a1`).
+
+The fixture `jm19-separate-planes-idr-p-multislice-cabac.h264` and its
+`goldens/jm19-separate-planes-idr-p-multislice-cabac.yuv` reference use the same procedural source formula. JM 19.0
+encodes four 48×32 progressive 8-bit 4:4:4 pictures at 25 fps using High 4:4:4
+Predictive, `SeparateColourPlane=1`, CABAC, one reference picture, QP 28, one IDR followed by
+three P pictures, and two full-coverage slices per plane per picture. `SliceMode=1` and
+`SliceArgument=3` split each six-macroblock plane into slices starting at macroblocks 0 and 3.
+`HMEEnable=0` and `EPZSUseHMEPredictors=0` avoid the small-frame HME crash in this encoder. JM
+`ldecod` reproduces all 18,432 reference samples exactly. The source mirror is pinned to GitHub
+commit `465438ab744787403f00b27c6d17e41b9a749ceb` (`cyining/JM`, import of JM 19.0, 2015-06-19).
+The stream is 3,336 bytes (SHA-256
+`85170b958d56289b3651c4788a41f32dcacd9dfdfe2796fc11f685d56f965eae`) and the YUV reference is
+18,432 bytes (SHA-256 `633451f56156b2ea98dde39745cece1de64c151185fbcd91ca9919cf08f8b0fa`).
 
 The fixture `jm19-separate-planes-idr-p-cabac.h264` and its
 `goldens/jm19-separate-planes-idr-p-cabac.yuv` reference use the same procedural source formula.

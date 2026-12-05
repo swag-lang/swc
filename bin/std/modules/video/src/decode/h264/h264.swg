@@ -4,7 +4,7 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
 //! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
-//! Separate colour planes: CAVLC IDR and P pictures with one complete slice per plane.
+//! Separate colour planes: CAVLC/CABAC IDR and P pictures, with full-coverage slices per plane.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
 
@@ -546,12 +546,12 @@ impl Decoder
         return .completeAccessUnit()
     }
 
-    // This subset expects one full CAVLC slice for each plane of a reference picture.
+    // A separate-colour picture is complete when its three planes each cover the full picture.
     private mtd prepareSeparatePlanes() fail
     {
-        if .pictureSlices.count != 3
+        if .pictureSlices.count < 3
         {
-            fail InvalidFormatError{"H.264 separate colour picture needs one slice per plane"}
+            fail InvalidFormatError{"H.264 separate colour picture needs a slice for each plane"}
         }
 
         let first = .pictureSlices[0].header
@@ -559,9 +559,7 @@ impl Decoder
         for &slice in .pictureSlices
         {
             let plane = 1_u32 << slice.header.colourPlaneId
-            if (seen & plane) != 0 or
-               slice.header.firstMb != 0 or
-               slice.header.noPriorOutput != first.noPriorOutput or
+            if slice.header.noPriorOutput != first.noPriorOutput or
                not samePicture(first, slice.header, true, true)
             {
                 fail InvalidFormatError{"H.264 separate colour slices do not form one complete picture"}
@@ -570,25 +568,34 @@ impl Decoder
             seen |= plane
         }
 
+        if seen != 7_u32
+        {
+            fail InvalidFormatError{"H.264 separate colour picture needs a slice for each plane"}
+        }
+
         .preparedData = true
     }
 
-    // Each plane uses the ordinary luma prediction, residual and filtering state in turn.
+    // Decode each plane's slices together so coverage and neighbor checks span the whole plane.
     // Separate-plane streams use one lane, so reference pictures are complete before this step.
     private mtd decodeSeparatePlanes()->*Frame fail
     {
         let frame = unwrap .current
-        for &slice in .pictureSlices
+        for plane in 3_u32
         {
-            frame.selectLumaPlane(slice.header.colourPlaneId)
+            frame.selectLumaPlane(cast(u8, plane))
             defer frame.selectLumaPlane(0)
 
             .clearPictureMacroblocks()
-            try slice.decodeData()
+            for &slice in .pictureSlices where slice.header.colourPlaneId == cast(u8, plane)
+            {
+                try slice.decodeData()
+            }
+
             try .validatePicture()
             for &mb in .parsedMbs
             {
-                try slice.reconstructMb(mb)
+                try .pictureSlices[mb.sliceIndex].reconstructMb(mb)
             }
 
             for row in .sps!.mbHeight
@@ -870,9 +877,9 @@ impl Decoder
             try .startPicture(slice.header.frameNum, poc)
         }
 
-        if separatePlanes and .pictureSlices.count >= 3
+        if separatePlanes and .sliceCount >= Swag.U16.Max
         {
-            fail UnsupportedFormatError{"video decoder supports one H.264 slice per separate colour plane"}
+            fail InvalidFormatError{"H.264 separate colour picture has too many slices"}
         }
 
         .sliceCount   += 1

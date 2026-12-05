@@ -166,6 +166,33 @@ before relying on them.
   vectors, avoiding fresh allocations at each recursive drain while releasing their capacity when
   the outer wait returns.
   DevMode build, C++ suite and focused native runtime setup checks passed.
+- Landed: enum TypeInfo dependency collection now uses a four-entry inline symbol buffer instead
+  of allocating an output vector for each enum, while preserving declaration-order sorting. Tagged-
+  union semantic case scans, enum switch coverage and TypeInfo enum payload collection use the same
+  inline output for small enums. The DevMode build, C++ suite and focused native enum, tagged-union,
+  switch-coverage and TypeInfo checks passed. Enum array-dimension validation uses the inline
+  output as well; its focused native check passed.
+- Landed: TypeInfo enum payload generation no longer sorts its values again by token; the symbol
+  map already returns values from the same source view in that order. The DevMode build and focused
+  native TypeInfo reflection check passed.
+- Landed: enum payload collection keeps both its raw symbol list and filtered value list inline
+  when an enum has at most four symbols, avoiding two temporary-vector allocations during payload
+  initialization and relocation wiring. The DevMode build and focused native TypeInfo reflection
+  check passed.
+- Landed: enum constant validation uses the four-entry inline symbol buffer while checking member
+  identity, avoiding an output-vector allocation for enums with at most four symbols. The DevMode
+  build and focused native enum-cast check passed.
+- Landed: closure value construction now uses a four-entry inline symbol buffer while retaining
+  declaration order, avoiding an output-vector allocation for closures with at most four symbols.
+- Landed: quoted generic member resolution now walks the impl's existing homonym chain for the
+  requested identifier, instead of collecting, sorting and filtering every symbol in each impl.
+  The DevMode build, C++ suite and focused native static-member checks passed.
+- Landed: closure capture reuse now probes only symbols sharing the captured variable's identifier,
+  avoiding a full symbol collection and sort for each capture. The DevMode build and focused native
+  generic-closure capture check passed.
+- Rejected: four-entry inline buffers in recursive runtime-interface scans avoid leaf-map
+  allocations, but add 32 bytes to each recursion frame; without a bound on nesting, keep the
+  existing heap-backed buffers until the stack and allocation tradeoff is measured.
 - Done when: each share above has an owning entry.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007

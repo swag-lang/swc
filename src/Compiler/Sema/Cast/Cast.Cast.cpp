@@ -1394,7 +1394,7 @@ Result Cast::castToEnum(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef
             !dstType.payloadSymEnum().isIncomplete())
         {
             const ConstantValue&       castValue = sema.cstMgr().get(underlyingRequest.constantFoldingResult());
-            std::vector<const Symbol*> enumMembers;
+            SmallVector<const Symbol*, 4> enumMembers;
             dstType.payloadSymEnum().getAllSymbols(enumMembers);
 
             bool foundValue = false;

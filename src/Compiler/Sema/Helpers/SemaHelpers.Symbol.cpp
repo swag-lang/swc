@@ -974,11 +974,10 @@ namespace
             if (!symImpl)
                 continue;
 
-            std::vector<const Symbol*> symbols;
-            symImpl->getAllSymbols(symbols);
-            for (const Symbol* sym : symbols)
+            // Homonyms stay in declaration order, so this is the ordered subset of getAllSymbols.
+            for (const Symbol* sym = symImpl->findFirstSymbol(idRef); sym; sym = sym->nextHomonym())
             {
-                if (!sym || !sym->isFunction() || sym->idRef() != idRef)
+                if (sym->isIgnored() || !sym->isFunction())
                     continue;
 
                 SymbolFunction* instance = nullptr;

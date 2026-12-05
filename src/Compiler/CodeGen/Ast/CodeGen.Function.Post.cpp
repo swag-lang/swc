@@ -885,7 +885,7 @@ namespace
         builder.emitLoadRegPtrReloc(invokeReg, 0, ConstantRef::invalid(), &symFunc);
         builder.emitLoadMemReg(dstReg, offsetof(Runtime::ClosureValue, invoke), invokeReg, MicroOpBits::B64);
 
-        std::vector<const Symbol*> symbols;
+        SmallVector<const Symbol*, 4> symbols;
         symFunc.getAllSymbols(symbols);
         for (const Symbol* symbol : symbols)
         {

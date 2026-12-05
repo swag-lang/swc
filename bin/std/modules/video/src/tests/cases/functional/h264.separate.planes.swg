@@ -164,3 +164,94 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
         Swag.require(Memory.compare(picture.chromaR.storage(), source + 2 * SeparatePlane, SeparatePlane) == 0)
     }
 }
+
+// JM's CAVLC picture splits each separate colour plane into two full-coverage slices.
+#test
+{
+    const Input  = "jm19-separate-planes-idr-p-multislice-cavlc.h264"
+    const Golden = "jm19-separate-planes-idr-p-multislice-cavlc.yuv"
+    const Count  = 4_u64
+
+    var reader        = expect Reader.open(videoFixturePath(Input))
+    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Golden)
+    let expected      = expect File.readAllBytes(referencePath.toString())
+    Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
+    Swag.require(reader.hasPlanarFrames() and reader.frameCount() == Count)
+    Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(1) == Count)
+    Swag.require(expected.count == Count * SeparateFrame)
+
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 3, 2, 1, 0, 3]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        Swag.require(reader.syncFrameAt(rank) == (rank == 0 ? 0_u64 : Count))
+        let source = expected.storage() + rank * SeparateFrame
+        Swag.require(Memory.compare(picture.luma.storage(), source, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaB.storage(), source + SeparatePlane, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaR.storage(), source + 2 * SeparatePlane, SeparatePlane) == 0)
+    }
+}
+
+// A P picture with only the first plane's two slices cannot be reconstructed or published.
+#test
+{
+    const Input = "jm19-separate-planes-idr-p-multislice-cavlc.h264"
+    let bytes   = expect File.readAllBytes(videoFixturePath(Input))
+    var source  = ByteSource.openMemory(bytes.toSlice())
+    var scanner: AnnexBScanner
+    expect scanner.open(&source)
+
+    var sliceCount = 0_u32
+    var unit: AnnexBNal
+    while expect scanner.next(&source, &unit)
+    {
+        expect source.seek(unit.payload)
+        let nal = expect source.readByte()
+        if (nal & 31) == 1 or (nal & 31) == 5
+        {
+            sliceCount += 1
+            if sliceCount == 9
+            {
+                break
+            }
+        }
+    }
+
+    Swag.require(sliceCount == 9)
+    var reader = expect Reader.openMemory("incomplete-multislice-planes.h264", bytes.toSlice()[until unit.start])
+    Swag.require(reader.frameCount() == 2)
+    var firstPicture: PlanarFrame
+    expect reader.decodeFramePlanesInto(&firstPicture, 0)
+    var incompletePicture: PlanarFrame
+    var rejected: Swag.Error
+    discard catch reader.decodeFramePlanesInto(&incompletePicture, 1) as rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+    Swag.require(not incompletePicture.isValid())
+}
+
+// JM's CABAC picture splits each separate colour plane into two full-coverage slices.
+#test
+{
+    const Input  = "jm19-separate-planes-idr-p-multislice-cabac.h264"
+    const Golden = "jm19-separate-planes-idr-p-multislice-cabac.yuv"
+    const Count  = 4_u64
+
+    var reader        = expect Reader.open(videoFixturePath(Input))
+    let referencePath = Path.combine(testSourceRoot(#curlocation), "goldens", Golden)
+    let expected      = expect File.readAllBytes(referencePath.toString())
+    Swag.require(reader.width() == SeparateWidth and reader.height() == SeparateHeight)
+    Swag.require(reader.hasPlanarFrames() and reader.frameCount() == Count)
+    Swag.require(reader.syncFrameAt(0) == 0 and reader.syncFrameAt(1) == Count)
+    Swag.require(expected.count == Count * SeparateFrame)
+
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 3, 2, 1, 0, 3]
+    {
+        expect reader.decodeFramePlanesInto(&picture, rank)
+        Swag.require(reader.syncFrameAt(rank) == (rank == 0 ? 0_u64 : Count))
+        let source = expected.storage() + rank * SeparateFrame
+        Swag.require(Memory.compare(picture.luma.storage(), source, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaB.storage(), source + SeparatePlane, SeparatePlane) == 0)
+        Swag.require(Memory.compare(picture.chromaR.storage(), source + 2 * SeparatePlane, SeparatePlane) == 0)
+    }
+}

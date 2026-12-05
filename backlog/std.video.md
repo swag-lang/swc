@@ -193,6 +193,17 @@ ms with a maximum per-sample difference of one level.
   On seven Baseline A/B/A triplets the candidate is slower in every triplet,
   with +1.67% median and +2.67% geometric paired deltas against 2.02% median
   absolute A/A variation. Reject it.
+- Experiment: packing range-LPS and MPS/LPS context transitions into one
+  512-entry CABAC lookup preserves all 120 High pictures against Swag and
+  FFmpeg 7.1.5. Seven one-worker triplets on Release compiler `4fc25b` put the
+  candidate at +3.66% median CPU time, slower in six of seven; median absolute
+  A/A variation is 4.39%. Reject the larger, slower table.
+- Experiment: packing CABAC coefficient-level contexts and node transitions
+  into one 8-entry table preserves 120 High pictures exactly against the
+  baseline and FFmpeg 7.1.5. On Release compiler `ba10a24b`, seven one-worker
+  A/B/A triplets give a -6.52% median candidate change, with six wins; however,
+  median absolute A/A drift is 11.10% (range -17.3% to +25.9%). The apparent
+  improvement is below the run noise, so reject this candidate.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.
@@ -239,6 +250,11 @@ ms with a maximum per-sample difference of one level.
   measure -6.42% median intra and -1.56% median motion changes, but A/A median
   absolute variation is 15.35% and 6.13%; two motion candidates are +88% outliers.
   Reject this candidate as too noisy to establish a gain.
+- Experiment: skipping coefficient-payload clears for 16×16 and 32×32 normal DCTs
+  preserves all 25 Main/Main10/Annex-B reference cases. Seven one-worker triplets
+  on Release compiler `16e74cfb` put the candidate at +0.83% slower for intra and
+  +1.90% slower for motion, with four and five gains respectively. Median absolute
+  A/A variation is 2.52% for intra and 11.15% for motion. Reject this candidate.
 - Landed: signed SIMD angular prediction for 12-bit samples matches all
   298,598,400 native samples across the all-intra and I/P/B camera clips.
   In 18 single-worker triplets, paired CPU time drops by 9.70% on all-intra.
@@ -907,6 +923,12 @@ ms with a maximum per-sample difference of one level.
   `lossyForward4x4` rearrangements preserve bitstream and reconstruction hashes
   but show no repeatable gain against A/A; continue with a different profiled
   encode kernel.
+- Experiment: removing the per-picture reset of lossy macroblock motion,
+  skip and mode metadata, while treating inter neighbors as Intra DC during
+  4x4 mode prediction, preserves all 60 MP4 pictures and packet bytes exactly
+  against FFmpeg 7.1.5. Seven one-worker 1080p QP 25 A/B/A triplets put the
+  candidate at +1.93% median encode time, slower in four of seven; median
+  absolute A/A variation is 3.20%. Reject this reset-elision candidate.
 - Next: remeasure the complete 1080p60 and 4K60 capture paths with the new coder, which spends
   about 26 ms on a 2664×1078 film picture with eight slices. Slices cost 5% of the stream:
   The matched camera4K profile attributes 3.7% to `Core.Array.resize`; first evaluate reusing
@@ -1071,9 +1093,9 @@ ms with a maximum per-sample difference of one level.
 
 ### std.video.038 — Extend Annex B video decoding to more access points and parameter changes
 
-- Evidence: `.h264` and `.264` index progressive AVC with a stable SPS and PPS. `.hevc`
+- Evidence: `.h264` and `.264` index progressive AVC with a stable SPS. `.hevc`
   and `.h265` index progressive Main and Main 10 HEVC with a stable VPS and SPS.
-  HEVC accepts replacement of the same PPS identifier before IDR and before CRA or BLA
+  Both accept replacement of the same PPS identifier before IDR. HEVC also accepts it before CRA or BLA
   following EOS.
   Later access points can inherit that replacement on direct seek.
   Both use picture order and the SPS VUI rate or 25 frames per second. HEVC reuses

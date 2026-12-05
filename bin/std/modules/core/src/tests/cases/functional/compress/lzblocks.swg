@@ -259,6 +259,28 @@ func checkRoundTrip(input: const [..] u8)
     Swag.require(Slice.equals(direct.toSlice(), fallback.toSlice()))
 }
 
+#[Swag.TestTag("stress")]
+#test
+{
+    const ChunkBytes = 1024_u64 * 1024
+    var data: Array!{u8}
+    data.resize(4 * ChunkBytes + 17)
+    var state = 0x9E3779B9_u32
+    for index in data.count
+    {
+        state ^= state << 13
+        state ^= state >> 17
+        state ^= state << 5
+        data[index] = Math.byteAt(state, 0)
+    }
+
+    let packed = expect Snappy.compressParallel(data.toSlice())
+    var output: Array!{u8}
+    output.resize(data.count)
+    let written = expect Snappy.decompressInto(output.toSlice(), packed.toSlice())
+    Swag.require(written == data.count and Slice.equals(output.toSlice(), data.toSlice()))
+}
+
 // A Snappy match can use a four-byte offset to reach an earlier record.
 #test
 {

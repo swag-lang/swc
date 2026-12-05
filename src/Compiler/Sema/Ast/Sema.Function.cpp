@@ -1363,12 +1363,10 @@ namespace
 
     SymbolVariable* findClosureCaptureSymbol(const SymbolFunction& sym, const SymbolVariable& sourceVar)
     {
-        std::vector<const Symbol*> symbols;
-        sym.getAllSymbols(symbols, true);
-
-        for (const Symbol* symbol : symbols)
+        // Implicit captures retain the source variable's identifier, so inspect only its homonyms.
+        for (const Symbol* symbol = sym.findFirstSymbol(sourceVar.idRef(), true); symbol; symbol = symbol->nextHomonym())
         {
-            const auto* captureSym = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+            const auto* captureSym = symbol->safeCast<SymbolVariable>();
             if (!captureSym || !captureSym->isClosureCapture())
                 continue;
             if (captureSym->closureCapturedSource() == &sourceVar)

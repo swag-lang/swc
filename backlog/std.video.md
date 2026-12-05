@@ -576,8 +576,10 @@ ms with a maximum per-sample difference of one level.
   matches the 18,432-byte JM YUV exactly across repeated forward and random
   seeks. FFmpeg 7.1.5 rejects these separate-plane SPSs.
 - Next: add separate-plane multi-slice fixtures and make picture assembly track
-  multiple slice starts per plane, then model the per-plane motion state needed
-  for B pictures.
+  multiple slice starts per plane. Then generate a four-to-six-picture JM 19.0
+  IDR/P/B stream and use `ldecod` as the oracle, since FFmpeg rejects these SPSs.
+  Cover B reference-list modification, temporal-direct state per plane,
+  nonmonotone seeks and incomplete-plane failure before widening the slice forms.
 - Done when: fixtures match reference planes across the newly supported slice
   forms, incomplete plane sets fail safely, and common-mode pictures remain exact.
 - Related: std.video.012

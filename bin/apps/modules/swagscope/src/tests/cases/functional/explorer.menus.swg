@@ -39,7 +39,8 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(not explorer.load.started)
 }
 
-// The folder button keeps the folder picker reachable with and without hidden levels.
+// The path carries no folder button of its own: the folder picker is a command, and the menu of
+// hidden levels ends with it.
 #test
 {
     var host: Testing.HeadlessHost
@@ -48,7 +49,7 @@ func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let breadcrumb = explorer.address.breadcrumb
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ChooseFolder).hidden)
 
-    for hidden in [false, true]
+    for hidden in [true]
     {
         breadcrumb.clear()
         breadcrumb.maxVisibleItems = 1
@@ -208,34 +209,38 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, window: *ViewerWind
     Swag.require(postedActions == 2)
 }
 
-// Chooses `id` in the popup that `button` opens, through the shipped opener and modal path.
-func chooseInQuietMenu(host: *Testing.HeadlessHost, window: *ViewerWindow, button: *IconButton, id: WndId)
+// Chooses `rows` one after the other in the view options sheet the View button opens, through
+// the sheet's own rows.
+func chooseInViewSheet(explorer: *Explorer, rows: const [..] string)
 {
-    host.clickPopupMenuItemWhenShown(id)
-    button.sigPressed.call(cast(*Button, button))
-    waitMenuExplorer(host, window)
+    let sheet = OptionSheet.View.create(explorer.modeMenu, func|explorer|(page) { explorer.describeViewOptions(page) }, owner: explorer)
+    sheet.refresh()
+    for row in rows
+    {
+        Swag.require(sheet.activateRow(row))
+    }
+
+    sheet.destroy()
 }
 
-// Checks that the sort button names the column in force, then its direction.
-func requireSortLabel(explorer: *Explorer, column, direction: string)
+// Checks the order in force.
+func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 {
-    let label = Format.toString("% %", column, direction)
-    Swag.require(explorer.sortMenu.text() == label.toString())
+    Swag.require(explorer.sortColumn == column and explorer.descending == descending)
 }
 
-// A choice made in the sort menu takes effect once, whatever the order already was: choosing the
-// descending order really reverses the listing, and the button names the order in force.
+// A choice made in the sort page of the view options takes effect once, whatever the order
+// already was: choosing the descending order really reverses the listing.
 #test
 {
     var host: Testing.HeadlessHost
     let window   = openMenuExplorer(&host)
     let explorer = unwrap window.explorer
-    Swag.require(explorer.sortColumn == 0 and not explorer.descending)
-    requireSortLabel(explorer, appStrings().sort_Name, "↑")
+    requireSortOrder(explorer, 0, false)
 
-    chooseInQuietMenu(&host, window, explorer.sortMenu, ViewerCommands.SortDescending)
-    Swag.require(explorer.descending)
-    requireSortLabel(explorer, appStrings().sort_Name, "↓")
+    chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortDescending])
+    waitMenuExplorer(&host, window)
+    requireSortOrder(explorer, 0, true)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.SortDescending).checked)
     var files: Array!{String}
     for index in explorer.shown where not explorer.entries[index].directory
@@ -249,47 +254,33 @@ func requireSortLabel(explorer: *Explorer, column, direction: string)
         Swag.require(Text.compareNames(files[index - 1], files[index]) >= 0)
     }
 
-    chooseInQuietMenu(&host, window, explorer.sortMenu, ViewerCommands.SortSize)
-    Swag.require(explorer.sortColumn == 2 and explorer.descending)
-    requireSortLabel(explorer, appStrings().sort_Size, "↓")
+    chooseInViewSheet(explorer, [appStrings().explore_Sort, sortCommandName(2)])
+    waitMenuExplorer(&host, window)
+    requireSortOrder(explorer, 2, true)
 
-    chooseInQuietMenu(&host, window, explorer.sortMenu, ViewerCommands.SortAscending)
-    Swag.require(explorer.sortColumn == 2 and not explorer.descending)
-    requireSortLabel(explorer, appStrings().sort_Size, "↑")
+    chooseInViewSheet(explorer, [appStrings().explore_Sort, appStrings().cmd_SortAscending])
+    waitMenuExplorer(&host, window)
+    requireSortOrder(explorer, 2, false)
 }
 
-// The kind menu holds "All items" apart from the kinds it narrows to, and its button names the
-// kind in force.
+// The kinds a folder narrows to are chosen in the view options, and a chip names the kind in
+// force until it is pressed.
 #test
 {
-    var host:    Testing.HeadlessHost
+    var host: Testing.HeadlessHost
     let window   = openMenuExplorer(&host)
     let explorer = unwrap window.explorer
-    var checked: bool
-    host.app.sigFrame += func|host = &host, checked = &checked|(_)
-    {
-        if checked[]
-        {
-            return
-        }
+    Swag.require(not explorer.kindChip.isLocallyVisible())
 
-        let menu = unwrap host.capturedPopupMenu()
-        Swag.require(menu.items.count > 2)
-        Swag.require(menu.items[0]!.id == ViewerCommands.FilterAll)
-        Swag.require(menu.items[1]!.separator)
-        checked[] = true
-        Swag.require(host.dismissPopupMenu())
-    }
-
-    explorer.kindMenu.sigPressed.call(cast(*Button, explorer.kindMenu))
-    host.app.sigFrame.clear()
-    Swag.require(checked)
-
-    chooseInQuietMenu(&host, window, explorer.kindMenu, ViewerCommands.FilterImages)
+    chooseInViewSheet(explorer, [appStrings().explore_FilterByType, appStrings().explore_FilterImages])
+    waitMenuExplorer(&host, window)
     Swag.require(explorer.kindFilter == .Images)
-    Swag.require(explorer.kindMenu.text() == appStrings().explore_FilterImages)
-    chooseInQuietMenu(&host, window, explorer.kindMenu, ViewerCommands.FilterAll)
-    Swag.require(explorer.kindFilter == .All)
+    Swag.require(explorer.kindChip.isLocallyVisible() and explorer.kindChip.text.toString() == appStrings().explore_FilterImages)
+    Swag.require(explorer.kindChip.surfaceRect().right() <= explorer.tools.surfaceRect().x)
+    Swag.require(explorer.address.surfaceRect().right() <= explorer.kindChip.surfaceRect().x)
+
+    host.clickWnd(explorer.kindChip)
+    Swag.require(explorer.kindFilter == .All and not explorer.kindChip.isLocallyVisible())
 }
 
 // The view menu changes the view once, and its button names what the page shows.
@@ -300,12 +291,12 @@ func requireSortLabel(explorer: *Explorer, column, direction: string)
     let explorer = unwrap window.explorer
     window.sendCommandEvent(ViewerCommands.Modes[1])
     Swag.require(explorer.mode == .Details)
-    Swag.require(explorer.modeMenu.text().count == 0)
+    Swag.require(explorer.modeMenu.text() == appStrings().explore_Details)
     window.sendCommandEvent(ViewerCommands.Modes[3])
     Swag.require(explorer.mode == .Medium)
     window.sendCommandEvent(ViewerCommands.Boards[1])
     Swag.require(explorer.forced and explorer.forcedBoard == .Grid and explorer.grid.board == .Grid)
-    Swag.require(explorer.modeMenu.text().count == 0)
+    Swag.require(explorer.modeMenu.text() == appStrings().explore_Medium)
 
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ThumbnailCrops[0]).checked)
     let settings    = explorer.previewSettings
@@ -379,7 +370,7 @@ func requireSortLabel(explorer: *Explorer, column, direction: string)
     }
 }
 
-// The path has air after the navigation; the permanent query and tools share the line below.
+// The header is one airy line: the navigation of the cell, the path, then the tools at the end.
 #test
 {
     for width in [ViewerWindow.MinWidth, 1280_f32]
@@ -390,21 +381,18 @@ func requireSortLabel(explorer: *Explorer, column, direction: string)
         let address  = explorer.address.surfaceRect()
         let tools    = explorer.tools.surfaceRect()
         let header   = explorer.header.surfaceRect()
-        Swag.require(address.bottom() <= tools.y)
-        let frame = window.surface!.wnd
-        Swag.require(frame.titleHidden)
-        let navigation = window.refreshCaptionButton.surfaceRect()
-        Swag.require(address.x - navigation.right() >= window.themeMetrics().wnd_CaptionPathGap - 0.5)
-        Swag.require(address.width <= window.themeMetrics().wnd_CaptionPathWidth)
-
-        // With Commands after the mark the narrowest strip shortens the path; it keeps at
-        // least the same air before the trailing actions as after the leading ones.
-        Swag.require(address.right() + window.themeMetrics().wnd_CaptionPathGap <= frame.captionRoomRect().right() + 0.5)
-        Swag.require(window.searchGroup.surfaceRect().right() < tools.x)
-        Swag.require(header.height <= Explorer.ToolHeight + Explorer.HeaderGap + 0.5)
+        let up       = explorer.upButton.surfaceRect()
+        Swag.require(header.height == Explorer.HeaderHeight)
+        Swag.require(header.contains(address) and header.contains(tools) and header.contains(up))
+        Swag.require(address.x - up.right() >= Explorer.HeaderGap - 0.5)
+        Swag.require(tools.x - address.right() >= Explorer.HeaderGap - 0.5)
+        Swag.require(explorer.backButton.surfaceRect().right() <= explorer.forwardButton.surfaceRect().x)
+        Swag.require(explorer.forwardButton.surfaceRect().right() <= up.x)
+        Swag.require(explorer.backButton.surfaceRect().x - header.x >= Explorer.HeaderGap - 0.5)
+        Swag.require(header.right() - tools.right() >= Explorer.HeaderGap - 0.5)
         Swag.require(explorer.scroll.surfaceRect().y >= header.bottom())
-        Swag.require(explorer.sortMenu.isVisible() and
-                     explorer.kindMenu.isVisible() and
-                     explorer.modeMenu.isVisible())
+        Swag.require(explorer.modeMenu.isVisible() and explorer.searchButton.isVisible() and not window.searchGroup.isVisible())
+        Swag.require(explorer.searchButton.surfaceRect().right() == tools.right())
+        Swag.require(explorer.searchButton.surfaceRect().height == Explorer.ControlSize)
     }
 }

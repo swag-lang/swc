@@ -111,6 +111,10 @@ explore_ReadFailed Le dossier n’a pas pu être lu.
 explore_Empty Aucun fichier à afficher
 explore_OneItem 1 élément
 explore_Count % éléments
+explore_OfItems % sur % éléments
+explore_Selected % sélectionnés
+explore_SelectedSize % sélectionnés, %
+explore_ClearFilter Retirer ce filtre
 explore_NotFound Emplacement introuvable
 explore_CopyLocation Copier l’emplacement actuel
 explore_OpenSystemFolder Ouvrir dans le gestionnaire de fichiers

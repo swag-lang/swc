@@ -23,10 +23,9 @@ namespace SemaClone
 
         const Ast* sourceAst = nullptr;
 
-        bool preserveFunctionGenerics             = false;
-        bool preserveBindingExprState             = false;
-        bool duplicateRuntimeStorage              = false;
-        bool resolveBindingExprWithParentBindings = false;
+        bool preserveFunctionGenerics = false;
+        bool preserveBindingExprState = false;
+        bool duplicateRuntimeStorage  = false;
 
         // Preserve resolved symbols on same-AST clones, as cross-AST cloning already does.
         // Callee helpers/globals/constants keep their original symbols when inlined;

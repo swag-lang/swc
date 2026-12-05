@@ -5,12 +5,14 @@
 #include "Backend/RuntimeName.h"
 #include "Compiler/Lexer/Lexer.h"
 #include "Compiler/Lexer/SourceView.h"
+#include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Core/NodePayload.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaClone.h"
 #include "Compiler/Sema/Symbol/Symbol.Alias.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Module.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Main/Command/Command.h"
@@ -258,6 +260,67 @@ SWC_TEST_BEGIN(NodePayload_RecloneReadsOwningAstWithBorrowedSourceLocation)
                 return Result::Error;
         }
     }
+}
+SWC_TEST_END()
+
+// An expansion spells a method's bare field read as 'me.field', and makes that 'me' in the
+// caller's Ast. The callee's Ast is larger, so the new identifier's index also names a node of
+// the callee: the identifier must be cloned through the caller's Ast, which owns it.
+SWC_TEST_BEGIN(NodePayload_ImplicitReceiverIsClonedThroughCallerAst)
+{
+    SourceFile& callee = Unittest::addTestSource(ctx, "NodePayload", "ReceiverCallee", "count decoy");
+    SourceFile& caller = Unittest::addTestSource(ctx, "NodePayload", "ReceiverCaller", "");
+    Lexer       lexer;
+    lexer.tokenize(ctx, callee.ast().srcView(), LexerFlagsE::Default);
+    if (callee.ast().srcView().mustSkip())
+        return Result::Error;
+
+    constexpr SymbolFlags namespaceFlags  = SymbolFlagsE::Declared | SymbolFlagsE::Typed | SymbolFlagsE::SemaCompleted;
+    auto*                 module          = Symbol::make<SymbolModule>(ctx, nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    const IdentifierRef   namespaceId     = ctx.idMgr().addIdentifierOwned("NodePayloadReceiver");
+    auto*                 moduleNamespace = Symbol::make<SymbolNamespace>(ctx, nullptr, TokenRef::invalid(), namespaceId, namespaceFlags);
+    module->addSingleSymbol(ctx, moduleNamespace);
+    for (SourceFile* file : {&callee, &caller})
+    {
+        file->ast().setRoot(file->ast().makeNode<AstNodeId::File>(TokenRef::invalid()).first);
+        file->setModuleNamespace(*moduleNamespace);
+        file->setFileNamespace(*moduleNamespace);
+    }
+
+    Sema           calleeSema(ctx, callee.nodePayloadContext(), false);
+    Sema           callerSema(ctx, caller.nodePayloadContext(), false);
+    SymbolVariable decoy(nullptr, TokenRef{1}, ctx.idMgr().addIdentifierOwned("decoy"), {});
+    decoy.setTypeRef(ctx.typeMgr().typeU64());
+    for (uint32_t index = 0; index < 64; ++index)
+        calleeSema.setSymbol(callee.ast().makeNode<AstNodeId::Identifier>(TokenRef{1}).first, &decoy);
+
+    SymbolStruct   owner(nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifierOwned("ReceiverOwner"), {});
+    SymbolVariable field(nullptr, TokenRef{0}, ctx.idMgr().addIdentifierOwned("count"), {});
+    field.setTypeRef(ctx.typeMgr().typeU64());
+    field.setOwnerSymMap(&owner);
+    const AstNodeRef fieldRef = callee.ast().makeNode<AstNodeId::Identifier>(TokenRef{0}).first;
+    calleeSema.setSymbol(fieldRef, &field);
+
+    SymbolVariable me(nullptr, TokenRef::invalid(), ctx.idMgr().predefined(IdentifierManager::PredefinedName::Me), {});
+    SymbolVariable holder(nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifierOwned("holder"), {});
+    me.setTypeRef(ctx.typeMgr().typeU64());
+    holder.setTypeRef(ctx.typeMgr().typeU64());
+    const AstNodeRef holderRef = caller.ast().makeNode<AstNodeId::Identifier>(TokenRef::invalid()).first;
+    callerSema.setSymbol(holderRef, &holder);
+
+    const SemaClone::ParamBinding binding{.idRef = me.idRef(), .exprRef = holderRef, .sourceParam = &me};
+    const SemaClone::CloneContext context({&binding, 1}, {}, false, &callee.ast());
+    const AstNodeRef              accessRef = SemaClone::cloneAst(callerSema, fieldRef, context);
+    if (accessRef.isInvalid())
+        return Result::Error;
+
+    const auto* access = caller.ast().node(accessRef).safeCast<AstMemberAccessExpr>();
+    if (!access)
+        return Result::Error;
+    if (callerSema.viewSymbol(access->nodeLeftRef).sym() != &holder)
+        return Result::Error;
+    if (callerSema.viewSymbol(access->nodeRightRef).sym() != &field)
+        return Result::Error;
 }
 SWC_TEST_END()
 

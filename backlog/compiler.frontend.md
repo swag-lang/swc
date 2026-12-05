@@ -109,27 +109,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   report caused by the failed declaration in that fixture.
 - Related: compiler.frontend.006, compiler.query.001, compiler.query.003.
 
-### compiler.frontend.008 — Read every node reference through the syntax tree that owns it
-
-- Evidence: a node reference is an offset local to one Ast, and `Ast::node` does not check
-  ownership, so a reference read through another file's tree silently names an unrelated node.
-  Declaration Semas now find the tree that holds the declaration pointer (this tree, the
-  symbol's `declNodePayloadContext`, then its source view; `Sema::ownerDeclNodePayloadContext`),
-  and a `GenericResolvedArg` names the tree of its `diagRef`. One guess remains, found by
-  reading and not observable with today's compilers:
-  `SemaAstLookup::resolveValidNodeAst` ([SemaAstLookup.h](../src/Compiler/Sema/Helpers/SemaAstLookup.h))
-  guesses the owner by bounds and prefers the clone source. In two large trees most
-  references are in bounds in both, so a caller-tree reference cloned with a foreign
-  `sourceAst` would clone a source node. Every caller in `SemaClone.cpp` and `SemaInline.cpp`
-  is safe only while it passes source-tree references; the one caller-tree reference
-  (`binding->exprRef` under `resolveBindingExprWithParentBindings`) is dead code today.
-  `cloneIdentifier` already finds its node by pointer (`tryFindNodeRef`), which is exact.
-- Next: have the `resolveValidNodeAst` callers pass the owning tree with each reference (or
-  find it by pointer, as `cloneIdentifier` does) and delete the bounds guess.
-- Done when: cloning reads each reference through the tree that owns it and no tree is chosen
-  from bounds.
-- Related: compiler.frontend.004.
-
 ### compiler.frontend.012 — Let a script's top-level `#run` see the script's declarations
 
 - Evidence: a top-level `#run` block in a `.swgs` script, or in a file a setup `#load` reads,

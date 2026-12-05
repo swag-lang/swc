@@ -1123,36 +1123,23 @@ namespace
             appendInlineLocalIdentifier(sema, node, tokNameRef, outIdentifiers);
     }
 
-    const Ast* resolveInlineAnalysisNodeAst(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef)
-    {
-        if (nodeRef.isInvalid())
-            return nullptr;
-        return SemaAstLookup::resolveValidNodeAst(sema, sourceAst, nodeRef);
-    }
-
-    const Ast* resolveInlineAnalysisSpanAst(Sema& sema, const Ast& sourceAst, SpanRef spanRef)
-    {
-        if (spanRef.isInvalid())
-            return nullptr;
-        return SemaAstLookup::resolveValidSpanAst(sema, sourceAst, spanRef);
-    }
-
-    void collectInlineAnalysisChildren(Sema& sema, const Ast& sourceAst, const Ast& nodeAst, const AstNode& node, SmallVector<AstNodeRef>& outChildren)
+    // The callee body is read through the declaration's Ast, which owns every child reference.
+    void collectInlineAnalysisChildren(const Ast& sourceAst, const AstNode& node, SmallVector<AstNodeRef>& outChildren)
     {
         if (const auto* inject = node.safeCast<AstCompilerInject>())
         {
             AstNode::collectChildren(outChildren, {inject->nodeExprRef});
-            if (const Ast* replaceAst = resolveInlineAnalysisSpanAst(sema, sourceAst, inject->spanReplaceNodeRef))
+            if (const Ast* replaceAst = SemaAstLookup::ownerSpanAst(sourceAst, inject->spanReplaceNodeRef))
                 AstNode::collectChildren(outChildren, *replaceAst, inject->spanReplaceNodeRef);
             return;
         }
 
-        node.collectChildrenFromAst(outChildren, nodeAst);
+        node.collectChildrenFromAst(outChildren, sourceAst);
     }
 
     void collectInlineLocalIdentifiers(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, SmallVector<IdentifierRef>& outIdentifiers, bool& outHasGeneratedCode)
     {
-        const Ast* nodeAst = resolveInlineAnalysisNodeAst(sema, sourceAst, nodeRef);
+        const Ast* nodeAst = SemaAstLookup::ownerNodeAst(sourceAst, nodeRef);
         if (!nodeAst)
             return;
 
@@ -1171,7 +1158,7 @@ namespace
             appendInlineLocalIdentifiers(sema, *nodeAst, node, foreachStmt->spanNamesRef, outIdentifiers);
 
         SmallVector<AstNodeRef> children;
-        collectInlineAnalysisChildren(sema, sourceAst, *nodeAst, node, children);
+        collectInlineAnalysisChildren(sourceAst, node, children);
         for (const AstNodeRef childRef : children)
             collectInlineLocalIdentifiers(sema, sourceAst, childRef, outIdentifiers, outHasGeneratedCode);
     }
@@ -1219,7 +1206,7 @@ namespace
 
     void collectSourceIdentifierUses(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, SmallVector<IdentifierRef>& outIdentifiers)
     {
-        const Ast* nodeAst = resolveInlineAnalysisNodeAst(sema, sourceAst, nodeRef);
+        const Ast* nodeAst = SemaAstLookup::ownerNodeAst(sourceAst, nodeRef);
         if (!nodeAst)
             return;
 
@@ -1228,14 +1215,14 @@ namespace
             outIdentifiers.push_back(SemaHelpers::resolveIdentifier(sema, node.codeRef()));
 
         SmallVector<AstNodeRef> children;
-        collectInlineAnalysisChildren(sema, sourceAst, *nodeAst, node, children);
+        collectInlineAnalysisChildren(sourceAst, node, children);
         for (const AstNodeRef childRef : children)
             collectSourceIdentifierUses(sema, sourceAst, childRef, outIdentifiers);
     }
 
     void collectInlineClosureCaptureIdentifiers(Sema& sema, const Ast& sourceAst, AstNodeRef nodeRef, SmallVector<IdentifierRef>& outIdentifiers, const bool byRefOnly)
     {
-        const Ast* nodeAst = resolveInlineAnalysisNodeAst(sema, sourceAst, nodeRef);
+        const Ast* nodeAst = SemaAstLookup::ownerNodeAst(sourceAst, nodeRef);
         if (!nodeAst)
             return;
 
@@ -1248,7 +1235,7 @@ namespace
         }
 
         SmallVector<AstNodeRef> children;
-        collectInlineAnalysisChildren(sema, sourceAst, *nodeAst, node, children);
+        collectInlineAnalysisChildren(sourceAst, node, children);
         for (const AstNodeRef childRef : children)
             collectInlineClosureCaptureIdentifiers(sema, sourceAst, childRef, outIdentifiers, byRefOnly);
     }
@@ -1299,7 +1286,7 @@ namespace
             return false;
 
         // Explicit same-AST inlining can inspect a body before its projections resolve.
-        const Ast* rightAst = resolveInlineAnalysisNodeAst(sema, sourceAst, member.nodeRightRef);
+        const Ast* rightAst = SemaAstLookup::ownerNodeAst(sourceAst, member.nodeRightRef);
         if (!rightAst)
             return false;
         const AstNode& right = rightAst->node(member.nodeRightRef);
@@ -1308,7 +1295,7 @@ namespace
 
     void collectInlineBindingUses(Sema& sema, InlineBindingUses& outUses, const Ast& sourceAst, AstNodeRef nodeRef, const InlineBindingUseContext& context = {})
     {
-        const Ast* nodeAst = resolveInlineAnalysisNodeAst(sema, sourceAst, nodeRef);
+        const Ast* nodeAst = SemaAstLookup::ownerNodeAst(sourceAst, nodeRef);
         if (!nodeAst)
             return;
 
@@ -1351,7 +1338,7 @@ namespace
         const bool  intrinsicBuffer = intrinsic && intrinsic->intrinsicId == TokenId::IntrinsicDataOf;
 
         SmallVector<AstNodeRef> children;
-        collectInlineAnalysisChildren(sema, sourceAst, *nodeAst, node, children);
+        collectInlineAnalysisChildren(sourceAst, node, children);
         for (const AstNodeRef childRef : children)
         {
             // Assignment and address-taking apply to the whole operand subtree; an
@@ -2103,6 +2090,8 @@ namespace
             if (const auto* paramDecl = param.declAs<AstSingleVarDecl>();
                 paramDecl && paramDecl->nodeTypeRef.isValid())
             {
+                // The parameter belongs to the declaration read through 'context.sourceAst'.
+                SWC_ASSERT(context.sourceAst && context.sourceAst->tryFindNodeRef(paramDecl).isValid());
                 const SemaClone::CloneContext noBindingsSource{std::span<const SemaClone::ParamBinding>{}, std::span<const SemaClone::NodeReplacement>{}, false, context.sourceAst};
                 materializedTypeRef = SemaClone::cloneAst(sema, paramDecl->nodeTypeRef, noBindingsSource);
             }

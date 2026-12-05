@@ -471,7 +471,7 @@ namespace
 
     std::vector<const SymbolEnumValue*> collectEnumValues(const SymbolEnum& symEnum)
     {
-        std::vector<const Symbol*> symbols;
+        SmallVector<const Symbol*, 4> symbols;
         symEnum.getAllSymbols(symbols);
 
         std::vector<const SymbolEnumValue*> result;

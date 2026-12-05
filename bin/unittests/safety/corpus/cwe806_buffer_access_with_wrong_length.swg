@@ -63,11 +63,25 @@ func viewFromInteriorElement(index: u64)->u8
     return view[index]
 }
 
-func viewFromOnePastEnd()->u8
+func viewFromOnePastEnd()->u64
 {
     var destination: [4] u8
     let view = Swag.makeSlice(&destination[4], 1)     // swc-expected-error {{safety_err_runtime}}
-    return view[0]
+    return view.count
+}
+
+func viewFromDynamicElement(index: u64)->u64
+{
+    var destination: [4] u8
+    let view = Swag.makeSlice(&destination[index], 1)     // swc-expected-error {{safety_err_runtime}}
+    return view.count
+}
+
+func viewFromNegativeElement(index: s64)->u64
+{
+    var destination: [4] u8
+    let view = Swag.makeSlice(&destination[index], 1)     // swc-expected-error {{safety_err_runtime}}
+    return view.count
 }
 
 #test
@@ -79,4 +93,19 @@ func viewFromOnePastEnd()->u8
 #test
 {
     #run viewFromOnePastEnd()
+}
+
+#test
+{
+    #run viewFromDynamicElement(opaqueU64(4))
+}
+
+#test
+{
+    Swag.require(viewFromDynamicElement(opaqueU64(1)) == 1)
+}
+
+#test
+{
+    #run viewFromNegativeElement(opaqueS64(-1))
 }

@@ -1037,19 +1037,56 @@ namespace
             {
                 const AstIndexExpr& indexNode = codeGen.node(elementRef).cast<AstIndexExpr>();
                 const SemaNodeView arrayView = codeGen.viewType(indexNode.nodeExprRef);
-                const SemaNodeView indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
-                if (arrayView.type() && arrayView.type()->isArray() && indexView.cst() && indexView.cst()->isInt())
+                if (arrayView.type() && arrayView.type()->isArray())
                 {
-                    const ApsInt& index = indexView.cst()->getInt();
                     const auto& dimensions = arrayView.type()->payloadArrayDims();
-                    if (!dimensions.empty() && index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) <= dimensions[0])
+                    if (!dimensions.empty())
                     {
-                        const uint64_t availableCount = dimensions[0] - static_cast<uint64_t>(index.as64());
+                        const SemaNodeView indexView = codeGen.viewTypeConstant(indexNode.nodeArgRef);
                         const SemaNodeView countView = codeGen.viewTypeConstant(sizeRef);
-                        const bool countFits = countView.cst() && countView.cst()->isInt() && countView.cst()->getInt().fits64() &&
-                                               !countView.cst()->getInt().isNegative() && static_cast<uint64_t>(countView.cst()->getInt().as64()) <= availableCount;
-                        if (!countFits)
-                            SWC_RESULT(CodeGenSafety::emitKnownSliceStorageCheck(codeGen, codeGen.curNodeRef(), sizeReg, availableCount));
+                        bool                 knownInBounds = false;
+                        if (indexView.cst() && indexView.cst()->isInt() && countView.cst() && countView.cst()->isInt())
+                        {
+                            const ApsInt& index = indexView.cst()->getInt();
+                            const ApsInt& count = countView.cst()->getInt();
+                            knownInBounds = index.fits64() && !index.isNegative() && static_cast<uint64_t>(index.as64()) <= dimensions[0] &&
+                                            count.fits64() && !count.isNegative() &&
+                                            static_cast<uint64_t>(count.as64()) <= dimensions[0] - static_cast<uint64_t>(index.as64());
+                        }
+
+                        if (!knownInBounds)
+                        {
+                            const AstNodeRef          indexRef     = indexNode.nodeArgRef;
+                            const CodeGenNodePayload& indexPayload = codeGen.payload(indexRef);
+                            const TypeRef             indexTypeRef = CodeGenExprView::payloadTypeRef(codeGen, indexPayload, indexRef);
+                            const TypeInfo&           indexType    = codeGen.typeMgr().get(indexTypeRef);
+                            const MicroOpBits         indexBits    = CodeGenTypeHelpers::copyBits(indexType);
+                            const bool                indexSigned  = indexType.isIntSigned();
+                            const MicroReg            indexReg     = codeGen.nextVirtualIntRegister();
+                            if (indexPayload.isAddress())
+                            {
+                                if (indexBits == MicroOpBits::B64)
+                                    builder.emitLoadRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64);
+                                else if (indexSigned)
+                                    builder.emitLoadSignedExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
+                                else
+                                    builder.emitLoadZeroExtendRegMem(indexReg, indexPayload.reg, 0, MicroOpBits::B64, indexBits);
+                            }
+                            else if (indexBits == MicroOpBits::B64)
+                            {
+                                builder.emitLoadRegReg(indexReg, indexPayload.reg, MicroOpBits::B64);
+                            }
+                            else if (indexSigned)
+                            {
+                                builder.emitLoadSignedExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
+                            }
+                            else
+                            {
+                                builder.emitLoadZeroExtendRegReg(indexReg, indexPayload.reg, MicroOpBits::B64, indexBits);
+                            }
+
+                            SWC_RESULT(CodeGenSafety::emitFixedArraySliceStorageCheck(codeGen, codeGen.curNodeRef(), indexReg, sizeReg, dimensions[0]));
+                        }
                     }
                 }
             }

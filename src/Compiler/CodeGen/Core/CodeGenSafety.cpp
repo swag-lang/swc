@@ -832,17 +832,26 @@ Result CodeGenSafety::emitBoundCheck(CodeGen& codeGen, AstNodeRef indexRef, cons
     return Result::Continue;
 }
 
-Result CodeGenSafety::emitKnownSliceStorageCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg countReg, uint64_t availableCount)
+Result CodeGenSafety::emitFixedArraySliceStorageCheck(CodeGen& codeGen, AstNodeRef nodeRef, MicroReg indexReg, MicroReg countReg, uint64_t arrayCount)
 {
-    MicroBuilder&       builder   = codeGen.builder();
-    const MicroLabelRef inBounds = builder.createLabel();
-    builder.emitCmpRegImm(countReg, ApInt(availableCount, 64), MicroOpBits::B64);
-    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, inBounds);
+    MicroBuilder&       builder      = codeGen.builder();
+    const MicroLabelRef indexInRange = builder.createLabel();
+    builder.emitCmpRegImm(indexReg, ApInt(arrayCount, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, indexInRange);
 
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
     SWC_ASSERT(panicFunction != nullptr);
+    SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), "array view starts beyond the end of its storage"));
+    builder.placeLabel(indexInRange);
+
+    const MicroReg      availableReg = codeGen.nextVirtualIntRegister();
+    const MicroLabelRef countInRange = builder.createLabel();
+    builder.emitLoadRegImm(availableReg, ApInt(arrayCount, 64), MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(availableReg, indexReg, MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitCmpRegReg(countReg, availableReg, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, countInRange);
     SWC_RESULT(emitRuntimePanicCall(codeGen, *panicFunction, codeGen.node(nodeRef), "view length exceeds the remaining elements in its array"));
-    builder.placeLabel(inBounds);
+    builder.placeLabel(countInRange);
     return Result::Continue;
 }
 

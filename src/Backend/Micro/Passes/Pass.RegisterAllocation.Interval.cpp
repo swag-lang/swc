@@ -52,7 +52,11 @@ void MicroRegisterAllocationPass::buildLiveIntervals(std::vector<LiveInterval>& 
     out.resize(virtualCount);
 
     for (uint32_t denseIndex = 0; denseIndex < virtualCount; ++denseIndex)
+    {
         out[denseIndex].denseIndex = denseIndex;
+        out[denseIndex].usePositions.reserve(usePositionsByDenseVirtual_[denseIndex].size());
+        out[denseIndex].defPositions.reserve(definitionCounts_[denseIndex]);
+    }
 
     // Per-position events first: use and def positions per value, and copy
     // hints - a value born from a register copy prefers its source's

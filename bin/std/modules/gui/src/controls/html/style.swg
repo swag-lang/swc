@@ -320,6 +320,7 @@ struct HtmlComputedStyle
     masked:    bool
     clipPath:  u32 = HtmlNoNode
     maskImage: u32 = HtmlNoNode     // The `url()` of a mask, whose alpha shapes the background color.
+    gradient:  u32 = HtmlNoNode     // The text of a `linear-gradient()` painted over the background color.
 }
 
 impl HtmlEdges
@@ -446,6 +447,7 @@ enum HtmlProperty
     Color
     Background
     BackgroundColor
+    BackgroundImage
     Opacity
     Mask
     MaskImage
@@ -566,6 +568,7 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "color":                      return .Color
     case "background":                 return .Background
     case "background-color":           return .BackgroundColor
+    case "background-image":           return .BackgroundImage
     case "opacity":                    return .Opacity
     case "mask":                       return .Mask
     case "mask-image":                 return .MaskImage
@@ -680,6 +683,44 @@ func htmlPropertyFromName(name: string)->HtmlProperty
 }
 
 // Returns the reference inside the first `url(...)` of a value, without quotes, or empty.
+// Returns the `linear-gradient(...)` function a background value contains, or nothing.
+func htmlGradientText(value: string)->string
+{
+    const Name = "linear-gradient("
+    var start  = 0_u64
+    while start + Name.count <= value.count
+    {
+        if Utf8.compare(value[start until start + Name.count], Name, .Latin1NoCase) == 0
+        {
+            var depth = 0_u32
+            var index = start + Name.count - 1
+            while index < value.count
+            {
+                if value[index] == '('
+                {
+                    depth += 1
+                }
+                else if value[index] == ')'
+                {
+                    depth -= 1
+                    if depth == 0
+                    {
+                        return value[start until index + 1]
+                    }
+                }
+
+                index += 1
+            }
+
+            return ""
+        }
+
+        start += 1
+    }
+
+    return ""
+}
+
 func htmlCssUrl(value: string)->string
 {
     let start = Utf8.indexOf(value, "url(")
@@ -1282,7 +1323,16 @@ impl HtmlComputedStyle
         case .Color:
             discard .readColor(value, &.color)
 
+        case .BackgroundImage:
+            let text = htmlGradientText(value)
+            .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
+
         case .Background, .BackgroundColor:
+            if property == .Background
+            {
+                let text = htmlGradientText(value)
+                .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
+            }
 
             // Only the color of a background shorthand is honoured; an image or a gradient is
             // read as "no color of its own" so the box keeps what is behind it.

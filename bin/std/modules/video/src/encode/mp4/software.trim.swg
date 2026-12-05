@@ -174,7 +174,10 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
         track.presentation = {start - track.firstCopy, finish - start}
     }
 
-    let temporary     = Format.toString("%.swag-trim-%.tmp", targetFileName, Guid128.random())
+    // The target may already be a temporary file belonging to the caller.
+    let targetPath    = try Path.absolute(targetFileName)
+    let temporaryName = Format.toString(".swag-trim-%.tmp", Guid128.random())
+    let temporary     = Path.combine(Path.directoryName(targetPath), temporaryName)
     var ownsTemporary = true
     defer
     {
@@ -290,7 +293,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
 
     reader.close()
     source.close()
-    try File.move(targetFileName, temporary)
+    try File.move(targetPath, temporary)
     ownsTemporary = false
     return result
 }

@@ -1,5 +1,11 @@
 using Core, Core.Errors, Gui, Pixel, Audio, Video
 
+private func videoExportTemporaryPath(target: string)->String
+{
+    let name = Format.toString(".swag-export-%.tmp", Guid128.random())
+    return Path.combine(Path.directoryName(target), name)
+}
+
 // Copies an unchanged recording without decoding it, then publishes it atomically.
 internal func exportOriginalVideo(source: string, path: string) fail
 {
@@ -10,7 +16,7 @@ internal func exportOriginalVideo(source: string, path: string) fail
         fail BadParameterError{"choose another file for the exported video"}
     }
 
-    let temporary = Format.toString("%.swag-export-%.tmp", path, Guid128.random())
+    let temporary = videoExportTemporaryPath(targetPath)
     defer #fail discard catch File.delete(temporary)
     try File.duplicate(temporary, source)
     try File.move(path, temporary)
@@ -82,7 +88,7 @@ impl Capture
         }
 
         // Publish only a complete MP4. A failed export leaves an earlier destination intact.
-        let temporary = Format.toString("%.swag-export-%.tmp", path, Guid128.random())
+        let temporary = videoExportTemporaryPath(targetPath)
         defer #fail discard catch File.delete(temporary)
 
         // Precise trims and timed annotations keep every unaffected compressed passage.

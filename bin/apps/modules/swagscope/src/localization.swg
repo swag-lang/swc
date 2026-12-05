@@ -25,6 +25,7 @@ struct AppStrings
     scene_Layout:                  string = "Layout"
     scene_Single:                  string = "Single"
     scene_SideBySide:              string = "Side by Side"
+    scene_ExplorerLeft:            string = "Explorer on the Left"
     scene_Stacked:                 string = "Stacked"
     scene_Grid2:                   string = "Grid 2 × 2"
     scene_Grid3:                   string = "Grid 3 × 3"

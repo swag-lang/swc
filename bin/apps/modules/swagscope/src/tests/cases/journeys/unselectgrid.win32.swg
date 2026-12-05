@@ -19,16 +19,29 @@ const HTCAPTION = 2
     workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.srt")], .SideBySide)
     waitForWorkspace(&app, workspace)
 
-    let frame = surface.wnd
-    var point = frame.localToSurface(frame.captionContentRect().center())
-    surface.surfaceToScreen(&point)
-    let position = (cast(LPARAM, point.x) & 0xFFFF) | ((cast(LPARAM, point.y) & 0xFFFF) << 16)
-    let window   = surface.win32Handle()
-    Swag.require(SendMessageW(window, WM_NCHITTEST, 0, position) == HTCAPTION)
+    let frame   = surface.wnd
+    let caption = frame.captionContentRect()
+    let window  = surface.win32Handle()
+    var captionPosition: LPARAM
+
+    // Tabs and path controls can occupy the center of the caption.
+    for column in 16
+    {
+        let x     = caption.x + (cast(f32, column) + 0.5) * caption.width / 16
+        var point = frame.localToSurface(Math.Point{x, caption.vertCenter()})
+        surface.surfaceToScreen(&point)
+        captionPosition = (cast(LPARAM, point.x) & 0xFFFF) | ((cast(LPARAM, point.y) & 0xFFFF) << 16)
+        if SendMessageW(window, WM_NCHITTEST, 0, captionPosition) == HTCAPTION
+        {
+            break
+        }
+    }
+
+    Swag.require(SendMessageW(window, WM_NCHITTEST, 0, captionPosition) == HTCAPTION)
 
     // Complete the press within the native modal move loop, without touching the desktop pointer.
     expect PostMessageW(window, WM_LBUTTONUP, 0, 0)
-    discard SendMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, position)
+    discard SendMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, captionPosition)
     Swag.require(workspace.focusOnGrid and workspace.hasFocus())
     Swag.require(workspace.activeDocument().sendComputeCommandStateEvent(ViewerCommands.Close).disabled)
     workspace.selectView(0)

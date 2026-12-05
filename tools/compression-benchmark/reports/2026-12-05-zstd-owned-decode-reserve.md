@@ -1,7 +1,7 @@
 # Zstandard owned decode reservation
 
 Date: 2026-12-05. When a Zstandard frame declares its decoded size, Swag now reserves output
-capacity before decoding frames larger than one 128 KiB block and no larger than 4 MiB. The bound
+capacity before decoding frames larger than one 128 KiB block and no larger than 8 MiB. The bound
 keeps eager allocation bounded for untrusted frame headers; larger frames keep the existing growth
 path. Caller-provided output buffers already have their capacity and are unaffected.
 
@@ -61,3 +61,17 @@ case.
 
 The Zstandard suite passed 21/21 with the 4 MiB ceiling. The 64 KiB single-block path still skips
 the reserve; frames larger than 4 MiB use the existing growth path.
+
+## Extending the bound to 8 MiB
+
+Five interleaved Release trials compared the 4 MiB and 8 MiB ceilings on 8 MiB frames. Each timed
+trial decoded 1 GiB and the outputs matched the source.
+
+| Input | Before | 8 MiB ceiling | Decode throughput gain |
+| --- | ---: | ---: | ---: |
+| Repeated bytes | 134.01 ms | 70.53 ms | +89.9% |
+| Random bytes | 119.67 ms | 93.39 ms | +28.2% |
+| Dickens prefix | 2,143.10 ms | 2,148.28 ms | -0.2% |
+
+The Zstandard suite passed 21/21 with the 8 MiB ceiling. Reserving is still bounded and occurs
+only after checking the configured output limit; frames larger than 8 MiB retain the growth path.

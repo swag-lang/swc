@@ -52,6 +52,7 @@ public struct FastField
                                       // the tuple type of a `ValueNode` field.
     enumType:  typeinfo?              // Closed enum whose declared values the reader must enforce.
     fixedCount: u64                   // Element count of a static array field; zero for a dynamic array.
+    zeroInit:  bool                   // A `RecordArray` element whose default value is all zero bytes.
     isRune:    bool                   // Values are runes and must be Unicode scalar values.
     nullable:  bool                   // A borrowed string field that may hold null.
     idBytes:   u64                    // Canonical varint of `id`, little-endian packed.
@@ -256,12 +257,45 @@ private func fastArrayKind(element: typeinfo, field: *FastField, hintCursor: *u6
 
     if fastIsPlainStruct(element)
     {
-        field.kind   = .RecordArray
-        field.record = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, element), hintCursor)
+        field.kind     = .RecordArray
+        field.zeroInit = fastHasZeroDefault(element)
+        field.record   = try fastPlanForNested(assume cast(const *Swag.TypeInfoStruct, element), hintCursor)
         return field.record != null
     }
 
     return false
+}
+
+// Returns whether a new element of `type` starts as zero bytes, so that a reader can clear its
+// slot instead of default-initializing it through reflection. A type without a default value is
+// cleared too, and is fully written by the reader.
+private func fastHasZeroDefault(type: typeinfo)->bool
+{
+    if not Reflection.canDefaultInit(type)
+    {
+        return true
+    }
+
+    var image: Array!{u8}
+    image.resize(type.sizeof)
+    if not image.count
+    {
+        return true
+    }
+
+    let bytes = unwrap image.buffer
+    Memory.clear(bytes, image.count)
+    Memory.defaultInit(bytes, type)
+    for index in image.count
+    {
+        if bytes[index]
+        {
+            Memory.dropType(bytes, type)
+            return false
+        }
+    }
+
+    return true
 }
 
 // Classifies the type of a record field, or returns false when it needs the general path.

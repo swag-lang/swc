@@ -888,11 +888,25 @@ impl FastReader
             let element = unwrap field.element
             let first   = try .openArray(field, destination, count, element.sizeof)
             let initialize = Reflection.canDefaultInit(element)
+            let cleared    = field.zeroInit and not field.fixedCount
+            let array      = cast(*Array!{u8}, destination)
             for index in count
             {
                 var itemKind: u8
                 let itemEnd = try .header(pos, end, &itemKind)
-                let slot    = .arraySlot(field, destination, first, index, initialize)
+                var slot: [*]u8
+                if cleared
+                {
+                    // The storage is reserved: clear the slot and count it before reading into it.
+                    slot = first + index * element.sizeof
+                    Memory.clear(slot, element.sizeof)
+                    array.count = index + 1
+                }
+                else
+                {
+                    slot = .arraySlot(field, destination, first, index, initialize)
+                }
+
                 try .readRecordNode(nested, slot, pos, itemEnd, itemKind, depth + 1)
             }
         }

@@ -371,7 +371,16 @@ impl SequenceDecoder
                 written   += litBytes
             }
 
-            Compress.copyLzMatch!{true}(output.buffer + written, distance, matchBytes)
+            let destination = output.buffer + written
+            if matchBytes >= 32 and distance >= matchBytes
+            {
+                Memory.copy(destination, destination - distance, matchBytes)
+            }
+            else
+            {
+                Compress.copyLzMatch!{true}(destination, distance, matchBytes)
+            }
+
             written += matchBytes
 
             if hasNext

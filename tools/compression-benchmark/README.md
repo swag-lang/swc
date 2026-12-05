@@ -1,7 +1,7 @@
 # Compression benchmark
 
-This Swag CLI measures the Snappy and LZ4 encoder presets, Zlib, Zstandard Fast mode, and their
-allocating and caller-buffer decoders without adding any native codec to Swag. Native
+This Swag CLI measures the Snappy and LZ4 encoder presets, Zlib, every Zstandard compression
+level, and their allocating and caller-buffer decoders without adding any native codec to Swag. Native
 implementations used for comparison are external benchmark references only.
 
 Build it from the repository root with the compiler from the active Swag checkout:
@@ -20,6 +20,9 @@ tools/.output/compression-benchmark_*/compression-benchmark decode snappy-fastes
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned lz4-fast packed.lz4 decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned zstd-fast packed.zst decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark encode zstd-fast input.bin packed.zst 0 100
+tools/.output/compression-benchmark_*/compression-benchmark encode zstd-balanced input.bin packed.zst 0 100
+tools/.output/compression-benchmark_*/compression-benchmark encode zstd-compact input.bin packed.zst 0 100
+tools/.output/compression-benchmark_*/compression-benchmark encode zstd-best input.bin packed.zst 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode zstd-fast packed.zst decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark encode zlib input.bin packed.zlib 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode zlib packed.zlib decoded.bin 1048576 100
@@ -31,5 +34,5 @@ Check output bytes outside the timed run when comparing implementations. Swag-on
 the [Snappy Fastest](reports/2026-12-05-snappy-fastest.md) and [LZ4 preset](reports/2026-12-05-lz4-presets.md)
 reports. External libraries appear only as comparison references in the [LZ4 decode](reports/2026-12-05-lz4-decode-comparison.md),
 [Zstandard Fast decode](reports/2026-12-05-zstd-fast-decode-comparison.md),
-[Zlib decode](reports/2026-12-05-zlib-decode-comparison.md), and
+[Zstandard levels](reports/2026-12-05-zstd-levels.md), [Zlib decode](reports/2026-12-05-zlib-decode-comparison.md), and
 [Zstandard owned-output reserve](reports/2026-12-05-zstd-owned-decode-reserve.md) reports; they are not Swag dependencies.

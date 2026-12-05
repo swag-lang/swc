@@ -222,6 +222,11 @@ ms with a maximum per-sample difference of one level.
   candidate 1.37% faster at the median with five wins, but median absolute
   A/A drift is 2.95% and ranges up to 41.14%. Reject this candidate because
   its signal does not exceed run noise.
+- Experiment: computing bidirectional chroma motion geometry once for Cb and Cr
+  preserves all 120 Baseline and 120 High pictures against the baseline and
+  FFmpeg 7.1.5. The High path accounts for 2.9% of sampled time; seven long
+  A/B/A triplets show a 2.25% median speedup with six wins, below 6.09% median
+  absolute A/A drift. Keep it out of production.
 - Landed: `Slice.prepareMb` relies on `Array.resize` to zero newly grown
   4:2:0 residual entries and skips their duplicate `Memory.clear`; reused
   scratch residuals are still cleared, and 4:2:2/4:4:4 paths are unchanged.

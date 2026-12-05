@@ -1455,6 +1455,13 @@ void MicroRegisterAllocationPass::conformLoopResidency(const uint32_t instructio
                 ++listIndex;
                 continue;
             }
+
+            // The back-edge jump's own operand (a computed jump's target) may
+            // be dead after the jump, so the store phase owed it nothing and
+            // its home was never written. Its register is about to be refilled,
+            // so store it first: the jump then reads it back from that home.
+            if (isUsedByInstruction(denseIndex, instructionIndex))
+                spillOrRematerializeLiveValue(physReg, states_[denseIndex], stackDepth, pending);
             dropMappedVirtualNoStore(denseIndex);
         }
 
@@ -3639,9 +3646,21 @@ void MicroRegisterAllocationPass::saveRestorePinnedAcrossCall(const uint32_t ins
     }
 }
 
-void MicroRegisterAllocationPass::flushAllMappedVirtuals(uint32_t stamp, int64_t stackDepth, std::vector<PendingInsert>& pending)
+bool MicroRegisterAllocationPass::isUsedByInstruction(const uint32_t denseIndex, const uint32_t instructionIndex) const
+{
+    if (instructionIndex >= useVirtualIndices_.size())
+        return false;
+    return std::ranges::find(useVirtualIndices_[instructionIndex], denseIndex) != useVirtualIndices_[instructionIndex].end();
+}
+
+void MicroRegisterAllocationPass::flushAllMappedVirtuals(const uint32_t instructionIndex, uint32_t stamp, int64_t stackDepth, std::vector<PendingInsert>& pending)
 {
     // Control-flow boundaries require a stable memory state for all mapped values.
+    // A value the boundary instruction itself reads (the target of a computed
+    // jump) keeps its register: it may be dead after the jump, so no store is
+    // owed, but dropping it would make the jump reload a home that was never
+    // written.
+    size_t kept = 0;
     for (const uint32_t denseIndex : mappedVirtualIndices_)
     {
         SWC_ASSERT(denseIndex < states_.size());
@@ -3649,6 +3668,13 @@ void MicroRegisterAllocationPass::flushAllMappedVirtuals(uint32_t stamp, int64_t
         SWC_ASSERT(regState.mapped);
         const MicroReg physReg = regState.phys;
         const bool     liveOut = isLiveOut(denseIndex, stamp);
+        if (!liveOut && isUsedByInstruction(denseIndex, instructionIndex))
+        {
+            regState.mappedListIndex      = static_cast<uint32_t>(kept);
+            mappedVirtualIndices_[kept++] = denseIndex;
+            continue;
+        }
+
         if (liveOut)
             spillOrRematerializeLiveValue(physReg, regState, stackDepth, pending);
         regState.mapped          = false;
@@ -3657,7 +3683,7 @@ void MicroRegisterAllocationPass::flushAllMappedVirtuals(uint32_t stamp, int64_t
         returnToFreePool(physReg);
     }
 
-    mappedVirtualIndices_.clear();
+    mappedVirtualIndices_.resize(kept);
 }
 
 void MicroRegisterAllocationPass::dropMappedVirtualNoStore(const uint32_t denseIndex)
@@ -3734,6 +3760,14 @@ void MicroRegisterAllocationPass::flushAtBoundary(const uint32_t instructionInde
 
         if (!isLiveOut(denseIndex, stamp))
         {
+            // The boundary instruction's own operand (a computed jump's target)
+            // stays in its register; nothing after the jump needs its home.
+            if (isUsedByInstruction(denseIndex, instructionIndex))
+            {
+                ++listIndex;
+                continue;
+            }
+
             dropMappedVirtualNoStore(denseIndex);
             continue; // swap-erase: same listIndex now holds another entry
         }
@@ -4096,7 +4130,7 @@ void MicroRegisterAllocationPass::rewriteInstructions()
             if (keepAcrossBoundaries_)
                 flushAtBoundary(idx, *it, stamp, stackDepth, boundaryPending_);
             else
-                flushAllMappedVirtuals(stamp, stackDepth, boundaryPending_);
+                flushAllMappedVirtuals(idx, stamp, stackDepth, boundaryPending_);
             for (const auto& pendingInst : boundaryPending_)
             {
                 insertPending(instructionRef, pendingInst);

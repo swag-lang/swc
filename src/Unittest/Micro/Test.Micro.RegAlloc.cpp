@@ -1766,6 +1766,79 @@ SWC_TEST_BEGIN(RegAlloc_KnownComputedJumpKeepsIntervalAllocation)
 }
 SWC_TEST_END()
 
+// A computed jump whose target dies at the jump must read the register the
+// target was computed in. The boundary flush used to drop that register (the
+// value is not live out of the jump, so no store was owed) and the jump then
+// reloaded a home slot that was never written. Naming every register keeps
+// the target out of the whole-range reservation, and the addition keeps it
+// from being rematerialized from its label.
+SWC_TEST_BEGIN(RegAlloc_ComputedJumpReadsItsTargetRegister)
+{
+    for (const auto level : {Runtime::BuildCfgBackendOptimLevel::O0, Runtime::BuildCfgBackendOptimLevel::O2})
+    {
+        for (const auto callConvKind : testedCallConvs())
+        {
+            MicroBuilder builder(ctx);
+            builder.setBackendBuildCfg({.optimLevel = level});
+
+            const CallConv&     conv        = CallConv::get(callConvKind);
+            constexpr MicroReg  targetReg   = MicroReg::virtualIntReg(7300);
+            const MicroLabelRef firstLabel  = builder.createLabel();
+            const MicroLabelRef secondLabel = builder.createLabel();
+            const std::array    targets     = {firstLabel, secondLabel};
+
+            for (const MicroReg reg : conv.intRegs)
+            {
+                if (reg != conv.stackPointer && reg != conv.framePointer)
+                    builder.emitLoadRegImm(reg, ApInt(0, 64), MicroOpBits::B64);
+            }
+
+            builder.emitLoadLabelAddress(targetReg, secondLabel);
+            builder.emitOpBinaryRegImm(targetReg, ApInt(0, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitJumpReg(targetReg, targets);
+
+            builder.placeLabel(firstLabel);
+            builder.emitLoadRegImm(conv.intReturn, ApInt(1, 64), MicroOpBits::B64);
+            builder.emitRet();
+            builder.placeLabel(secondLabel);
+            builder.emitLoadRegImm(conv.intReturn, ApInt(2, 64), MicroOpBits::B64);
+            builder.emitRet();
+
+            MicroRegisterAllocationPass regAllocPass;
+            MicroPassManager            passes;
+            passes.addStartPass(regAllocPass);
+
+            MicroPassContext passCtx;
+            passCtx.callConvKind = callConvKind;
+            SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+            SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+
+            // Nothing may reload the jump's register between the addition and the jump.
+            auto&    storeOps = builder.operands();
+            MicroReg computed = MicroReg::invalid();
+            bool     sawJump  = false;
+            for (const auto& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* ops = inst.ops(storeOps);
+                if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg != conv.stackPointer)
+                    computed = ops[0].reg;
+                else if (inst.op == MicroInstrOpcode::LoadRegMem && ops[0].reg == computed)
+                    computed = MicroReg::invalid();
+                else if (inst.op == MicroInstrOpcode::JumpReg)
+                {
+                    if (!computed.isValid() || ops[0].reg != computed)
+                        return Result::Error;
+                    sawJump = true;
+                }
+            }
+
+            if (!sawJump)
+                return Result::Error;
+        }
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_LoadBaseAddressAcrossCall)
 {
     for (const auto callConvKind : testedCallConvs())

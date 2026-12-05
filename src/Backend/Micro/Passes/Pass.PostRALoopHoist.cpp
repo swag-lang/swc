@@ -33,6 +33,18 @@ namespace
         uint64_t hi = 0;
     };
 
+    // The graph gives a jump table's label an edge from its jump, but the label
+    // only names the data behind it: control never runs through it, so it is no
+    // loop exit, and nothing may be inserted between it and the table.
+    bool isJumpTableLabel(const MicroStorage& storage, const MicroInstrRef ref)
+    {
+        const MicroInstr* inst = storage.ptr(ref);
+        if (!inst || inst->op != MicroInstrOpcode::Label)
+            return false;
+        const MicroInstr* next = storage.ptr(storage.findNextInstructionRef(ref));
+        return next && next->op == MicroInstrOpcode::JumpTableData;
+    }
+
     bool isFrameBaseRegister(const MicroReg reg, const CallConv& conv)
     {
         return reg.isValid() && (reg == conv.stackPointer || reg == conv.framePointer);
@@ -720,7 +732,7 @@ namespace
                 continue;
             for (const uint32_t succ : cfg.successors(i))
             {
-                if (succ < n && inBody[succ])
+                if (succ < n && (inBody[succ] || isJumpTableLabel(storage, instrRefs[succ])))
                     continue;
                 if (exitTarget != std::numeric_limits<uint32_t>::max() && exitTarget != succ)
                     return;
@@ -1251,7 +1263,7 @@ namespace
             {
                 if (successor >= refs.size())
                     return false;
-                if (!loop.inBody[successor] && std::ranges::find(exits, successor) == exits.end())
+                if (!loop.inBody[successor] && !isJumpTableLabel(storage, refs[successor]) && std::ranges::find(exits, successor) == exits.end())
                     exits.push_back(successor);
             }
 

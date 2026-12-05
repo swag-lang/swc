@@ -388,7 +388,8 @@ private:
     void              spillMappedVirtualsForConcreteTouches(MicroRegSpan touchedRegs, MicroRegSpan protectedKeys, uint32_t stamp, int64_t stackDepth, std::vector<PendingInsert>& pending);
     void              spillCallLiveOut(uint32_t stamp, int64_t stackDepth, std::vector<PendingInsert>& pending);
     void              saveRestorePinnedAcrossCall(uint32_t instructionIndex, int64_t stackDepth, std::vector<PendingInsert>& pending);
-    void              flushAllMappedVirtuals(uint32_t stamp, int64_t stackDepth, std::vector<PendingInsert>& pending);
+    bool              isUsedByInstruction(uint32_t denseIndex, uint32_t instructionIndex) const;
+    void              flushAllMappedVirtuals(uint32_t instructionIndex, uint32_t stamp, int64_t stackDepth, std::vector<PendingInsert>& pending);
     void              dropMappedVirtualNoStore(uint32_t denseIndex);
     void              flushAtBoundary(uint32_t instructionIndex, const MicroInstr& inst, uint32_t stamp, int64_t stackDepth, std::vector<PendingInsert>& pending);
     void              adoptBoundarySnapshots(uint32_t instructionIndex, std::span<const BoundarySnapshot* const> edgeSnapshots);

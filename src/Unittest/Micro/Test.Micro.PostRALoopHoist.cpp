@@ -517,6 +517,60 @@ SWC_TEST_BEGIN(PostRALoopHoist_CarriedSlot_LeavesTheLoop)
 }
 SWC_TEST_END()
 
+// A dense switch in the loop body: the computed jump has an edge to its table
+// label so the table stays reachable, but that label only leads to data. It is
+// not a way out of the loop, and no write-back may land between the label and
+// the table, where it would become the first entry the jump reads.
+SWC_TEST_BEGIN(PostRALoopHoist_JumpTableLabelIsNotALoopExit)
+{
+    const CallConv& conv  = CallConv::get(CallConvKind::Swag);
+    const MicroReg  sp    = conv.stackPointer;
+    const MicroReg  acc   = conv.intTransientRegs[3];
+    const MicroReg  cnt   = conv.intTransientRegs[4];
+    const MicroReg  table = conv.intTransientRegs[5];
+    MicroBuilder    builder(ctx);
+
+    const MicroLabelRef top        = builder.createLabel();
+    const MicroLabelRef done       = builder.createLabel();
+    const MicroLabelRef tableLabel = builder.createLabel();
+    const MicroLabelRef targets[]  = {top, top};
+    builder.emitLoadRegImm(cnt, ApInt(0, 64), MicroOpBits::B64);
+    builder.placeLabel(top);
+    builder.emitCmpRegImm(cnt, ApInt(10, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B64, done);
+    builder.emitLoadRegMem(acc, sp, 0x40, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(acc, ApInt(3, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitLoadMemReg(sp, 0x40, acc, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(cnt, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitLoadLabelAddress(table, tableLabel);
+    builder.emitJumpReg(table, targets);
+    builder.placeLabel(tableLabel);
+    builder.emitJumpTableData(targets);
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    SWC_RESULT(runPostRaLoopHoistPass(builder, 0x40, 0x48));
+
+    bool afterTableLabel = false;
+    bool sawTable        = false;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        if (afterTableLabel && inst.op != MicroInstrOpcode::JumpTableData)
+            return Result::Error;
+        if (inst.op == MicroInstrOpcode::JumpTableData)
+            sawTable = true;
+        afterTableLabel = inst.op == MicroInstrOpcode::Label && inst.ops(builder.operands())[0].valueU64 == tableLabel.get();
+    }
+    if (!sawTable)
+        return Result::Error;
+
+    // The slot still reaches memory once the loop is done.
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) == 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The same shape, except the register also carries something across the
 // iteration outside the load/store window. Promoting it would lose that value.
 SWC_TEST_BEGIN(PostRALoopHoist_CarriedRegisterReusedElsewhere_Blocks)

@@ -1465,6 +1465,15 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
             if (edgeMoves.empty())
                 continue;
 
+            // A computed jump has one spot for the moves of all its edges, the
+            // spot before it, so every edge would run every other edge's moves,
+            // and a move could also overwrite the register the jump reads its
+            // target from: the instruction's recorded uses are still virtual,
+            // so the check below cannot see that register. Leave such a
+            // function to the local allocator.
+            if (predInst->op == MicroInstrOpcode::JumpReg)
+                return false;
+
             // Conditionality lives in the operand, not the opcode: an
             // unconditional jump is a JumpCond carrying Unconditional, and it
             // has no fall-through side to protect.

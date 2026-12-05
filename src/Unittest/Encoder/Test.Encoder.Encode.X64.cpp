@@ -512,7 +512,10 @@ namespace
         ENCODE_CASE("op_binary_reg_imm_fround_b32_trunc", "C4 E3 71 0A C9 03", b.emitOpBinaryRegImm(XMM1, ApInt(3, 64), MicroOp::FloatRound, MicroOpBits::B32););
         ENCODE_CASE("op_binary_reg_imm_shl_0_b64", "49 C1 E0 00", b.emitOpBinaryRegImm(R8, ApInt(0, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_imm_shl_1", "49 D1 E0", b.emitOpBinaryRegImm(R8, ApInt(1, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_reg_imm_shl_80_b64_conform", "49 C1 E0 3F", b.emitOpBinaryRegImm(R8, ApInt(0x80, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
+        // An out-of-range count keeps its low bits, as the count register form does: 0x80 is a
+        // shift by 0 at 64 bits, and 0x84 a shift by 4 at 32 bits.
+        ENCODE_CASE("op_binary_reg_imm_shl_80_b64_conform", "49 C1 E0 00", b.emitOpBinaryRegImm(R8, ApInt(0x80, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_reg_imm_shl_84_b32_conform", "41 C1 E0 04", b.emitOpBinaryRegImm(R8, ApInt(0x84, 64), MicroOp::ShiftLeft, MicroOpBits::B32););
         ENCODE_CASE("op_binary_reg_imm_shr_5", "49 C1 E9 05", b.emitOpBinaryRegImm(R9, ApInt(5, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_imm_shr_63_b64", "49 C1 E9 3F", b.emitOpBinaryRegImm(R9, ApInt(63, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_reg_imm_sar_9", "49 C1 FA 09", b.emitOpBinaryRegImm(R10, ApInt(9, 64), MicroOp::ShiftArithmeticRight, MicroOpBits::B64););
@@ -527,7 +530,7 @@ namespace
         ENCODE_CASE("op_binary_mem_imm_or_neg1", "48 83 4D 40 FF", b.emitOpBinaryMemImm(RBP, 0x40, ApInt(0xFFFFFFFFFFFFFFFF, 64), MicroOp::Or, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_xor", "49 83 74 24 50 7F", b.emitOpBinaryMemImm(R12, 0x50, ApInt(0x7F, 64), MicroOp::Xor, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_shl_1", "49 D1 65 60", b.emitOpBinaryMemImm(R13, 0x60, ApInt(1, 64), MicroOp::ShiftLeft, MicroOpBits::B64););
-        ENCODE_CASE("op_binary_mem_imm_shr_80_b64_conform", "48 C1 AD 80 00 00 00 3F", b.emitOpBinaryMemImm(RBP, 0x80, ApInt(0x80, 64), MicroOp::ShiftRight, MicroOpBits::B64););
+        ENCODE_CASE("op_binary_mem_imm_shr_80_b64_conform", "48 C1 AD 80 00 00 00 00", b.emitOpBinaryMemImm(RBP, 0x80, ApInt(0x80, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_shr_4", "48 C1 6C 24 70 04", b.emitOpBinaryMemImm(RSP, 0x70, ApInt(4, 64), MicroOp::ShiftRight, MicroOpBits::B64););
         ENCODE_CASE("op_binary_mem_imm_sar", "48 C1 BD 80 00 00 00 08", b.emitOpBinaryMemImm(RBP, 0x80, ApInt(8, 64), MicroOp::ShiftArithmeticRight, MicroOpBits::B64););
         return Result::Continue;

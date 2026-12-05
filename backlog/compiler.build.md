@@ -115,9 +115,8 @@ before relying on them.
   - deferred-link waits (3.2%, compiler.build.073)
   - module API export (1.3% serial)
   - the scheduler lock (0.5–0.9%, compiler.build.068)
-- Next: find what the backend does serially around code generation
-  (`NativeBackendBuilder::prepare` and `rebuildFunctionInfos`) and what the semantic tail
-  waits on, which is its longest job at 1.5–4 s. Each becomes its own entry once named.
+- Next: use a fresh profile to identify the remaining longest semantic wait and decide whether
+  deferred-link overlap (`compiler.build.073`) still merits a scaling-specific investigation.
 - Landed: `prepareBackend` now compares the global call-graph version with the last dependency
   scan and skips a post-codegen rescan when no call-graph change occurred. When the version changes,
   it retains the full rescan that discovers helpers added during lowering. The DevMode build,

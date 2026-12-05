@@ -519,7 +519,7 @@ namespace
 
     void appendImplFunctions(std::vector<SymbolFunction*>& out, const SymbolImplList& implList)
     {
-        std::vector<const Symbol*> symbols;
+        SmallVector<const Symbol*, 4> symbols;
         for (const SymbolImpl* symImpl : implList)
         {
             if (!symImpl)

@@ -497,3 +497,19 @@ impl IWnd for AncestorTestWnd {}
     wnd.stopTimer(&timer)
     Swag.require(timer == null)
 }
+
+// Deferred window cleanup can still name an address reused by another window's timer.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(160, 100)
+
+    let oldWindow      = Wnd.create!{Wnd}(&host.root)
+    let newWindow      = Wnd.create!{Wnd}(&host.root)
+    let timer          = oldWindow.addTimer(1_ms)
+    var stale: *Timer? = timer
+    timer.target = newWindow
+
+    oldWindow.stopTimer(&stale)
+    Swag.require(stale == null and host.app.ownsTimer(timer))
+}

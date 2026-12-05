@@ -1093,11 +1093,6 @@ impl ViewerWorkspace
             document.hideSearch()
         }
 
-        if document != .primary
-        {
-            document.lens.destroy()
-        }
-
         document.closeInformation()
         document.closeFile()
         document.stopTimer(&document.startupTimer)
@@ -1634,6 +1629,8 @@ impl IWnd for ViewerWorkspace
 
             if document != .primary
             {
+                // Closing the file can still refresh the lens until the viewer has retired.
+                document.lens.destroy()
                 document.destroy()
             }
 

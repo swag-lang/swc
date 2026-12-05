@@ -7623,6 +7623,96 @@ SWC_TEST_BEGIN(PostRAPeephole_LoopCarriedAccumulationKeepsItsAddition)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_LoopRecurrenceContractsItsOwnProduct)
+{
+    // A single-block loop carries x and y and sums two products, s = x * [a] + y * [b], the
+    // `dot(acc, p)` of a vector accumulator. Only one product fuses with the sum. The one
+    // computed from the register the sum flows back into belongs in the FMA, whatever the
+    // instruction order: left separate, its multiplication would add a step to the recurrence.
+    // Variants: bit 0 puts the y product next to the sum instead of the x product; bit 1 feeds
+    // the sum back into y instead of x.
+    constexpr MicroReg x       = MicroReg::floatReg(0);
+    constexpr MicroReg y       = MicroReg::floatReg(1);
+    constexpr MicroReg sum     = MicroReg::floatReg(2);
+    constexpr MicroReg product = MicroReg::floatReg(3);
+    constexpr MicroReg factorX = MicroReg::floatReg(4);
+    constexpr MicroReg step    = MicroReg::floatReg(5);
+    constexpr MicroReg base    = MicroReg::intReg(8);
+    constexpr MicroReg counter = MicroReg::intReg(10);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 4; ++variant)
+        {
+            const bool yNext  = (variant & 1) != 0;
+            const bool feedsY = (variant & 2) != 0;
+
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.math.fma = true;
+            builder.setBackendBuildCfg(config);
+            const auto top = builder.createLabel();
+            builder.emitClearReg(x, bits);
+            builder.emitClearReg(y, bits);
+            builder.emitLoadRegMem(step, base, 16, bits);
+            builder.placeLabel(top);
+            builder.emitLoadRegMem(factorX, base, 0, bits);
+            // product = x * factorX; sum = [b]; sum *= y, in the order of the variant.
+            const auto emitX = [&] {
+                builder.emitOpBinaryRegRegReg(product, x, factorX, MicroOp::FloatMultiply, bits);
+            };
+            const auto emitY = [&] {
+                builder.emitLoadRegMem(sum, base, 8, bits);
+                builder.emitOpBinaryRegReg(sum, y, MicroOp::FloatMultiply, bits);
+            };
+            if (yNext)
+            {
+                emitX();
+                emitY();
+            }
+            else
+            {
+                emitY();
+                emitX();
+            }
+            builder.emitOpBinaryRegRegReg(sum, product, sum, MicroOp::FloatAdd, bits);
+            builder.emitOpBinaryRegReg(feedsY ? y : x, sum, MicroOp::FloatAdd, bits);
+            builder.emitOpBinaryRegReg(feedsY ? x : y, step, MicroOp::FloatAdd, bits);
+            builder.emitOpBinaryRegImm(base, ApInt(24, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+            builder.emitLoadMemReg(base, 0, x, bits);
+            builder.emitLoadMemReg(base, 8, y, bits);
+            builder.emitRet();
+
+            X64Encoder encoder(ctx);
+            SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+            // The FMA reads the carried register the sum feeds; the other product stays a multiply.
+            const MicroReg onCycle  = feedsY ? y : x;
+            const MicroReg offCycle = feedsY ? x : y;
+            uint32_t       fused    = 0;
+            bool           kept     = false;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const MicroInstrOperand* ops = inst.ops(builder.operands());
+                if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg && ops[0].reg == sum)
+                {
+                    ++fused;
+                    if (ops[1].reg != onCycle && ops[2].reg != onCycle)
+                        return Result::Error;
+                }
+                else if ((inst.op == MicroInstrOpcode::OpBinaryRegReg && ops[3].microOp == MicroOp::FloatMultiply && ops[1].reg == offCycle) ||
+                         (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[4].microOp == MicroOp::FloatMultiply && ops[1].reg == offCycle))
+                    kept = true;
+            }
+            if (fused != 1 || !kept)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FusedProductTakesTheReloadedFactorAccumulation)
 {
     // fmul a, a, m; load m, [b + 8]; accumulate into m. Variants:

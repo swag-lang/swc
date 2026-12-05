@@ -826,8 +826,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   masses instead of `vmovq` from integer registers. Contracting the two products left as
   `vmulsd` then `vsubsd`/`vaddsd`. Stack store-and-reload round trips cost nothing measurable
   on this host. Contracting those two products changes the checksum (335843609 to 4909947384):
-  whether a product contracts here depends on register assignment (see
-  compiler.optimization.160).
+  whether a product contracts here depends on register assignment.
 - Evidence: hand scheduling the head of each packed pair (loads, differences, `d2`, square root,
   division) ahead of the previous pair's velocity updates, with registers renamed, gives
   157 ms against 162 ms, about 3% (six interleaved rounds). The same code renamed but not
@@ -840,7 +839,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   under exact rounding.
 - Done when: `nbody` gains the measured 3% with bench, bench2 and bench3 controls flat, or the
   entry is deleted as above.
-- Related: compiler.optimization.160.
 
 ### compiler.optimization.145 — Decide whether a math flag may reassociate float reductions
 
@@ -914,7 +912,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   deciding.
 - Done when: `--print-micro benchVec3` shows no integer register holding a `Vec3` lane and
   bench3 `vec3` runs no slower than gcc -O2, with nbody, bench2 and the other bench3 cases flat.
-- Related: compiler.optimization.107, compiler.optimization.144, compiler.optimization.160.
+- Related: compiler.optimization.107, compiler.optimization.144.
 
 ### compiler.optimization.150 — Carry struct lanes of the next element in `LoopLoadForward`
 
@@ -949,26 +947,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `pts[i]`, with C++ tests for a 24-byte stride, a producer before its consumer, and a
   cross-class pair, and bench, bench2 and bench3 flat elsewhere.
 
-### compiler.optimization.160 — Contract the product that sits on the loop recurrence
-
-- Evidence: in bench3 `benchVec3`, `acc.x += dot(acc, pts[i]) * 1e-9` runs at the latency of
-  the `acc.x` chain. Its `dot` is `(acc.x * x + acc.y * y) + acc.z * z`, and only the `acc.x`
-  product is on that chain, yet the post-RA contraction in
-  [Pass.PostRAPeephole.FloatThreeOperand.cpp](../src/Backend/Micro/Passes/Pass.PostRAPeephole.FloatThreeOperand.cpp)
-  fuses whichever product its instruction patterns reach first. Today it happens to fuse
-  `acc.x * x` (`fadd`, then three FMAs on the chain). Sharing the repeated `pts[i]` loads in
-  value numbering flipped it to `fmul acc.x, x` then the FMAs (one more 4-cycle step) and
-  `vec3` went from 86.4 to 104.2 ms (min of 9, interleaved, `chrt -f 50`, twice). The
-  `LoopCarriedAccumulations` guard tracks one carried bit per register; `acc.y` is carried
-  too, so it cannot tell the two products apart.
-- Next: track which carried registers each value depends on, and when both addends of
-  `a * b + c * d` are fusible products, fuse the one whose factors depend on a register the
-  sum flows back into, leaving the other as the separate multiply.
-- Done when: a C++ test with two carried accumulators fuses the product on the recurrence
-  whatever the instruction order, and `benchVec3` keeps its `acc.x` chain at `fadd` plus three
-  FMAs when the `dot` loads change form.
-- Related: compiler.optimization.144, compiler.optimization.149.
-
 ### compiler.optimization.161 — Retire the integer load webs of `preserveRepeatedLoads`
 
 - Evidence: `preserveRepeatedLoads` in
@@ -979,7 +957,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   a load in a float register itself (a copy after the first load, through its `preservations`
   path), but only where the repeat cannot fold into its reader: sharing every repeated load of
   `benchVec3` adds `movaps` copies, makes `cross` save two callee-saved XMM registers, and
-  costs the contraction of compiler.optimization.160; each repeat there is a memory operand of
+  once moved the `dot` contraction off the `acc.x` recurrence (the post-RA contraction now
+  prefers the product on a recurrence, not remeasured here); each repeat there is a memory operand of
   a commutative multiply or an FMA, which costs no more than the copy. Limited to repeats whose
   single reader is neither `r op= loaded` nor a commutative `loaded op= r` (followed through
   copies, ignoring dead phi inputs), the change also leaves every bench function unchanged.

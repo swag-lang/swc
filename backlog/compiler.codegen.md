@@ -269,3 +269,18 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a Swag function on Linux that calls a C function saves no register it does not use
   itself, with bench, bench2 and bench3 flat.
 - Related: platform.portability.095.
+
+### compiler.codegen.028 — Preserve dynamic fields when forwarding fresh aggregates
+
+- Evidence: forwarding `SqueezePlane{width, height}` directly to `Array.add` left its `samples`
+  array in an invalid state while decoding `libjxl-squeeze-rgb23.jxl`. `SqueezePlane` owns a
+  dynamic `Array!{s32}` field. Naming the value before `Array.add` selects the copy path and
+  restores the decoder test. Existing `fwd_temporary_move.swg` covers nested lifecycle methods and
+  fixed arrays, but no aggregate with dynamic storage. Both the temporary-to-call handoff and the
+  reserved/growing `Array.add` slot paths remain possible fault sites.
+- Next: add native regressions that first observe a fresh aggregate with dynamic fields through a
+  `#fwd` parameter, then insert the same aggregate into a reserved and a growing `Array`; inspect
+  ownership transfer and dynamic identity at each boundary.
+- Done when: fresh literals and by-value call results preserve scalar fields and nested dynamic
+  storage through `#fwd` and `Array.add`, while named copy and explicit move controls retain their
+  documented behavior.

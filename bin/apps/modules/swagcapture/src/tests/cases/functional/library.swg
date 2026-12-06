@@ -94,6 +94,19 @@ impl IAllocator for LibraryRejectAllocator
 
     Swag.require(visible > 0 and visible < view.items.count)
     view.thread.wait()
+
+    for item in view.items
+    {
+        item.visible = false
+    }
+    view.position.height = 0
+    expect view.startLoading()
+    visible = 0
+    for item in view.items where item.visible
+    {
+        visible += 1
+    }
+    Swag.require(visible == LibraryInitialVisibleItems)
 }
 
 // Destroying a view joins its loader even when no close command was sent first.

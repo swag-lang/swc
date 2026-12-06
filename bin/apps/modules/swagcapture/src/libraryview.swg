@@ -55,6 +55,8 @@ func paintLibraryFacts(host: *Wnd, painter: *Painter, rect: Math.Rectangle, date
 const LibraryCellGap  = 32.0     // Air between two cells of a row.
 const LibraryRowGap   = 12.0     // Air between two rows of cells.
 const LibraryCellRing = 4.0      // Room kept around the grid for the ring of a chosen thumbnail.
+// Smallest useful first page when the window has not received its first layout yet.
+const LibraryInitialVisibleItems = 32
 
 // How often the visible set is rebuilt while the previews are still streaming in. Each
 // loaded capture marks the list dirty, so without a cadence the rebuild runs on every
@@ -690,6 +692,17 @@ impl LibraryView
     // between fill() and startLoading(), so relying on onPaint() leaves every new item off-screen.
     private mtd markVisibleItems()
     {
+        // LibraryWnd.fill() can start the loader before the first window layout. In that case
+        // there is no viewport height to measure, so prioritize the first page in display order.
+        if .position.height <= 0
+        {
+            for item, index in .items
+            {
+                item.visible = index < LibraryInitialVisibleItems
+            }
+            return
+        }
+
         let clientRect = .paddedClientRect()
         let {h}        = .getPreviewSize()
         let columns    = .numImagesPerLine()

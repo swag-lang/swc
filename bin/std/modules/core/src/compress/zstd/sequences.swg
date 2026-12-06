@@ -362,6 +362,14 @@ impl SequenceDecoder
                 {
                     Math.Simd.store(target, Math.Simd.load(input))
                 }
+                else if litBytes > 16 and litBytes <= 32 and available >= 32 and
+                        litBytes + matchBytes >= 32
+                {
+                    // The match overwrites the wide store's tail, bounded by the validated
+                    // literal-plus-match span, just like the shorter stores above.
+                    Math.Simd.store(target, Math.Simd.load(input))
+                    Math.Simd.store(target + 16, Math.Simd.load(input + 16))
+                }
                 else
                 {
                     Memory.copy(target, input, litBytes)

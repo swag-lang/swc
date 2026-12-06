@@ -184,7 +184,7 @@ func matchLength(current, previous: const [*] u8, limit: u64)->u64
 func matchLengthUnrolled(current, previous: const [*] u8, limit: u64)->u64
 {
     var length = 4_u64
-    while limit - length >= 16
+    if limit - length >= 16
     {
         let first = cast(const [*] u64, current + length)[0] ^ cast(const [*] u64, previous + length)[0]
         if first
@@ -196,6 +196,17 @@ func matchLengthUnrolled(current, previous: const [*] u8, limit: u64)->u64
         if second
         {
             return length + 8 + (Math.trailingZeros(Math.littleEndianToNative(second)) >> 3)
+        }
+
+        length += 16
+    }
+
+    while limit - length >= 16
+    {
+        let equal = Math.Simd.bitmask(Math.Simd.load(current + length) == Math.Simd.load(previous + length))
+        if equal != 0xFFFF
+        {
+            return length + cast(u64, Math.trailingZeros((~equal) & 0xFFFF))
         }
 
         length += 16

@@ -249,6 +249,7 @@ private struct BlockEncoder
 {
     literals:  Array!{u8}
     sequences: Array!{Sequence}
+    codes:     Array!{u32}
     encoded:   Array!{u8}
     huffman:   HuffmanEncoder
     repeats:   RepeatOffsets
@@ -260,6 +261,7 @@ private impl BlockEncoder
     {
         .literals.clear()
         .sequences.clear()
+        .codes.clear()
         .encoded.clear()
         if block.count < 5
         {
@@ -392,7 +394,7 @@ private impl BlockEncoder
         }
 
         .encoded.add(0)
-        .writeSequenceBits!{false}()
+        .writeSequenceBits!{false}(.codes.toSlice())
     }
 
     mtd writeAdaptiveSequences()
@@ -400,11 +402,14 @@ private impl BlockEncoder
         var literalFrequencies: [36] u32
         var offsetFrequencies:  [29] u32
         var matchFrequencies:   [53] u32
-        for sequence in .sequences
+        .codes.resize(.sequences.count)
+        for index in .sequences.count
         {
+            let sequence = .sequences[index]
             let litCode   = literalSymbol(sequence.literals)
             let offCode   = 31 - Math.leadingZeros(sequence.offset)
             let matchCode = matchSymbol(sequence.match)
+            .codes[index] = litCode | (offCode << 6) | (matchCode << 11)
             literalFrequencies[litCode] += 1
             offsetFrequencies[offCode]  += 1
             matchFrequencies[matchCode] += 1
@@ -421,12 +426,13 @@ private impl BlockEncoder
         let offset  = writeAdaptiveTable!{29}(&.encoded, &offsetTable, offsetFrequencies, count)
         let match   = writeAdaptiveTable!{53}(&.encoded, &matchTable, matchFrequencies, count)
         .encoded[mode] = (literal << 6) | (offset << 4) | (match << 2)
-        .writeSequenceBits!{true}(&literalTable, &offsetTable, &matchTable)
+        .writeSequenceBits!{true}(.codes.toSlice(), &literalTable, &offsetTable, &matchTable)
     }
 
     // Specialization keeps the predefined tables constant in the default path.
     #[Swag.Inline]
-    mtd(Adaptive: bool) writeSequenceBits(literalTable: const *AdaptiveEncodeTable!{36}? = null,
+    mtd(Adaptive: bool) writeSequenceBits(codes: const [..] u32,
+                                          literalTable: const *AdaptiveEncodeTable!{36}? = null,
                                           offsetTable: const *AdaptiveEncodeTable!{29}? = null,
                                           matchTable: const *AdaptiveEncodeTable!{53}? = null)
     {
@@ -446,9 +452,20 @@ private impl BlockEncoder
         {
             let sequence  = .sequences[count - 1 - reverseIndex]
             let offset    = sequence.offset
-            let litCode   = literalSymbol(sequence.literals)
-            let offCode   = 31 - Math.leadingZeros(offset)
-            let matchCode = matchSymbol(sequence.match)
+            var litCode, offCode, matchCode: u32
+            #static if Adaptive
+            {
+                let packedCodes = codes[count - 1 - reverseIndex]
+                litCode   = packedCodes & 0x3F
+                offCode   = (packedCodes >> 6) & 0x1F
+                matchCode = (packedCodes >> 11) & 0x3F
+            }
+            else
+            {
+                litCode   = literalSymbol(sequence.literals)
+                offCode   = 31 - Math.leadingZeros(offset)
+                matchCode = matchSymbol(sequence.match)
+            }
 
             let litWidth    = cast(u32, LiteralExtra[litCode])
             let matchWidth  = cast(u32, MatchExtra[matchCode])

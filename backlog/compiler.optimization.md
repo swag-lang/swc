@@ -745,7 +745,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   pointer-identity tests inline at the compare site only moved that work out of the callee and
   raised the hit path by 8 to 11 instructions; that lowering helps unequal lengths and shared
   buffers only, and is not worth its call-site code on the table path.
-- Next: attack the cost of the remaining string-compare call on a hit: the 4 to 8 byte result
+- Next: attack the cost of the remaining string-compare call on a hit: the result
   materialization (`setne` then a second test) after the call, and the spills `tryFind` keeps
   around it; or compare a short equal-length pair at the site for a bounded size class.
   Keep equal, unequal and long (over 32 byte) inputs among the controls.

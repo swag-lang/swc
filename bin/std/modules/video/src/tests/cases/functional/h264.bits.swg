@@ -456,3 +456,34 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
         }
     }
 }
+
+// A second level crosses the short-prefix boundary with a one-bit suffix.
+#test
+{
+    const Blocks: [2, 3] u8 = [[0x07, 0x80, 0x3E], [0x07, 0x80, 0x17]]
+    const Expected = [-10_s16, 11]
+    for index in Expected.count
+    {
+        var bits: BitReader
+        var coefficients: [16] s16
+        bits.init(Blocks[index])
+        let count = expect H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer)
+        Swag.require(count == 2 and bits.bitPos == 23 + index and not bits.overran)
+        Swag.require(coefficients[0] == Expected[index] and coefficients[1] == 2)
+        for position in 2_u64 until coefficients.count
+        {
+            Swag.require(coefficients[position] == 0)
+        }
+    }
+
+    // At this alignment the stop bit is the final available bit.
+    let truncated = [0x00_u8, 0x3C, 0x01]
+    var bits: BitReader
+    var coefficients: [16] s16
+    var rejected: Swag.Error
+    bits.init(truncated)
+    bits.skip(5)
+    discard catch H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer) into rejected
+    Swag.require(rejected.value() is Core.Errors.InvalidFormatError)
+    Swag.require(bits.overran and bits.bitPos == 24)
+}

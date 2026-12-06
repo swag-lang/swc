@@ -295,6 +295,16 @@ ms with a maximum per-sample difference of one level.
   0.912/0.807 ms per picture. Natural High 1080p, Baseline and the 4K camera stay
   within the repeat-run controls. All 490 packed pictures match FFmpeg, and the
   integrated native Release build passes 78 H.264 and VP9 tests.
+- Landed: the CAVLC level reader consumes common prefixes and suffixes from
+  one lookahead and advances the cursor once. The existing extended-code path
+  handles the other prefixes. All 133,056 native level-state comparisons and
+  388 packed FFmpeg 9.1 pictures agree, including truncated input, Baseline,
+  High, and CAVLC 4:2:2 and 4:4:4. In seven one-worker Release brackets,
+  Baseline 1080p uses 5.69% less CPU and 6.16% less elapsed time against 3.28%
+  and 3.16% A/A drift. Swag and FFmpeg 9.1 use 3.802 and 2.043 ms CPU per
+  picture. The two Baseline clips together use 2.99% less CPU against 1.90%
+  A/A drift. The textured Baseline and High CABAC results stay within their
+  individual controls.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual
@@ -876,6 +886,16 @@ ms with a maximum per-sample difference of one level.
   All 13,056 boundary and fallback transform cases and the three raw plane oracles
   agree. Native and JIT intrinsic checks, the reference examples, and 134 focused
   native Release video tests pass.
+- Landed: 8 by 8 inverse transforms that use ADST in either pass process
+  four signed lanes at a time. The scalar path handles dequantized magnitudes
+  above 4095. The isolated kernel takes 75.23 ns instead of 414.08, a paired
+  81.70% CPU reduction in all 21 brackets against 3.47% A/A drift. The 448 by
+  256 directional key with 100 bounded hybrid blocks uses 4.19% less elapsed
+  time against 2.73% A/A drift. Swag and FFmpeg 9.1 take 696.01 and 486.94
+  microseconds per picture. The six-fixture CPU mix changes by −0.37% against
+  1.30% A/A drift. All 49,152 direct cases and 1,231,747 decoded samples agree,
+  including the fallback and controls. The current compiler passes 69 focused
+  native Release tests.
 - Landed: the sixteen-sample DC-only inverse transform uses packed saturating
   residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven
@@ -956,6 +976,14 @@ ms with a maximum per-sample difference of one level.
   less elapsed time, with Swag/FFmpeg 9.1 taking 552.24/339.45 microseconds per
   picture. The wide 32 by 32 and filter-disabled controls stay within drift.
   All samples agree and the current compiler passes 61 focused native tests.
+- Landed: the narrow vertical loop filter transposes four rows into signed
+  SIMD lanes and shares the horizontal threshold and adjustment calculations.
+  The four affected fixtures use 10.74% less CPU and 12.01% less elapsed time
+  in seven brackets, with 1.20% and 0.77% A/A drift. The varying-segment four-tile
+  clip uses 5.31% less CPU, with Swag/FFmpeg 9.1 taking 936.05/442.05 microseconds
+  elapsed per picture. The filter-off and wide-transform controls stay within
+  their own drift. All 364,039 visible samples agree with FFmpeg and libvpx, and
+  the current compiler passes 69 focused native Release tests.
 - Landed: stationary inter pictures decode switchable interpolation with
   per-context forward updates. All three filters preserve the unscaled LAST
   surface at zero motion. A libvpx key and eight directed P pictures match

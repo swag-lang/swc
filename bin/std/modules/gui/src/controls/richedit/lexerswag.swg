@@ -181,7 +181,7 @@ impl IRichEditLexer for RichEditLexerSwag
             "Swag.vecAesInverseMixColumns", "Swag.vecMulAddPairs", "Swag.vecMulAddPairsSat",
             "Swag.vecSumAbsDiff", "Swag.vecMulHigh", "Swag.vecMulRoundQ15", "Swag.vecReduceAdd", "Swag.vecReduceMin",
             "Swag.vecReduceMax", "Swag.vecReduceAnd", "Swag.vecReduceOr", "Swag.vecReduceXor",
-            "Swag.vecTruncToS32", "Swag.vecMulRoundQ15", "Swag.vecGather", "Swag.vecPermute", "Swag.vecShuffle",
+            "Swag.vecTruncToS32", "Swag.vecGather", "Swag.vecPermute", "Swag.vecShuffle",
             "Swag.vecShuffle2", "Swag.vecAlign", "Swag.vecSelect", "Swag.vecMask", "Swag.vecAny",
             "Swag.vecAll", "Swag.vecRotateRight"])
 

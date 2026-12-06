@@ -15,6 +15,7 @@ private
     const StoredBlock     = 0x80000000_u32
     const BlockSizeCode   = 5_u8
     const EncodeBlockSize = 256_u64 * 1024
+    const MaxInitialDecodeReserve = 128_u64 * 1024 * 1024
 
     struct FrameDescriptor
     {
@@ -287,6 +288,15 @@ private func decodeFrame!{Owned: bool}(result: *Array!{u8}, frame: [..] const u8
     if (desc.flags & ContentSize) and desc.size > limit - start
     {
         fail UnsupportedFormatError{"LZ4 output exceeds the configured limit"}
+    }
+
+    #static if Owned
+    {
+        // Avoid repeated block-sized growth while keeping untrusted size hints bounded.
+        if (desc.flags & ContentSize) and desc.size > desc.blockSize and desc.size <= MaxInitialDecodeReserve
+        {
+            result.reserve(start + desc.size)
+        }
     }
 
     var offset = desc.body

@@ -1,4 +1,4 @@
-//! Format: 8-bit VP9 intra pictures using transforms through 16x16 in one tile.
+//! Format: 8-bit VP9 intra pictures.
 //! Role: Applies the in-loop edge filter after all intra prediction has completed.
 //
 #global namespace Vp9
@@ -39,6 +39,7 @@ private func filterWideLoopEdge(pixel: [*] u8, across, p0, q0: s32)->bool
     {
         sum += values[index]
     }
+
     for index in 1_s32 until 15
     {
         pixel[(index - 8) * across] = cast(u8, (sum + values[index] + 8) >> 4)
@@ -204,12 +205,12 @@ private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: *const Loo
     let left   = cast #bit(Simd.U32x4, Simd.interleaveLow(top, bottom))
     let right  = cast #bit(Simd.U32x4, Simd.interleaveHigh(top, bottom))
 
-    let p2 = widenLoopColumn!{1}(left)
-    let p1 = widenLoopColumn!{2}(left)
-    let p0 = widenLoopColumn!{3}(left)
-    let q0 = widenLoopColumn!{0}(right)
-    let q1 = widenLoopColumn!{1}(right)
-    let q2 = widenLoopColumn!{2}(right)
+    let p2        = widenLoopColumn!{1}(left)
+    let p1        = widenLoopColumn!{2}(left)
+    let p0        = widenLoopColumn!{3}(left)
+    let q0        = widenLoopColumn!{0}(right)
+    let q1        = widenLoopColumn!{1}(right)
+    let q2        = widenLoopColumn!{2}(right)
     let variation = max(abs(p1 - p0), abs(q1 - q0))
     let leftStep  = max(abs(widenLoopColumn!{0}(left) - p2), abs(p2 - p1))
     let rightStep = max(abs(widenLoopColumn!{3}(right) - q2), abs(q2 - q1))
@@ -235,7 +236,7 @@ private func filterVerticalNarrow(pixel: [*] u8, stride: u32, limits: *const Loo
     let rightPair  = cast #bit(Simd.U16x8, Simd.interleaveLow(Simd.packUnsigned(newQ0, newQ0), Simd.packUnsigned(newQ1, newQ1)))
     let rows       = cast #bit(Simd.U32x4, Simd.interleaveLow(leftPair, rightPair))
     let output     = pixel - 2
-    cast([*] u32, output)[0]              = rows[0]
+    cast([*] u32, output)[0] = rows[0]
     cast([*] u32, output + stride)[0]     = rows[1]
     cast([*] u32, output + stride * 2)[0] = rows[2]
     cast([*] u32, output + stride * 3)[0] = rows[3]
@@ -361,7 +362,37 @@ private func filterKeyPlane!{Masked: bool, PerSegment: bool}(data: [*] u8, strid
     }
 }
 
-func filterKeyPicture(frame: *PlanarFrame, columns, rows: u32, filter: *const LoopFilter, masks: maybe *const KeyLoopMasks = null)
+#[Swag.Inline]
+private func filterKeyChroma!{Masked: bool, PerSegment: bool}(frame: *PlanarFrame, columns, rows: u32, limits: *const LoopThresholds, masks: maybe *const KeyLoopMasks)
+{
+    filterKeyPlane!{Masked, PerSegment}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, limits, Masked ? ref masks!.chroma : null)
+    filterKeyPlane!{Masked, PerSegment}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, limits, Masked ? ref masks!.chroma : null)
+}
+
+#[Swag.Inline]
+private func filterKeyPlanes!{Masked: bool, PerSegment: bool}(frame: *PlanarFrame, columns, rows: u32, limits: *const LoopThresholds, masks: maybe *const KeyLoopMasks, workers: u32)
+{
+    const MinParallelBlocks = 1024_u32
+    if workers > 1 and columns * rows >= MinParallelBlocks
+    {
+        // Tile reconstruction has joined. Each plane keeps its own complete edge order,
+        // with one chroma job sharing only the immutable thresholds and masks.
+        var jobs: Swag.TaskGroup
+        jobs.spawn(func|frame, columns, rows, limits, masks|()
+        {
+            filterKeyChroma!{Masked, PerSegment}(frame, columns, rows, limits, masks)
+        })
+        filterKeyPlane!{Masked, PerSegment}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, limits, Masked ? ref masks!.luma : null)
+
+        // The group drains before any borrowed plane, mask or threshold storage may move.
+        return
+    }
+
+    filterKeyPlane!{Masked, PerSegment}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, limits, Masked ? ref masks!.luma : null)
+    filterKeyChroma!{Masked, PerSegment}(frame, columns, rows, limits, masks)
+}
+
+func filterKeyPicture(frame: *PlanarFrame, columns, rows: u32, filter: *const LoopFilter, masks: maybe *const KeyLoopMasks = null, workers: u32 = 1)
 {
     let base  = cast(s32, filter.level)
     let delta = filter.deltaEnabled ? cast(s32, filter.refDeltas[0]) * (1 << (base >> 5)) : 0_s32
@@ -374,15 +405,11 @@ func filterKeyPicture(frame: *PlanarFrame, columns, rows: u32, filter: *const Lo
     let limits = keyLoopThresholds(level, cast(s32, filter.sharpness))
     if masks
     {
-        filterKeyPlane!{true, false}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, ref limits, ref masks.luma)
-        filterKeyPlane!{true, false}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, ref masks.chroma)
-        filterKeyPlane!{true, false}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, ref masks.chroma)
+        filterKeyPlanes!{true, false}(frame, columns, rows, ref limits, masks, workers)
     }
     else
     {
-        filterKeyPlane!{false, false}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, ref limits, null)
-        filterKeyPlane!{false, false}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, null)
-        filterKeyPlane!{false, false}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits, null)
+        filterKeyPlanes!{false, false}(frame, columns, rows, ref limits, null, workers)
     }
 }
 
@@ -414,7 +441,7 @@ func keySegmentFilterLevels(filter: *const LoopFilter, segmentation: *const Segm
     return result
 }
 
-func filterSegmentedKeyPicture(frame: *PlanarFrame, columns, rows: u32, sharpness: u8, levels: *const ([8] u8), masks: *const KeyLoopMasks)
+func filterSegmentedKeyPicture(frame: *PlanarFrame, columns, rows: u32, sharpness: u8, levels: *const ([8] u8), masks: *const KeyLoopMasks, workers: u32 = 1)
 {
     var limits: [8] LoopThresholds
     for segment in limits.count
@@ -422,7 +449,5 @@ func filterSegmentedKeyPicture(frame: *PlanarFrame, columns, rows: u32, sharpnes
         limits[segment] = keyLoopThresholds(cast(s32, (deref levels)[segment]), cast(s32, sharpness))
     }
 
-    filterKeyPlane!{true, true}(frame.luma.storage(), frame.strideLuma, columns * 8, rows * 8, 64, false, ref limits[0], ref masks.luma)
-    filterKeyPlane!{true, true}(frame.chromaB.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits[0], ref masks.chroma)
-    filterKeyPlane!{true, true}(frame.chromaR.storage(), frame.strideChroma, columns * 4, rows * 4, 32, true, ref limits[0], ref masks.chroma)
+    filterKeyPlanes!{true, true}(frame, columns, rows, ref limits[0], masks, workers)
 }

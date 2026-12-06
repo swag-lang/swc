@@ -335,6 +335,13 @@ ms with a maximum per-sample difference of one level.
   it by −0.99% and +1.46%. These paths stay outside production. In the same comparison
   Swag and FFmpeg use 37.92 and 28.78 ms CPU per camera picture, and 43.99 and 29.11 ms
   on the synthetic Main10 picture.
+- Experiment: single-substream HEVC slices can reuse the first unescaped payload and
+  hand ownership to the frame worker. The 154 focused Release tests pass, and 216 Main10,
+  Main12 and WPP pictures match FFmpeg 9.1 with packed output. In seven A/B/A triplets the
+  camera and synthetic 4K CPU changes are −2.72% and +1.21%, with 11.98% and 4.76% median
+  absolute A/A drift. The WPP control, which keeps the second unescape pass, improves in only
+  four of seven triplets. The reuse path stays outside production. Swag and FFmpeg use
+  41.37 and 30.83 ms CPU per camera picture and 43.49 and 26.74 ms per synthetic picture.
 - Experiment: hoisting a shared significance-context base preserves decoded
   samples against FFmpeg 7.1.5 on synthetic intra and motion streams, but seven
   isolated triplets measure only -0.55% and -0.96% paired median changes. Four

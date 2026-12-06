@@ -181,25 +181,34 @@ internal func fillPictureList(window: *MainWindow)
     window.refreshVaults()
 }
 
+private func encodeTestState(fields: Serialization.Value)->Array!{u8}
+{
+    let schema = expect Guid128.parse("f2a94db7-9e03-40d1-b9e3-1b00ea829fa5")
+    var document = expect Serialization.Value.record(schema, 1)
+    expect document.addField(1, fields)
+    return expect Serialization.TagBin.encode(&document)
+}
+
 // Writes and reads the state event at the same boundary the application state file uses.
 internal func saveMainWindowState(window: *MainWindow)->String
 {
-    var result:     ConcatBuffer
-    var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
+    var fields:     Serialization.Value
     var serializer: Serialization.Serializer
-    expect serializer.startWrite(&encoder, &result)
+    expect serializer.startNamed(&fields, true)
     expect serializer.beginSection(.Unordered)
     expect window.serializeState(&serializer)
     expect serializer.endSection()
     expect serializer.end()
-    return result.toString()
+    let wire = encodeTestState(fields)
+    return String.from(cast(string, wire.toSlice()))
 }
 
 internal func loadMainWindowState(window: *MainWindow, bytes: const [..] u8)
 {
-    var decoder:    Serialization.Decoder!{Serialization.Read.TagBin}
+    let document = expect Serialization.TagBin.decode(bytes)
+    var fields = expect document.field(0)
     var serializer: Serialization.Serializer
-    expect serializer.startRead(&decoder, bytes)
+    expect serializer.startNamed(&fields.value, false)
     expect serializer.beginSection(.Unordered)
     expect window.serializeState(&serializer)
     expect serializer.endSection()
@@ -586,19 +595,18 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     var host: Testing.HeadlessHost
     let window = testSetupMainWindow(&host)
 
-    var legacy:     ConcatBuffer
-    var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
+    var fields:     Serialization.Value
     var serializer: Serialization.Serializer
     var privacy  = false
     var settings = MountSettings{"C:\\vaults\\legacy", "mount-x", true}
-    expect serializer.startWrite(&encoder, &legacy)
+    expect serializer.startNamed(&fields, true)
     expect serializer.beginSection(.Unordered)
     expect serializer.serialize("MainWindow.privacyMode", &privacy)
     expect serializer.serialize("MainWindow.mountSettings", &settings)
     expect serializer.endSection()
     expect serializer.end()
 
-    let bytes = legacy.toString()
+    let bytes = encodeTestState(fields)
     loadMainWindowState(window, bytes.toSlice())
     Swag.require(window.vaults.count == 1 and
                  window.vaults[0].path == "C:\\vaults\\legacy" and

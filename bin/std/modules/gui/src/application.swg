@@ -184,6 +184,7 @@ struct Application
     frameTrace: FrameTrace     // Per-frame cost recorder, armed from the command line.
 
     statePath:          String     // File used by [[Gui.Application.saveState]] and [[Gui.Application.loadState]].
+    stateWriteBlocked:  bool       // Protects an existing file while reading it or after an incomplete read.
     hotKeys:            Array!{KeyShortcut}     // Registered system-wide keyboard shortcuts.
     defaultUserHotKeys: Array!{KeyShortcut}
     shortcutOverrides:  Array!{ShortcutOverride}
@@ -1649,6 +1650,11 @@ impl Application
     // The folders above `path` need not exist: the first save creates them.
     mtd setStatePath(path: string)
     {
+        if .statePath != path
+        {
+            .stateWriteBlocked = false
+        }
+
         .statePath = path
     }
 
@@ -2031,10 +2037,11 @@ impl Application
     }
 
     private func stateContainerKind()->Guid128 => stateId("89c98d18-11dc-42a0-910c-4bb64b3e2776")
-    private func stateChunkType()->Guid128     => stateId("cbb8ce58-7baa-4381-aa22-3b95365a8ba2")
     private func stateChunkRole()->Guid128     => stateId("a37d3af6-2ba5-4bc4-b796-48878fd09fe4")
+    private func tagBinStateType()->Guid128   => stateId("9a780698-6217-4a14-8420-bbb0ab07172a")
+    private func stateImageRole()->Guid128     => stateId("dd9d7c83-3664-4a2d-b1ef-85340b418706")
 
-    // Saves serializable surface placement to the configured state file.
+    // Saves serializable surface placement to the configured SCC file using TagBin.
     mtd saveState() fail
     {
         if .statePath.isEmpty()
@@ -2042,25 +2049,51 @@ impl Application
             return
         }
 
-        var buf:  ConcatBuffer
-        var save: Encoder!{Write.TagBin}
-        save.serializer.schema = "gui.application-state"
-        var ser: Serializer
-        try ser.startWrite(&save, &buf)
+        if .stateWriteBlocked
+        {
+            fail Errors.InvalidFormatError{"Saving GUI state would replace a file that could not be fully read"}
+        }
+
+        var writer: Scc.Writer
+        writer.initialize(stateContainerKind())
+
+        let role    = stateImageRole()
+        let replace = func|writer = &writer, role|(data: const *void, type: typeinfo, value: *Value)->bool fail
+        {
+            if type != Pixel.Image
+            {
+                return false
+            }
+
+            let image = cast(const *Pixel.Image, data)
+            if not image.pixels.count
+            {
+                return false
+            }
+
+            let options = Scc.ChunkOptions{roleId: role, codecId: Scc.deflateCodecId(), flags: .Required}
+            let id      = try Pixel.SccImage.add(writer, image, options)
+            value[] = Value.fromBytes(id.bytes)
+            return true
+        }
+
+        var fields: Value
+        var ser:    Serializer
+        try ser.startNamed(&fields, true, encode: replace)
         try .serializeState(&ser)
         try ser.end()
 
-        buf.makeLinear()
+        var document = try Value.record(tagBinStateType(), 1)
+        try document.addField(1, fields)
+        let stateBytes = try TagBin.encode(&document)
+
         var manifest: Scc.Manifest
         manifest.name       = String.from(Path.fileName(.statePath) orelse "")
         manifest.modifiedAt = Time.DateTime.now()
 
-        var writer: Scc.Writer
-        writer.initialize(stateContainerKind())
         writer.manifest()[] = #move manifest
-        let chunkType = stateChunkType()
-        let chunkRole = stateChunkRole()
-        let stateId   = try writer.addChunk(unwrap buf.toSlice(), {typeId: chunkType, roleId: chunkRole, flags: .Required | .Metadata})
+        let stateId = try writer.addChunk(stateBytes.toSlice(),
+                                         {typeId: tagBinStateType(), roleId: stateChunkRole(), flags: .Required | .Metadata})
 
         var entry: Scc.Entry
         entry.id           = Guid128.random()
@@ -2076,7 +2109,7 @@ impl Application
         try writer.saveAtomic(.statePath)
     }
 
-    // Loads serializable surface placement from the configured state file.
+    // Loads serializable surface placement from the configured SCC file.
     mtd loadState() fail
     {
         if .statePath.isEmpty()
@@ -2084,35 +2117,64 @@ impl Application
             return
         }
 
-        var buf: Array!{u8}
-        if try Scc.hasSignature(.statePath)
+        .stateWriteBlocked = File.exists(.statePath)
+        var reader: Scc.Reader
+        try reader.initialize(.statePath)
+        if reader.kind() != stateContainerKind()
         {
-            var reader: Scc.Reader
-            try reader.initialize(.statePath)
-            if reader.kind() != stateContainerKind()
-            {
-                fail Errors.InvalidFormatError{"GUI state file has a different SCC profile"}
-            }
-
-            let state = reader.findRole(stateChunkRole())
-            if not state
-            {
-                fail Errors.InvalidFormatError{"GUI state file has no state chunk"}
-            }
-
-            buf = try reader.readChunk(state.id)
-        }
-        else
-        {
-            buf = try File.readAllBytes(.statePath)
+            fail Errors.InvalidFormatError{"GUI state file has a different SCC profile"}
         }
 
-        var load: Decoder!{Read.TagBin}
-        load.serializer.schema = "gui.application-state"
-        var ser: Serializer
-        try ser.startRead(&load, buf.toSlice())
-        try .serializeState(&ser)
-        try ser.end()
+        let state = reader.findRole(stateChunkRole())
+        if not state or state.typeId != tagBinStateType()
+        {
+            fail Errors.InvalidFormatError{"GUI state file has no TagBin state chunk"}
+        }
+
+        let bytes = try reader.readChunk(state.id)
+        var document = try TagBin.decode(bytes.toSlice())
+        if try document.getTypeId() != tagBinStateType() or try document.getSchemaVersion() != 1
+        {
+            fail Errors.InvalidFormatError{"GUI state file has a different TagBin schema"}
+        }
+
+        var fields = try document.field(0)
+        if fields.id != 1 or document.count() != 1
+        {
+            fail Errors.InvalidFormatError{"GUI state file is missing its named state"}
+        }
+
+        let role    = stateImageRole()
+        let restore = func|reader = &reader, role|(data: *void, type: typeinfo, value: const *Value)->bool fail
+        {
+            if type != Pixel.Image or value.valueKind() != .Bytes
+            {
+                return false
+            }
+
+            let bytes = try value.asBytes()
+            if bytes.count != #sizeof(Guid128)
+            {
+                fail Errors.InvalidFormatError{"GUI state has an invalid image reference"}
+            }
+
+            var id: Guid128
+            Memory.copy(&id, bytes.storage(), bytes.count)
+            let chunk = reader.findChunk(id)
+            if not chunk or chunk.roleId != role
+            {
+                fail Errors.InvalidFormatError{"GUI state references a missing image"}
+            }
+
+            cast(*Pixel.Image, data)[] = try Pixel.SccImage.read(reader, id)
+            return true
+        }
+
+        var serializer: Serializer
+        try serializer.startNamed(&fields.value, false, decode: restore)
+        try .serializeState(&serializer)
+        try serializer.end()
+        .stateWriteBlocked = false
     }
 
     // Returns the window currently holding mouse capture.

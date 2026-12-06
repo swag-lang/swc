@@ -6,10 +6,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import tagbin_v2 as t
+import tagbin as t
 
 
-class TagBinV2ReferenceTests(unittest.TestCase):
+class TagBinReferenceTests(unittest.TestCase):
     def test_crc32c_standard_check_value(self):
         self.assertEqual(t.crc32c(b"123456789"), 0xE3069283)
 

@@ -5,7 +5,7 @@
 using Swag, Core.Errors
 
 #[Swag.NoDoc]
-public struct TagBin2WriteFrame
+public struct TagBinWriteFrame
 {
     lengthOffset: u64
     payloadStart: u64
@@ -17,7 +17,7 @@ public struct TagBin2WriteFrame
 }
 
 #[Swag.NoDoc]
-public struct TagBin2WriteRecord
+public struct TagBinWriteRecord
 {
     sidecar:      const *Array!{Serialization.UnknownField}?
     unknownOrder: Array!{u64}
@@ -26,39 +26,39 @@ public struct TagBin2WriteRecord
     isRoot:       bool
 }
 
-// Direct streaming writer for the TagBin v2 wire format. It writes typed values into a
+// Direct streaming writer for the TagBin wire format. It writes typed values into a
 // single owned byte buffer and backpatches lengths; it never constructs a Serialization.Value tree.
 #[Swag.Opaque]
-// Writes reflected structs directly to a canonical TagBin v2 document.
-struct TagBin2
+// Writes reflected structs directly to a canonical TagBin document.
+struct TagBin
 {
     private
     {
         output:         *ConcatBuffer?
         bytes:          Array!{u8}
-        rootPlan:       const *Serialization.TagBin2Plan?
+        rootPlan:       const *Serialization.TagBinPlan?
         cachedPlanType: const *Swag.TypeInfoStruct?
-        cachedPlan:     const *Serialization.TagBin2Plan?
+        cachedPlan:     const *Serialization.TagBinPlan?
         rootPending:    bool
         writeError:     bool
         valueNodes:     u64
         activeDepth:    u64
-        frames:         Array!{TagBin2WriteFrame}
-        records:        Array!{TagBin2WriteRecord}
+        frames:         Array!{TagBinWriteFrame}
+        records:        Array!{TagBinWriteRecord}
     }
 }
 
-impl TagBin2
+impl TagBin
 {
     #[Swag.NoDoc]
-    mtd planIfCached(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBin2Plan?
+    mtd planIfCached(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBinPlan?
     {
         if .cachedPlanType == type and .cachedPlan
         {
             return .cachedPlan
         }
 
-        let plan = Serialization.tagBin2PlanIfCached(type)
+        let plan = Serialization.tagBinPlanIfCached(type)
         if plan
         {
             .cachedPlanType = type
@@ -69,14 +69,14 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd planFor(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBin2Plan fail
+    mtd planFor(type: const *Swag.TypeInfoStruct)->const *Serialization.TagBinPlan fail
     {
         if .cachedPlanType == type and .cachedPlan
         {
             return .cachedPlan
         }
 
-        let plan = try Serialization.tagBin2PlanFor(type)
+        let plan = try Serialization.tagBinPlanFor(type)
         .cachedPlanType = type
         .cachedPlan     = plan
         return plan
@@ -114,7 +114,7 @@ impl TagBin2
 
     private mtd appendByte(value: u8)
     {
-        if .writeError or .bytes.count >= Serialization.TagBin2.MaxDocumentBytes
+        if .writeError or .bytes.count >= Serialization.TagBin.MaxDocumentBytes
         {
             .writeError = true
             return
@@ -126,8 +126,8 @@ impl TagBin2
     private mtd appendBytes(bytes: const [..]u8)
     {
         if .writeError or
-           bytes.count > Serialization.TagBin2.MaxDocumentBytes or
-           .bytes.count > Serialization.TagBin2.MaxDocumentBytes - bytes.count
+           bytes.count > Serialization.TagBin.MaxDocumentBytes or
+           .bytes.count > Serialization.TagBin.MaxDocumentBytes - bytes.count
         {
             .writeError = true
             return
@@ -147,7 +147,7 @@ impl TagBin2
     private mtd reserveLength()->u64
     {
         let offset = .bytes.count
-        if .writeError or offset > Serialization.TagBin2.MaxDocumentBytes - 10
+        if .writeError or offset > Serialization.TagBin.MaxDocumentBytes - 10
         {
             .writeError = true
             return offset
@@ -171,7 +171,7 @@ impl TagBin2
         var encoded: [10]u8
         var width     = 0_u64
         var remaining = .bytes.count - payloadStart
-        if remaining > Serialization.TagBin2.MaxValueBytes
+        if remaining > Serialization.TagBin.MaxValueBytes
         {
             .writeError = true
             return
@@ -202,7 +202,7 @@ impl TagBin2
         .appendByte(kind)
         let lengthOffset = .reserveLength()
         .frames.add({lengthOffset: lengthOffset, payloadStart: .bytes.count, field: false,
-                     packedCode: Serialization.TagBin2.PackedUnsupported,
+                     packedCode: Serialization.TagBin.PackedUnsupported,
                      packedCount: 0, packedIndex: 0, packedStart: 0})
     }
 
@@ -219,7 +219,7 @@ impl TagBin2
             zigzag = cast(u64, -(value + 1)) * 2 + 1
         }
 
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin2.PackedSigned
+        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedSigned
         {
             let frame = .frames.backPtr()
             if frame.packedIndex >= frame.packedCount
@@ -259,7 +259,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd writeUnsigned(value: u64)
     {
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin2.PackedUnsigned
+        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedUnsigned
         {
             let frame = .frames.backPtr()
             if frame.packedIndex >= frame.packedCount
@@ -312,20 +312,20 @@ impl TagBin2
     mtd writeText(value: string)
     {
         let bytes = cast(const [..]u8, value)
-        if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
+        if bytes.count > Serialization.TagBin.MaxStringBytes or not Utf8.isValid(bytes)
         {
             .writeError = true
             return
         }
 
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin2.PackedText
+        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedText
         {
             let frame = .frames.backPtr()
             let added = .varintWidth(bytes.count) + bytes.count
             if frame.packedIndex >= frame.packedCount or
-               added > Serialization.TagBin2.MaxValueBytes or
+               added > Serialization.TagBin.MaxValueBytes or
                frame.payloadStart > .bytes.count or
-               .bytes.count - frame.payloadStart > Serialization.TagBin2.MaxValueBytes - added
+               .bytes.count - frame.payloadStart > Serialization.TagBin.MaxValueBytes - added
             {
                 .writeError = true
                 return
@@ -347,12 +347,12 @@ impl TagBin2
     {
         if not Reflection.isStruct(type)
         {
-            fail SerializationError{"TagBin v2 root must be a struct"}
+            fail SerializationError{"TagBin root must be a struct"}
         }
 
         if Reflection.hasAttribute(type, Serialization.Compress)
         {
-            fail UnsupportedFormatError{"TagBin v2 compression is not implemented"}
+            fail UnsupportedFormatError{"TagBin compression is not implemented"}
         }
 
         .rootPlan = try .planFor(assume cast(const *Swag.TypeInfoStruct, type))
@@ -404,23 +404,23 @@ impl TagBin2
     {
         if .frames.count or .records.count or .rootPending
         {
-            fail SerializationError{"TagBin v2 document has unclosed values"}
+            fail SerializationError{"TagBin document has unclosed values"}
         }
 
-        if .bytes.count > Serialization.TagBin2.MaxDocumentBytes
+        if .bytes.count > Serialization.TagBin.MaxDocumentBytes
         {
-            fail SerializationError{"TagBin v2 document exceeds the document limit"}
+            fail SerializationError{"TagBin document exceeds the document limit"}
         }
 
         if .writeError
         {
-            fail SerializationError{"TagBin v2 document contains an unsupported or invalid value"}
+            fail SerializationError{"TagBin document contains an unsupported or invalid value"}
         }
 
         var stream = ByteStream.openWrite(&.bytes)
         stream.setPosition(36)
-        stream.writeLittleEndian(.bytes.count - Serialization.TagBin2.HeaderSize)
-        stream.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin2.HeaderSize to]))
+        stream.writeLittleEndian(.bytes.count - Serialization.TagBin.HeaderSize)
+        stream.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin.HeaderSize to]))
         let output = unwrap .output
         output.addBytes(.bytes.toSlice())
         .rootPending = false
@@ -438,14 +438,14 @@ impl TagBin2
     // The encoder already resolves the plan to enumerate fields. Reuse it here rather than
     // entering the global plan cache a second time for every nested record.
     #[Swag.NoDoc]
-    mtd beginStructWithPlan(data: const [*]u8?, plan: const *Serialization.TagBin2Plan)->bool fail
+    mtd beginStructWithPlan(data: const [*]u8?, plan: const *Serialization.TagBinPlan)->bool fail
     {
         let isRoot = .rootPending and .records.isEmpty()
-        var record: TagBin2WriteRecord
+        var record: TagBinWriteRecord
         record.isRoot = isRoot
-        if plan.fields.count > Serialization.TagBin2.MaxItems
+        if plan.fields.count > Serialization.TagBin.MaxItems
         {
-            fail SerializationError{"TagBin v2 record exceeds the item limit"}
+            fail SerializationError{"TagBin record exceeds the item limit"}
         }
 
         if plan.hasUnknownFields
@@ -453,9 +453,9 @@ impl TagBin2
             record.sidecar = assume cast(const *Array!{Serialization.UnknownField},
                                          unwrap data + plan.unknownFieldsOffset)
             let sidecar = record.sidecar
-            if sidecar.count > Serialization.TagBin2.MaxItems
+            if sidecar.count > Serialization.TagBin.MaxItems
             {
-                fail SerializationError{"TagBin v2 unknown-field sidecar exceeds the item limit"}
+                fail SerializationError{"TagBin unknown-field sidecar exceeds the item limit"}
             }
 
             for unknown, index in sidecar.toSlice()
@@ -467,7 +467,7 @@ impl TagBin2
 
                 if not unknown.id or plan.fieldById(unknown.id)
                 {
-                    fail SerializationError{"TagBin v2 unknown field ID is invalid or collides with a known field"}
+                    fail SerializationError{"TagBin unknown field ID is invalid or collides with a known field"}
                 }
 
                 record.unknownOrder.add(index)
@@ -484,7 +484,7 @@ impl TagBin2
                 let id = sidecar[index].id
                 if id == previous
                 {
-                    fail SerializationError{"TagBin v2 unknown field IDs must be unique"}
+                    fail SerializationError{"TagBin unknown field IDs must be unique"}
                 }
 
                 previous = id
@@ -492,16 +492,16 @@ impl TagBin2
             }
         }
 
-        if record.unknownCount > Serialization.TagBin2.MaxItems - plan.fields.count
+        if record.unknownCount > Serialization.TagBin.MaxItems - plan.fields.count
         {
-            fail SerializationError{"TagBin v2 record exceeds the item limit"}
+            fail SerializationError{"TagBin record exceeds the item limit"}
         }
 
         if isRoot
         {
             if plan.typeId != (unwrap .rootPlan).typeId
             {
-                fail SerializationError{"TagBin v2 root type does not match the selected schema"}
+                fail SerializationError{"TagBin root type does not match the selected schema"}
             }
 
             .rootPending = false
@@ -539,7 +539,7 @@ impl TagBin2
             return
         }
 
-        let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&unknown.value, &.valueNodes, .records.count)
+        let raw = Serialization.TagBin.encodeValueBytesWithBudget(&unknown.value, &.valueNodes, .records.count)
         if raw.isEmpty()
         {
             .writeError = true
@@ -573,7 +573,7 @@ impl TagBin2
 
             if unknown.id == id
             {
-                fail SerializationError{"TagBin v2 unknown field ID collides with a known field"}
+                fail SerializationError{"TagBin unknown field ID collides with a known field"}
             }
 
             if unknown.id > id
@@ -618,19 +618,19 @@ impl TagBin2
         let idValue = Reflection.attributeValue(value, Serialization.TagBinFieldId, "value")
         if idValue == null
         {
-            fail SerializationError{"TagBin v2 field needs Serialization.TagBinFieldId"}
+            fail SerializationError{"TagBin field needs Serialization.TagBinFieldId"}
         }
 
         let id = assume cast(u32, idValue)
         if not id
         {
-            fail SerializationError{"TagBin v2 field ID cannot be zero"}
+            fail SerializationError{"TagBin field ID cannot be zero"}
         }
 
         if Reflection.hasAttribute(value, Serialization.Compress) or
            Reflection.hasAttribute(value.pointedType, Serialization.Compress)
         {
-            fail UnsupportedFormatError{"TagBin v2 field compression is not implemented"}
+            fail UnsupportedFormatError{"TagBin field compression is not implemented"}
         }
 
         try .beginElementId(id)
@@ -641,14 +641,14 @@ impl TagBin2
     {
         if not id
         {
-            fail SerializationError{"TagBin v2 field ID cannot be zero"}
+            fail SerializationError{"TagBin field ID cannot be zero"}
         }
 
         try .emitUnknownBefore(id)
         .appendVarint(id)
         let lengthOffset = .reserveLength()
         .frames.add({lengthOffset: lengthOffset, payloadStart: .bytes.count, field: true,
-                     packedCode: Serialization.TagBin2.PackedUnsupported,
+                     packedCode: Serialization.TagBin.PackedUnsupported,
                      packedCount: 0, packedIndex: 0, packedStart: 0})
     }
 
@@ -667,9 +667,9 @@ impl TagBin2
 
     private mtd beginPlannedField(id: u32, length: u64) fail
     {
-        if not id or length > Serialization.TagBin2.MaxValueBytes
+        if not id or length > Serialization.TagBin.MaxValueBytes
         {
-            fail SerializationError{"TagBin v2 planned field framing is invalid"}
+            fail SerializationError{"TagBin planned field framing is invalid"}
         }
 
         .appendVarint(id)
@@ -677,7 +677,7 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd preparePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind)->bool fail
+    mtd preparePlannedField(id: u32, kind: Serialization.TagBinPlanWriteKind)->bool fail
     {
         if kind == .Unsupported
         {
@@ -686,7 +686,7 @@ impl TagBin2
 
         if not id
         {
-            fail SerializationError{"TagBin v2 field ID cannot be zero"}
+            fail SerializationError{"TagBin field ID cannot be zero"}
         }
 
         try .emitUnknownBefore(id)
@@ -694,14 +694,14 @@ impl TagBin2
     }
 
     #[Swag.NoDoc]
-    mtd writePlannedField(id: u32, kind: Serialization.TagBin2PlanWriteKind, data: const [*]u8?)->bool fail
+    mtd writePlannedField(id: u32, kind: Serialization.TagBinPlanWriteKind, data: const [*]u8?)->bool fail
     {
         switch kind
         {
         case .Boolean:
             if not data
             {
-                fail SerializationError{"missing data for planned TagBin2 boolean field"}
+                fail SerializationError{"missing data for planned TagBin boolean field"}
             }
 
             try .beginPlannedField(id, 2)
@@ -712,7 +712,7 @@ impl TagBin2
         case .Signed64:
             if not data
             {
-                fail SerializationError{"missing data for planned TagBin2 s64 field"}
+                fail SerializationError{"missing data for planned TagBin s64 field"}
             }
 
             let value = cast(const *s64, data)[]
@@ -736,12 +736,12 @@ impl TagBin2
         case .Text:
             if not data
             {
-                fail SerializationError{"missing data for planned TagBin2 text field"}
+                fail SerializationError{"missing data for planned TagBin text field"}
             }
 
             let text  = cast(const *Core.String, data).toString()
             let bytes = cast(const [..]u8, text)
-            if bytes.count > Serialization.TagBin2.MaxStringBytes or not Utf8.isValid(bytes)
+            if bytes.count > Serialization.TagBin.MaxStringBytes or not Utf8.isValid(bytes)
             {
                 // Generic writeText records a deferred writer error that endRoot reports.
                 .writeError = true
@@ -758,18 +758,18 @@ impl TagBin2
         case .Bytes:
             if not data
             {
-                fail SerializationError{"missing data for planned TagBin2 byte array field"}
+                fail SerializationError{"missing data for planned TagBin byte array field"}
             }
 
             let array = cast(const *Array!{u8}, data)
-            if array.count > Serialization.TagBin2.MaxValueBytes or
+            if array.count > Serialization.TagBin.MaxValueBytes or
                (not array.buffer and array.count)
             {
-                fail SerializationError{"TagBin v2 byte value is invalid or exceeds the limit"}
+                fail SerializationError{"TagBin byte value is invalid or exceeds the limit"}
             }
 
             let nodeLength = 1 + .varintWidth(array.count) + array.count
-            if nodeLength > Serialization.TagBin2.MaxValueBytes
+            if nodeLength > Serialization.TagBin.MaxValueBytes
             {
                 // Match the generic frame path, which reports oversized values at endRoot.
                 .writeError = true
@@ -794,12 +794,12 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd beginSequence(typeElem: typeinfo?, data: const *void?, count: u64)->bool fail
     {
-        if count > Serialization.TagBin2.MaxItems
+        if count > Serialization.TagBin.MaxItems
         {
-            fail SerializationError{"TagBin v2 array exceeds the item limit"}
+            fail SerializationError{"TagBin array exceeds the item limit"}
         }
 
-        var subtype = Serialization.TagBin2.PackedUnsupported
+        var subtype = Serialization.TagBin.PackedUnsupported
         if count and typeElem
         {
             let sequenceType        = Reflection.resolveAliases(typeElem)
@@ -809,14 +809,14 @@ impl TagBin2
             let elementType         = Reflection.enumUnderlyingType(declaredElementType)
             if elementType == #typeof(bool)
             {
-                subtype = Serialization.TagBin2.PackedBool
+                subtype = Serialization.TagBin.PackedBool
             }
             else if elementType == #typeof(s8) or
                     elementType == #typeof(s16) or
                     elementType == #typeof(s32) or
                     elementType == #typeof(s64)
             {
-                subtype = Serialization.TagBin2.PackedSigned
+                subtype = Serialization.TagBin.PackedSigned
             }
             else if elementType == #typeof(u16) or
                     elementType == #typeof(u32) or
@@ -824,32 +824,32 @@ impl TagBin2
                     elementType == #typeof(rune) or
                     (isEnum and elementType == #typeof(u8))
             {
-                subtype = Serialization.TagBin2.PackedUnsigned
+                subtype = Serialization.TagBin.PackedUnsigned
             }
             else if elementType == #typeof(f32)
             {
-                subtype = Serialization.TagBin2.PackedFloat32
+                subtype = Serialization.TagBin.PackedFloat32
             }
             else if elementType == #typeof(f64)
             {
-                subtype = Serialization.TagBin2.PackedFloat64
+                subtype = Serialization.TagBin.PackedFloat64
             }
             else if elementType == #typeof(string) or elementType == #typeof(String)
             {
-                subtype = Serialization.TagBin2.PackedText
+                subtype = Serialization.TagBin.PackedText
             }
         }
 
-        if subtype != Serialization.TagBin2.PackedUnsupported
+        if subtype != Serialization.TagBin.PackedUnsupported
         {
-            if .valueNodes > Serialization.TagBin2.MaxNodes or
-               count > Serialization.TagBin2.MaxNodes - .valueNodes
+            if .valueNodes > Serialization.TagBin.MaxNodes or
+               count > Serialization.TagBin.MaxNodes - .valueNodes
             {
                 .writeError = true
                 return false
             }
 
-            .appendByte(Serialization.TagBin2.PackedArrayKind)
+            .appendByte(Serialization.TagBin.PackedArrayKind)
             let lengthOffset = .reserveLength()
             let payloadStart = .bytes.count
             .appendByte(subtype)
@@ -863,14 +863,14 @@ impl TagBin2
             let fastSequenceType = Reflection.resolveAliases(unwrap typeElem)
             let fastDynamicType  = Reflection.dynamicArrayElementType(fastSequenceType)
             let fastDeclaredType = fastDynamicType ? fastDynamicType : fastSequenceType
-            if subtype == Serialization.TagBin2.PackedSigned and
+            if subtype == Serialization.TagBin.PackedSigned and
                not Reflection.isEnum(fastDeclaredType) and
                Reflection.enumUnderlyingType(fastDeclaredType) == #typeof(s32)
             {
-                if .activeDepth > Serialization.TagBin2.MaxDepth or
+                if .activeDepth > Serialization.TagBin.MaxDepth or
                    not data or
-                   .valueNodes > Serialization.TagBin2.MaxNodes or
-                   count > Serialization.TagBin2.MaxNodes - .valueNodes
+                   .valueNodes > Serialization.TagBin.MaxNodes or
+                   count > Serialization.TagBin.MaxNodes - .valueNodes
                 {
                     .writeError = true
                     return true
@@ -889,8 +889,8 @@ impl TagBin2
 
                 .valueNodes += count
                 let maximumBytes = count * 5
-                if maximumBytes > Serialization.TagBin2.MaxDocumentBytes or
-                   .bytes.count > Serialization.TagBin2.MaxDocumentBytes - maximumBytes
+                if maximumBytes > Serialization.TagBin.MaxDocumentBytes or
+                   .bytes.count > Serialization.TagBin.MaxDocumentBytes - maximumBytes
                 {
                     .writeError = true
                     return true
@@ -938,7 +938,7 @@ impl TagBin2
     mtd endSequence()
     {
         let frame = .frames.popBack()
-        if frame.packedCode != Serialization.TagBin2.PackedUnsupported and
+        if frame.packedCode != Serialization.TagBin.PackedUnsupported and
            frame.packedIndex != frame.packedCount
         {
             .writeError = true
@@ -950,7 +950,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd beginSection(_: Serialization.SectionKind) fail
     {
-        fail UnsupportedFormatError{"TagBin v2 custom sections are not implemented"}
+        fail UnsupportedFormatError{"TagBin custom sections are not implemented"}
     }
 
     #[Swag.NoDoc]
@@ -967,12 +967,12 @@ impl TagBin2
         }
 
         .valueNodes += 1
-        if .valueNodes > Serialization.TagBin2.MaxNodes
+        if .valueNodes > Serialization.TagBin.MaxNodes
         {
             .writeError = true
         }
 
-        if .activeDepth > Serialization.TagBin2.MaxDepth + 1
+        if .activeDepth > Serialization.TagBin.MaxDepth + 1
         {
             .writeError = true
         }
@@ -1021,9 +1021,9 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd writeBufferU8(data: const [*]u8?, count: u64) fail
     {
-        if count > Serialization.TagBin2.MaxValueBytes or (not data and count)
+        if count > Serialization.TagBin.MaxValueBytes or (not data and count)
         {
-            fail SerializationError{"TagBin v2 byte value is invalid or exceeds the limit"}
+            fail SerializationError{"TagBin byte value is invalid or exceeds the limit"}
         }
 
         .appendByte(8)
@@ -1037,7 +1037,7 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd writeBool(value: bool)
     {
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin2.PackedBool
+        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedBool
         {
             let frame = .frames.backPtr()
             if frame.packedIndex >= frame.packedCount
@@ -1090,7 +1090,7 @@ impl TagBin2
     mtd writeF32(value: f32)
     {
         let bits = cast #bit (u32, value)
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin2.PackedFloat32
+        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedFloat32
         {
             let frame = .frames.backPtr()
             if frame.packedIndex >= frame.packedCount
@@ -1113,7 +1113,7 @@ impl TagBin2
     mtd writeF64(value: f64)
     {
         let bits = cast #bit (u64, value)
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin2.PackedFloat64
+        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedFloat64
         {
             let frame = .frames.backPtr()
             if frame.packedIndex >= frame.packedCount
@@ -1148,6 +1148,6 @@ impl TagBin2
     #[Swag.NoDoc]
     mtd write(_: const [*] void, _: typeinfo) fail
     {
-        fail UnsupportedFormatError{"TagBin v2 custom typed values are not implemented"}
+        fail UnsupportedFormatError{"TagBin custom typed values are not implemented"}
     }
 }

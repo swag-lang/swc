@@ -5,7 +5,6 @@ using Swag, Core
 
 // Uses different source field names with the same stable keys as 'Pixel.Image'. This
 // simulates a source rename without adding a second accepted wire name.
-#[Serialization.Schema("pixel.image")]
 struct LegacyImage
 {
     pixels: Array!{u8}
@@ -70,13 +69,10 @@ func makeLegacyImage()->LegacyImage
 {
     let legacy = makeLegacyImage()
 
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, legacy)
-
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let decoded = expect decoder.readAll!{Image}(buffer.toString().toSlice())
-    defer Memory.delete(decoded)
+    let schema = expect Guid128.parse("c7ab23ae-c525-4aeb-847d-3815dbf5e422")
+    let bytes = expect Serialization.TagBin.encodeNamed(&legacy, LegacyImage, schema)
+    var decoded: Image
+    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), &decoded, Image, schema)
 
     Swag.require(decoded.width == 3)
     Swag.require(decoded.height == 2)

@@ -3,7 +3,6 @@
 
 using Swag, Core
 
-#[Serialization.Schema("pixel.image")]
 struct MalformedImage
 {
     #[Serialization.Key("pixels")]
@@ -49,12 +48,11 @@ func makeMalformedImage()->Image
     malformed.bitsPerPixel  = 32
     malformed.bytesPerPixel = 4
 
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, malformed)
-
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    return expect decoder.readAll!{Image}(buffer.toString().toSlice())
+    let schema = expect Guid128.parse("bd5a9de7-f2d9-4cca-bb98-de846a35416b")
+    let bytes = expect Serialization.TagBin.encodeNamed(&malformed, #typeof(malformed), schema)
+    let image = Memory.new!{Image}()
+    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), image, Image, schema)
+    return image
 }
 
 // Invalid image geometry is rejected before a format encoder reads the pixel buffer.

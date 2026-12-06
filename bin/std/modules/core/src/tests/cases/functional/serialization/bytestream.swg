@@ -170,9 +170,6 @@ using Swag
 {
     var buffer:  Array!{u8}
     var writer = ByteStream.openWrite(&buffer)
-    var tagBin:  Serialization.Write.TagBin
-    var encoded: ConcatBuffer
-    encoded.setBucketSize(4)
     for widthIndex in 10
     {
         let width   = widthIndex + 1
@@ -183,8 +180,6 @@ using Swag
         let second = writer.position()
         writer.writeVarint(maximum)
         let end = writer.position()
-        tagBin.writeVarintTo(&encoded, minimum)
-        tagBin.writeVarintTo(&encoded, maximum)
         Swag.require(second - first == width and end - second == width)
 
         for index in widthIndex
@@ -205,28 +200,6 @@ using Swag
     }
 
     Swag.require(writer.position() == buffer.count)
-    let tagBinBytes = encoded.toArray()
-    Swag.require(Slice.equals(tagBinBytes.toSlice(), buffer.toSlice()))
-}
-
-// Writing a varint across existing buckets preserves their other bytes and saved positions.
-#test
-{
-    var tagBin: Serialization.Write.TagBin
-    var output: ConcatBuffer
-    output.setBucketSize(4)
-    output.addBytes("ABCDEFGH", contiguous: false)
-    let ending = output.position()
-
-    output.setPosition(ConcatBufferPosition{})
-    output.advance(3)
-    tagBin.writeVarintTo(&output, 624485)
-    Swag.require(ConcatBuffer.offsetOf(output.position()) == 6)
-
-    let bytes = output.toArray()
-    Swag.require(Slice.equals(bytes.toSlice(), [65, 66, 67, 0xE5, 0x8E, 0x26, 71, 72]))
-    output.setPosition(ending)
-    Swag.require(ConcatBuffer.offsetOf(output.position()) == 8)
 }
 
 // An invalid tenth byte must leave the following value unread.

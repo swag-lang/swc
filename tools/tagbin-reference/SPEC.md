@@ -1,6 +1,6 @@
-# TagBin v2 wire format
+# TagBin wire format (major 2)
 
-TagBin v2 defines a versioned, self-delimiting binary document format. It is independent of the
+TagBin defines a versioned, self-delimiting binary document format. It is independent of the
 existing v1 format; v1 readers and writers remain unchanged.
 
 ## Document envelope
@@ -138,9 +138,9 @@ budget is 512 MiB per document; its conservative charge is twice each requested 
 64 bytes per allocation request. This accounting is an enforceable cap rather than a promise about
 exact allocator overhead. Applications may lower the profile limits.
 
-## Resolved TagBin v2 profile
+## Resolved TagBin profile
 
-These are normative choices for TagBin v2. They supersede the earlier open questions above.
+These are normative choices for TagBin. They supersede the earlier open questions above.
 They still require independent review before the format is declared stable.
 
 - CRC-32C is mandatory and covers the complete root payload. Containers may add their own checks,
@@ -152,7 +152,7 @@ They still require independent review before the format is declared stable.
 - Integers use the defined 64-bit signed and unsigned kinds. Floats are IEEE-754 binary32/binary64;
   encoders and readers preserve all NaN payload bits and signed zero. Decimal and wider integers
   use registered extensions until a new core kind is standardized.
-- Core TagBin v2 has no compression. SCC or another block/container transport may compress its
+- Core TagBin has no compression. SCC or another block/container transport may compress its
   own independently framed blocks and must identify the codec there.
 - Root and nested records require explicit nonzero UUID type IDs. Every serialized field requires
   an explicit nonzero u32 field ID, unique within its containing struct. Type IDs must be unique
@@ -182,7 +182,7 @@ They still require independent review before the format is declared stable.
   semantics. They require a registered extension with its own portable payload and lifecycle
   policy.
 
-Swag exposes two distinct typed paths. `Serialization.TagBin2.encodeTyped/decodeTyped` selects a
+Swag exposes two distinct typed paths. `Serialization.TagBin.encodeTyped/decodeTyped` selects a
 direct reflected path for supported schema shapes and falls back to a temporary `Value` tree for
 tuples and other shapes outside that path. The typed API supports scalar numbers, booleans, numeric
 enums, `Core.String`, static and dynamic arrays, byte arrays, tuples, and nested records. Its
@@ -190,7 +190,7 @@ generic `Value` API also supports maps, extensions, and arbitrary nested values.
 in typed structs require a `TagBinUnknownFields` ownership sidecar; borrowed-string arrays are
 rejected.
 
-`Serialization.Encoder!{Write.TagBin2}` and `Serialization.Decoder!{Read.TagBin2}` stream directly
+`Serialization.Encoder!{Write.TagBin}` and `Serialization.Decoder!{Read.TagBin}` stream directly
 between reflected structs and the wire buffer without constructing a `Value` tree. They support
 scalar fields, owned and sidecar-backed borrowed strings, numeric enums, nested records, arrays,
 and byte arrays. Maps and tuples currently require the generic/typed `Value` path. Compression,

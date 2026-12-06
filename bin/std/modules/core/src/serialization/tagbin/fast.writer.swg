@@ -1,5 +1,5 @@
 #global namespace Serialization
-#global namespace TagBin2
+#global namespace TagBin
 #global public
 
 using Swag, Core.Errors
@@ -80,8 +80,8 @@ impl FastWriter
             return
         }
 
-        if extra > Serialization.TagBin2.MaxDocumentBytes or
-           .bytes.count > Serialization.TagBin2.MaxDocumentBytes - extra
+        if extra > Serialization.TagBin.MaxDocumentBytes or
+           .bytes.count > Serialization.TagBin.MaxDocumentBytes - extra
         {
             .invalid = true
             return
@@ -107,7 +107,7 @@ impl FastWriter
         let reserved     = cast(u64, .hints[slot])
         let payloadStart = offset + reserved
         let length       = .bytes.count - payloadStart
-        if length > Serialization.TagBin2.MaxValueBytes
+        if length > Serialization.TagBin.MaxValueBytes
         {
             .invalid = true
             return
@@ -168,7 +168,7 @@ impl FastWriter
 
     private mtd writePackedField(field: const *FastField, buffer: const [*]u8, count: u64)
     {
-        if count > Serialization.TagBin2.MaxItems
+        if count > Serialization.TagBin.MaxItems
         {
             .invalid = true
             return
@@ -189,7 +189,7 @@ impl FastWriter
             return
         }
 
-        if count > Serialization.TagBin2.MaxNodes - .nodes
+        if count > Serialization.TagBin.MaxNodes - .nodes
         {
             .invalid = true
             return
@@ -345,7 +345,7 @@ impl FastWriter
     // Writes a packed array of booleans (LSB-first bits) or of strings (length + bytes).
     private mtd writeBoolOrTextArray(field: const *FastField, buffer: const [*]u8, count: u64)
     {
-        if count > Serialization.TagBin2.MaxItems
+        if count > Serialization.TagBin.MaxItems
         {
             .invalid = true
             return
@@ -365,7 +365,7 @@ impl FastWriter
             return
         }
 
-        if count > Serialization.TagBin2.MaxNodes - .nodes
+        if count > Serialization.TagBin.MaxNodes - .nodes
         {
             .invalid = true
             return
@@ -382,7 +382,7 @@ impl FastWriter
             {
                 let text = cast(const *Core.String, source + index * strideSize).toString()
                 let item = cast(const [..]u8, text)
-                if item.count > Serialization.TagBin2.MaxStringBytes or not fastIsValidText(item)
+                if item.count > Serialization.TagBin.MaxStringBytes or not fastIsValidText(item)
                 {
                     .invalid = true
                     return
@@ -448,7 +448,7 @@ impl FastWriter
     private mtd writeText(field: const *FastField, text: string)
     {
         let bytes = cast(const [..]u8, text)
-        if bytes.count > Serialization.TagBin2.MaxStringBytes or not fastIsValidText(bytes)
+        if bytes.count > Serialization.TagBin.MaxStringBytes or not fastIsValidText(bytes)
         {
             .invalid = true
             return
@@ -478,7 +478,7 @@ impl FastWriter
 
     private mtd writeBytes(field: const *FastField, buffer: const [*]u8, count: u64)
     {
-        if count > Serialization.TagBin2.MaxValueBytes
+        if count > Serialization.TagBin.MaxValueBytes
         {
             .invalid = true
             return
@@ -525,7 +525,7 @@ impl FastWriter
             }
 
             next[] += 1
-            let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&entry.value, &.nodes, depth)
+            let raw = Serialization.TagBin.encodeValueBytesWithBudget(&entry.value, &.nodes, depth)
             if raw.isEmpty()
             {
                 .invalid = true
@@ -550,14 +550,14 @@ impl FastWriter
     private mtd writeValueNode(field: const *FastField, source: const [*]u8, depth: u64)
     {
         var value: Value
-        catch Serialization.TagBin2.encodeTypedValueInto(&value, source, field.element, depth + 1)
+        catch Serialization.TagBin.encodeTypedValueInto(&value, source, field.element, depth + 1)
         {
             .invalid  = true
             .fallback = true
             return
         }
 
-        let raw = Serialization.TagBin2.encodeValueBytesWithBudget(&value, &.nodes, depth)
+        let raw = Serialization.TagBin.encodeValueBytesWithBudget(&value, &.nodes, depth)
         if raw.isEmpty()
         {
             .invalid = true
@@ -615,7 +615,7 @@ impl FastWriter
             }
         }
 
-        if record.fields.count + order.count > Serialization.TagBin2.MaxItems
+        if record.fields.count + order.count > Serialization.TagBin.MaxItems
         {
             .invalid = true
             return
@@ -745,7 +745,7 @@ impl FastWriter
             case .RecordArray:
                 var count: u64
                 let buffer = fastArrayView(field, source, &count)
-                if count > Serialization.TagBin2.MaxItems
+                if count > Serialization.TagBin.MaxItems
                 {
                     .invalid = true
                     return
@@ -791,7 +791,7 @@ impl FastWriter
     private mtd writeRecordNode(record: const *FastRecord, data: const [*]u8, slot: u64, depth: u64)
     {
         .nodes += 1
-        if .nodes > Serialization.TagBin2.MaxNodes
+        if .nodes > Serialization.TagBin.MaxNodes
         {
             .invalid = true
             return
@@ -844,18 +844,18 @@ impl FastWriter
 
         if .collides
         {
-            fail SerializationError{"TagBin v2 unknown field ID collides with a known field"}
+            fail SerializationError{"TagBin unknown field ID collides with a known field"}
         }
 
-        if .invalid or .bytes.count > Serialization.TagBin2.MaxDocumentBytes
+        if .invalid or .bytes.count > Serialization.TagBin.MaxDocumentBytes
         {
-            fail SerializationError{"TagBin v2 document contains an unsupported or invalid value"}
+            fail SerializationError{"TagBin document contains an unsupported or invalid value"}
         }
 
         header = ByteStream.openWrite(&.bytes)
         header.setPosition(36)
-        header.writeLittleEndian(.bytes.count - Serialization.TagBin2.HeaderSize)
-        header.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin2.HeaderSize to]))
+        header.writeLittleEndian(.bytes.count - Serialization.TagBin.HeaderSize)
+        header.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin.HeaderSize to]))
         return #move .bytes
     }
 }

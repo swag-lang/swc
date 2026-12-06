@@ -6,7 +6,7 @@
 // Y grows downward: `y` is the top edge and [[Core.Math.Rectangle.bottom]] is `y + height`. A
 // rectangle is normalized when neither dimension is negative, which most operations assume;
 // [[Core.Math.Rectangle.normalize]] restores it.
-#[Swag.Operators(opEquals, opCompare), Serialization.Final]
+#[Swag.Operators(opEquals, opCompare)]
 struct Rectangle
 {
     public

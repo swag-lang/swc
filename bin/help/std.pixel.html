@@ -42,7 +42,7 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group">
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">30</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">31</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_Pixel">Pixel</a></li>
@@ -68,6 +68,7 @@
 <li><a href="#namespace_Pixel_Poly2Tri">Pixel.Poly2Tri</a></li>
 <li><a href="#namespace_Pixel_Ras">Pixel.Ras</a></li>
 <li><a href="#namespace_Pixel_Raw">Pixel.Raw</a></li>
+<li><a href="#namespace_Pixel_SccImage">Pixel.SccImage</a></li>
 <li><a href="#namespace_Pixel_Sgi">Pixel.Sgi</a></li>
 <li><a href="#namespace_Pixel_Svg">Pixel.Svg</a></li>
 <li><a href="#namespace_Pixel_Testing">Pixel.Testing</a></li>
@@ -313,7 +314,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">596</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">601</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Pixel_Gif_AnimationWriter_addFrame">AnimationWriter.addFrame</a></li>
@@ -849,6 +850,11 @@
 <li><a href="#Pixel_RichString_urlTarget">RichString.urlTarget</a></li>
 <li><a href="#Pixel_RichString_urlText">RichString.urlText</a></li>
 <li><a href="#Pixel_RichStyle_isPlain">RichStyle.isPlain</a></li>
+<li><a href="#Pixel_SccImage_add">SccImage.add</a></li>
+<li><a href="#Pixel_SccImage_copyStored">SccImage.copyStored</a></li>
+<li><a href="#Pixel_SccImage_descriptorType">SccImage.descriptorType</a></li>
+<li><a href="#Pixel_SccImage_pixelType">SccImage.pixelType</a></li>
+<li><a href="#Pixel_SccImage_read">SccImage.read</a></li>
 <li><a href="#Pixel_ShapedRun_lineMetrics">ShapedRun.lineMetrics</a></li>
 <li><a href="#Pixel_StringPainter_color">StringPainter.color</a></li>
 <li><a href="#Pixel_StringPainter_draw">StringPainter.draw</a></li>
@@ -1728,6 +1734,7 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 <tr><td class="code-type"><a href="#namespace_Pixel_Poly2Tri">Pixel.Poly2Tri</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Ras">Pixel.Ras</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Raw">Pixel.Raw</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Pixel_SccImage">Pixel.SccImage</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Sgi">Pixel.Sgi</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Svg">Pixel.Svg</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Testing">Pixel.Testing</a></td></tr>
@@ -3250,6 +3257,16 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_RichStyle_isPlain">RichStyle.isPlain</a></td><td><p>Returns whether the style changes nothing about the text it is applied to.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_add">SccImage.add</a></td><td><p>Writes an image descriptor and its pixel blocks to <span class="code-inline">writer</span>, returning the descriptor ID.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_copyStored">SccImage.copyStored</a></td><td><p>Copies the descriptor at <span class="code-inline">id</span> and its pixel blocks with their existing identities and codecs.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_descriptorType">SccImage.descriptorType</a></td><td><p>Returns the chunk type for a TagBin image descriptor backed by SCC pixel blocks.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_pixelType">SccImage.pixelType</a></td><td><p>Returns the chunk type and role for a block of packed pixels owned by an image descriptor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_read">SccImage.read</a></td><td><p>Reads the image at <span class="code-inline">id</span>, checking its geometry and pixel block lengths before allocating.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_ShapedRun_lineMetrics">ShapedRun.lineMetrics</a></td><td><p>Returns line-box metrics covering the primary font and every used fallback font.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_StringPainter_color">StringPainter.color</a></td><td><p>Sets palette entry zero, the default text color.</p>
@@ -3410,6 +3427,7 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 <tr><td class="code-type"><a href="#namespace_Pixel_Poly2Tri">Pixel.Poly2Tri</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Ras">Pixel.Ras</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Raw">Pixel.Raw</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Pixel_SccImage">Pixel.SccImage</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Sgi">Pixel.Sgi</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Svg">Pixel.Svg</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Testing">Pixel.Testing</a></td></tr>
@@ -4205,6 +4223,26 @@ material.<span class="SFct">draw</span>(&amp;painter, <span class="SCst"><a href
 <tr><td class="code-type"><a href="#Pixel_Raw_loadSonySensor">Raw.loadSonySensor</a></td><td><p>Loads a supported Bayer mosaic from a Sony ARW, SR2 or SRF file.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Raw_matchesFileName">Raw.matchesFileName</a></td><td><p>Reports whether the filename extension selects the built-in camera RAW preview decoder.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Pixel_SccImage" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Pixel.SccImage</span> <a class="api-item-permalink" href="#namespace_Pixel_SccImage" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Pixel.SccImage</span>.</p>
+<h3 id="namespace_Pixel_SccImage_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_SccImage_add">SccImage.add</a></td><td><p>Writes an image descriptor and its pixel blocks to <span class="code-inline">writer</span>, returning the descriptor ID.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_copyStored">SccImage.copyStored</a></td><td><p>Copies the descriptor at <span class="code-inline">id</span> and its pixel blocks with their existing identities and codecs.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_descriptorType">SccImage.descriptorType</a></td><td><p>Returns the chunk type for a TagBin image descriptor backed by SCC pixel blocks.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_pixelType">SccImage.pixelType</a></td><td><p>Returns the chunk type and role for a block of packed pixels owned by an image descriptor.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_SccImage_read">SccImage.read</a></td><td><p>Reads the image at <span class="code-inline">id</span>, checking its geometry and pixel block lengths before allocating.</p>
 </td></tr>
 </tbody>
 </table>
@@ -5023,7 +5061,7 @@ brush.<span class="SFct">addGradientStop</span>(<span class="SNum">0.5</span>, <
 <div class="api-item api-item-struct"><span id="Pixel_Color" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.Color</span> <a class="api-item-permalink" href="#Pixel_Color" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/color.swg#L11">src</a></div>
 <p>Represents a straight-alpha color with 8-bit ARGB components.</p>
 <p>The four components overlay <span class="code-inline">argb</span>, which reads as the packed <span class="code-inline">0xAARRGGBB</span> value on every platform. A color converts implicitly from an <a href="#Pixel_Argb">Pixel.Argb</a> name, and the factory functions build one from bytes, normalized floats, HSL, or a <a href="std.core.html#Core_Math_Vector4">Core.Math.Vector4</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_ConstExpr">ConstExpr</a>, Core.<a href="std.core.html#namespace_Core_Serialization">Serialization</a>.<a href="std.core.html#Core_Serialization_Final">Final</a>]</span>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_ConstExpr">ConstExpr</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">Color</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -5584,14 +5622,13 @@ painter.<span class="SFct">drawString</span>(<span class="SNum">20</span>, <span
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_Image" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.Image</span> <a class="api-item-permalink" href="#Pixel_Image" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L19">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_Image" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.Image</span> <a class="api-item-permalink" href="#Pixel_Image" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L18">src</a></div>
 <p>Owns a two-dimensional, tightly packed pixel buffer.</p>
 <p>Pixels are stored row by row without padding in the format given by <a href="#Pixel_PixelFormat">Pixel.PixelFormat</a>. The buffer is bottom-up: its first row is the bottom row of the picture. Coordinates taken by image operations, such as <a href="#Pixel_Image_pixelColor">Pixel.Image.pixelColor</a> and <a href="#Pixel_Image_crop">Pixel.Image.crop</a>, are top-left. Copying an image copies its owned byte array; temporary working storage is never shared.</p>
 <h2 id="Pixel_Image_0_Example">Example</h2>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> image = <span class="SCst"><a href="#Pixel_Image">Image</a></span>.<span class="SFct">create</span>(<span class="SNum">64</span>, <span class="SNum">64</span>, .<span class="SCst"><a href="#Pixel_PixelFormat_RGBA8">RGBA8</a></span>)
 image.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct">fromRgb</span>(<span class="SNum">18</span>, <span class="SNum">24</span>, <span class="SNum">32</span>))</span></div>
-<div class="code-block"><span class="SCde"><span class="SAtr">#[Core.<a href="std.core.html#namespace_Core_Serialization">Serialization</a>.<a href="std.core.html#Core_Serialization_Schema">Schema</a>("pixel.image")]</span>
-<span class="SKwd">struct</span> <span class="SCst">Image</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Image</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
@@ -5924,11 +5961,12 @@ canvas.painter.<span class="SFct">fillPath</span>(&amp;path, <span class="SCst">
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_ImageMetadata" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.ImageMetadata</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L13">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_ImageMetadata" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.ImageMetadata</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L14">src</a></div>
 <p>Stores one opaque metadata record associated with an image.</p>
 <p>Codecs use <span class="code-inline">signature</span> and <span class="code-inline">tag</span> to identify a record and keep <span class="code-inline">value</span> as its format-specific byte payload. Unknown records can therefore survive a decode/encode round trip without Pixel interpreting their contents.</p>
 <p>Structured TagBin payloads are decoded through the statically requested type, so the source type name is not part of this record's persisted identity.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ImageMetadata</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[Core.<a href="std.core.html#namespace_Core_Serialization">Serialization</a>.<a href="std.core.html#Core_Serialization_TagBinTypeId">TagBinTypeId</a>("04e85c7d-7a41-405f-8bf5-983105cff280")]</span>
+<span class="SKwd">struct</span> <span class="SCst">ImageMetadata</span></span></div>
 </section>
 <h3>Fields</h3>
 <table class="table-enumeration api-summary">
@@ -11157,7 +11195,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">applyKernel</span>(kernel: <span class="SCst"><a href="#Pixel_Image_Kernel">Kernel</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_aspectRatio" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.aspectRatio</span> <a class="api-item-permalink" href="#Pixel_Image_aspectRatio" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L881">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_aspectRatio" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.aspectRatio</span> <a class="api-item-permalink" href="#Pixel_Image_aspectRatio" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L880">src</a></div>
 <p>Returns the width divided by the height.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">aspectRatio</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
@@ -11172,7 +11210,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">canSave</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.clear</span> <a class="api-item-permalink" href="#Pixel_Image_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L693">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.clear</span> <a class="api-item-permalink" href="#Pixel_Image_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L692">src</a></div>
 <p>Sets every byte of the pixel buffer to zero.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
@@ -11224,7 +11262,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">covered</span>(width, height: <span class="STpe">s32</span>, mode = <span class="SCst"><a href="#Pixel_Image_ResizeMode">ResizeMode</a></span>.<span class="SCst"><a href="#Image_ResizeMode_Bicubic">Bicubic</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.create</span> <a class="api-item-permalink" href="#Pixel_Image_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L404">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.create</span> <a class="api-item-permalink" href="#Pixel_Image_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L403">src</a></div>
 <p>Creates a tightly packed image with positive dimensions.</p>
 <p>When <span class="code-inline">buffer</span> is provided, its bytes are copied into the new image, bottom row first. Its length must exactly match the byte count implied by the dimensions and format. Otherwise the pixel bytes are left uninitialized. The function panics if the dimensions, format, alpha mode, or buffer length is invalid.</p>
 <h2 id="Pixel_Image_create_0_Example">Example</h2>
@@ -11260,7 +11298,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(fileName: <span class="STpe">string</span>, bytes: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>?, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_describe" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.describe</span> <a class="api-item-permalink" href="#Pixel_Image_describe" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L429">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_describe" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.describe</span> <a class="api-item-permalink" href="#Pixel_Image_describe" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L428">src</a></div>
 <p>Describes a packed image without allocating pixel storage.</p>
 <p>Use this to return geometry from an <a href="#Pixel_IImageDecoder">Pixel.IImageDecoder</a> when pixel decoding is disabled. The function panics if the dimensions, format, or alpha mode is invalid.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">describe</span>(width, height: <span class="STpe">s32</span>, pixelFormat: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>, alphaMode = <span class="SCst"><a href="#Pixel_AlphaMode">AlphaMode</a></span>.<span class="SCst"><a href="#Pixel_AlphaMode_Straight">Straight</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
@@ -11391,12 +11429,12 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">invert</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_isSquare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.isSquare</span> <a class="api-item-permalink" href="#Pixel_Image_isSquare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L888">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_isSquare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.isSquare</span> <a class="api-item-permalink" href="#Pixel_Image_isSquare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L887">src</a></div>
 <p>Reports whether the image owns pixels and has equal width and height.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isSquare</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.isValid</span> <a class="api-item-permalink" href="#Pixel_Image_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L358">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_isValid" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.isValid</span> <a class="api-item-permalink" href="#Pixel_Image_isValid" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L357">src</a></div>
 <p>Reports whether the image has complete packed pixel storage matching its geometry.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
@@ -11444,17 +11482,17 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">mixed</span>(srcImage: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, x, y: <span class="STpe">s32</span>, mode = <span class="SCst"><a href="#Pixel_Image_MixMode">MixMode</a></span>.<span class="SCst"><a href="#Image_MixMode_Copy">Copy</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.opDrop</span> <a class="api-item-permalink" href="#Pixel_Image_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L437">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.opDrop</span> <a class="api-item-permalink" href="#Pixel_Image_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L436">src</a></div>
 <p>Releases temporary working storage when the image leaves scope.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_opPostCopy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.opPostCopy</span> <a class="api-item-permalink" href="#Pixel_Image_opPostCopy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L443">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_opPostCopy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.opPostCopy</span> <a class="api-item-permalink" href="#Pixel_Image_opPostCopy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L442">src</a></div>
 <p>Detaches temporary working storage after copying the image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opPostCopy</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.opVisit</span> <a class="api-item-permalink" href="#Pixel_Image_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L453">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_opVisit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.opVisit</span> <a class="api-item-permalink" href="#Pixel_Image_opVisit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L452">src</a></div>
 <p>Visits every pixel in storage order.</p>
 <p>The injected <span class="code-inline">pixel</span> value is the address of the current pixel and <span class="code-inline">index</span> is its zero-based ordinal in the buffer, bottom row first.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Macro">Macro</a>]</span>
@@ -11473,7 +11511,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">oriented</span>(orientation: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_pixelColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.pixelColor</span> <a class="api-item-permalink" href="#Pixel_Image_pixelColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L845">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_pixelColor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.pixelColor</span> <a class="api-item-permalink" href="#Pixel_Image_pixelColor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L844">src</a></div>
 <p>Returns the color at a top-left pixel coordinate, clamped to the image bounds.</p>
 <p>Pixels of any format and alpha association are returned as straight-alpha 8-bit colors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pixelColor</span>(pixX, pixY: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Pixel_Color">Color</a></span></span></div>
@@ -11495,7 +11533,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">registerEncoder</span>(type: <span class="SKwd">const</span> *<span class="SCst"><a href="swag.runtime.html#Swag_TypeInfoStruct">TypeInfoStruct</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.release</span> <a class="api-item-permalink" href="#Pixel_Image_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L686">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.release</span> <a class="api-item-permalink" href="#Pixel_Image_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L685">src</a></div>
 <p>Releases all owned image content and restores an empty value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
 </section>
@@ -11571,7 +11609,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">toHicon</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_HICON">HICON</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_visitPixels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.visitPixels</span> <a class="api-item-permalink" href="#Pixel_Image_visitPixels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L599">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_visitPixels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.visitPixels</span> <a class="api-item-permalink" href="#Pixel_Image_visitPixels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/image.swg#L598">src</a></div>
 <p>Visits pixel indexes <span class="code-inline">0</span>, <span class="code-inline">stride</span>, <span class="code-inline">2 * stride</span>, and so on while they remain in the image.</p>
 <p><span class="code-inline">stride</span> must be positive. Each injected invocation receives:</p>
 <ul>
@@ -11629,17 +11667,17 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">matches</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageMetadata_isTag" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageMetadata.isTag</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata_isTag" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L69">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageMetadata_isTag" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageMetadata.isTag</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata_isTag" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L73">src</a></div>
 <p>Reports whether the tag exactly matches <span class="code-inline">val</span>, including its length.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isTag</span>(val: <span class="SKwd">const</span> [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageMetadata_opCompare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageMetadata.opCompare</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata_opCompare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L31">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageMetadata_opCompare" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageMetadata.opCompare</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata_opCompare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L35">src</a></div>
 <p>Compares metadata lexicographically by signature, tag, then value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opCompare</span>(other: <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageMetadata_toSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageMetadata.toSlice</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata_toSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L74">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageMetadata_toSlice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageMetadata.toSlice</span> <a class="api-item-permalink" href="#Pixel_ImageMetadata_toSlice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.swg#L78">src</a></div>
 <p>Borrows the metadata value as a read-only slice.</p>
 <p>The slice remains valid until this record is mutated or released.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toSlice</span>()-&gt;<span class="SKwd">const</span> [..] <span class="STpe">u8</span></span></div>
@@ -13507,6 +13545,36 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isPlain</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_SccImage_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SccImage.add</span> <a class="api-item-permalink" href="#Pixel_SccImage_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/sccimage.swg#L45">src</a></div>
+<p>Writes an image descriptor and its pixel blocks to <span class="code-inline">writer</span>, returning the descriptor ID.</p>
+<p><span class="code-inline">options</span> selects the descriptor's identity, role, codec and flags. The pixel blocks use the same codec and hold at most 16 MiB of decoded bytes each. The image is borrowed for this call. Failure can leave some pixel blocks staged in the writer.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">add</span>(writer: *<span class="SCst"><a href="std.core.html#namespace_Core_Scc">Scc</a></span>.<span class="SCst"><a href="std.core.html#Core_Scc_Writer">Writer</a></span>, image: <span class="SKwd">const</span> *<span class="SCst"><a href="#Pixel_Image">Image</a></span>, options: <span class="SCst"><a href="std.core.html#namespace_Core_Scc">Scc</a></span>.<span class="SCst"><a href="std.core.html#Core_Scc_ChunkOptions">ChunkOptions</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Guid128">Guid128</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_SccImage_copyStored" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SccImage.copyStored</span> <a class="api-item-permalink" href="#Pixel_SccImage_copyStored" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/sccimage.swg#L171">src</a></div>
+<p>Copies the descriptor at <span class="code-inline">id</span> and its pixel blocks with their existing identities and codecs.</p>
+<p>The descriptor is inspected to find its blocks. Pixel bytes are copied in their stored form. A failure can leave some of the image's chunks staged in <span class="code-inline">writer</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">copyStored</span>(writer: *<span class="SCst"><a href="std.core.html#namespace_Core_Scc">Scc</a></span>.<span class="SCst"><a href="std.core.html#Core_Scc_Writer">Writer</a></span>, reader: *<span class="SCst"><a href="std.core.html#namespace_Core_Scc">Scc</a></span>.<span class="SCst"><a href="std.core.html#Core_Scc_Reader">Reader</a></span>, id: <span class="SCst"><a href="std.core.html#Core_Guid128">Guid128</a></span>) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_SccImage_descriptorType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SccImage.descriptorType</span> <a class="api-item-permalink" href="#Pixel_SccImage_descriptorType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/sccimage.swg#L28">src</a></div>
+<p>Returns the chunk type for a TagBin image descriptor backed by SCC pixel blocks.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">descriptorType</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Guid128">Guid128</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_SccImage_pixelType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SccImage.pixelType</span> <a class="api-item-permalink" href="#Pixel_SccImage_pixelType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/sccimage.swg#L31">src</a></div>
+<p>Returns the chunk type and role for a block of packed pixels owned by an image descriptor.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">pixelType</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Guid128">Guid128</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_SccImage_read" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SccImage.read</span> <a class="api-item-permalink" href="#Pixel_SccImage_read" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/sccimage.swg#L147">src</a></div>
+<p>Reads the image at <span class="code-inline">id</span>, checking its geometry and pixel block lengths before allocating.</p>
+<p>The result owns its pixels and metadata. The decoded pixels are limited to 4 GiB.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">read</span>(reader: *<span class="SCst"><a href="std.core.html#namespace_Core_Scc">Scc</a></span>.<span class="SCst"><a href="std.core.html#Core_Scc_Reader">Reader</a></span>, id: <span class="SCst"><a href="std.core.html#Core_Guid128">Guid128</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
+<p>Reads an SCC image with a caller-provided limit of <span class="code-inline">maxBytes</span> for its decoded pixels.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">read</span>(reader: *<span class="SCst"><a href="std.core.html#namespace_Core_Scc">Scc</a></span>.<span class="SCst"><a href="std.core.html#Core_Scc_Reader">Reader</a></span>, id: <span class="SCst"><a href="std.core.html#Core_Guid128">Guid128</a></span>, maxBytes: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_ShapedRun_lineMetrics" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ShapedRun.lineMetrics</span> <a class="api-item-permalink" href="#Pixel_ShapedRun_lineMetrics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/painter/drawstring.swg#L187">src</a></div>
 <p>Returns line-box metrics covering the primary font and every used fallback font.</p>
 <p>Unlike <span class="code-inline">metrics</span>, which bounds glyph ink, these extents use font ascenders and descenders. MSDF atlas padding cannot enlarge a line. Width is the shaped logical advance; all values are in pixels at the primary font's nominal size. Descent is positive below the baseline.</p>
@@ -14167,6 +14235,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "n|Pixel.Poly2Tri|namespace_Pixel_Poly2Tri|",
 "n|Pixel.Ras|namespace_Pixel_Ras|",
 "n|Pixel.Raw|namespace_Pixel_Raw|",
+"n|Pixel.SccImage|namespace_Pixel_SccImage|",
 "n|Pixel.Sgi|namespace_Pixel_Sgi|",
 "n|Pixel.Svg|namespace_Pixel_Svg|",
 "n|Pixel.Testing|namespace_Pixel_Testing|",
@@ -15481,6 +15550,11 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.PixelFormat.isGrayscale|Pixel_PixelFormat_isGrayscale|Reports whether the format stores one luminance channel instead of separate RGB channels.",
 "f|Pixel.PixelFormat.isNormalizedInteger|Pixel_PixelFormat_isNormalizedInteger|Reports whether channels use one unsigned normalized integer representation.",
 "f|Pixel.PixelFormat.isPacked|Pixel_PixelFormat_isPacked|Reports whether one pixel occupies a whole number of consecutive bytes.",
+"f|Pixel.SccImage.add|Pixel_SccImage_add|Writes an image descriptor and its pixel blocks to writer, returning the descriptor ID.",
+"f|Pixel.SccImage.copyStored|Pixel_SccImage_copyStored|Copies the descriptor at id and its pixel blocks with their existing identities and codecs.",
+"f|Pixel.SccImage.descriptorType|Pixel_SccImage_descriptorType|Returns the chunk type for a TagBin image descriptor backed by SCC pixel blocks.",
+"f|Pixel.SccImage.pixelType|Pixel_SccImage_pixelType|Returns the chunk type and role for a block of packed pixels owned by an image descriptor.",
+"f|Pixel.SccImage.read|Pixel_SccImage_read|Reads the image at id, checking its geometry and pixel block lengths before allocating.",
 "f|Pixel.Texture.byteCount|Pixel_Texture_byteCount|Returns the tightly packed texture storage size, in bytes.",
 "f|Pixel.Texture.isValid|Pixel_Texture_isValid|Reports whether the handle is present and its renderer resource generation is still current.",
 "f|Pixel.YuvPlanarView.chromaHeight|Pixel_YuvPlanarView_chromaHeight|Returns the number of rows of one chroma plane.",

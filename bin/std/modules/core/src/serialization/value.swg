@@ -699,7 +699,7 @@ public impl Value
         return not .preservedWire.isEmpty()
     }
 
-    // Stores a validated complete TagBin v2 wire node on a freshly decoded value.
+    // Stores a validated complete TagBin wire node on a freshly decoded value.
     internal mtd setPreservedWire(bytes: const [..] u8)
     {
         .preservedWire.clear()

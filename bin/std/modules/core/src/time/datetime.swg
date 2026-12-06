@@ -57,7 +57,7 @@ internal struct WallClockFields
 }
 
 // Stores a calendar date and a time of day, without a time zone.
-#[Swag.Operators(opEquals, opCompare), Serialization.Final]
+#[Swag.Operators(opEquals, opCompare)]
 struct DateTime
 {
     public

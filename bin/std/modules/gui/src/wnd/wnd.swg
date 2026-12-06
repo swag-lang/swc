@@ -1532,6 +1532,12 @@ impl Wnd
     // Requests measurement and arrangement before the next paint, propagating to the root.
     mtd invalidateLayout()
     {
+        // A dirty descendant has already marked every ancestor on the way here.
+        if .layoutDirty
+        {
+            return
+        }
+
         .layoutDirty = true
         .parent?.invalidateLayout()
     }
@@ -1539,18 +1545,16 @@ impl Wnd
     // Drains deferred layout from the root down. Measuring alone does not arrange a container.
     internal mtd flushLayout()
     {
-        if .isPendingDestroy
+        // A clean node has no dirty descendants: invalidateLayout propagates to the root.
+        if .isPendingDestroy or not .layoutDirty
         {
             return
         }
 
-        if .layoutDirty
-        {
-            .layoutDirty = false
-            .itf.onLayout()
-            .applyLayout()
-            .invalidate()
-        }
+        .layoutDirty = false
+        .itf.onLayout()
+        .applyLayout()
+        .invalidate()
 
         for child in .children
         {

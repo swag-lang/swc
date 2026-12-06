@@ -49,7 +49,7 @@ using Swag, Core
     let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 200})
     var lexer: RichEditLexerSwag
     ed.setLexer(ref lexer)
-    ed.setText("Swag.assert(value)\nSwag.vecSplat(value)\nSwag.CompilerCommand.Test\nSwag.custom(value)\nUserSwag.assert(value)\n#[Swag.Inline]\nunwrap nullable\nunwrapped")
+    ed.setText("Swag.assert(value)\nSwag.vecSplat(value)\nSwag.CompilerCommand.Test\nSwag.custom(value)\nUserSwag.assert(value)\n#[Swag.Inline]\nunwrap nullable\nunwrapped\nSwag.vecMulRoundQ15(value)")
     ed.lexAll()
 
     Swag.require(ed.runeAt({0, 0}).style == RichEditLexerSwag.Style.Namespace)
@@ -68,6 +68,7 @@ using Swag, Core
     Swag.require(ed.runeAt({5, 7}).style == RichEditLexerSwag.Style.Preprocessor)
     Swag.require(ed.runeAt({6, 0}).style == RichEditLexerSwag.Style.Keyword)
     Swag.require(ed.runeAt({7, 0}).style == RichEditLexerSwag.Style.Default)
+    Swag.require(ed.runeAt({8, 5}).style == RichEditLexerSwag.Style.Builtin)
 }
 
 // Every named compiler token has a highlighting style. Operators made of punctuation are

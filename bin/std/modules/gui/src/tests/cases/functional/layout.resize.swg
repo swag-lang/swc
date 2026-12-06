@@ -46,3 +46,34 @@ impl IWnd for ResizeLayoutWnd
     Swag.require(child.layouts > resized)
     Swag.require(child.preferredSize == Math.Point{120, 60})
 }
+
+// Repeated changes to one deep leaf must settle in a single layout pass.
+#[Swag.TestTag("stress")]
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 120)
+    defer host.shutdown()
+
+    var leaf   = Wnd.create!{ResizeLayoutWnd}(ref host.root)
+    var parent = ref leaf.wnd
+    for 127
+    {
+        leaf   = Wnd.create!{ResizeLayoutWnd}(parent)
+        parent = ref leaf.wnd
+    }
+
+    host.pump()
+    let layouts = leaf.layouts
+    for 200_000
+    {
+        leaf.invalidateLayout()
+    }
+
+    host.pump()
+    Swag.require(leaf.layouts == layouts + 1)
+
+    let added = Wnd.create!{ResizeLayoutWnd}(ref leaf.wnd)
+    host.pump()
+    Swag.require(added.layouts == 1)
+}

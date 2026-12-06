@@ -280,7 +280,29 @@ func copyArrayExactly()->u8
     Swag.require(copyArrayExactly() == 0)
 }
 
+func copyPastEndThroughLocalPointer()
+{
+    var source:      [5] u8
+    var destination: [4] u8
+    let destinationPointer = &destination[0]
+    Swag.memcpy(destinationPointer, &source[0], source.count)     // swc-expected-error {{safety_err_runtime}}
+}
+
+#test
+{
+    #run copyPastEndThroughLocalPointer()
+}
+
 // --- Sound ---
+
+func copyArrayExactlyThroughLocalPointer()->u8
+{
+    var source:      [4] u8
+    var destination: [4] u8
+    let destinationPointer = &destination[0]
+    Swag.memcpy(destinationPointer, &source[0], source.count)
+    return destination[3]
+}
 
 func fillExactly()->s32
 {
@@ -363,6 +385,7 @@ func sumWideRangeIndices()->s64
 
 #test
 {
+    Swag.require(copyArrayExactlyThroughLocalPointer() == 0)
     Swag.require(fillExactly() == 3)
     Swag.require(fillRangeExactly() == 3)
     Swag.require(fillRangeInclusive() == 3)

@@ -483,6 +483,158 @@ SWC_TEST_BEGIN(LoopUnroll_IntegerReductionKeepsRunningValuesScalar)
 }
 SWC_TEST_END()
 
+// A compare and the conditional move that keeps the smaller or larger of a loaded lane and a
+// carried register become a packed minimum or maximum folded into the register. Signed and
+// unsigned orders, either operand order and both comparison senses pick the matching packed
+// operation. A 64-bit select, or anything between the compare and the move, stays scalar.
+SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg count = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index = MicroReg::virtualIntReg(3);
+    constexpr MicroReg acc   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg value = MicroReg::virtualIntReg(5);
+    constexpr MicroReg other = MicroReg::virtualIntReg(6);
+
+    struct Shape
+    {
+        MicroCond cond;
+        bool      valueFirst;
+        MicroOp   expected;
+    };
+    const Shape shapes[] = {
+        {MicroCond::Less, true, MicroOp::VecMinS32},
+        {MicroCond::Greater, false, MicroOp::VecMinS32},
+        {MicroCond::Greater, true, MicroOp::VecMaxS32},
+        {MicroCond::Less, false, MicroOp::VecMaxS32},
+        {MicroCond::Below, true, MicroOp::VecMinU32},
+        {MicroCond::Above, true, MicroOp::VecMaxU32},
+        {MicroCond::AboveOrEqual, false, MicroOp::VecMinU32},
+        {MicroCond::BelowOrEqual, false, MicroOp::VecMaxU32},
+    };
+
+    // Control 0 is the exact shape, 1 puts an instruction between compare and move, 2 widens the select.
+    for (const Shape& shape : shapes)
+    {
+        for (uint32_t control = 0; control < 3; ++control)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.vectorize = true;
+            builder.setBackendBuildCfg(config);
+
+            const MicroOpBits width  = control == 2 ? MicroOpBits::B64 : MicroOpBits::B32;
+            const auto&       conv   = CallConv::get(CallConvKind::Swag);
+            const auto        header = builder.createLabel();
+            const auto        exit   = builder.createLabel();
+            builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+            builder.emitLoadRegMem(acc, base, 0, width);
+            builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+            builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+            builder.placeLabel(header);
+            builder.emitLoadAmcRegMem(value, width, base, index, width == MicroOpBits::B64 ? 8 : 4, 0, width);
+            if (shape.valueFirst)
+                builder.emitCmpRegReg(value, acc, width);
+            else
+                builder.emitCmpRegReg(acc, value, width);
+            if (control == 1)
+                builder.emitLoadRegImm(other, ApInt(7, 64), MicroOpBits::B32);
+            builder.emitLoadCondRegReg(acc, value, shape.cond, width);
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+            builder.placeLabel(exit);
+            builder.emitLoadRegReg(conv.intReturn, acc, width);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+            uint32_t wanted = 0;
+            uint32_t packed = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256)
+                {
+                    ++packed;
+                    if (ops[4].microOp == shape.expected)
+                        ++wanted;
+                }
+            }
+
+            if (control == 0 ? (wanted < 2 || packed != wanted) : packed != 0)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A lane clamped against an invariant bound or another lane is a packed minimum or maximum per
+// element, stored to the output. The clamp keeps the order of the two bounds.
+SWC_TEST_BEGIN(LoopUnroll_ClampSelectsBecomePackedMinMax)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg out   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg count = MicroReg::virtualIntReg(3);
+    constexpr MicroReg low   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg high  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg index = MicroReg::virtualIntReg(6);
+    constexpr MicroReg value = MicroReg::virtualIntReg(7);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.vectorize = true;
+    builder.setBackendBuildCfg(config);
+
+    const auto& conv   = CallConv::get(CallConvKind::Swag);
+    const auto  header = builder.createLabel();
+    const auto  exit   = builder.createLabel();
+    builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+    builder.emitLoadRegReg(out, conv.intArgRegs[1], MicroOpBits::B64);
+    builder.emitLoadRegReg(count, conv.intArgRegs[2], MicroOpBits::B64);
+    builder.emitLoadRegReg(low, conv.intArgRegs[3], MicroOpBits::B32);
+    builder.emitLoadRegReg(high, conv.intArgRegs[4], MicroOpBits::B32);
+    builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+    builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+    builder.placeLabel(header);
+    builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, 0, MicroOpBits::B32);
+    builder.emitCmpRegReg(value, low, MicroOpBits::B32);
+    builder.emitLoadCondRegReg(value, low, MicroCond::Less, MicroOpBits::B32);
+    builder.emitCmpRegReg(value, high, MicroOpBits::B32);
+    builder.emitLoadCondRegReg(value, high, MicroCond::Greater, MicroOpBits::B32);
+    builder.emitLoadAmcMemReg(out, index, 4, 0, MicroOpBits::B64, value, MicroOpBits::B32);
+    builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+    builder.placeLabel(exit);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+    uint32_t maxes = 0;
+    uint32_t mins  = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const auto* ops = inst.ops(builder.operands());
+        if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256)
+        {
+            maxes += ops[4].microOp == MicroOp::VecMaxS32;
+            mins += ops[4].microOp == MicroOp::VecMinS32;
+        }
+    }
+
+    if (maxes == 0 || mins == 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(LoopUnroll_NewlineScanVectorizesExactShapeAndKeepsScalarFallback)
 {
     const auto build = [](MicroBuilder& builder, const MicroCond boundCond, const MicroCond byteCond,

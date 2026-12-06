@@ -20,6 +20,6 @@ func identity(value: u32)->u32 => value
     Swag.require(identity(matrix[.Second][.Left]) == 19)
 
     var nested: [2] [Column] u32
-    nested[1, .Right] = 31
-    Swag.require(nested[1, .Right] == 31)
+    nested[1][.Right] = 31
+    Swag.require(nested[1][.Right] == 31)
 }

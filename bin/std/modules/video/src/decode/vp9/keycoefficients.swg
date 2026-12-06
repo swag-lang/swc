@@ -25,7 +25,7 @@ func keyCoefficientProbs(updates: *const KeyProbabilityUpdates)->KeyCoefficientP
                 {
                     for node in 3_u64
                     {
-                        let probability = Defaults[size, plane, band, context, node]
+                        let probability = Defaults[size][plane, band, context, node]
                         result.values[size, plane, band, context, node] = applyProbabilityUpdate(probability,
                                                                                                  updates.coefficient[size, plane, 0, band, context, node])
                     }

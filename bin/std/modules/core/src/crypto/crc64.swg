@@ -80,15 +80,15 @@ private impl Crc64
                 value = Swag.byteSwap(value)
             }
 
-            table[0, index] = value
+            table[0][index] = value
         }
 
         for slice in 1 until 8
         {
             for index in 256
             {
-                let previous = table[slice - 1, index]
-                table[slice, index] = (previous >> 8) ^ table[0, previous & 0xFF]
+                let previous = table[slice - 1][index]
+                table[slice][index] = (previous >> 8) ^ table[0][previous & 0xFF]
             }
         }
 
@@ -339,12 +339,12 @@ private impl Crc64
         {
             discard prepared
             Memory.copy(cast([*] void, ref lanes), cast([*] const void, bytes), #sizeof(lanes))
-            lanes[0, 0] ^= initial
+            lanes[0][0] ^= initial
         }
         else
         {
             prepareWideBlocks(cast([*] u64, ref lanes), bytes)
-            lanes[0, 1] ^= Swag.byteSwap(initial)
+            lanes[0][1] ^= Swag.byteSwap(initial)
         }
 
         var offset = 128_u64
@@ -419,7 +419,7 @@ private impl Crc64
         #static if Reflected
         {
             Memory.copy(cast([*] void, ref state.lanes), cast([*] const void, bytes), #sizeof(state.lanes))
-            state.lanes[0, 0] ^= initial
+            state.lanes[0][0] ^= initial
         }
         else
         {
@@ -429,7 +429,7 @@ private impl Crc64
                 Simd.store(initialWords + i * 2, readFoldBlock!{false}(bytes + i * 16))
             }
 
-            state.lanes[0, 1] ^= Swag.byteSwap(initial)
+            state.lanes[0][1] ^= Swag.byteSwap(initial)
         }
 
         let offset = length & ~255_u64
@@ -526,7 +526,7 @@ private impl Crc64
         #static if Reflected
         {
             Memory.copy(cast([*] void, ref state.lanes), cast([*] const void, bytes), #sizeof(state.lanes))
-            state.lanes[0, 0] ^= initial
+            state.lanes[0][0] ^= initial
             Swag.vecCarrylessMul2XorQuad(cast(*[5, 8] u64, state), bytes + 256, groups)
         }
         else
@@ -539,7 +539,7 @@ private impl Crc64
                 Simd.store(words + index * 2, readFoldBlock!{false}(bytes + index * 16))
             }
 
-            state.lanes[0, 1] ^= Swag.byteSwap(initial)
+            state.lanes[0][1] ^= Swag.byteSwap(initial)
             Swag.vecCarrylessMul2XorQuad(cast(*[6, 8] u64, state), bytes + 256, groups)
         }
 
@@ -712,21 +712,21 @@ private impl Crc64
         {
             let word  = Math.littleEndianToNative(cast([*] const u64, current)[0])
             let mixed = word ^ crc
-            crc = table[7, mixed & 0xFF] ^
-                  table[6, (mixed >> 8) & 0xFF] ^
-                  table[5, (mixed >> 16) & 0xFF] ^
-                  table[4, (mixed >> 24) & 0xFF] ^
-                  table[3, (mixed >> 32) & 0xFF] ^
-                  table[2, (mixed >> 40) & 0xFF] ^
-                  table[1, (mixed >> 48) & 0xFF] ^
-                  table[0, mixed >> 56]
+            crc = table[7][mixed & 0xFF] ^
+                  table[6][(mixed >> 8) & 0xFF] ^
+                  table[5][(mixed >> 16) & 0xFF] ^
+                  table[4][(mixed >> 24) & 0xFF] ^
+                  table[3][(mixed >> 32) & 0xFF] ^
+                  table[2][(mixed >> 40) & 0xFF] ^
+                  table[1][(mixed >> 48) & 0xFF] ^
+                  table[0][mixed >> 56]
             current   += 8
             remaining -= 8
         }
 
         for index in remaining
         {
-            crc = (crc >> 8) ^ table[0, (crc & 0xFF) ^ current[index]]
+            crc = (crc >> 8) ^ table[0][(crc & 0xFF) ^ current[index]]
         }
 
         return crc

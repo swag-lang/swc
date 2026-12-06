@@ -93,8 +93,8 @@ const AB2: [?] u32 = [[1], [2]]
 {
     var a = [[1, 2], [3, 4]]
     #assert(#typeof(a) == #type [2][2] s32)
-    Swag.require(a[0, 0] == 1)
-    Swag.require(a[1, 1] == 4)
+    Swag.require(a[0][0] == 1)
+    Swag.require(a[1][1] == 4)
     #assert(a.count == 2)
 }
 

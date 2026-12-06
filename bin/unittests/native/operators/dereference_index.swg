@@ -56,23 +56,23 @@ alias IndexStrictU8 = u8
 #test
 {
     var a: [2][2] s32
-    a[0, 0] = 10
-    a[0, 1] = 20
-    a[1, 0] = 30
-    a[1, 1] = 40
-    Swag.require(a[0, 0] == 10)
-    Swag.require(a[0, 1] == 20)
-    Swag.require(a[1, 0] == 30)
-    Swag.require(a[1, 1] == 40)
+    a[0][0] = 10
+    a[0][1] = 20
+    a[1][0] = 30
+    a[1][1] = 40
+    Swag.require(a[0][0] == 10)
+    Swag.require(a[0][1] == 20)
+    Swag.require(a[1][0] == 30)
+    Swag.require(a[1][1] == 40)
 }
 
 #test
 {
     var a: [3][2] s32
-    a[0, 0] = 1
-    a[2, 1] = 6
-    Swag.require(a[0, 0] == 1)
-    Swag.require(a[2, 1] == 6)
+    a[0][0] = 1
+    a[2][1] = 6
+    Swag.require(a[0][0] == 1)
+    Swag.require(a[2][1] == 6)
 }
 
 #test

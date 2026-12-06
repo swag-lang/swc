@@ -174,6 +174,7 @@ SWC_DIAG_DEF(sema_err_not_value_expr, Error, "'{sym}' is not a value expression;
 SWC_DIAG_DEF(sema_err_array_dim_not_int, Error, "array dimension needs an integer, found '{type}'")
 SWC_DIAG_DEF(sema_err_array_dim_enum_not_dense, Error, "array index enum '{type}' needs unique integer values from 0 through {value}; [help] use a zero-based contiguous enum, or specify an integer array dimension")
 SWC_DIAG_DEF(sema_err_array_num_dims, Error, "array access provides {value} indices, but the array needs {count}")
+SWC_DIAG_DEF(sema_err_index_nested_one_bracket, Error, "one bracket provides {value} indices, but the array has {count}; [help] index each nested array or slice in its own bracket, as in 'a[i][j]'")
 SWC_DIAG_DEF(sema_err_array_dim_zero, Error, "array dimension is zero")
 SWC_DIAG_DEF(sema_err_array_dim_negative, Error, "array dimension needs a positive value, found {value}")
 SWC_DIAG_DEF(sema_err_bad_array_element_type, Error, "type '{type}' cannot be used as an array element; [help] use a storable element type")

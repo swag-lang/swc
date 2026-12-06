@@ -33,7 +33,6 @@ void main()
     // abs() can cancel at the center of a narrow stroke and make it spuriously opaque.
     color.w *= clamp(d / max(fwidth(vcov), 1e-5) + 0.5, 0.0, 1.0);
 
-    color.w *= texture(inTexture1, vuv1).r;
     if(color.w == 0 && !copyMode)
         discard;
     applyBlendingMode(color);

@@ -328,7 +328,7 @@ struct Command
 //
 // ```swag
 // var cpu: RenderCpu
-// let renderer: IRenderer = &cpu
+// let renderer: IRenderer = ref cpu
 // var painter = Painter.create(renderer)
 // painter.begin()
 // painter.clear(Color.fromRgb(24, 32, 48))
@@ -415,6 +415,12 @@ struct Painter
         texture0Dirty:     bool            // Whether brush uniforms must be re-emitted.
         curTextProgram:    s32             // Active text program: `0` none, `1` bitmap, `2` MSDF.
         usesDefaultShader: bool = true     // Whether plain copies may temporarily select the simple program.
+
+        // Last blend operation written to this command stream. The renderer begins each
+        // submission with unknown external state, so this memo is invalidated at begin and
+        // whenever an arbitrary shader uniform might overwrite the blend-related uniforms.
+        lastBlendMode:      BlendingMode
+        lastBlendModeValid: bool
 
         // Last MSDF font-effect uniforms emitted this frame, to skip redundant
         // SetFontEffect commands (most text shares the same -- usually empty -- effect).
@@ -1230,6 +1236,7 @@ impl Painter
         {
             .overlapMode = true
             .newCommand(.StartNoOverlap, true).op = .StartNoOverlap
+            .lastBlendModeValid = false
         }
     }
 
@@ -1239,6 +1246,7 @@ impl Painter
         {
             .overlapMode = false
             .newCommand(.StopNoOverlap, true).op = .StopNoOverlap
+            .lastBlendModeValid = false
         }
     }
 
@@ -1289,6 +1297,7 @@ impl Painter
         .texture0Dirty      = true
         .curTextProgram     = 0
         .usesDefaultShader  = true
+        .lastBlendModeValid = false
         .curRT              = null
         .curPaintAlpha      = false
         .stackRT.clear()
@@ -1349,17 +1358,20 @@ impl Painter
     mtd setState(state: PaintState)
     {
         let hadClippingRect   = .curState.clippingRectOn
+        let previousClipRect  = .curState.clippingRect
         let previousColorMask = .curState.colorMask
         .curState = state
+        let clippingChanged = hadClippingRect != .curState.clippingRectOn or
+                             (hadClippingRect and .curState.clippingRectOn and previousClipRect != .curState.clippingRect)
         if hadClippingRect and not .curState.clippingRectOn
         {
             .newCommand(.ResetClippingRect, true).op = .ResetClippingRect
         }
 
-        .emitState(previousColorMask)
+        .emitState(previousColorMask, clippingChanged: clippingChanged)
     }
 
-    private mtd emitState(previousColorMask: ColorMask, forceColorMask = false)
+    private mtd emitState(previousColorMask: ColorMask, forceColorMask = false, clippingChanged = false)
     {
         .emitTransform()
         .setBlendingMode(.curState.blendingMode)
@@ -1373,7 +1385,7 @@ impl Painter
             .setColorMask(colorMask)
         }
 
-        if .curState.clippingRectOn
+        if .curState.clippingRectOn and clippingChanged
         {
             .emitClippingRect()
         }
@@ -1726,24 +1738,28 @@ impl Painter
     mtd startClippingRegion(mode = ClippingMode.Set)
     {
         .newCommand(.StartClippingRegion, true).op = .StartClippingRegion{mode}
+        .lastBlendModeValid = false
     }
 
     // Changes how what is drawn next joins the region being written.
     mtd setClippingRegionMode(mode: ClippingMode)
     {
         .newCommand(.SetClippingRegionMode, true).op = .SetClippingRegionMode{mode}
+        .lastBlendModeValid = false
     }
 
     // Finishes the region and puts it into effect.
     mtd endClippingRegion()
     {
         .newCommand(.EndClippingRegion, true).op = .EndClippingRegion
+        .lastBlendModeValid = false
     }
 
     // Lifts the clipping region.
     mtd resetClippingRegion()
     {
         .newCommand(.ResetClippingRegion, true).op = .ResetClippingRegion
+        .lastBlendModeValid = false
     }
 
     // Sets the color blend operation used by subsequent drawing commands.
@@ -1754,8 +1770,15 @@ impl Painter
     // [[Pixel.BlendingMode.Darken]] and [[Pixel.BlendingMode.Lighten]] when alpha is partial.
     mtd setBlendingMode(mode: BlendingMode)
     {
-        .newCommand(.SetBlendingMode, true).op = .SetBlendingMode{mode}
         .curState.blendingMode = mode
+        if .lastBlendModeValid and .lastBlendMode == mode
+        {
+            return
+        }
+
+        .newCommand(.SetBlendingMode, true).op = .SetBlendingMode{mode}
+        .lastBlendMode      = mode
+        .lastBlendModeValid = true
     }
 
     // Returns the color blend operation subsequent drawing commands use.
@@ -1809,6 +1832,9 @@ impl Painter
         .lastTransformValid = false
         .pushState()
         .newCommand(.BindRenderTarget, true).op = .BindRenderTarget{tgt, paintAlpha}
+        // A target switch may run renderer-owned passes. Emit the reset state's blend mode
+        // after the bind even when it matches the stream's preceding mode.
+        .lastBlendModeValid = false
         .resetState()
 
         if .curRT
@@ -1827,6 +1853,9 @@ impl Painter
         // Unbinding recalculates the backend matrix before `popState` restores this one.
         .lastTransformValid = false
         .newCommand(.UnbindRenderTarget, true).op = .UnbindRenderTarget
+        // A paintAlpha target rebuilds its alpha using a temporary max equation on OGL. The
+        // state restored by popState must re-emit its blend even when it equals the prior mode.
+        .lastBlendModeValid = false
         .popState()
 
         if not .stackRT.isEmpty()
@@ -1937,6 +1966,7 @@ impl Painter
     mtd setShaderParam(param: ShaderParamHandle, val: s32)
     {
         .lastTransformValid = false
+        .lastBlendModeValid = false
         .newCommand(.SetShaderParam).op = .SetShaderParam{param: param, type: s32, _s32: val}
     }
 
@@ -1944,6 +1974,7 @@ impl Painter
     mtd setShaderParam(param: ShaderParamHandle, val: f32)
     {
         .lastTransformValid = false
+        .lastBlendModeValid = false
         .newCommand(.SetShaderParam).op = .SetShaderParam{param: param, type: f32, _f32: val}
     }
 }

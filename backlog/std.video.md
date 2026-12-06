@@ -295,6 +295,16 @@ ms with a maximum per-sample difference of one level.
   0.912/0.807 ms per picture. Natural High 1080p, Baseline and the 4K camera stay
   within the repeat-run controls. All 490 packed pictures match FFmpeg, and the
   integrated native Release build passes 78 H.264 and VP9 tests.
+- Landed: the CAVLC level reader consumes common prefixes and suffixes from
+  one lookahead and advances the cursor once. The existing extended-code path
+  handles the other prefixes. All 133,056 native level-state comparisons and
+  388 packed FFmpeg 9.1 pictures agree, including truncated input, Baseline,
+  High, and CAVLC 4:2:2 and 4:4:4. In seven one-worker Release brackets,
+  Baseline 1080p uses 5.69% less CPU and 6.16% less elapsed time against 3.28%
+  and 3.16% A/A drift. Swag and FFmpeg 9.1 use 3.802 and 2.043 ms CPU per
+  picture. The two Baseline clips together use 2.99% less CPU against 1.90%
+  A/A drift. The textured Baseline and High CABAC results stay within their
+  individual controls.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual

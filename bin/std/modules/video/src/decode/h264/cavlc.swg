@@ -151,6 +151,56 @@ func matchCoeffToken(bits: *BitReader, table: u64)->u64
     return readVlcLeaf(bits, leaf, 68)
 }
 
+#[Swag.NoInline]
+private func readLongLevelCode(bits: *BitReader, startPrefix, suffixLength: u32)->s32 fail
+{
+    var prefix = startPrefix
+    if prefix < 16
+    {
+        bits.skip(prefix + 1)
+    }
+    else
+    {
+        bits.skip(16)
+        while bits.bit() == 0
+        {
+            prefix += 1
+            if prefix > 31 or bits.overran
+            {
+                fail InvalidFormatError{"H.264 coefficient level prefix does not decode"}
+            }
+        }
+    }
+
+    var suffixSize = suffixLength
+    if prefix == 14 and suffixLength == 0
+    {
+        suffixSize = 4
+    }
+    else if prefix >= 15
+    {
+        suffixSize = prefix - 3
+    }
+
+    var levelCode = cast(s32, (Math.min(15, prefix) << suffixLength))
+    if suffixSize > 0
+    {
+        levelCode += cast(s32, bits.read(suffixSize))
+    }
+
+    if prefix >= 15 and suffixLength == 0
+    {
+        levelCode += 15
+    }
+
+    if prefix >= 16
+    {
+        levelCode += (1_s32 << (prefix - 3)) - 4096
+    }
+
+    return levelCode
+}
+
 // Decodes one CAVLC residual block into `coeffs`, filled in scan order.
 //
 // `nC` is the predicted nonzero count of section 9.2.1. The chroma DC tables use -1 for
@@ -230,50 +280,21 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
     var suffixLength = totalCoeff > 10 and trailingOnes < 3 ? 1_u32 : 0_u32
     for index in cast(u64, trailingOnes) until cast(u64, totalCoeff)
     {
-        // level_prefix: leading zeros before a one.
         let peek   = bits.peek16()
-        var prefix = Swag.leadingZeros(peek) - 16
-        if peek
+        let prefix = Swag.leadingZeros(peek) - 16
+        var levelCode: s32
+        if prefix < 10
         {
-            bits.skip(prefix + 1)
+            // Prefixes below ten and suffixes up to six fit in the lookahead.
+            // The extracted value still holds the unary stop bit above the suffix.
+            let width = prefix + 1 + suffixLength
+            let stopAndSuffix = cast(s32, (peek >> (16 - width)))
+            bits.skip(width)
+            levelCode = stopAndSuffix + ((cast(s32, prefix) - 1) << suffixLength)
         }
         else
         {
-            bits.skip(16)
-            while bits.bit() == 0
-            {
-                prefix += 1
-                if prefix > 31 or bits.overran
-                {
-                    fail InvalidFormatError{"H.264 coefficient level prefix does not decode"}
-                }
-            }
-        }
-
-        var suffixSize = suffixLength
-        if prefix == 14 and suffixLength == 0
-        {
-            suffixSize = 4
-        }
-        else if prefix >= 15
-        {
-            suffixSize = prefix - 3
-        }
-
-        var levelCode = cast(s32, (Math.min(15, prefix) << suffixLength))
-        if suffixSize > 0
-        {
-            levelCode += cast(s32, bits.read(suffixSize))
-        }
-
-        if prefix >= 15 and suffixLength == 0
-        {
-            levelCode += 15
-        }
-
-        if prefix >= 16
-        {
-            levelCode += (1_s32 << (prefix - 3)) - 4096
+            levelCode = try readLongLevelCode(bits, prefix, suffixLength)
         }
 
         if index == cast(u64, trailingOnes) and trailingOnes < 3

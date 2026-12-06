@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -320,9 +320,9 @@ impl Sps
                 fail UnsupportedFormatError{"video decoder only supports 8-bit H.264 streams"}
             }
 
-            if transformBypass and (.profile != 244 or chromaFormat != 1)
+            if transformBypass and (.profile != 244 or .separateColourPlanes)
             {
-                fail UnsupportedFormatError{"lossless H.264 transform bypass needs High 4:4:4 Predictive with 4:2:0 sampling"}
+                fail UnsupportedFormatError{"H.264 transform bypass requires High 4:4:4 Predictive without separate colour planes"}
             }
 
             .transformBypass = transformBypass != 0

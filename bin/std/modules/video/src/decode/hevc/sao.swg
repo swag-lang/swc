@@ -107,6 +107,7 @@ impl Decoder
         }
 
         var parameters: SaoParameters
+        let pps = unwrap .activePps
         let maximumOffset = (1_u32 << (Math.min(sps.bitDepthLuma, 10_u32) - 5)) - 1
 
         for component in 3_u32
@@ -136,6 +137,7 @@ impl Decoder
                 continue
             }
 
+            let scale = component == 0 ? pps.log2SaoOffsetScaleLuma : pps.log2SaoOffsetScaleChroma
             var magnitude: [4] u32
             for entry in 4_u32
             {
@@ -145,7 +147,7 @@ impl Decoder
                     value += 1
                 }
 
-                magnitude[entry] = value
+                magnitude[entry] = value << scale
             }
 
             if kind == 1

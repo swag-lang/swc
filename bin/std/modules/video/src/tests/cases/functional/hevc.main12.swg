@@ -45,11 +45,11 @@ func requireNativePicture(picture: *Hevc.Frame, reference: [..] const u8)
     picture.outputNeeded = false
 }
 
-// Native depth is checked from reconstructed pictures in decode order, using POC for the oracle.
-#test
+// Checks reconstructed pictures in decode order, using POC to select the native-depth reference.
+func requireNativeMain12(stem: string)
 {
-    let bytes     = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-main12.hevc"))
-    let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-main12.yuv"))
+    let bytes     = expect File.readAllBytes(videoFixturePath(Format.toString("%.hevc", stem).toString()))
+    let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
     Swag.require(reference.count == FrameCount * PictureBytes)
 
     var source = ByteSource.openMemory(bytes.toSlice())
@@ -85,12 +85,13 @@ func requireReducedPlane(plane: [..] const u8, reference: [*] const u8)
     }
 }
 
-#test
+func requireReaderMain12(stem: string)
 {
-    let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-main12.yuv"))
-    for name in ["ffmpeg-hevc-main12.hevc", "ffmpeg-hevc-main12.mp4"]
+    let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
+    for extension in ["hevc", "mp4"]
     {
-        var reader = expect Reader.open(videoFixturePath(name))
+        let path   = videoFixturePath(Format.toString("%.%", stem, extension).toString())
+        var reader = expect Reader.open(path)
         Swag.require(reader.frameCount() == FrameCount and reader.hasPlanarFrames())
         var picture: PlanarFrame
         for index in [0_u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 3, 8, 0, 11]
@@ -102,6 +103,18 @@ func requireReducedPlane(plane: [..] const u8, reference: [*] const u8)
             requireReducedPlane(picture.chromaR.toSlice(), frame + Width * Height * 5 / 2)
         }
     }
+}
+
+#test
+{
+    requireNativeMain12("ffmpeg-hevc-main12")
+    requireReaderMain12("ffmpeg-hevc-main12")
+}
+
+#test
+{
+    requireNativeMain12("ffmpeg-hevc-main12-sao-scale")
+    requireReaderMain12("ffmpeg-hevc-main12-sao-scale")
 }
 
 // Opposite half-pel kernels reach 33271 and -16893 before combination.

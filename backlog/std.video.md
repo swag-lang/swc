@@ -21,6 +21,10 @@ within the two-worker budget. File-backed output also matches byte for byte.
 The H.264 reader reconstructs 8-bit 4:2:0 progressive transform-bypass pictures at luma
 QP zero. CABAC and CAVLC fixtures in Annex B and MP4 match FFmpeg 9.1 and the source
 NV12 exactly. Directional predictions were checked at luma 4×4, 8×8 and 16×16 and chroma 8×8.
+The same 8-bit High 4:4:4 Predictive transform bypass covers monochrome, 4:2:2,
+and jointly coded 4:4:4. Six CABAC Annex B and CAVLC MP4 controls preserve all
+189,440 visible source samples against FFmpeg 9.1. The reader also preserves
+neutral monochrome chroma and decoded planes across nonmonotone seeks.
 
 The H.264 reader also accepts progressive 8-bit monochrome with CAVLC and CABAC.
 The 51 × 35 fixtures cover weighted prediction, reordering and seeks in MP4 and
@@ -604,6 +608,10 @@ ms with a maximum per-sample difference of one level.
   4×4. Unequal depths, separate colour planes, GBR video and additional tools such as
   explicit RDPCM, persistent Rice adaptation, CABAC bypass alignment, cross-component
   prediction and per-unit chroma offsets remain outside the video decoder's coverage.
+- Landed: 12-bit video applies the PPS sample-adaptive offset scales to the luma
+  and chroma offsets before filtering. The Main 12 I/P/B fixture uses distinct
+  scales and matches FFmpeg 9.1 on 110,592 native samples. MP4 and Annex B
+  also agree after planar rounding and nonmonotone seeks.
 - Evidence: camera 1080p with 48 I/P/B pictures exercises strong intra smoothing at
   12 bits. Widening its interpolation before shifting matches all 149,299,200 native
   samples against FFmpeg 9.1. Reused Swag 8-bit output planes take 17.56 ms CPU per

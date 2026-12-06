@@ -1,4 +1,4 @@
-//! Format: VP9 8-bit 4:2:0 key pictures with transforms through 16x16 in one tile.
+//! Format: VP9 8-bit 4:2:0 key pictures with transforms through 32x32 in one tile.
 //! Role: Walks the tile partition tree and reconstructs intra predictions and residuals.
 //
 #global namespace Vp9
@@ -60,7 +60,7 @@ impl KeyTile
                     var coefficients: [Size * Size] s32
                     var aboveHasResidual = above[column] or (Units == 2 and column + 1 < columns and above[column + 1])
                     var leftHasResidual  = left[row] or (Units == 2 and row + 1 < rows and left[row + 1])
-                    #static if Units == 4
+                    #static if Units >= 4
                     {
                         for unit in 1_u32 until min(Units, columns - column)
                         {
@@ -74,7 +74,7 @@ impl KeyTile
                     }
 
                     let context   = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
-                    let transform = Lossless ? IntraTransform.DctDct : keyTransformType(mode, chroma)
+                    let transform = (Lossless or Units == 8) ? IntraTransform.DctDct : keyTransformType(mode, chroma)
                     endOfBlock = try readKeyCoefficients!{Size}(&.reader, &.coefficientProbs, chroma, Scan[cast(u32, transform)], context, coefficients.buffer)
                     if endOfBlock
                     {
@@ -94,9 +94,13 @@ impl KeyTile
                         {
                             addLossyResidual8(dst, stride, coefficients.buffer, quantizer, transform)
                         }
-                        else
+                        else if Units == 4
                         {
                             addLossyResidual16(dst, stride, coefficients.buffer, quantizer, transform, endOfBlock)
+                        }
+                        else
+                        {
+                            addLossyResidual32(dst, stride, coefficients.buffer, quantizer, endOfBlock)
                         }
                     }
                 }
@@ -116,7 +120,7 @@ impl KeyTile
                     }
                 }
 
-                #static if Units == 4
+                #static if Units >= 4
                 {
                     for unit in 1_u32 until min(Units, columns - column)
                     {
@@ -143,9 +147,13 @@ impl KeyTile
         {
             try .readPlane!{false, 2}(data, stride, plane, x, y, columns, rows, width, block)
         }
-        else
+        else if transformSize == 2
         {
             try .readPlane!{false, 4}(data, stride, plane, x, y, columns, rows, width, block)
+        }
+        else
+        {
+            try .readPlane!{false, 8}(data, stride, plane, x, y, columns, rows, width, block)
         }
     }
 
@@ -161,11 +169,6 @@ impl KeyTile
         let width   = 1_u32 << max(0, cast(s32, log2Width) - 3)
         let columns = min(.columns - column, width)
         let rows    = min(.rows - row, 1_u32 << max(0, cast(s32, log2Height) - 3))
-
-        if not Lossless and block.transformSize > 2
-        {
-            fail UnsupportedFormatError{"VP9 key picture reconstruction supports transforms through 16x16"}
-        }
 
         let chromaMaxTransform = cast(u32, max(0, cast(s32, min(log2Width, log2Height)) - 3))
         let chromaTransform    = min(block.transformSize, chromaMaxTransform)
@@ -287,7 +290,7 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout)->Pl
     }
 
     // A clipped edge transform still writes its whole square into the storage planes.
-    let alignment = 1_u32 << min(2_u32, updates.transformMode)
+    let alignment = 1_u32 << min(3_u32, updates.transformMode)
     let columns   = (tile.columns + alignment - 1) & ~(alignment - 1)
     let rows      = (tile.rows + alignment - 1) & ~(alignment - 1)
     tile.frame.resize(cast(s32, columns * 8), cast(s32, rows * 8))

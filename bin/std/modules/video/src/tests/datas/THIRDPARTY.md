@@ -1211,6 +1211,21 @@ libvpx 1.15.0 software decoders agree on every visible sample.
   all three planes, with raw MD5 `c67b40cf211af9669d773da9f40dcbc1`. The IVF has
   SHA-256 `d6c9ac9fb8422d7ae15fddd3a4206503aa31a8d686aba73148628da91086f5cf`.
 
+`vp9-profile0-lossy-tx32-odd.ivf` places a 64×64 coding block on a 33×49 picture.
+It uses true-motion luma and diagonal chroma prediction with 32×32 DCT in all three
+planes. Signed coefficients reach scan index 1000 and odd quantizers exercise
+prescaling. FFmpeg 9.1 and libvpx 1.15.0 agree on all 2,467 visible samples, MD5
+`a1afa1c2ab3204dd7a0a8ba5dec419a0`. The 210-byte IVF has SHA-256
+`e14afac377eecc58a51e60c6d0725cce1f9d900eb3936b390ecd8c9078c97d34`.
+
+`vp9-profile0-lossy-tx32-filtered-tile.ivf` stores four clipped 64×64 blocks in a
+97×97 picture. 32×32 transforms use DC prediction and alternating signed DC
+residuals. The level-24 filter changes 6,726 visible samples, including 2,892
+beyond the write span of an eight-sample filter. FFmpeg 9.1 and libvpx 1.15.0
+agree on all 14,211 visible samples. The active and level-zero MD5 values are
+`f72540093b1e165a21830d0042af324e` and `9766f955fa90ec86a1e8513f5cd8446a`.
+The 88-byte IVF has SHA-256 `3b37db09e841261055c5311c0939a81a743d298c66b62f0c9478fce19aaa9d82`.
+
 `vp9-profile0-lossy-tx4-filtered-odd.ivf` is a synthetic 65×24 Profile 0 key
 picture with only 4×4 transforms and loop filter level 24. A 64×32 left block
 skips all residuals. The clipped 16×32 right block uses DC prediction and codes

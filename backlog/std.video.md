@@ -864,7 +864,13 @@ ms with a maximum per-sample difference of one level.
   flat edges and clipped chroma groups. Both active levels on the 49 by 49 and
   33 by 33 controls match all 10,636 visible samples against FFmpeg 9.1 and
   libvpx 1.15.0. The directed flat-edge test checks seven samples on each side.
-- Next: add 32 by 32 transforms and segmentation, then
+- Landed: single-tile Profile 0 keys reconstruct 32 by 32 DCTs and use the
+  sixteen-sample loop filter on those edges. An odd 33 by 49 picture covers signed
+  coefficients through scan position 1000, dequantization and cropped chroma.
+  The 97 by 97 control changes 6,726 visible samples when filtering is enabled.
+  Both fixtures and nine libvpx encodes match FFmpeg 9.1 and libvpx 1.15.0.
+  The current native Release build passes 49 focused tests and 13 full-plane oracles.
+- Next: add segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

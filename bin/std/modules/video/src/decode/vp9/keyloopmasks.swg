@@ -44,7 +44,7 @@ impl LoopEdgeGrid
 
     mtd recordBlock(x, y, columns, rows, transformSize: u32, chroma: bool)
     {
-        Swag.assert(transformSize <= 2)
+        Swag.assert(transformSize <= 3)
         var width  = columns
         var height = rows
         if chroma and not transformSize

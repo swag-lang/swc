@@ -795,16 +795,25 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 }
 
-// Filtered reconstruction rejects transforms larger than 16x16.
+
+// A 32x32 transform uses the 16-sample filter on luma and chroma edges.
 #test
 {
-    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx32.ivf"))
-    var packet: Array!{u8}
-    packet.add(expect ivfPacket(source.toSlice(), 0))
-    packet[9] = (packet[9] & 0x81) | (24 << 1)
-    var outcome: Swag.Error
-    discard catch Vp9.decodeKeyPicture(packet.toSlice()) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx32-filtered-tile.ivf"))
+    let bytes  = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture(bytes)
+    Swag.require(frame.isValid() and frame.width == 97 and frame.height == 97)
+    Swag.require(frame.strideLuma == 128 and frame.strideChroma == 64)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 14211)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "F72540093B1E165A21830D0042AF324E")
+
+    var original: Array!{u8}
+    original.add(bytes)
+    original[9] &= 0x81
+    let unfiltered = expect Vp9.decodeKeyPicture(original.toSlice())
+    let control    = packedVp9Frame(&unfiltered)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(control.toSlice())) == "9766F955FA90EC86A1E8513F5CD8446A")
 }
 
 // A selected 8x8 transform changes the next leaf's transform probability from 100 to 66.
@@ -844,7 +853,7 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     }
 }
 
-// A truncated 16x16 tile and a 32x32 transform take distinct error paths.
+// A truncated 16x16 tile fails before reconstruction completes.
 #test
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx16-odd.ivf"))
@@ -853,10 +862,6 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     discard catch Vp9.decodeKeyPicture(packet[until packet.count / 2]) as outcome
     Swag.require(outcome.value() is InvalidFormatError)
 
-    let large       = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx32.ivf"))
-    let largePacket = expect ivfPacket(large.toSlice(), 0)
-    discard catch Vp9.decodeKeyPicture(largePacket) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
 }
 
 // Check the first unavailable decision as each possible short byte tail is reached.
@@ -1237,5 +1242,24 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(frame.isValid() and frame.width == Width[ordinal] and frame.height == Height[ordinal])
         let packed = packedVp9Frame(&frame)
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
+    }
+}
+
+// 32x32 inverse DCT applies to all planes, including a non-DC luma predictor and clipped chroma.
+#test
+{
+    const Names   = ["vp9-profile0-lossy-tx32.ivf", "vp9-profile0-lossy-tx32-odd.ivf"]
+    const Heights = [33_s32, 49]
+    const Md5     = ["C67B40CF211AF9669D773DA9F40DCBC1", "A1AFA1C2AB3204DD7A0A8BA5DEC419A0"]
+    for i in 2_u32
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[i]))
+        let packet = expect ivfPacket(source.toSlice(), 0)
+        let frame  = expect Vp9.decodeKeyPicture(packet)
+        Swag.require(frame.isValid() and frame.width == 33 and frame.height == Heights[i])
+        Swag.require(frame.strideLuma == 64 and frame.strideChroma == 32)
+        let packed = packedVp9Frame(&frame)
+        let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
+        Swag.require(hash == Md5[i])
     }
 }

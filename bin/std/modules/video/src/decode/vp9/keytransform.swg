@@ -329,40 +329,92 @@ private func inverseAdstLine8(source: const [*] s64)->[8] s32
 }
 
 #[Swag.Inline]
-private func inverseDctParallel8(first, second: *[4] Simd.U32x4)
+private func(High: bool, A: s16, B: s16, C: s16, D: s16) rotateDctPair4(first, second: Simd.S16x8)->[2] Simd.S32x4
 {
-    const Cos4  = 16069_s32
-    const Cos12 = 13623_s32
-    const Cos16 = 11585_s32
-    const Cos20 = 9102_s32
-    const Cos28 = 3196_s32
-    let x0 = cast #bit(Simd.S32x4, first[][0])
-    let x1 = cast #bit(Simd.S32x4, first[][1])
-    let x2 = cast #bit(Simd.S32x4, first[][2])
-    let x3 = cast #bit(Simd.S32x4, first[][3])
-    let x4 = cast #bit(Simd.S32x4, second[][0])
-    let x5 = cast #bit(Simd.S32x4, second[][1])
-    let x6 = cast #bit(Simd.S32x4, second[][2])
-    let x7 = cast #bit(Simd.S32x4, second[][3])
-    let even   = inverseDctParallel4(x0, x2, x4, x6)
-    let e0     = cast #bit(Simd.S32x4, even[0])
-    let e1     = cast #bit(Simd.S32x4, even[1])
-    let e2     = cast #bit(Simd.S32x4, even[2])
-    let e3     = cast #bit(Simd.S32x4, even[3])
-    let p0     = roundTransform4(x1 * Cos28 - x7 * Cos4)
-    let p1     = roundTransform4(x5 * Cos12 - x3 * Cos20)
-    let p2     = roundTransform4(x5 * Cos20 + x3 * Cos12)
-    let p3     = roundTransform4(x1 * Cos4 + x7 * Cos28)
-    let diff0  = p0 - p1
-    let diff1  = p3 - p2
-    let outer0 = p0 + p1
-    let inner0 = roundTransform4((diff1 - diff0) * Cos16)
-    let inner1 = roundTransform4((diff0 + diff1) * Cos16)
-    let outer1 = p3 + p2
-    first[]  = [cast #bit(Simd.U32x4, e0 + outer1), cast #bit(Simd.U32x4, e1 + inner1),
-                cast #bit(Simd.U32x4, e2 + inner0), cast #bit(Simd.U32x4, e3 + outer0)]
-    second[] = [cast #bit(Simd.U32x4, e3 - outer0), cast #bit(Simd.U32x4, e2 - inner0),
-                cast #bit(Simd.U32x4, e1 - inner1), cast #bit(Simd.U32x4, e0 - outer1)]
+    const First: Simd.S16x8 = [A, B, A, B, A, B, A, B]
+    const Second: Simd.S16x8 = [C, D, C, D, C, D, C, D]
+    let left  = cast #bit(Simd.U16x8, first)
+    let right = cast #bit(Simd.U16x8, second)
+    var interleaved: Simd.U16x8
+    #static if High
+    {
+        interleaved = Simd.interleaveHigh(left, right)
+    }
+    else
+    {
+        interleaved = Simd.interleaveLow(left, right)
+    }
+    let pairs = cast #bit(Simd.S16x8, interleaved)
+    return [roundTransform4(Simd.mulAddPairs(pairs, First)), roundTransform4(Simd.mulAddPairs(pairs, Second))]
+}
+
+#[Swag.Inline]
+private func(A: s16, B: s16, C: s16, D: s16) rotateDctPair8(first, second: Simd.S16x8)->[2] Simd.S16x8
+{
+    let low  = rotateDctPair4!{false, A, B, C, D}(first, second)
+    let high = rotateDctPair4!{true, A, B, C, D}(first, second)
+    return [Simd.packSigned(low[0], high[0]), Simd.packSigned(low[1], high[1])]
+}
+
+#[Swag.Inline]
+private func inverseHorizontalDct8(rows: *[8] Simd.U16x8)
+{
+    const Cos4  = 16069_s16
+    const Cos8  = 15137_s16
+    const Cos12 = 13623_s16
+    const Cos16 = 11585_s16
+    const Cos20 = 9102_s16
+    const Cos24 = 6270_s16
+    const Cos28 = 3196_s16
+    let even   = rotateDctPair8!{Cos16, Cos16, Cos16, -Cos16}(cast #bit(Simd.S16x8, rows[][0]), cast #bit(Simd.S16x8, rows[][4]))
+    let odd    = rotateDctPair8!{Cos24, -Cos8, Cos8, Cos24}(cast #bit(Simd.S16x8, rows[][2]), cast #bit(Simd.S16x8, rows[][6]))
+    let first  = rotateDctPair8!{Cos28, -Cos4, Cos4, Cos28}(cast #bit(Simd.S16x8, rows[][1]), cast #bit(Simd.S16x8, rows[][7]))
+    let second = rotateDctPair8!{Cos12, -Cos20, Cos20, Cos12}(cast #bit(Simd.S16x8, rows[][5]), cast #bit(Simd.S16x8, rows[][3]))
+    let e0 = even[0] + odd[1]
+    let e1 = even[1] + odd[0]
+    let e2 = even[1] - odd[0]
+    let e3 = even[0] - odd[1]
+    let diff0  = first[0] - second[0]
+    let diff1  = first[1] - second[1]
+    let outer0 = first[0] + second[0]
+    let outer1 = first[1] + second[1]
+    let inner  = rotateDctPair8!{Cos16, -Cos16, Cos16, Cos16}(diff1, diff0)
+
+    rows[] = [cast #bit(Simd.U16x8, e0 + outer1), cast #bit(Simd.U16x8, e1 + inner[1]),
+              cast #bit(Simd.U16x8, e2 + inner[0]), cast #bit(Simd.U16x8, e3 + outer0),
+              cast #bit(Simd.U16x8, e3 - outer0), cast #bit(Simd.U16x8, e2 - inner[0]),
+              cast #bit(Simd.U16x8, e1 - inner[1]), cast #bit(Simd.U16x8, e0 - outer1)]
+}
+
+#[Swag.Inline]
+private func(High: bool) inverseVerticalDct8(rows: const *[8] Simd.U16x8)->[8] Simd.U32x4
+{
+    const Cos4  = 16069_s16
+    const Cos8  = 15137_s16
+    const Cos12 = 13623_s16
+    const Cos16 = 11585_s16
+    const Cos20 = 9102_s16
+    const Cos24 = 6270_s16
+    const Cos28 = 3196_s16
+    let even   = rotateDctPair4!{High, Cos16, Cos16, Cos16, -Cos16}(cast #bit(Simd.S16x8, rows[][0]), cast #bit(Simd.S16x8, rows[][4]))
+    let odd    = rotateDctPair4!{High, Cos24, -Cos8, Cos8, Cos24}(cast #bit(Simd.S16x8, rows[][2]), cast #bit(Simd.S16x8, rows[][6]))
+    let first  = rotateDctPair4!{High, Cos28, -Cos4, Cos4, Cos28}(cast #bit(Simd.S16x8, rows[][1]), cast #bit(Simd.S16x8, rows[][7]))
+    let second = rotateDctPair4!{High, Cos12, -Cos20, Cos20, Cos12}(cast #bit(Simd.S16x8, rows[][5]), cast #bit(Simd.S16x8, rows[][3]))
+    let e0 = even[0] + odd[1]
+    let e1 = even[1] + odd[0]
+    let e2 = even[1] - odd[0]
+    let e3 = even[0] - odd[1]
+    let diff0  = first[0] - second[0]
+    let diff1  = first[1] - second[1]
+    let outer0 = first[0] + second[0]
+    let outer1 = first[1] + second[1]
+    let inner0 = roundTransform4((diff1 - diff0) * cast(s32, Cos16))
+    let inner1 = roundTransform4((diff1 + diff0) * cast(s32, Cos16))
+
+    return [cast #bit(Simd.U32x4, e0 + outer1), cast #bit(Simd.U32x4, e1 + inner1),
+            cast #bit(Simd.U32x4, e2 + inner0), cast #bit(Simd.U32x4, e3 + outer0),
+            cast #bit(Simd.U32x4, e3 - outer0), cast #bit(Simd.U32x4, e2 - inner0),
+            cast #bit(Simd.U32x4, e1 - inner1), cast #bit(Simd.U32x4, e0 - outer1)]
 }
 
 #[Swag.Inline]
@@ -380,49 +432,34 @@ private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: const [*
 {
     const DcLane: Simd.S32x4 = [1, 0, 0, 0]
     let ac = Simd.splat(quantizer.ac)
-    var blocks: [4, 4] Simd.U32x4
+    var rows: [8] Simd.U16x8
     var magnitude: Simd.S32x4
-    for row in 4_u32
+    for row in 8_u32
     {
-        let source      = coefficients + row * 8
-        let dc          = ac + DcLane * (row == 0 ? quantizer.dc - quantizer.ac : 0_s32)
-        let topLeft     = Simd.load(source) * dc
-        let topRight    = Simd.load(source + 4) * ac
-        let bottomLeft  = Simd.load(source + 32) * ac
-        let bottomRight = Simd.load(source + 36) * ac
-        magnitude |= abs(topLeft) | abs(topRight) | abs(bottomLeft) | abs(bottomRight)
-        blocks[0, row] = cast #bit(Simd.U32x4, topLeft)
-        blocks[1, row] = cast #bit(Simd.U32x4, topRight)
-        blocks[2, row] = cast #bit(Simd.U32x4, bottomLeft)
-        blocks[3, row] = cast #bit(Simd.U32x4, bottomRight)
+        let source = coefficients + row * 8
+        let dc     = ac + DcLane * (row == 0 ? quantizer.dc - quantizer.ac : 0_s32)
+        let low    = Simd.load(source) * dc
+        let high   = Simd.load(source + 4) * ac
+        magnitude |= abs(low) | abs(high)
+        rows[row] = cast #bit(Simd.U16x8, Simd.packSigned(low, high))
     }
 
-    // Magnitudes below 4096 keep both passes and their rounding in signed 32 bits.
+    // The 4095 input bound keeps every horizontal result within signed words.
     if Simd.anyTrue(magnitude > Simd.splat(4095_s32))
     {
         return false
     }
 
-    // The four quadrants preserve horizontal rounding before the vertical pass.
-    Simd.transpose4x4(&blocks[0])
-    Simd.transpose4x4(&blocks[1])
-    Simd.transpose4x4(&blocks[2])
-    Simd.transpose4x4(&blocks[3])
-    inverseDctParallel8(&blocks[0], &blocks[1])
-    inverseDctParallel8(&blocks[2], &blocks[3])
-    Simd.transpose4x4(&blocks[0])
-    Simd.transpose4x4(&blocks[1])
-    Simd.transpose4x4(&blocks[2])
-    Simd.transpose4x4(&blocks[3])
-    inverseDctParallel8(&blocks[0], &blocks[2])
-    inverseDctParallel8(&blocks[1], &blocks[3])
-    for row in 4_u32
+    Simd.transpose8x8(&rows)
+    inverseHorizontalDct8(&rows)
+    Simd.transpose8x8(&rows)
+    // Horizontal results fit words, and both vertical rotations return double words.
+    let low  = inverseVerticalDct8!{false}(&rows)
+    let high = inverseVerticalDct8!{true}(&rows)
+    for row in 8_u32
     {
-        let pixels = dst + row * stride
-        addDctPrediction8(blocks[0, row], blocks[1, row], pixels)
-        addDctPrediction8(blocks[2, row], blocks[3, row], pixels + 4 * stride)
+        addDctPrediction8(low[row], high[row], dst + row * stride)
     }
-
     return true
 }
 
@@ -559,6 +596,43 @@ private func inverseAdstLine16(source: const [*] s64)->[16] s32
     let second = finishAdstLine16(difference.buffer, -Cos16)
     return [first[0], -second[0], second[4], -first[4], first[6], second[6], second[2], first[2],
             first[3], second[3], second[7], first[7], first[5], -second[5], second[1], -first[1]]
+}
+
+#[Swag.Inline]
+private func inverseDctParallel8(first, second: *[4] Simd.U32x4)
+{
+    const Cos4  = 16069_s32
+    const Cos12 = 13623_s32
+    const Cos16 = 11585_s32
+    const Cos20 = 9102_s32
+    const Cos28 = 3196_s32
+    let x0 = cast #bit(Simd.S32x4, first[][0])
+    let x1 = cast #bit(Simd.S32x4, first[][1])
+    let x2 = cast #bit(Simd.S32x4, first[][2])
+    let x3 = cast #bit(Simd.S32x4, first[][3])
+    let x4 = cast #bit(Simd.S32x4, second[][0])
+    let x5 = cast #bit(Simd.S32x4, second[][1])
+    let x6 = cast #bit(Simd.S32x4, second[][2])
+    let x7 = cast #bit(Simd.S32x4, second[][3])
+    let even   = inverseDctParallel4(x0, x2, x4, x6)
+    let e0     = cast #bit(Simd.S32x4, even[0])
+    let e1     = cast #bit(Simd.S32x4, even[1])
+    let e2     = cast #bit(Simd.S32x4, even[2])
+    let e3     = cast #bit(Simd.S32x4, even[3])
+    let p0     = roundTransform4(x1 * Cos28 - x7 * Cos4)
+    let p1     = roundTransform4(x5 * Cos12 - x3 * Cos20)
+    let p2     = roundTransform4(x5 * Cos20 + x3 * Cos12)
+    let p3     = roundTransform4(x1 * Cos4 + x7 * Cos28)
+    let diff0  = p0 - p1
+    let diff1  = p3 - p2
+    let outer0 = p0 + p1
+    let inner0 = roundTransform4((diff1 - diff0) * Cos16)
+    let inner1 = roundTransform4((diff0 + diff1) * Cos16)
+    let outer1 = p3 + p2
+    first[]  = [cast #bit(Simd.U32x4, e0 + outer1), cast #bit(Simd.U32x4, e1 + inner1),
+                cast #bit(Simd.U32x4, e2 + inner0), cast #bit(Simd.U32x4, e3 + outer0)]
+    second[] = [cast #bit(Simd.U32x4, e3 - outer0), cast #bit(Simd.U32x4, e2 - inner0),
+                cast #bit(Simd.U32x4, e1 - inner1), cast #bit(Simd.U32x4, e0 - outer1)]
 }
 
 // Each lane is a separate column. The even frequencies are one 8-point DCT.

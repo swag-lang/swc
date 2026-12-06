@@ -854,6 +854,13 @@ ms with a maximum per-sample difference of one level.
   Swag/FFmpeg 9.1 medians are 1,201.94/899.05, 1,922.57/2,126.75, and
   2,898.40/2,586.73 microseconds per picture. Mixed CPU falls 14.13% against 6.29%
   A/A. All compared samples agree and the integrated Release build passes 48 tests.
+- Landed: the bounded 8 by 8 inverse DCT keeps its horizontal pass in signed
+  words and uses pair multiply-add for vertical rotations with wide results.
+  The isolated kernel takes 51.88 ns per block versus 57.88, a paired 11.86% CPU
+  reduction in 20 of 21 brackets. The odd 319 by 193 key uses 7.13% less elapsed
+  time against 6.36% A/A drift, with Swag/FFmpeg 9.1 taking 1,830/1,985 microseconds.
+  The three-fixture CPU mix changes by −2.42% against 4.66% A/A. All compared planes
+  agree, with 62 focused native tests and raw plane checks on the current compiler.
 - Landed: the sixteen-sample DC-only inverse transform uses packed saturating
   residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven

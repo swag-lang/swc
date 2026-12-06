@@ -206,6 +206,11 @@ internal func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
         return true
     }
 
+    if milliseconds == 0
+    {
+        return isDoneNative(handle)
+    }
+
     var stopwatch: Time.Stopwatch
     stopwatch.start()
     state.mutex.lock()

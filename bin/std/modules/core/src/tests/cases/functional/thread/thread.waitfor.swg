@@ -53,3 +53,24 @@ func emptyThread(_: const *Threading.Thread) {}
     Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(1)))
     Swag.require(not thread.isValid())
 }
+
+#test
+{
+    var thread: Threading.Thread
+    expect thread.init(&emptyThread)
+    expect thread.start()
+
+    var finished = false
+    for 10_000
+    {
+        if expect thread.waitFor(Time.Duration.fromMilliseconds(0))
+        {
+            finished = true
+            break
+        }
+
+        Threading.Thread.yield()
+    }
+
+    Swag.require(finished)
+}

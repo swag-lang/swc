@@ -775,7 +775,7 @@ impl Slice
                 {
                     let list      = ref0 ? 0_u32 : 1_u32
                     let reference = ref0 ? ref0 : unwrap ref1
-                    if .useWeights
+                    if .hasNonDefaultUniWeight
                     {
                         var tempA: [16 * 16] u8
                         .mcPlaneList(mb, job, list, reference, plane, tempA.buffer, 16)
@@ -844,7 +844,7 @@ impl Slice
             {
                 let list      = ref0 ? 0_u32 : 1_u32
                 let reference = ref0 ? ref0 : unwrap ref1
-                if not .useWeights
+                if not .hasNonDefaultUniWeight
                 {
                     // Both planes share the vector, the phase and the window, and a plain
                     // prediction writes straight into the picture: one pass predicts them.

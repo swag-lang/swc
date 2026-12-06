@@ -309,6 +309,16 @@ ms with a maximum per-sample difference of one level.
   picture. The two Baseline clips together use 2.99% less CPU against 1.90%
   A/A drift. The textured Baseline and High CABAC results stay within their
   individual controls.
+- Landed: an explicit table that gives every reference its identity weight uses
+  direct single-reference prediction. Two five-bracket High 1080p Release
+  runs use 5.52% and 5.95% less CPU, with nine paired wins out of ten. A/A
+  drift is 3.08% and 8.44%. The first run measures 6.486/4.530 ms CPU per
+  picture for Swag/FFmpeg 9.1. The camera 4K and genuine mixed-chroma 4:2:2
+  fade show no repeatable slowdown. All 830 packed pictures agree, with
+  explicit and implicit bidirectional weighting and reused tables covered.
+  The current integration uses 1.44% less CPU in seven High brackets,
+  with six wins and 3.86% A/A drift. Swag and FFmpeg 9.1 take
+  6.637 and 4.674 ms CPU per picture on this run.
 - Next: profile Baseline motion compensation and a different High CABAC stage outside the IDCT.
   A sparse scan-0–3 IDCT covers 99.284% of 8×8 blocks and is 27% faster in isolation, but its
   bit-packed dispatch is 3.6% slower end to end. Do not retain it. A non-initializing residual

@@ -133,7 +133,7 @@ private func inverseAdstLine4(x0, x1, x2, x3: s64)->[4] s32
             roundTransform(third), roundTransform(first + second - middle)]
 }
 
-func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
+private func addLossyResidualWide4(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
 {
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
@@ -167,6 +167,94 @@ func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, qu
             dst[offset] = cast(u8, clamp(cast(s32, dst[offset]) + ((line[row] + 8) >> 4), 0, 255))
         }
     }
+}
+
+#[Swag.Inline]
+private func roundTransform4(value: Simd.S32x4)->Simd.S32x4 => (value + 8192) >> 14
+
+#[Swag.Inline]
+private func inverseDctParallel4(x0, x1, x2, x3: Simd.S32x4)->[4] Simd.U32x4
+{
+    const Cos8  = 15137_s32
+    const Cos16 = 11585_s32
+    const Cos24 = 6270_s32
+    let evenSum  = roundTransform4((x0 + x2) * Cos16)
+    let evenDiff = roundTransform4((x0 - x2) * Cos16)
+    let oddDiff  = roundTransform4(x1 * Cos24 - x3 * Cos8)
+    let oddSum   = roundTransform4(x1 * Cos8 + x3 * Cos24)
+    return [cast #bit(Simd.U32x4, evenSum + oddSum), cast #bit(Simd.U32x4, evenDiff + oddDiff),
+            cast #bit(Simd.U32x4, evenDiff - oddDiff), cast #bit(Simd.U32x4, evenSum - oddSum)]
+}
+
+#[Swag.Inline]
+private func inverseAdstParallel4(x0, x1, x2, x3: Simd.S32x4)->[4] Simd.U32x4
+{
+    const Sin1 = 5283_s32
+    const Sin2 = 9929_s32
+    const Sin3 = 13377_s32
+    const Sin4 = 15212_s32
+    let first  = Sin1 * x0 + Sin4 * x2 + Sin2 * x3
+    let second = Sin2 * x0 - Sin1 * x2 - Sin4 * x3
+    let middle = Sin3 * x1
+    let third  = Sin3 * (x0 - x2 + x3)
+    return [cast #bit(Simd.U32x4, roundTransform4(first + middle)), cast #bit(Simd.U32x4, roundTransform4(second + middle)),
+            cast #bit(Simd.U32x4, roundTransform4(third)), cast #bit(Simd.U32x4, roundTransform4(first + second - middle))]
+}
+
+#[Swag.Inline]
+private func inverseParallel4(rows: *[4] Simd.U32x4, adst: bool)
+{
+    let x0 = cast #bit(Simd.S32x4, rows[][0])
+    let x1 = cast #bit(Simd.S32x4, rows[][1])
+    let x2 = cast #bit(Simd.S32x4, rows[][2])
+    let x3 = cast #bit(Simd.S32x4, rows[][3])
+    rows[] = adst ? inverseAdstParallel4(x0, x1, x2, x3) : inverseDctParallel4(x0, x1, x2, x3)
+}
+
+#[Swag.Inline]
+private func addLossyPrediction4(residual: Simd.U32x4, pixels: const [*] u8)->Simd.S32x4
+{
+    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, pixels)[0]))
+    let wide  = Simd.widenLow(Simd.widenLow(bytes))
+    return ((cast #bit(Simd.S32x4, residual) + 8) >> 4) + cast #bit(Simd.S32x4, wide)
+}
+
+func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, quantizer: KeyQuantizer, transform: IntraTransform)
+{
+    const DcLane: Simd.S32x4 = [1, 0, 0, 0]
+    let ac    = Simd.splat(quantizer.ac)
+    let first = Simd.load(coefficients) * (ac + DcLane * (quantizer.dc - quantizer.ac))
+    let row1  = Simd.load(coefficients + 4) * ac
+    let row2  = Simd.load(coefficients + 8) * ac
+    let row3  = Simd.load(coefficients + 12) * ac
+    let bits  = abs(first) | abs(row1) | abs(row2) | abs(row3)
+
+    // At most 44577 times the largest input magnitude is accumulated in one pass.
+    // Below 2^14 both passes including rounding fit signed 32 bits.
+    if Simd.anyTrue(bits > Simd.splat(16383_s32))
+    {
+        addLossyResidualWide4(dst, stride, coefficients, quantizer, transform)
+        return
+    }
+
+    var rows = [cast #bit(Simd.U32x4, first), cast #bit(Simd.U32x4, row1),
+                cast #bit(Simd.U32x4, row2), cast #bit(Simd.U32x4, row3)]
+    let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
+    let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
+    Simd.transpose4x4(&rows)
+    inverseParallel4(&rows, horizontalAdst)
+    Simd.transpose4x4(&rows)
+    inverseParallel4(&rows, verticalAdst)
+
+    let line0 = addLossyPrediction4(rows[0], dst)
+    let line1 = addLossyPrediction4(rows[1], dst + stride)
+    let line2 = addLossyPrediction4(rows[2], dst + stride * 2)
+    let line3 = addLossyPrediction4(rows[3], dst + stride * 3)
+    let packed = cast #bit(Simd.U32x4, Simd.packUnsigned(Simd.packSigned(line0, line1), Simd.packSigned(line2, line3)))
+    cast([*] u32, dst)[0]              = packed[0]
+    cast([*] u32, dst + stride)[0]     = packed[1]
+    cast([*] u32, dst + stride * 2)[0] = packed[2]
+    cast([*] u32, dst + stride * 3)[0] = packed[3]
 }
 
 private func(Step: u32) inverseDctLine8(source: const [*] s64)->[8] s32

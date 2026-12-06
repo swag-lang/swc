@@ -809,6 +809,12 @@ ms with a maximum per-sample difference of one level.
   less elapsed time with 3.06% and 2.51% A/A drift. Swag/FFmpeg 9.1 medians are
   810.29/615.01 and 442.80/347.00 microseconds per picture. The eight-fixture mix
   uses 13.84% less process CPU with 2.58% A/A drift, and all samples agree.
+- Landed: lossy 4 by 4 DCT and ADST use four signed 32-bit lanes per pass, with
+  a wide scalar path for larger inputs. All 131,072 direct comparisons match.
+  On the current Linux Release compiler, seven brackets reduce elapsed time by
+  11.55%, 10.62%, and 9.08% on the 96 by 64, 32 by 24, and 97 by 65 lossy
+  fixtures, with 9.01%, 4.37%, and 4.21% A/A drift. Swag/FFmpeg 9.1 medians are
+  427.95/346.41, 43.67/45.79, and 611.80/461.25 microseconds per picture.
 - Landed: the internal decoder reconstructs hidden Profile 0 intra-only pictures,
   refreshes the selected slots, and returns show-existing pictures from shared
   surfaces. Six displayed pictures, including a superframe with selective refresh,

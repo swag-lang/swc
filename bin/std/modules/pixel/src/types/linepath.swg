@@ -586,7 +586,7 @@ public impl LinePath
            not Math.isEqualEpsilon(l + rX, l) and
            not Math.isEqualEpsilon(t + rY, t)
         {
-            .elements.reserve(4)
+            .elements.reserve(rX > 0 or rY > 0 ? 8 : 4)
         }
 
         .arcTo(l + rX, t + rY, rX, rY, 270_deg, 360_deg)
@@ -631,6 +631,13 @@ public impl LinePath
         }
 
         .start(l, t + tl)
+        if not .elements.capacity and
+           not Math.isEqualEpsilon(l + w, l) and
+           not Math.isEqualEpsilon(t + h, t)
+        {
+            .elements.reserve(tl > 0 or tr > 0 or br > 0 or bl > 0 ? 8 : 4)
+        }
+
         .arcTo(l + tl, t + tl, tl, tl, 270_deg, 360_deg)
         .lineTo(r - tr, t)
         .arcTo(r - tr, t + tr, tr, tr, 0_deg, 90_deg)
@@ -819,6 +826,11 @@ public impl LinePath
         {
             return
         }
+
+        // A straight path adds at most one flattened point per element. Reserve that exact
+        // upper bound before appending so a large authored contour does not grow its point
+        // buffer repeatedly during the first flatten.
+        .polygon.points.reserve(.elements.count + 1)
 
         .endPosBuffer = .startPoint
         .polygon.points.add(.endPosBuffer)

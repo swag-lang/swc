@@ -30,7 +30,13 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     Swag.require(wrap == GL_CLAMP_TO_EDGE)
     if mode == .Msdf
     {
-        Swag.require(mag == GL_LINEAR and min == GL_LINEAR_MIPMAP_LINEAR)
+        Swag.require(mag == GL_LINEAR and min == GL_LINEAR)
+        var boundTexture, level0Width, level1Width: GLint
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, ref boundTexture)
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, ref level0Width)
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, ref level1Width)
+        Swag.require(boundTexture != 0 and level0Width > 0 and level1Width == 0,
+                     "MSDF atlas must be complete from its base level")
     }
     else
     {

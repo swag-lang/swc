@@ -694,3 +694,21 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
         Swag.require(hash == Md5[i])
     }
 }
+
+// A selected 8x8 transform changes the next leaf's transform probability from 100 to 66.
+#test
+{
+    // Synthetic 16x8 profile-0 key packet with two unskipped DC leaves. The second
+    // selector crosses the threshold only with the left leaf's recorded size.
+    const Packet = [
+        0x82_u8, 0x49, 0x83, 0x42, 0x20, 0x00, 0xF0, 0x00, 0x72, 0x00, 0x1F, 0xE0, 0x00, 0x04,
+        0x70, 0x00, 0x00, 0x00,
+        0x2C, 0xD2, 0x38, 0x00, 0x00, 0x00,
+    ]
+    let frame  = expect Vp9.decodeKeyPicture(Packet)
+    Swag.require(frame.isValid() and frame.width == 16 and frame.height == 8)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 192)
+    // FFmpeg 9.1 software decode yields luma 149 then 128 on each row, and neutral chroma.
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "13522CC92F793CDD3C273CA78B4C88BD")
+}

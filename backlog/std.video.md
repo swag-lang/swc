@@ -747,6 +747,10 @@ ms with a maximum per-sample difference of one level.
   The third fixture improves in all seven brackets and takes 1.789 ms per Swag
   picture versus 1.451 ms for FFmpeg 9.1. All 345,600 visible samples agree on
   that fixture, and the 26 focused native Release tests pass with the 8 by 8 path.
+- Landed: transform-size selection now keeps the signalled sizes of neighboring key blocks.
+  A 16 by 8 regression packet selects 8 by 8 transforms in two adjacent blocks and matches
+  all 192 visible samples against FFmpeg 9.1 and libvpx 1.15.0. The earlier decoder fails
+  the new assertion. All 27 focused native tests pass with pre-ABI Release 1186.
 - Next: add larger transforms, loop filtering and segmentation, then complete inter-picture
   syntax and use the reference slots through the existing picture/plane and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

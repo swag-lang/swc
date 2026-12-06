@@ -8,9 +8,10 @@ using Core, Core.Errors, Core.Math
 
 private struct KeyTileNeighbor
 {
-    span: u32
-    skip: bool
-    mode: [2] IntraMode
+    span:          u32
+    skip:          bool
+    transformSize: u8
+    mode:          [2] IntraMode
 }
 
 private struct KeyTile
@@ -100,8 +101,10 @@ impl KeyTile
     {
         let above     = .above[column]
         let left      = .left[row]
-        let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != 0, aboveSkip: above.skip,
-                                          leftSkip: left.skip, aboveY: above.mode, leftY: left.mode}
+        let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != 0,
+                                          aboveSkip: above.skip, leftSkip: left.skip,
+                                          aboveTransform: above.transformSize, leftTransform: left.transformSize,
+                                          aboveY: above.mode, leftY: left.mode}
         let block   = try readKeyBlockModes(&.reader, log2Width, log2Height, &.layout, &.updates, &neighbors)
         let width   = 1_u32 << max(0, cast(s32, log2Width) - 3)
         let columns = min(.columns - column, width)
@@ -132,14 +135,17 @@ impl KeyTile
             try .readPlane!{false, 2}(.frame.chromaR.storage(), .frame.strideChroma, 2, column, row, columns, rows, width, &block)
         }
 
+        let transformSize = cast(u8, block.transformSize)
         for x in column until column + columns
         {
-            .above[x] = KeyTileNeighbor{span: log2Width, skip: block.skip, mode: [block.yModes[1, 0], block.yModes[1, 1]]}
+            .above[x] = KeyTileNeighbor{span: log2Width, skip: block.skip, transformSize: transformSize,
+                                        mode: [block.yModes[1, 0], block.yModes[1, 1]]}
         }
 
         for y in row until row + rows
         {
-            .left[y] = KeyTileNeighbor{span: log2Height, skip: block.skip, mode: [block.yModes[0, 1], block.yModes[1, 1]]}
+            .left[y] = KeyTileNeighbor{span: log2Height, skip: block.skip, transformSize: transformSize,
+                                       mode: [block.yModes[0, 1], block.yModes[1, 1]]}
         }
     }
 

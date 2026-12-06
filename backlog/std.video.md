@@ -233,6 +233,25 @@ ms with a maximum per-sample difference of one level.
   FFmpeg 7.1.5. The High path accounts for 2.9% of sampled time; seven long
   A/B/A triplets show a 2.25% median speedup with six wins, below 6.09% median
   absolute A/A drift. Keep it out of production.
+- Evidence: a Release 1186 replay with identical packed 8-bit output puts Swag and
+  FFmpeg 9.1 at 4.52 and 2.28 ms CPU per 1080p Baseline picture and 7.35 and 4.56 ms
+  on 1080p High. The 960 × 540 textured Baseline uses 3.80 and 1.86 ms. Each uses
+  one worker and 114 timed pictures after six warm-up pictures.
+- Experiment: fusing narrow diagonal quarter-sample interpolation and moving blended
+  chroma motion compensation out of the unweighted path preserve 368 pictures exactly
+  against FFmpeg 9.1. Seven same-module brackets with three samples each put the chroma
+  outline at +0.81%, −4.09%, and −2.82% CPU on 1080p Baseline, textured Baseline,
+  and High, within median absolute A/A drift of 11.05%, 4.42%, and 8.94%.
+  The diagonal candidate also stays within its controls. Keep both out of production.
+- Experiment: initializing each H.264 entropy neighbor only once removes redundant
+  stores while preserving 296 pictures against FFmpeg 9.1. Five brackets put the
+  candidate at −2.35% CPU on 1080p Baseline and +2.56% on six-slice 4K camera,
+  against 6.61% and 2.62% median absolute A/A drift. The gain is not repeatable.
+- Experiment: skipping entropy neighbor slice ID loads in the slice that starts
+  at macroblock zero preserves 296 FFmpeg-exact pictures and passes all 49 focused
+  native Release cases. It grows `resolveNeighbors` from 632 to 716 bytes and
+  uses 11.03% more CPU on 1080p Baseline against 5.71% median absolute control
+  drift. Reject the extra branches.
 - Experiment: replacing the two CABAC refill byte reads with an endian-correct
   16-bit load preserves all 120 High pictures against the baseline and FFmpeg
   7.1.5. Seven one-worker A/B/A triplets put the candidate 0.07% slower at the
@@ -350,6 +369,12 @@ ms with a maximum per-sample difference of one level.
   the identical-baseline control shifts by 0.56% median, with a −2.86% to
   +3.22% interquartile range. The candidate does not separate from A/A noise
   and stays out of production.
+- Experiment: `vpmulhrsw` performs the unbiased rounded prediction shift in one
+  instruction instead of a saturating add and a shift. Camera Main10 and Main12
+  give 84 exact pictures against FFmpeg 9.1. Specializing the biased and unbiased
+  paths grows `combinePrediction` from 1,506 to 2,302 bytes. Main10 4K CPU time
+  changes by +3.08% in seven brackets with 12.70% median absolute control drift.
+  Keep this HEVC use out of production.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove

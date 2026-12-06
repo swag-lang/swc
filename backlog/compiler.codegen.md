@@ -46,6 +46,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   three MCU functions lose 24 vector stack references. On the same reducer,
   13 paired runs on the d0e931be35 compiler base reduce 4K CPU time by 3.2% for
   4:2:0 and 8.8% for 4:2:2 at Q80. The 960 controlled packets are byte-identical.
+- Evidence: a 16-output AVX2 horizontal HEVC luma prototype preserves all 264
+  pictures against FFmpeg 9.1, but Release 1186 writes both 256-bit accumulators
+  to stack slots at each update. The emitted `vpaddd` consumes those slots and
+  the pack reads four 128-bit halves from the frame. The eight-output control
+  keeps accumulators in XMM registers. Reduce the two mutable sums and their
+  split reads before changing the allocator or adding a narrowing intrinsic.
 - Next: dump the current Release functions and measure per-segment time. Attribute each remaining spill to register pressure or a missed allocation/hoist opportunity before changing the backend.
 - Done when: current evidence identifies a profitable change with byte-exact decoder output, or shows the remaining frame traffic is necessary and the entry is removed.
 

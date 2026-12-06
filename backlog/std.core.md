@@ -335,6 +335,8 @@ outcomes owned by `core` together.
   native builders; generic rich encoding and owned-tree decode are about 4.4 and 2.5 times slower
   than the Protobuf integration path, while a FlexBuffers borrowed-view decoder is about 12.9 times
   faster. The comparison profiles materialize different output models.
+- After refreshing the compiler's runtime from the final pushed `master`, five CPU-pinned map runs
+  measured 196 µs for 1,000 text keys and 229 µs for 1,000 mixed keys.
 - Reserving the known map sort-array counts and the mixed-key buffer minimum improved the median
   paired encode time by 3 µs for text maps and 6 µs for mixed maps under the synchronized compiler;
   the candidate was faster in 17/20 and 18/20 CPU-pinned pairs. The microprofile ranges overlap, so

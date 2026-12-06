@@ -252,9 +252,10 @@ mixed-map encode median was 231 µs (226–239) for 9,853 bytes. Each process to
 seven rounds of 20 operations. Decode timings are excluded because encoding runs first in each
 process and can affect allocator state seen by the decoder.
 
-Five process runs with the rebuilt compiler at `72f3e441` measured 208 µs (200–221) for the text
-map and 240 µs (236–241) for the mixed map. These are standalone current-compiler medians, not an
-A/B comparison with the earlier compiler.
+After the final runtime refresh from `master` at `8c067485` (with compiler sources unchanged since
+`72f3e441`), five CPU 2-pinned processes measured 196 µs (194–203) for the text map and 229 µs
+(225–236) for the mixed map. Each process took the median of seven rounds of 20 operations. These
+are standalone medians, not an A/B comparison with the earlier compiler.
 
 Five paired runs on the existing text-key static and rich corpora had overlapping ranges and no
 stable change: static encode/decode medians were 373/1,046 µs before and 377/1,066 µs after; rich

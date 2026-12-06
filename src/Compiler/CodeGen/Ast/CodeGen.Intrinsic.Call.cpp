@@ -275,11 +275,13 @@ namespace
         return elementRef;
     }
 
-    AstNodeRef fixedArrayIndexThroughImmutableAlias(CodeGen& codeGen, AstNodeRef pointerRef, bool& isAlias)
+    AstNodeRef fixedArrayIndexThroughImmutableAlias(CodeGen& codeGen, AstNodeRef pointerRef, bool& isAlias, uint32_t aliasDepth = 0)
     {
         isAlias = false;
         if (const AstNodeRef directElementRef = fixedArrayIndex(codeGen, pointerRef); directElementRef.isValid())
             return directElementRef;
+        if (aliasDepth >= 8)
+            return AstNodeRef::invalid();
 
         AstNodeRef pointerSourceRef = pointerRef;
         while (pointerSourceRef.isValid() && codeGen.node(pointerSourceRef).is(AstNodeId::ParenExpr))
@@ -305,7 +307,7 @@ namespace
         if (!declaration || declaration->nodeInitRef.isInvalid())
             return AstNodeRef::invalid();
 
-        const AstNodeRef elementRef = fixedArrayIndex(codeGen, declaration->nodeInitRef);
+        const AstNodeRef elementRef = fixedArrayIndexThroughImmutableAlias(codeGen, declaration->nodeInitRef, isAlias, aliasDepth + 1);
         if (elementRef.isInvalid())
             return AstNodeRef::invalid();
 

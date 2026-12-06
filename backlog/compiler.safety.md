@@ -214,8 +214,8 @@ is the current scorecard.
   direct fixed-array operands use constant or dynamic element indices, including signed negative
   indices. Raw-pointer operations and pointer-derived offsets still have no compiler-visible
   extent. Memory-copy and set intrinsics also recover the extent through a frame-local immutable
-  `let` initialized directly from `&array[constantIndex]`; mutable aliases and dynamic-index
-  aliases remain outside that proof.
+  `let` alias chain of up to eight bindings ending at `&array[constantIndex]`; mutable aliases,
+  dynamic-index aliases and longer chains remain outside that proof.
 - Next: classify production call sites for `makeSlice`, byte-copy intrinsics, pointer casts and
   lifecycle bypasses as checked wrappers or trust-boundary operations. Include the 82 current
   foreign attribute sites, their 1,161 attributed signatures, and tagged native integrations,

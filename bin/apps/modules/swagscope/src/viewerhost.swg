@@ -26,6 +26,7 @@ struct ViewerSession
     explainSearch:       Viewer.ExplainSearch?
     isLoading:           Viewer.IsLoading?
     needsLoadingOverlay: Viewer.NeedsLoadingOverlay?
+    waitingForReading:   bool
     retire:              Viewer.Retire?
     lensSource:          Viewer.LensSource?
     describeInformation: Viewer.DescribeInformation?
@@ -36,6 +37,22 @@ struct ViewerSession
 
 impl ViewerSession
 {
+    // The viewport still needs layout and its loading activities before it can be read.
+    mtd holdReadingPresentation()
+    {
+        .waitingForReading = true
+        .view!.disable()
+    }
+
+    mtd releaseReadingPresentation()
+    {
+        if .waitingForReading
+        {
+            .waitingForReading = false
+            .view!.enable()
+        }
+    }
+
     // Creates one selected plugin and verifies the common session contract.
     mtd create(plugin: const *Viewer.Plugin, host: Viewer.Host) fail
     {

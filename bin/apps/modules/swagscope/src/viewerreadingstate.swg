@@ -63,6 +63,16 @@ struct ViewerReadingState
 
 impl ViewerReadingState
 {
+    mtd const hasSavedScroll()->bool
+    {
+        for saved in .scrolls where saved.position != {}
+        {
+            return true
+        }
+
+        return false
+    }
+
     private mtd captureScrolls(wnd: *Wnd, path: *Array!{u32})
     {
         if wnd is ScrollWnd as scroll

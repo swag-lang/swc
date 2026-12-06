@@ -3,6 +3,29 @@
 
 using Core, Gui, Viewers
 
+// Reopening a streamed chapter from history exposes the saved passage on its first paint.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(&host, scopeTestDataPath("viewer.christmas-carol.epub"), false)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    panel.showChapter(1)
+    completeQueuedViewerFile(&host, window)
+
+    let scroll = assume cast(*ScrollWnd, panel.view!.children[0])
+    scroll.setScrollPos(0, scroll.scrollableClientRect().height * 0.75)
+    let progress = panel.view.readingProgress()
+    Swag.require(progress > 0.65 and panel.view.readingPosition().isValid())
+
+    panel.showChapter(2)
+    completeQueuedViewerFile(&host, window)
+    panel.goBack()
+    Swag.require(panel.chapter == 1 and panel.pendingPosition.isValid() and panel.view.presentationOpacity == 0)
+    completeQueuedViewerFile(&host, window)
+    Swag.require(panel.view.presentationOpacity == 1 and not panel.pendingPosition.isValid())
+    Swag.require(Math.abs(panel.view.readingProgress() - progress) < 0.02)
+}
+
 // A search jump within the open chapter can be undone to the passage the reader left.
 #test
 {

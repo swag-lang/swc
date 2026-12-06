@@ -98,19 +98,45 @@ impl ViewerWindow
             return
         }
 
-        .readingState.capture(&.instances[.activeChoiceIndex], .choices[.activeChoiceIndex].key, .searchBox.text())
+        let session = &.instances[.activeChoiceIndex]
+        if session.waitingForReading
+        {
+            // A second save can arrive while the first replacement is still establishing its scroll range.
+            .readingState.query = .searchBox.text()
+        }
+        else
+        {
+            .readingState.capture(session, .choices[.activeChoiceIndex].key, .searchBox.text())
+        }
+
         .readingState.captureSearchSettings(me)
         .queueFile(.currentFile, remember: false, preserveReading: true)
     }
 
-    mtd finishReadingRestore()
+    mtd finishReadingRestore(afterPaint = false)
     {
-        if .readingState.restoring and
-           .activeChoiceIndex < .instances.count and
-           .pendingFile.isEmpty() and
-           .readingState.restore(&.instances[.activeChoiceIndex])
+        if not .readingState.restoring or
+           .reloading or
+           .applyingReadingRestore or
+           .activeChoiceIndex >= .instances.count or
+           not .pendingFile.isEmpty()
+        {
+            return
+        }
+
+        let session = &.instances[.activeChoiceIndex]
+        if session.view != .currentView or (session.waitingForReading and not afterPaint)
+        {
+            return
+        }
+
+        .applyingReadingRestore = true
+        defer .applyingReadingRestore = false
+        if .readingState.restore(session)
         {
             .readingState.restoring = false
+            session.releaseReadingPresentation()
+            .readingCover.hide()
         }
     }
 
@@ -527,6 +553,11 @@ impl ViewerWindow
         .currentInfo     = session.info
         .currentCommands = session.commands
         .setCurrentSidePanel(session.sidePanelHost, session.sidePanelButton)
+        .readingCover.show(session.waitingForReading)
+        if session.waitingForReading
+        {
+            .readingCover.bringToFront()
+        }
     }
 
     // Presents `view` alone, without the actions, information, commands, or side panel of a
@@ -537,6 +568,7 @@ impl ViewerWindow
         .currentActions  = null
         .currentInfo     = null
         .currentCommands = null
+        .readingCover.hide()
         .setCurrentSidePanel(null, null)
         .updateViewerBar()
     }
@@ -800,6 +832,7 @@ impl ViewerWindow
     mtd updateLoadingIndicator()
     {
         .commitViewerTransition()
+        .finishReadingRestore()
         let pending     = not .pendingFile.isEmpty() or not .pendingEmpty.isEmpty()
         var loading     = pending
         var wantOverlay = not .pendingFile.isEmpty() or (.currentView != null and not .pendingEmpty.isEmpty())
@@ -807,7 +840,9 @@ impl ViewerWindow
         {
             let instance = &.instances[.activeChoiceIndex]
             loading     = instance.view and instance.isLoading and instance.isLoading()
-            wantOverlay = loading and instance.needsLoadingOverlay and instance.needsLoadingOverlay()
+            wantOverlay = loading and
+                          ((instance.needsLoadingOverlay and instance.needsLoadingOverlay()) or
+                           (instance.waitingForReading and instance.view == .currentView))
         }
 
         let now = Time.monotonicMicroseconds()
@@ -847,7 +882,12 @@ impl ViewerWindow
             }
         }
 
-        let watching = loading or lingering
+        let watching = loading or lingering or .readingCover.isLocallyVisible()
+        if .readingCover.isLocallyVisible()
+        {
+            .readingCover.invalidate()
+        }
+
         if watching and not .loadingTimer
         {
             .loadingTimer = .addTimer(LoadingPollInterval)
@@ -862,7 +902,9 @@ impl ViewerWindow
     private mtd showCreatedChoice(index: u32)->bool
     {
         .hideCurrentSession()
-        .adoptSession(&.instances[index])
+        let session = &.instances[index]
+        session.releaseReadingPresentation()
+        .adoptSession(session)
         .currentView!.show()
         .currentInfo?.show()
         .currentCommands?.show()
@@ -1008,6 +1050,14 @@ impl ViewerWindow
             .restoreTextBookmarks(textView)
         }
 
+        if .reloading and
+           .choices[index].key == .readingState.viewer and
+           next.failureReason.isEmpty() and
+           (.readingState.hasSavedScroll() or (next.view is Viewers.PdfDocument.Panel and .readingState.page != 0))
+        {
+            next.holdReadingPresentation()
+        }
+
         let stage = .outgoingView != null or .explorerTransition
         if stage
         {
@@ -1047,7 +1097,6 @@ impl ViewerWindow
 
     mtd selectViewer(index: u32)
     {
-        .readingState.restoring = false
         if index >= .choices.count or not .pendingFile.isEmpty() or not .pendingEmpty.isEmpty()
         {
             return
@@ -1064,6 +1113,13 @@ impl ViewerWindow
         {
             .rememberFileViewer(index)
             return
+        }
+
+        .readingState.restoring = false
+        .readingCover.hide()
+        if .activeChoiceIndex < .instances.count
+        {
+            .instances[.activeChoiceIndex].releaseReadingPresentation()
         }
 
         let newSession = index < .instances.count and not .instances[index].view
@@ -1219,7 +1275,6 @@ impl ViewerWindow
             {
                 .readingState.applySettings(&.instances[selected])
                 .readingState.restoreSearch(me)
-                .finishReadingRestore()
             }
 
             .reloading = false
@@ -1237,6 +1292,7 @@ impl ViewerWindow
         }
 
         .applyLayout()
+        .updateLoadingIndicator()
         .invalidate()
         .workspace?.refreshComparison()
         .workspace?.registerReadingLinks(me)

@@ -143,18 +143,24 @@ impl Explorer
         let query     = .filter.text()
         .extractAll.show(.listing.isArchive)
         .modeMenu.show()
+        let modeIcon = .window.explorerModeIcon(.mode)
+        .modeMenu.setIcon(modeIcon)
         .tools.spacing = 4
 
-        // The View button names the mode in full, then by its first word, then by its chevron
-        // alone as the room of the path shrinks; the extraction of an archive leaves the line
-        // with the last step, and a very narrow cell drops Forward, then Back, from its navigation.
+        // The View button keeps its glyph as the path shrinks. The narrowest tier uses the same
+        // square as Search so Back and Up can still fit once Forward has left the line.
         let name       = .viewModeName()
         let wanted     = CrumbMinimum + (open ? 180.0 : 0.0)
         var toolsWidth = 0.0
-        for tier in 3
+        for tier in 4
         {
+            let square  = tier == 3
+            let padding = square ? Math.max((ControlSize - modeIcon.sizeX) * 0.5, 0) : metrics.btnIcon_Padding
+            .modeMenu.padding.x = padding
+            .modeMenu.padding.z = padding
+            .modeMenu.setArrowPosition(square ? .None : .RightDownward)
             .modeMenu.setQuietText(tier == 0 ? name : (tier == 1 ? firstWord(name) : ""))
-            if tier == 2
+            if tier >= 2
             {
                 .extractAll.hide()
             }

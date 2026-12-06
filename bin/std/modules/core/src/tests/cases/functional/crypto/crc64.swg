@@ -146,6 +146,12 @@ func fillCrc64Pattern(buffer: [..] u8)
     assertCrc64(data[until 255])
     assertCrc64(data[until 256])
     assertCrc64(data[until 257])
+    for size in [767_u64, 768, 769]
+    {
+        assertCrc64Kind(data[until size], .IsoXz)
+        assertCrc64Kind(data[1 until 1 + size], .IsoXz)
+    }
+
     for offset in 8
     {
         assertCrc64(data[offset until offset + 1025])

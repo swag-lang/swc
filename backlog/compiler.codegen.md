@@ -332,3 +332,24 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the chosen layout is implemented in the compiler, the runtime and `bin/`, with image
   size, relocation count and reflection-heavy workloads (serialization, property grid) measured.
 - Related: compiler.codegen.017.
+
+### compiler.codegen.031 — Evaluate an SSE4.2 CRC32C instruction path
+
+- Evidence: `Hash.crc32c` uses the CLMUL folding paths and has no access to the scalar SSE4.2
+  `CRC32` instruction. On the campaign host, Core reaches 0.659× the throughput of a single-chain
+  SSE4.2 reference across 65–256-byte inputs (0.486–0.494× at 65–113 bytes), reaches parity at
+  191–256 bytes, and is 1.891× faster at 1 KiB. A scratch compiler prototype added CPUID gating,
+  an x64 encoder, and the instruction; it passed 1,929 compiler unit tests, the focused CRC32C
+  JIT/native tests, and an oracle sweep for lengths 0–256 at offsets 0/1. Yet its median throughput
+  was only 0.965× current Swag at 65–256 bytes (95% interval 0.959–0.973), including 0.887× at
+  127–160 bytes, so it was rejected as a regression. The comparison reference is scalar and does
+  not establish parity with multi-lane libraries such as ISA-L. Compiler/runtime feature support
+  is therefore not currently justified by the single-chain path.
+- Next: only resume this lead with a concrete multi-accumulator design that can beat ISA-L on short
+  buffers or the existing CLMUL path on a defined profile. The prototype patch and detailed results
+  are in `/tmp/swc-crc-intrinsic-result-20261206/` and
+  `/tmp/swc-crc-intrinsic-proto-20261206/`; do not integrate the single-chain variant.
+- Done when: a supported-host path and its fallback both pass compiler encoding and CPU-feature
+  tests plus the CRC32C oracle, and paired Release measurements show a stable end-to-end win over
+  both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
+  close the lead with the measured rejection.

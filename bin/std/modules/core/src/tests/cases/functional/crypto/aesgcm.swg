@@ -456,3 +456,53 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 
     Swag.require(storage[0] == 0xA5 and storage[8210] == 0x5A)
 }
+
+#test
+{
+    // OpenSSL 3.5.7 ciphertext-plus-tag digests straddle the wide-seal cutoff.
+    const Key      = "0123456789abcdefghijklmnopqrstuv"
+    const Nonce    = "0123456789ab"
+    const Aad      = "0123456789abcdef"
+    const Lengths: [3] u64 = [127, 128, 129]
+    const Expected: [3] Hash.Sha256.Digest = [
+        [0x54FB2737, 0xA29515A0, 0x579636E0, 0xCA6C693D, 0xC1053676, 0x585BB7DA, 0x6F6D8A1A, 0x3B4EF9DC],
+        [0x5BAF595A, 0x41AACC68, 0xCF834A95, 0xAD4D802F, 0x340BCC68, 0xF1E36889, 0x4B523FAD, 0x97FA62F5],
+        [0xD0B104A1, 0x5D49150B, 0x859F0A05, 0xD3ACBEF4, 0x605D38F0, 0x909A69DD, 0xD9CC24FB, 0x0B194DC1]]
+
+    for length, index in Lengths
+    {
+        var storage: [131] u8
+        storage[0] = 0xA5
+        storage[1 + length] = 0x5A
+        let data = storage[1 until 1 + length]
+        for position in data.count
+        {
+            data[position] = cast(u8, (position * 73 + 11) & 0xFF)
+        }
+
+        var tag: [Crypto.AesGcmTagSize] u8
+        expect Crypto.aesGcmEncrypt(Key, Nonce, Aad, data, data, tag)
+        var sealed: [145] u8
+        Swag.memcpy(sealed.buffer, data.buffer, length)
+        Swag.memcpy(sealed.buffer + length, tag.buffer, tag.count)
+        let sealedBytes = sealed[until length + tag.count]
+        Swag.require(Slice.equals(Hash.Sha256.compute(sealedBytes), Expected[index]))
+        Swag.require(storage[0] == 0xA5 and storage[1 + length] == 0x5A)
+
+        let ciphertextDigest = Hash.Sha256.compute(data)
+        tag[0] ^= 1
+        var error: Swag.Error
+        discard catch Crypto.aesGcmDecrypt(Key, Nonce, Aad, data, tag, data) into error
+        Swag.require(error.value() is Errors.BadParameterError)
+        Swag.require(Slice.equals(Hash.Sha256.compute(data), ciphertextDigest))
+        Swag.require(storage[0] == 0xA5 and storage[1 + length] == 0x5A)
+
+        tag[0] ^= 1
+        expect Crypto.aesGcmDecrypt(Key, Nonce, Aad, data, tag, data)
+        for position in data.count
+        {
+            Swag.require(data[position] == cast(u8, (position * 73 + 11) & 0xFF))
+        }
+        Swag.require(storage[0] == 0xA5 and storage[1 + length] == 0x5A)
+    }
+}

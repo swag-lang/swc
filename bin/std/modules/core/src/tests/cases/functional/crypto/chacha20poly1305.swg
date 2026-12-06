@@ -57,6 +57,32 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
     }
 }
 
+// A short invalid tag must leave the destination untouched.
+#test
+{
+    let key     = rangeBytes(32, 0x53)
+    let nonce   = rangeBytes(12, 0xA1)
+    let message = rangeBytes(64, 0x31)
+    const Lengths: [4] u64 = [1, 16, 63, 64]
+
+    for length in Lengths
+    {
+        var ciphertext: [64] u8
+        var tag: Crypto.Poly1305Tag
+        expect Crypto.chacha20Poly1305Seal(key.toSlice(), nonce.toSlice(), message.toSlice()[until length], "short record", ciphertext[until length], tag)
+        tag[0] ^= 1
+
+        var destination: [64] u8
+        Swag.memset(destination.buffer, 0xA5, destination.count)
+        let opened = expect Crypto.chacha20Poly1305Open(key.toSlice(), nonce.toSlice(), ciphertext[until length], tag, "short record", destination[until length])
+        Swag.require(not opened)
+        for byte in destination[until length]
+        {
+            Swag.require(byte == 0xA5)
+        }
+    }
+}
+
 // OpenSSL records on both sides of the short authentication frame limits.
 #test
 {
@@ -623,5 +649,46 @@ func rangeBytes(count: u64, first: u8)->Array!{u8}
     for byte in backing
     {
         Swag.require(byte == 0xA5)
+    }
+}
+
+func poly1305CutoffBytes(count: u64, first: u8, step: u8)->Array!{u8}
+{
+    var result: #returntype
+    result.resize(count)
+    for i in count
+    {
+        result[i] = cast(u8, (cast(u64, first) + i * cast(u64, step)) & 0xFF)
+    }
+
+    return result
+}
+
+// OpenSSL 3.5.7 tags straddle the 32-block IFMA quad-fold boundary.
+#test
+{
+    var key: [Crypto.Poly1305KeySize] u8
+    for i in key.count
+    {
+        key[i] = cast(u8, 0x22 + i * 3)
+    }
+
+    let data = poly1305CutoffBytes(1024, 0x31, 29)
+    const Lengths: [4] u64 = [511, 512, 513, 1024]
+    const Tags: [4] Crypto.Poly1305Tag = [
+        [0x94, 0x64, 0x50, 0x90, 0xCD, 0xB5, 0x78, 0x14, 0x10, 0x0C, 0x6E, 0xC7, 0x26, 0x9A, 0xEA, 0x85],
+        [0x6C, 0x8C, 0x4B, 0x74, 0xD4, 0x0A, 0x25, 0x10, 0x44, 0x8E, 0xCB, 0xDA, 0x87, 0x49, 0x75, 0x20],
+        [0xA9, 0xA3, 0x44, 0x2D, 0xE2, 0xC4, 0xCB, 0xC0, 0x5A, 0x21, 0x71, 0x69, 0xE9, 0x6F, 0x32, 0xDC],
+        [0xB6, 0x95, 0x19, 0x22, 0xFB, 0xC6, 0xC1, 0x30, 0xC4, 0xCD, 0xD5, 0xF0, 0xB6, 0x72, 0xC7, 0x15]]
+
+    for length, index in Lengths
+    {
+        let message = data.toSlice()[until length]
+        Swag.require(Crypto.constantTimeEqual(expect Crypto.Poly1305.compute(key, message), Tags[index]))
+
+        var mac = expect Crypto.Poly1305.create(key)
+        mac.update(message[until 17])
+        mac.update(message[17 until length])
+        Swag.require(Crypto.constantTimeEqual(mac.finalize(), Tags[index]))
     }
 }

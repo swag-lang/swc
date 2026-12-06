@@ -222,6 +222,24 @@ public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [.
         fail Errors.BadParameterError{"ChaCha20-Poly1305 plaintext overlaps another buffer"}
     }
 
+    if ciphertext.count and ciphertext.count <= ChaCha20BlockSize
+    {
+        var recovered: [ChaCha20BlockSize] u8
+        defer secureClear(recovered)
+        var authKey: [Poly1305KeySize] u8
+        defer secureClear(authKey)
+        try chacha20SealShort(key, nonce, ciphertext, recovered[until ciphertext.count], ref authKey)
+        var computed = try authenticatePolyKey(authKey, associatedData, ciphertext)
+        defer secureClear(computed)
+        if not constantTimeEqual(computed, tag)
+        {
+            return false
+        }
+
+        Swag.memcpy(plaintext.buffer, recovered.buffer, ciphertext.count)
+        return true
+    }
+
     var computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
     defer secureClear(computed)
     if not constantTimeEqual(computed, tag)

@@ -93,13 +93,5 @@ public func xchacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [
     Swag.memcpy(ref shortNonce[4], nonce.buffer + 16, 8)
     defer secureClear(shortNonce)
 
-    var computed = try chacha20Poly1305Authenticate(subkey, shortNonce, associatedData, ciphertext)
-    defer secureClear(computed)
-    if not constantTimeEqual(computed, tag)
-    {
-        return false
-    }
-
-    try chacha20Xor(subkey, shortNonce, ciphertext, plaintext, 1)
-    return true
+    return try chacha20Poly1305Open(subkey, shortNonce, ciphertext, tag, associatedData, plaintext)
 }

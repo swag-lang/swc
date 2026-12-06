@@ -229,7 +229,7 @@ private func aesXtsCryptBlocksWideHardware!{Decrypt: bool, Carryless: bool}(aes:
     let schedule   = (deref aes).hardwareRoundKeyWords()
     let rounds     = cast(u32, schedule.count / 4) - 1
     var tweaks     = aesXtsPrepareTweakPair(tweak)
-    if wideBlocks >= 1024
+    if wideBlocks >= 432
     {
         aesXtsCryptPairsWithWideRoundKeys!{Decrypt, Carryless}(schedule.buffer, rounds, ref tweaks, input, output, wideBlocks)
     }

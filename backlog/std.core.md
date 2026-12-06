@@ -354,3 +354,15 @@ outcomes owned by `core` together.
   preserve unfamiliar payload chunks, and benchmarks report size and throughput for compact,
   nested, large-binary, and evolving-schema corpora.
 - Related: std.core.038, app.capture, app.scope.binary
+
+### std.core.057 — Clear keyed BLAKE3 batch state
+
+- Evidence: `blake3BatchCvs` accepts the key by value and builds vector `cv` and `message` locals
+  without clearing them before return. The keyed `pushLeafBatch` and `blake3HashBatches` callers
+  pass `Blake3.key`; Release codegen for the four-lane helper has a 2,584-byte frame containing
+  key-derived state and no wipe. `computeKeyed` also keeps parsed key words in a local.
+- Next: keep keyed batch state in explicit scratch whose full extent is cleared, remove unnecessary
+  by-value key copies, then audit generated frames and spills for every keyed batch caller.
+- Done when: keyed BLAKE3 leaves no key or key-derived state outside proven wipes, exact known-vector
+  and keyed streaming tests pass in JIT and native modes, and the keyed bulk path has no material
+  performance regression.

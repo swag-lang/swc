@@ -549,7 +549,8 @@ private impl Crc64
     #[Swag.Inline]
     func foldReflectedQuadBlocks!{Polynomial: u64}(bytes: [*] const u8, length, initial: u64)->u64
     {
-        if length >= 2048
+        const ResidentThreshold = Polynomial == EcmaPolynomial ? 1024_u64 : 2048_u64
+        if length >= ResidentThreshold
         {
             return foldResidentQuadBlocks!{Polynomial, true, Crc64FoldQuadState}(bytes, length, initial)
         }
@@ -571,7 +572,9 @@ private impl Crc64
     {
         #static if Reflected
         {
-            if length >= 1024
+            // Reflected ECMA identifies CRC-64/XZ here; ISO keeps its original cutoff.
+            const WideThreshold = Polynomial == EcmaPolynomial ? 768_u64 : 1024_u64
+            if length >= WideThreshold
             {
                 if Swag.hasCpuFeature(.CarrylessMultiply512)
                 {

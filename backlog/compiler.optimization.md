@@ -788,6 +788,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   tails. Byte sums can rebase a signed index after a wrap check and hoist pure invariant
   address calculations, as in WebP row prediction. More reduction forms need a general
   analysis. Loops that write memory also need alias proofs or runtime checks.
+  Any unit-stride float elementwise loop over one store (global or pointer bases, several
+  inputs, invariant scalars, invariant loads guarded by a runtime range check) vectorizes the
+  same way. Loops with several stores or integer lanes stay scalar.
   The unit-stride float row update `c[j] = c[j] op (s op b[j])` (f32/f64; add, subtract,
   multiply) vectorizes in groups of four 256-bit registers, then single registers
   (contracted to FMA), behind a runtime overlap check, keeping the original loop for rows
@@ -1004,20 +1007,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Next: scalar-replace small structs of floats after inlining so lanes stay in xmm registers; keep field stores and reloads at the same width; consider a register ABI for structs of up to four f32.
 - Done when: `particles` is within 2x of clang -O2, with a micro test that the inlined loop contains no 8-byte reload of two 4-byte stores.
 - Related: compiler.optimization.144, compiler.optimization.150.
-
-### compiler.optimization.167 — Vectorize unit-stride float loops over global arrays
-
-- Evidence: `saxpy` (y[i] += a*x[i], global arrays) takes 1548 ms against 609-652 ms for rustc, clang and gcc -O2. `matmul` with a flat index takes 832 ms against 167-184 ms. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: find out whether the gap is missing vectorization, missing unrolling or aliasing between the two global arrays, by comparing Micro IR with the gcc -O2 loop; then add the missing step.
-- Done when: `saxpy` is within 1.3x of gcc -O2 and `matmul` within 2x, with a micro test of the loop shape.
-- Related: compiler.optimization.149.
-
-### compiler.optimization.168 — Close the matrix-row update through slice parameters
-
-- Evidence: `matmulS` (row update where rows reach the loop as slice parameters) takes 803 ms against 152-269 ms for gcc, clang and rustc, and 549 ms for Go. Host for every entry: 4-vCPU 2.1 GHz Xeon VM, gcc 13.3, clang 18.1.3, rustc 1.97.0, Go 1.24.7, swc 0.1.1185 release; harness `tools/codegen-benchmark` (`python3 tools/codegen-benchmark/run.py --swc <swc> --kernels <name>`), best of N wall time, checksums compared.
-- Next: dump the Micro IR of the inner loop and check bounds-free access, loop-invariant hoisting of the slice data pointer and count, and the same vectorization as entry 167.
-- Done when: `matmulS` is within 2x of gcc -O2.
-- Related: compiler.optimization.167.
 
 ### compiler.optimization.169 — Reduce the cost of a recursive call
 

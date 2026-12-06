@@ -886,6 +886,16 @@ ms with a maximum per-sample difference of one level.
   All 13,056 boundary and fallback transform cases and the three raw plane oracles
   agree. Native and JIT intrinsic checks, the reference examples, and 134 focused
   native Release video tests pass.
+- Landed: 8 by 8 inverse transforms that use ADST in either pass process
+  four signed lanes at a time. The scalar path handles dequantized magnitudes
+  above 4095. The isolated kernel takes 75.23 ns instead of 414.08, a paired
+  81.70% CPU reduction in all 21 brackets against 3.47% A/A drift. The 448 by
+  256 directional key with 100 bounded hybrid blocks uses 4.19% less elapsed
+  time against 2.73% A/A drift. Swag and FFmpeg 9.1 take 696.01 and 486.94
+  microseconds per picture. The six-fixture CPU mix changes by −0.37% against
+  1.30% A/A drift. All 49,152 direct cases and 1,231,747 decoded samples agree,
+  including the fallback and controls. The current compiler passes 69 focused
+  native Release tests.
 - Landed: the sixteen-sample DC-only inverse transform uses packed saturating
   residual addition. A 448 by 320 libvpx key with 831 DC blocks takes 137.90
   microseconds versus 107.19 for FFmpeg 9.1. Elapsed time falls 46.63% in seven

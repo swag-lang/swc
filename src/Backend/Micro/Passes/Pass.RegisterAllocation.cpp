@@ -5048,7 +5048,7 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
             return Result::Continue;
     }
     if (context.optimizerStats)
-        context.optimizerStats->observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped);
+        context.optimizerStats->observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
     setupPools();
 
     // The gated interval path replaces everything below when it

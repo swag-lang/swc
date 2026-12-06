@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
+#include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
 #include "Support/Core/PointerSet.h"
@@ -367,6 +368,10 @@ namespace
 
     // A register comparison and its branch preserve the loaded value. Either
     // outgoing edge may reuse it, provided no other edge enters the reload.
+    // Every such reload goes in one run: each proof reads the instructions as they are now, and
+    // a reload that repeats a register it already holds changes nothing a later proof relies on,
+    // a chain of guarded reloads included. Erasing one per run made a function with many of them
+    // settle one per sweep. The erasures wait until every proof is done, since the graph names them.
     bool eraseGuardedReload(MicroPassContext& context)
     {
         if (!context.builder || !context.builder->hasLabelReferences() || context.instructions->count() < 3)
@@ -377,6 +382,7 @@ namespace
         if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLabels())
             return false;
         const auto refs = cfg.instructionRefs();
+        SmallVector<MicroInstrRef> erasures;
         for (uint32_t index = 0; index + 2 < refs.size(); ++index)
         {
             const auto* inst = storage.ptr(refs[index]);
@@ -418,14 +424,17 @@ namespace
                     if (reload[0].reg == load[0].reg && reload[1].reg == load[1].reg &&
                         reload[2].opBits == load[2].opBits && reload[3].valueU64 == load[3].valueU64)
                     {
-                        storage.erase(refs[at]);
-                        return true;
+                        if (std::ranges::find(erasures, refs[at]) == erasures.end())
+                            erasures.push_back(refs[at]);
                     }
                     break;
                 }
             }
         }
-        return false;
+
+        for (const MicroInstrRef ref : erasures)
+            storage.erase(ref);
+        return !erasures.empty();
     }
 
     // Put a frame reload only on incoming edges that need it. Proven jumps
@@ -1897,12 +1906,27 @@ Result MicroPostRaPeepholePass::run(MicroPassContext& context)
     if (context.instructions->count() == 0)
         return Result::Continue;
 
-    if (reuseIndexedResultFlags(context) || forwardGuardedStore(context) || forwardConditionalSwap(context) || reuseGuardedAdjacentValue(context) || reuseLocalStoresForSpillReloads(context) || eraseGuardedReload(context) || sinkFrameReloadToNeededEdges(context) || sinkFrameStoreIntoBranchTarget(context) || sinkRipLoadIntoBranchTarget(context) ||
-        eraseDeadSpillStore(context) || eraseClearsOfKnownZero(context) || hoistLoopFloatZero(context))
+    // Each graph rewrite edits the sites it proves and returns, so a function with several sites
+    // needs a round per site. Repeating the rounds here settles them in this invocation and lets
+    // the scan below see the result at once. Leaving them to the next sweep delayed that scan by
+    // one sweep per site, and ran it after the sweep that may forward from freshly allocated code.
+    constexpr uint32_t maxRounds   = MicroOptimizationLimits::PostRAPeephole::K_MAX_LOCAL_ROUNDS;
+    uint32_t           rounds      = 0;
+    bool               stopped     = false;
+    bool               chainChange = false;
+    while (rounds < maxRounds)
     {
-        context.passChanged = true;
-        return Result::Continue;
+        ++rounds;
+        stopped = reuseIndexedResultFlags(context) || forwardGuardedStore(context) || forwardConditionalSwap(context) || reuseGuardedAdjacentValue(context) || reuseLocalStoresForSpillReloads(context) || eraseGuardedReload(context) || sinkFrameReloadToNeededEdges(context) || sinkFrameStoreIntoBranchTarget(context) || sinkRipLoadIntoBranchTarget(context) ||
+                  eraseDeadSpillStore(context) || eraseClearsOfKnownZero(context) || hoistLoopFloatZero(context);
+        if (!stopped)
+            break;
+        chainChange = true;
     }
+    if (context.optimizerStats)
+        context.optimizerStats->observeBudget("post-ra-peephole-rounds", rounds, maxRounds, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    if (chainChange)
+        context.passChanged = true;
 
     // Reuse the analysis and rewrite storage on this worker. All facts and
     // claims below belong to one pass run and must be reset before its scan.

@@ -3,7 +3,11 @@
 #if SWC_HAS_UNITTEST
 
 #include "Backend/ABI/CallConv.h"
+#include "Backend/Encoder/Encoder.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOptimizerStats.h"
+#include "Backend/Micro/MicroPassContext.h"
+#include "Backend/Micro/MicroPassManager.h"
 #include "Backend/Micro/Passes/Pass.SinkToUse.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
@@ -152,6 +156,49 @@ SWC_TEST_BEGIN(SinkToUse_ChainKeepsProducerOrderAcrossRounds)
             return Result::Error;
     }
     return index == settledRefs.size() ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+// Two chains feed one consumer. A chain member crosses the other chain's members on its way to
+// its own consumer, and each move would put the other chain's members in the way again: the
+// members rotate past one another, round after round, and the pass never settles. Crossing a
+// member of the same operand tree reorders it without bringing anything closer to its use.
+SWC_TEST_BEGIN(SinkToUse_OperandTreesSettleWithoutRotating)
+{
+    // The shape of a byte extraction, `value >> (index * 8)`, with each operand of the shift
+    // reaching it through its own chain.
+    constexpr MicroReg index   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg shift   = MicroReg::virtualIntReg(9);
+    constexpr MicroReg value   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg copied  = MicroReg::virtualIntReg(4);
+    constexpr MicroReg shifted = MicroReg::virtualIntReg(13);
+    constexpr MicroReg byte    = MicroReg::virtualIntReg(23);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegReg(index, MicroReg::intReg(3), MicroOpBits::B64);
+    builder.emitLoadAddressAmcRegMem(shift, MicroOpBits::B64, MicroReg::invalid(), index, 8, 0, MicroOpBits::B64);
+    builder.emitLoadRegReg(value, MicroReg::intReg(2), MicroOpBits::B32);
+    builder.emitLoadRegReg(copied, value, MicroOpBits::B64);
+    builder.emitOpBinaryRegRegReg(shifted, copied, shift, MicroOp::ShiftRight, MicroOpBits::B32);
+    builder.emitLoadRegReg(byte, shifted, MicroOpBits::B8);
+    builder.emitLoadRegReg(MicroReg::intReg(0), byte, MicroOpBits::B64);
+    builder.emitRet();
+
+    X64Encoder                  encoder(ctx);
+    MicroSinkToUsePass          pass;
+    MicroPassManager            passManager;
+    passManager.addStartPass(pass);
+    MicroOptimizerFunctionStats profile;
+    MicroPassContext            passContext;
+    passContext.callConvKind   = CallConvKind::Swag;
+    passContext.optimizerStats = &profile;
+    SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+    const auto  it     = std::ranges::find(profile.budgets, "sink-to-use-rounds", &MicroOptimizerBudgetStats::name);
+    const auto* rounds = it == profile.budgets.end() ? nullptr : &*it;
+    if (!rounds || rounds->stopped)
+        return Result::Error;
+    return Result::Continue;
 }
 SWC_TEST_END()
 

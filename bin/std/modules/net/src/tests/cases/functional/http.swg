@@ -557,6 +557,123 @@ func serveHttpRedirect(thread: *const Threading.Thread)
     Swag.require(expect client.read(buffer) == 0)
 }
 
+#test
+{
+    var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
+    var client  = expect TcpStream.connect(expect server.localAddress())
+    let request = cast([..] const u8, "HEAD / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    Swag.require(expect client.write(request) == request.count)
+
+    var connection = expect server.accept()
+    let parsed     = expect connection.readRequest()
+    Swag.require(parsed.method == "HEAD")
+    var chunked: Swag.Error
+    discard catch connection.beginChunkedResponse(200) into chunked
+    Swag.require(chunked.value() is Errors.BadParameterError)
+    expect connection.respond(200, cast([..] const u8, "payload"))
+
+    var response: String
+    var buffer:   [256] u8
+    for
+    {
+        let count = expect client.read(buffer)
+        if count == 0
+        {
+            break
+        }
+
+        response.append(cast(string, buffer[0 until count]))
+    }
+
+    let text = response.toString()
+    let body = Utf8.indexOf(text, "\r\n\r\n")
+    Swag.require(body != Swag.U64.Max)
+    Swag.require(Utf8.indexOf(text, "Content-Length: 7\r\n") != Swag.U64.Max)
+    Swag.require(text[body + 4 to].count == 0)
+}
+
+#test
+{
+    var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
+    var client  = expect TcpStream.connect(expect server.localAddress())
+    let request = cast([..] const u8, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    Swag.require(expect client.write(request) == request.count)
+
+    var connection = expect server.accept()
+    discard expect connection.readRequest()
+    var invalid: Swag.Error
+    discard catch connection.beginChunkedResponse(204) into invalid
+    Swag.require(invalid.value() is Errors.BadParameterError)
+    discard catch connection.respond(204, cast([..] const u8, "body")) into invalid
+    Swag.require(invalid.value() is Errors.BadParameterError)
+    expect connection.respond(204, cast([..] const u8, ""))
+
+    var response: String
+    var buffer:   [256] u8
+    for
+    {
+        let count = expect client.read(buffer)
+        if count == 0
+        {
+            break
+        }
+
+        response.append(cast(string, buffer[0 until count]))
+    }
+
+    let text = response.toString()
+    let body = Utf8.indexOf(text, "\r\n\r\n")
+    Swag.require(body != Swag.U64.Max)
+    Swag.require(Utf8.indexOf(text, "HTTP/1.1 204 No Content\r\n") == 0)
+    Swag.require(Utf8.indexOf(text, "Content-Length:") == Swag.U64.Max)
+    Swag.require(text[body + 4 to].count == 0)
+}
+
+#test
+{
+    for status in [205_u32, 304]
+    {
+        var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
+        var client  = expect TcpStream.connect(expect server.localAddress())
+        let request = cast([..] const u8, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        Swag.require(expect client.write(request) == request.count)
+
+        var connection = expect server.accept()
+        discard expect connection.readRequest()
+        var invalid: Swag.Error
+        discard catch connection.beginChunkedResponse(status) into invalid
+        Swag.require(invalid.value() is Errors.BadParameterError)
+
+        let representation = status == 304 ? "selected" : ""
+        if status == 205
+        {
+            discard catch connection.respond(status, cast([..] const u8, "body")) into invalid
+            Swag.require(invalid.value() is Errors.BadParameterError)
+        }
+
+        expect connection.respond(status, cast([..] const u8, representation))
+        var response: String
+        var buffer:   [256] u8
+        for
+        {
+            let count = expect client.read(buffer)
+            if count == 0
+            {
+                break
+            }
+
+            response.append(cast(string, buffer[0 until count]))
+        }
+
+        let text = response.toString()
+        let body = Utf8.indexOf(text, "\r\n\r\n")
+        Swag.require(body != Swag.U64.Max)
+        let contentLength = Format.toString("Content-Length: %\r\n", representation.count)
+        Swag.require(Utf8.indexOf(text, contentLength) != Swag.U64.Max)
+        Swag.require(text[body + 4 to].count == 0)
+    }
+}
+
 // The server accepts chunked uploads and can stream a chunked response.
 #test
 {

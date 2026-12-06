@@ -53,12 +53,6 @@ const FontGamma = 1.0_f32 / 0.75
 // The value must remain twice the font atlas spread.
 const MsdfRange = 16.0_f32
 
-// Last mip level of a distance-field atlas.
-//
-// A level averages blocks of 2^level texels. Glyphs occupy cells of the 8-texel spread
-// (`RefEmSpread`), so level 3 is the last whose blocks stay inside one glyph.
-const FontAtlasMaxLevel: GLint = 3
-
 #[Swag.Strict]
 alias TextureHandle = u64     // Opaque renderer texture identifier.
 const InvalidTextureHandle: TextureHandle = cast(TextureHandle, 0)     // Sentinel that identifies no texture.
@@ -1040,7 +1034,8 @@ impl RenderOgl
         glSamplerParameteri(msdfFontSampler, GL_TEXTURE_WRAP_S, cast(GLint, GL_CLAMP_TO_EDGE))
         glSamplerParameteri(msdfFontSampler, GL_TEXTURE_WRAP_T, cast(GLint, GL_CLAMP_TO_EDGE))
         glSamplerParameteri(msdfFontSampler, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
-        glSamplerParameteri(msdfFontSampler, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_LINEAR_MIPMAP_LINEAR))
+        // font_msdf.frag reads level 0 with texelFetch and supersamples there.
+        glSamplerParameteri(msdfFontSampler, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_LINEAR))
 
         glBindSampler(0, 0)
         .boundSampler0      = 0
@@ -2378,7 +2373,7 @@ impl RenderOgl
                                     (params.fullCoverageTexture and .paintType0 == .Texture)
             if .curShader == ref .shaderAA and
                canUseSimplePaint and
-               .blendingMode == .Alpha and
+               (.blendingMode == .Alpha or (.blendingMode == .Copy and params.fullCoverageRect)) and
                not .clipMaskOn and
                not .clipMaskWriting and
                not .overlapMode and
@@ -2491,8 +2486,6 @@ impl RenderOgl
             let params = ref cmd.textureFont
             let cache  = params.font.cache
 
-            // Distance-field atlases are mipmapped: trilinear minification fixes the
-            // undersampling that wrecks a minified MSDF at arbitrary scale ratios.
             let isDF = cache.renderMode.isDistanceField()
             .setActiveTexture(GL_TEXTURE1)
             let texture = cache.atlases[params.atlasIndex].texture.handle
@@ -2512,10 +2505,9 @@ impl RenderOgl
         case .UpdateFont:
             let cache = cmd.font.fontRef.cache
 
-            // Mipmapped trilinear minification for distance-field atlases (see BindTextureFont).
             let isDF = cache.renderMode.isDistanceField()
             let magF = isDF ? GL_LINEAR : GL_NEAREST
-            let minF = isDF ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST
+            let minF = isDF ? GL_LINEAR : GL_NEAREST
             .setActiveTexture(GL_TEXTURE1)
             let bpp = cache.renderMode.bytesPerPixel()
             let fmt = bpp == 1 ? GL_RED : (bpp == 4 ? GL_RGBA : GL_RGB)
@@ -2562,11 +2554,6 @@ impl RenderOgl
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magF)
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minF)
-                    if isDF
-                    {
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, FontAtlasMaxLevel)
-                    }
-
                     glTexImage2D(GL_TEXTURE_2D, 0, fmt, cast(GLsizei, atlas.texture.width), cast(GLsizei, atlas.texture.height), 0, fmt, GL_UNSIGNED_BYTE, atlas.data.buffer)
                     if glGetError() != GL_NO_ERROR
                     {
@@ -2589,17 +2576,9 @@ impl RenderOgl
                     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
                 }
 
-                // Build the mip chain for distance-field atlases. Each glyph keeps a
-                // 'spread'-texel margin and starts on a 'spread'-texel cell, and the chain stops
-                // at that size, so no level blends a neighbouring glyph into this one.
-                if isDF
-                {
-                    glGenerateMipmap(GL_TEXTURE_2D)
-                }
-
                 if glGetError() != GL_NO_ERROR
                 {
-                    fail RenderResourceError{"OpenGL cannot build glyph atlas mipmaps"}
+                    fail RenderResourceError{"OpenGL cannot update a glyph atlas"}
                 }
 
                 atlas.dirty = false

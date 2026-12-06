@@ -20,10 +20,19 @@ const SigCtxPattern: [4, 16] u8 = [[2, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
 const SigCtxSmallBlock = 4_u32
 var SigCtxScan: [5, 3, 16] u8
 
+// The explicitly coded residual prediction direction of an inter transform block.
+enum RdpcmMode: u8
+{
+    None
+    Horizontal
+    Vertical
+}
+
 // What one call to residual coding reports back about the block it read.
 struct ResidualResult
 {
     transformSkip: bool
+    rdpcmMode:     RdpcmMode
     lastX:         u32
     lastY:         u32
 }
@@ -50,6 +59,15 @@ impl Decoder
             result.transformSkip = .cabac.decision(context) != 0
         }
 
+        if (bypass or result.transformSkip) and not isIntra and .activeSps!.explicitRdpcm
+        {
+            let channel = component == 0 ? 0_u32 : 1_u32
+            if .cabac.decision(CtxExplicitRdpcmFlag + channel)
+            {
+                result.rdpcmMode = .cabac.decision(CtxExplicitRdpcmDirFlag + channel) ? RdpcmMode.Vertical : RdpcmMode.Horizontal
+            }
+        }
+
         // Both prefixes are stated before either suffix, clause 7.3.8.11.
         let prefixX = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffXPrefix)
         let prefixY = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffYPrefix)
@@ -66,6 +84,8 @@ impl Decoder
 
             return result
         }
+
+        let canHideSign = pps.signDataHiding and not bypass and result.rdpcmMode == .None
 
         // The scan follows the intra direction in the small blocks where it pays for itself,
         // clause 7.4.9.11.
@@ -255,7 +275,7 @@ impl Decoder
             }
 
             // A hidden sign belongs to the lowest scan position, so it removes the final bin.
-            let signHidden = pps.signDataHiding and not bypass and lastSigScanPos - firstSigScanPos > 3
+            let signHidden = canHideSign and lastSigScanPos - firstSigScanPos > 3
             var signIndex  = significantCount - (signHidden ? 1_u32 : 0_u32)
             let signs      = .cabac.bypassBits(signIndex)
 

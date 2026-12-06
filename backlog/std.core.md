@@ -300,12 +300,57 @@ outcomes owned by `core` together.
 - Evidence: the independent Python reference and the Core TagBin codec share golden vectors
   for the portable envelope, stable IDs, length-delimited values, resource limits, and
   unknown-value relay. Capture documents and application state use SCC around TagBin metadata,
-  with large pixel payloads in separate SCC blocks. The wire major remains 2.
-- Next: the generic `Value` tree is still about 10 times slower than the typed path: each node is a
-  large struct with its own arrays and strings, and the writer appends output byte by byte. A
-  compact node layout (one tagged payload, children in a shared arena) is the next step.
-- Next: define the compression, type/field registry, and floating-point policies. Continue
-  optimizing allocation-heavy paths and benchmark matching static and dynamic corpora.
+  with large pixel payloads in separate SCC blocks. The wire major remains 2. A five-process,
+  same-compiler benchmark on the 500-row static corpus measures the optimized generic `Value`
+  path at 384/1,483 µs encode/decode versus 91/151 µs for the typed API; the generic rich corpus
+  is 1,491/4,372 µs. A newer tagged payload union uses 88 bytes per `Value`, down from 336, and
+  keeps the generic rich corpus at 1,361/2,529 µs. In five CPU-pinned alternating runs, decode
+  improves 33.7% on the static corpus and 47.0% on the rich corpus; rich encoding improves 6.3%.
+  Direct placement improves focused decoder medians 5.5% for 10,000 packed binary32 values and
+  16.6% for 5,000 packed text values.
+  Core tests exercise opaque relay for every unassigned value-kind tag from 13 through 255,
+  excluding the assigned packed-array tag. Core and Python reference tests cover canonical ordering
+  for heterogeneous map keys, including every Value kind.
+- The map profile with mixed key types measures 37.0% faster encoding after moving key encodings
+  from temporary buffers per key into shared storage; wire bytes are unchanged.
+- Reusing the existing short-ASCII UTF-8 check in the generic reader improved the static and rich
+  generic decode medians by 2.2% and 3.6% in five alternating CPU-pinned pairs. Typed and direct
+  paths showed no stable change; the benchmark ranges overlap.
+- After syncing and rebuilding the Release compiler at `98e1aeb6`, five CPU 2-pinned processes
+  alternated TagBin and native-library benchmarks on the same host. The five-run medians are
+  367/1,030 µs for generic static, 1,271/2,547 µs for generic rich, and 100/146 µs for typed
+  static encode/decode. A fresh ten-process map run measured 199 µs for text keys and 231 µs for
+  mixed keys. On the typed static corpus, TagBin encodes about 1.9 times slower than Protobuf
+  and FlatBuffers, but decodes about 8% faster than Protobuf parse-only; verified FlatBuffers
+  `UnPack` is about 1.7 times faster than TagBin. Generic rich decode is about 2.5 times slower
+  than the Protobuf parse path and 1.8 times slower than FlatBuffers `UnPack`, though those paths
+  use different output models. Shared Python/Swag golden coverage checks
+  map-key identity for signed zero and distinct NaN payload bits; duplicate encoded NaN keys fail
+  in the encoder and decoder in both references.
+- After syncing to `72f3e441` and rebuilding Release, five TagBin-only CPU-pinned runs measured
+  93/154 µs typed static, 370/1,059 µs generic static, and 1,303/2,555 µs generic rich encode/decode.
+  These are standalone current-code medians and are not paired with the native-library comparison.
+- Five alternating native pairs with the Release compiler and the final refreshed runtime measured
+  94/162 µs typed static and 1,291/2,562 µs generic rich encode/decode. Typed encoding is about 1.8
+  times slower than the native builders; generic rich encoding and owned-tree decode are about 4.4
+  and 2.6 times slower than the Protobuf integration path, while a FlexBuffers borrowed-view decoder
+  is about 13 times faster. The comparison profiles materialize different output models.
+- After refreshing the compiler's runtime from the final pushed `master`, five CPU-pinned map runs
+  measured 196 µs for 1,000 text keys and 229 µs for 1,000 mixed keys.
+- Reserving the known map sort-array counts and the mixed-key buffer minimum improved the median
+  paired encode time by 3 µs for text maps and 6 µs for mixed maps under the synchronized compiler;
+  the candidate was faster in 17/20 and 18/20 CPU-pinned pairs. The microprofile ranges overlap, so
+  this remains a small allocation reduction, not a broad throughput claim.
+- Five same-compiler A/B pairs of the full rich corpus measured generic encoding at 1,360 → 1,263 µs
+  (7.1% faster, candidate faster in all pairs); the output size remained 154,226 bytes. The typed
+  static path's encode/decode medians moved from 97/155 to 94/150 µs and were faster in four of five
+  pairs. This suggests the reserve also helps real nested maps without harming the typed path.
+- Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
+  the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
+  construct an owned tree; these paths do different work, and a borrowed generic view is a separate
+  capability gap. The writer also still performs per-node framing work. Then define compression
+  and type/field registry policies and decide whether adapters need numeric equality in addition to
+  TagBin's exact width-and-bit float identity.
 - Done when: independent implementations pass the same golden and unknown-value round-trip
   corpus, malformed lengths and resource limits are covered, SCC readers can inspect and
   preserve unfamiliar payload chunks, and benchmarks report size and throughput for compact,

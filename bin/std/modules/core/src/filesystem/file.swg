@@ -444,13 +444,19 @@ internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, c
         }
     }
 
-    // Probe before growing so a reliable size needs only one allocation.
-    var byte: u8
-    while try stream.read(ref byte, 1)
+    // Read a block first: some zero-size pseudo-files expose their contents only when the
+    // caller's initial buffer can hold the complete response.
+    while true
     {
         if deref count == limit
         {
-            fail OverflowError{"file content exceeds the byte limit"}
+            var byte: u8
+            if try stream.read(ref byte, 1)
+            {
+                fail OverflowError{"file content exceeds the byte limit"}
+            }
+
+            break
         }
 
         let capacity = output.capacity ? output.capacity - reserved : 0_u64
@@ -460,14 +466,17 @@ internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, c
             output.reserve(deref count + growth + reserved)
         }
 
-        let tail = output.storage() + deref count
-        tail[0] = byte
-        let space = Math.min(output.capacity - reserved, limit) - deref count - 1
-        let extra = space ? try stream.read(tail + 1, space) : 0
-        deref count += 1 + extra
+        let remaining = Math.min(output.capacity - reserved, limit) - deref count
+        let read      = try stream.read(output.storage() + deref count, remaining)
+        deref count += read
         #static if Buffer == String
         {
             output.storage()[deref count] = 0
+        }
+
+        if not read
+        {
+            break
         }
     }
 }

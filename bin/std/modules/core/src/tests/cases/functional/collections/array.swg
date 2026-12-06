@@ -574,6 +574,21 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     Swag.require(Slice.equals(values.toSlice(), expectedSelfAppend))
 }
 
+// An emplace source borrowed from the destination stays intact while the copy is inserted.
+#test
+{
+    var values: Array!{String}
+    values.add(String.from("first"))
+    values.add(String.from("second"))
+    values.add(String.from("third"))
+
+    let borrowed = values[1 to 2]
+    values.emplaceAt(0, borrowed)
+
+    let expected: [5] string = ["second", "third", "first", "second", "third"]
+    Swag.require(sameStrings(values.toSlice(), expected))
+}
+
 #test
 {
     var values: Array!{s32}

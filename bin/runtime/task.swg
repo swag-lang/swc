@@ -558,8 +558,9 @@ impl TaskGroup
 
     // Requests that every child stop.
     //
-    // The request is idempotent and is never withdrawn. It stops nothing by itself: a child
-    // observes it through [[Swag.isCancelled]] and returns early on its own.
+    // The request is idempotent and stays raised until [[Swag.TaskGroup.join]] completes. It
+    // stops nothing by itself: a child observes it through [[Swag.isCancelled]] and returns early
+    // on its own.
     mtd cancel()
     {
         discard .cancelScope.stop.raise()

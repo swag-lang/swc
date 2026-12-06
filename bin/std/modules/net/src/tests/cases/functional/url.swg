@@ -62,6 +62,7 @@ using Core
                     "https://[:::1]/", "http://[1:2:3:4:5:6:7:8:9]/", "http://[2001::db8::1]/",
                     "http://[gg::1]/", "http://[::1", "http://[::1]junk/", "http://[::1]:/",
                     "http://[::ffff:192.0.2.999]/", "http://[::ffff:192.0.2]/",
+                    "http://[::ffff:192.168.001.1]/", "http://[::ffff:192.168.1.01]/",
                     "http://[::1]:0/", "http://example.com:0/", "http://example.com:65536/",
                     "http://example.com:/", "http://example.com/a b", "http://example.com/%zz"]
     {

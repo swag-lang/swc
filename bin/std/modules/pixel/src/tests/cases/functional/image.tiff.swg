@@ -795,6 +795,16 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     expect group.join()
 }
 
+// Load a FileSamples-derived multi-strip LZW image through the public extension path.
+#test
+{
+    let path = getTestDataPath("filesamples-sample-multistrip-lzw.tif")
+    Swag.require(Image.canLoad(path))
+    let image = expect Image.load(path)
+    Swag.require(image.width == 320 and image.height == 300 and image.pixelFormat == .RGB8)
+    Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 12_727_689_610_835_356_241_u64)
+}
+
 // The dictionary restarts at each LZW strip and the predictor restarts at each row.
 #test
 {

@@ -49,7 +49,7 @@ using Swag, Core
     let ed = RichEditCtrl.create(ref host.root, {0, 0, 400, 200})
     var lexer: RichEditLexerSwag
     ed.setLexer(ref lexer)
-    ed.setText("Swag.assert(value)\nSwag.vecSplat(value)\nSwag.CompilerCommand.Test\nSwag.custom(value)\nUserSwag.assert(value)\n#[Swag.Inline]\nunwrap nullable\nunwrapped")
+    ed.setText("Swag.assert(value)\nSwag.vecSplat(value)\nSwag.CompilerCommand.Test\nSwag.custom(value)\nUserSwag.assert(value)\n#[Swag.Inline]\nunwrap nullable\nunwrapped\nSwag.vecMulRoundQ15(value)")
     ed.lexAll()
 
     Swag.require(ed.runeAt({0, 0}).style == RichEditLexerSwag.Style.Namespace)
@@ -68,6 +68,7 @@ using Swag, Core
     Swag.require(ed.runeAt({5, 7}).style == RichEditLexerSwag.Style.Preprocessor)
     Swag.require(ed.runeAt({6, 0}).style == RichEditLexerSwag.Style.Keyword)
     Swag.require(ed.runeAt({7, 0}).style == RichEditLexerSwag.Style.Default)
+    Swag.require(ed.runeAt({8, 5}).style == RichEditLexerSwag.Style.Builtin)
 }
 
 // Every named compiler token has a highlighting style. Operators made of punctuation are
@@ -636,6 +637,61 @@ impl IRichEditLexer for CountingLexer
     host.surface.setSizing(false)
     discard host.render(ed)
     Swag.require(ed.lines.count > wrapped, "the narrower viewport must reflow once the drag ends")
+}
+
+// A logical offset at a wrap boundary belongs to the continuation that starts there.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 160)
+
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 140})
+    ed.setFlags(.WordWrap)
+    var text: Core.String
+    for 80
+    {
+        text += "a"
+    }
+
+    ed.setText(text.toString())
+    host.root.applyLayout()
+    discard host.render(ed)
+    Swag.require(ed.lines.count > 1 and ed.lines[1]!.wordWrap)
+
+    let boundary = ed.lines[0]!.length()
+    let cursor   = ed.cursorFromLogicalPosition(0, boundary)
+    Swag.require(cursor.lineIndex == 1 and cursor.charPosInLine == 0)
+}
+
+// Home and End address the authored line even when the caret is on a wrapped continuation.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 160)
+
+    let ed = RichEditCtrl.create(ref host.root, {0, 0, 300, 140})
+    ed.setFlags(.WordWrap)
+    var text: Core.String = "  "
+    for 80
+    {
+        text += "a"
+    }
+
+    ed.setText(text.toString())
+    host.root.applyLayout()
+    discard host.render(ed)
+    Swag.require(ed.lines.count > 1 and ed.lines[1]!.wordWrap)
+
+    ed.setCursorPos({1, 1})
+    ed.executeCommand(.CursorEndLine)
+    Swag.require(ed.cursorLogicalCharPos() == 82)
+
+    ed.executeCommand(.CursorStartLine)
+    Swag.require(ed.cursorLogicalCharPos() == 2)
+
+    let last = ed.lines.count - 1
+    ed.setSelection({0, 0}, {last, ed.lines[last]!.length()})
+    Swag.require(ed.selectedText().count == 82)
 }
 
 // The caret reports each new place once, whether a call, a command, an edit or an undo moved it,

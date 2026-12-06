@@ -87,6 +87,11 @@ using Core, Core.Math, Pixel, Gui.Print
 // Work that finishes during the first frame keeps the owner visible without opening a progress sheet.
 #test
 {
+    if Swag.workerCount() == 0
+    {
+        return
+    }
+
     var host: Testing.HeadlessHost
     host.setup(240, 120)
     defer host.shutdown()
@@ -128,6 +133,11 @@ using Core, Core.Math, Pixel, Gui.Print
 // A task that returns a value after the Cancel button was pressed cannot expose that value.
 #test
 {
+    if Swag.workerCount() == 0
+    {
+        return
+    }
+
     var host: Testing.HeadlessHost
     host.setup(960, 760)
     defer host.shutdown()

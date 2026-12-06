@@ -147,3 +147,27 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
     discard catch Image.decode("malformed.orf", malformed.toSlice()) into outcome
     Swag.require(outcome.value() is InvalidFormatError)
 }
+#test
+{
+    let path = getTestDataPath("filesamples-sample.orf")
+    Swag.require(Raw.matchesFileName(path) and Image.canLoad(path))
+
+    let image = expect Image.load(path)
+    Swag.require(image.width == 160 and image.height == 120 and image.pixelFormat == .BGR8)
+
+    // The sample's 160 × 120 embedded JPEG was decoded independently with ImageMagick.
+    let rgb       = image.convertedTo(.RGB8)
+    let reference = expect File.readAllBytes(getTestDataPath("filesamples-sample.orf.rgb"))
+    Swag.require(reference.count == rgb.byteCount)
+    var maximumError = 0_s32
+    var totalError   = 0_u32
+    for index in rgb.byteCount
+    {
+        let error = Math.abs(cast(s32, rgb.pixels[index]) - cast(s32, reference[index]))
+        maximumError = Math.max(maximumError, error)
+        totalError += cast(u32, error)
+    }
+
+    Swag.require(maximumError <= 32)
+    Swag.require(totalError <= cast(u32, rgb.byteCount) * 2)
+}

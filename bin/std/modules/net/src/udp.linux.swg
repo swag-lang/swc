@@ -19,7 +19,11 @@ impl DatagramSocket
     // Enables or disables sending IPv4 broadcast datagrams on this socket.
     mtd setBroadcast(enabled: bool) fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         let value = enabled ? 1_s32 : 0_s32
         if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_BROADCAST, cast(*const void, ref value), #sizeof(s32)) < 0
         {
@@ -30,7 +34,11 @@ impl DatagramSocket
     // Sets the maximum blocking receive time in milliseconds; zero disables the timeout.
     mtd setReadTimeout(timeoutMs: u32) fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         let timeout = Linux.timeval{tv_sec: cast(s64, timeoutMs / 1000),
                                     tv_usec: cast(s64, (timeoutMs % 1000) * 1000)}
         if Linux.setsockopt(cast(s32, .handle), Linux.SOL_SOCKET, Linux.SO_RCVTIMEO, cast(*const void, ref timeout), #sizeof(Linux.timeval)) < 0
@@ -44,7 +52,7 @@ impl DatagramSocket
     {
         if not .open
         {
-            fail Errors.BadParameterError{}
+            fail Errors.BadParameterError{"UDP socket is closed"}
         }
 
         try setMulticastMembership(.handle, group, options, true)
@@ -55,7 +63,7 @@ impl DatagramSocket
     {
         if not .open
         {
-            fail Errors.BadParameterError{}
+            fail Errors.BadParameterError{"UDP socket is closed"}
         }
 
         try setMulticastMembership(.handle, group, options, false)
@@ -94,7 +102,11 @@ impl DatagramSocket
     // Returns the bound IPv4 or IPv6 address and port.
     mtd localAddress()->SocketEndpoint fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         var address: NativeSocketAddress
         var size = cast(u32, #sizeof(NativeSocketAddress))
         if Linux.getsockname(cast(s32, .handle), cast(*Linux.sockaddr, cast(*void, ref address)), ref size) < 0
@@ -108,7 +120,11 @@ impl DatagramSocket
     // Sends one complete datagram. A zero-byte payload is a valid datagram.
     mtd sendTo(endpoint: SocketEndpoint, bytes: [..] const u8)->u64 fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         if endpoint.address.family != .IPv4 and endpoint.address.family != .IPv6
         {
             fail Errors.BadParameterError{}
@@ -133,7 +149,11 @@ impl DatagramSocket
     // Receives one datagram; oversized messages are truncated to `buffer.count` bytes.
     mtd receiveFrom(buffer: [..] u8)->Datagram fail
     {
-        Swag.assert(.open)
+        if not .open
+        {
+            fail Errors.BadParameterError{"UDP socket is closed"}
+        }
+
         var address: NativeSocketAddress
         var size = cast(u32, #sizeof(NativeSocketAddress))
         for

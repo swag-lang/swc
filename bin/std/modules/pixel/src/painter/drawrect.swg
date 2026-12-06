@@ -108,8 +108,54 @@ impl Painter
         let v1 = Math.Vector2{l + w, t}
         let v2 = Math.Vector2{l + w, t + h}
         let v3 = Math.Vector2{l, t + h}
-        discard .pushTriangle(v0, v1, v2, brush.color, fullCoverageRect, fullCoverageTexture)
-        discard .pushTriangle(v0, v2, v3, brush.color, fullCoverageRect, fullCoverageTexture)
+        let batch = .pushTriangleBatch()
+        if batch.count == 0
+        {
+            batch.fullCoverageRect    = fullCoverageRect
+            batch.fullCoverageTexture = fullCoverageTexture
+        }
+        else
+        {
+            batch.fullCoverageRect    = batch.fullCoverageRect and fullCoverageRect
+            batch.fullCoverageTexture = batch.fullCoverageTexture and fullCoverageTexture
+        }
+
+        batch.count += 6
+        expandBounds(batch, v0)
+        expandBounds(batch, v1)
+        expandBounds(batch, v2)
+        expandBounds(batch, v3)
+
+        var vertex = .vertexBuffer.emplaceAddress(6)
+        vertex.pos   = v0
+        vertex.uv    = {0, 0}
+        vertex.color = brush.color.argb
+        vertex.cov   = 1
+        vertex       += 1
+        vertex.pos   = v1
+        vertex.uv    = {0, 0}
+        vertex.color = brush.color.argb
+        vertex.cov   = 1
+        vertex       += 1
+        vertex.pos   = v2
+        vertex.uv    = {0, 0}
+        vertex.color = brush.color.argb
+        vertex.cov   = 1
+        vertex       += 1
+        vertex.pos   = v0
+        vertex.uv    = {0, 0}
+        vertex.color = brush.color.argb
+        vertex.cov   = 1
+        vertex       += 1
+        vertex.pos   = v2
+        vertex.uv    = {0, 0}
+        vertex.color = brush.color.argb
+        vertex.cov   = 1
+        vertex       += 1
+        vertex.pos   = v3
+        vertex.uv    = {0, 0}
+        vertex.color = brush.color.argb
+        vertex.cov   = 1
     }
 
     // Fills a rectangle.

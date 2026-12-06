@@ -143,17 +143,7 @@ impl String
             return false
         }
 
-        if .buffer == other.buffer
-        {
-            return true
-        }
-
-        if not .length
-        {
-            return true
-        }
-
-        return Memory.compare(unwrap .buffer, other!.buffer, .length) == 0
+        return Swag.stringCmp(.toString(), other)
     }
 
     // Compares the bytes of the string with `other`, returning -1, 0 or 1.

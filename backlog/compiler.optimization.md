@@ -737,15 +737,19 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.085 — Reduce call overhead in short-key comparisons
 
-- Evidence: `Swag.memcmp`'s fallback compares 8/4/2/1-byte chunks. An inlined short-key
-  map probe still calls `Swag.memcmp` after checking equal lengths, while Go can inline
-  its byte comparison into an equivalent probe. A new `<8`-byte entry guard grew
-  `Swag.memcmp` across callers.
-- Next: find a representative existing consumer with short keys and inspect whether an
-  inlining rule can use established length facts to remove caller and callee work.
-  Include equal keys, unequal keys and long comparisons in the control inputs.
-- Done when: emitted code and repeated comparisons establish competitive cost on short
-  keys, or expose a reproducible remaining gap with a concrete implementation path.
+- Evidence: string `==` lowers to a direct call of `Swag.stringCmp` at codegen, after sema
+  inlining, so no inline rule reaches it. A `HashTable!{string, u32}` probe of 4 to 20 byte keys
+  still runs at about 12 to 14 ns on a hit, against about 5 ns for an equivalent C probe (gcc and
+  clang -O2, same hash and layout), with about 138 instructions against 90. Four calls remain on
+  the hit path: `tryFind`, `Hash.hash32` into `hashBytes32`, `Swag.stringCmp`, and the loop's
+  caller. `Hash.hash32` cannot take `#[Inline]`: the copy of a `#[NoCopy]` key into the inlined
+  parameter breaks the `HashTable!{NoCopy key, ...}` specializations.
+- Next: lower string `==` with the length test and pointer identity inline at the compare site
+  and call out of line only for the byte comparison, sharing the cold continuation; let a generic
+  `#[Inline]` callee borrow its parameter instead of copying it, then inline `Hash.hash32`.
+  Keep equal, unequal and long (over 32 byte) inputs among the controls.
+- Done when: a short-key probe is within about 1.5 times a C equivalent, or the remaining gap is
+  attributed to a named mechanism.
 
 ### compiler.optimization.133 — Calibrate optional optimizer work independently of convergence guards
 

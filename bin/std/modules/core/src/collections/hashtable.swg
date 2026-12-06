@@ -227,8 +227,10 @@ impl HashTable
         return result
     }
 
+    #[Inline]
     private mtd const tablePtr()->[*] HashTableEntry => .table orelse cast([*] HashTableEntry!{K, V}, 1_u64)
 
+    #[Inline]
     private mtd const constTablePtr()->const [*] HashTableEntry
     {
         let table = .table orelse cast([*] HashTableEntry!{K, V}, 1_u64)

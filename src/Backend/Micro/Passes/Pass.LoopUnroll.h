@@ -15,8 +15,18 @@ SWC_BEGIN_NAMESPACE();
 class MicroLoopUnrollPass final : public MicroPass
 {
 public:
-    std::string_view name() const override { return "loop-unroll"; }
+    MicroLoopUnrollPass() = default;
+    // The vectorize-phase instance only looks for loops to vectorize, on the converged body.
+    explicit MicroLoopUnrollPass(const bool vectorizeOnly) :
+        vectorizeOnly_(vectorizeOnly)
+    {
+    }
+
+    std::string_view name() const override { return vectorizeOnly_ ? "loop-vectorize" : "loop-unroll"; }
     Result           run(MicroPassContext& context) override;
+
+private:
+    bool vectorizeOnly_ = false;
 };
 
 SWC_END_NAMESPACE();

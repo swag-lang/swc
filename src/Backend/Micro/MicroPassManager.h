@@ -122,6 +122,7 @@ private:
     std::unique_ptr<MicroBranchSimplifyPass>          branchSimplifyPass_;
     std::unique_ptr<MicroBranchSimplifyPass>          lateBranchSimplifyPass_;
     std::unique_ptr<MicroLoopUnrollPass>              loopUnrollPass_;
+    std::unique_ptr<MicroLoopUnrollPass>              loopVectorizePass_;
     std::unique_ptr<MicroSlpVectorizePass>            slpVectorizePass_;
     std::unique_ptr<MicroStoreForwardSplitPass>       storeForwardSplitPass_;
     std::unique_ptr<MicroWebRenamePass>               webRenamePass_;

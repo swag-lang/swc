@@ -104,12 +104,15 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     }
 }
 
-// Libvpx emits hidden alt-reference pictures inside IVF superframes; the frame header retains
-// reference slots and display metadata without resolving or reconstructing those references.
+// Libvpx emits hidden alt-reference pictures before displayed pictures in IVF superframes.
 #test
 {
-    let bytes        = expect File.readAllBytes(videoFixturePath("vp9-profile0-altref.ivf"))
-    let hiddenPacket = expect ivfPacket(bytes.toSlice(), 1)
+    let bytes  = expect File.readAllBytes(videoFixturePath("vp9-profile0-altref.ivf"))
+    let packet = expect ivfPacket(bytes.toSlice(), 1)
+    let index  = expect Vp9.indexPacket(packet)
+    Swag.require(index.frameCount == 2 and index.frameSizes[0] == 1180 and index.frameSizes[1] == 178)
+
+    let hiddenPacket = packet[until index.frameSizes[0]]
     let hidden       = expect Vp9.parseFrameHeader(hiddenPacket)
     Swag.require(hidden.kind == .Inter and not hidden.showFrame)
     Swag.require(not hidden.errorResilient and hidden.refreshFrameFlags == 4)
@@ -118,7 +121,7 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     Swag.require(hidden.sizeFromReference and hidden.sizeReferenceIndex == 0)
     Swag.require(not hidden.renderSizeExplicit and hidden.width == 0 and hidden.height == 0)
 
-    let shownPacket = expect ivfPacket(bytes.toSlice(), 2)
+    let shownPacket = packet[index.frameSizes[0] until index.frameSizes[0] + index.frameSizes[1]]
     let shown       = expect Vp9.parseFrameHeader(shownPacket)
     Swag.require(shown.kind == .Inter and shown.showFrame)
     Swag.require(shown.refreshFrameFlags == 1 and shown.sizeFromReference)
@@ -174,4 +177,146 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     malformed[0] ^= 0x04
     discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) as outcome
     Swag.require(outcome.value() is UnsupportedFormatError)
+}
+
+// A selected reference is immediately followed by the render size, even if it is the first reference.
+#test
+{
+    const LastSize     = [134_u8, 1, 41, 59, 0, 191, 0, 107]
+    const GoldenSize   = [134_u8, 1, 41, 57, 128, 95, 128, 53, 128]
+    const AltSize      = [134_u8, 1, 41, 56, 192, 47, 192, 26, 192]
+    const ExplicitSize = [134_u8, 1, 41, 56, 0, 119, 128, 67, 192, 47, 192, 26, 192]
+
+    func checkReference(bytes: const [..] u8, slot: u8)
+    {
+        let header = expect Vp9.parseFrameHeader(bytes)
+        Swag.require(header.sizeFromReference and header.sizeReferenceIndex == slot)
+        Swag.require(header.renderSizeExplicit and header.renderWidth == 192 and header.renderHeight == 108)
+    }
+
+    checkReference(LastSize, 5)
+    checkReference(GoldenSize, 2)
+    checkReference(AltSize, 7)
+
+    let explicit = expect Vp9.parseFrameHeader(ExplicitSize)
+    Swag.require(not explicit.sizeFromReference and explicit.width == 240 and explicit.height == 136)
+    Swag.require(explicit.renderSizeExplicit and explicit.renderWidth == 192 and explicit.renderHeight == 108)
+
+    var outcome: Swag.Error
+    discard catch Vp9.parseFrameHeader(LastSize[until 7]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+}
+
+// FFmpeg's vp9_superframe_split reports these packet sizes. FFprobe reports 24 displayed pictures.
+#test
+{
+    const Sizes = [1863_u64, 1180, 178, 234, 222, 265, 244, 268, 167, 214, 235, 136, 192,
+                   17, 1153, 141, 295, 262, 260, 283, 254, 290, 255, 229, 212, 17]
+    let bytes = expect File.readAllBytes(videoFixturePath("vp9-profile0-altref.ivf"))
+    var slots:     Vp9.ReferenceSlots
+    var decoded:   u64
+    var displayed: u32
+    for packetIndex in 24_u64
+    {
+        let packet = expect ivfPacket(bytes.toSlice(), packetIndex)
+        let index  = expect Vp9.indexPacket(packet)
+        var offset: u64
+        for frame in index.frameCount
+        {
+            let size = index.frameSizes[frame]
+            Swag.require(decoded < Sizes.count and size == Sizes[decoded])
+            let header  = expect Vp9.parseFrameHeader(packet[offset until offset + size])
+            let picture = expect slots.resolve(&header, decoded)
+            Swag.require(picture.decodeIndex == decoded and picture.width == 96 and picture.height == 64)
+            Swag.require(picture.renderWidth == 96 and picture.renderHeight == 64)
+            slots.refresh(header.refreshFrameFlags, &picture)
+            if header.showFrame
+            {
+                displayed += 1
+            }
+
+            offset  += size
+            decoded += 1
+        }
+    }
+
+    Swag.require(decoded == Sizes.count and displayed == 24)
+}
+
+// A show-existing picture presents a retained identity and size without refreshing any references.
+#test
+{
+    let bytes        = expect File.readAllBytes(videoFixturePath("vp9-show-existing-synthetic.ivf"))
+    let keyPacket    = expect ivfPacket(bytes.toSlice(), 0)
+    let repeatPacket = expect ivfPacket(bytes.toSlice(), 1)
+    let key          = expect Vp9.parseFrameHeader(keyPacket)
+    let repeat       = expect Vp9.parseFrameHeader(repeatPacket)
+    var slots:   Vp9.ReferenceSlots
+    var outcome: Swag.Error
+    discard catch slots.resolve(&repeat, 1) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    let picture = expect slots.resolve(&key, 0)
+    slots.refresh(key.refreshFrameFlags, &picture)
+    let shown = expect slots.resolve(&repeat, 1)
+    Swag.require(shown.decodeIndex == 0 and shown.width == 96 and shown.height == 64)
+    Swag.require(shown.renderWidth == 96 and shown.renderHeight == 64)
+}
+
+// A new picture inherits coded dimensions but defaults its render size independently.
+#test
+{
+    var slots: Vp9.ReferenceSlots
+    let original = Vp9.ReferencePicture{decodeIndex: 7, width: 96, height: 64, renderWidth: 104, renderHeight: 72}
+    slots.refresh(0x20, &original)
+
+    var header = Vp9.ParsedFrameHeader{kind: .Inter, lastReference: 5, goldenReference: 5, altReference: 1,
+                                       sizeFromReference: true, sizeReferenceIndex: 5}
+    var outcome: Swag.Error
+    discard catch slots.resolve(&header, 8) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+
+    header.altReference = 5
+    let current = expect slots.resolve(&header, 8)
+    Swag.require(current.decodeIndex == 8 and current.width == 96 and current.height == 64)
+    Swag.require(current.renderWidth == 96 and current.renderHeight == 64)
+
+    let repeat = Vp9.ParsedFrameHeader{kind: .ShowExisting, showExistingIndex: 5}
+    let shown  = expect slots.resolve(&repeat, 9)
+    Swag.require(shown.decodeIndex == 7 and shown.renderWidth == 104 and shown.renderHeight == 72)
+}
+
+// A confirmed index describes positive in-bounds frame sizes and leaves padding outside the frames.
+#test
+{
+    const NoStartMarker = [0x82_u8, 0xC0, 1, 0xC1]
+    const EmptyFrame    = [0x82_u8, 0xC0, 0, 0xC0]
+    const PastPayload   = [0x82_u8, 0xC0, 2, 0xC0]
+    const PaddedFrame   = [0x82_u8, 0, 0xC0, 1, 0xC0]
+    const LargeFrame    = [0x82_u8, 0xD8, 0, 0, 0, 0x80, 0xD8]
+    const AllSlots      = [0x82_u8, 0x82, 0x82, 0x82, 0x82, 0x82, 0x82, 0x82,
+                           0xC7, 1, 1, 1, 1, 1, 1, 1, 1, 0xC7]
+
+    let single = expect Vp9.indexPacket(NoStartMarker)
+    Swag.require(single.frameCount == 1 and single.frameSizes[0] == NoStartMarker.count)
+    let padded = expect Vp9.indexPacket(PaddedFrame)
+    Swag.require(padded.frameCount == 1 and padded.frameSizes[0] == 1)
+    let full = expect Vp9.indexPacket(AllSlots)
+    Swag.require(full.frameCount == 8)
+    for size in full.frameSizes
+    {
+        Swag.require(size == 1)
+    }
+
+    func reject(bytes: const [..] u8)
+    {
+        var outcome: Swag.Error
+        discard catch Vp9.indexPacket(bytes) as outcome
+        Swag.require(outcome.value() is InvalidFormatError)
+    }
+
+    reject(NoStartMarker[until 0])
+    reject(EmptyFrame)
+    reject(PastPayload)
+    reject(LargeFrame)
 }

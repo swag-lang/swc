@@ -203,16 +203,18 @@ func parseFrameHeader(bytes: const [..] u8)->ParsedFrameHeader fail
     header.altReference      = cast(u8, try bits.read(3))
     header.altSignBias       = try bits.read(1) != 0
 
-    let useLastSize   = try bits.read(1) != 0
-    let useGoldenSize = try bits.read(1) != 0
-    let useAltSize    = try bits.read(1) != 0
-    if useLastSize or useGoldenSize or useAltSize
+    // The first set flag ends the size selection and is followed by render size syntax.
+    for reference in [header.lastReference, header.goldenReference, header.altReference]
     {
-        header.sizeFromReference  = true
-        header.sizeReferenceIndex = useLastSize ? header.lastReference :
-                                    (useGoldenSize ? header.goldenReference : header.altReference)
+        if try bits.read(1)
+        {
+            header.sizeFromReference  = true
+            header.sizeReferenceIndex = reference
+            break
+        }
     }
-    else
+
+    if not header.sizeFromReference
     {
         header.width  = try bits.read(16) + 1
         header.height = try bits.read(16) + 1

@@ -592,13 +592,15 @@ ms with a maximum per-sample difference of one level.
   missing implementation belongs to the video module. Internal `parseFrameHeader` recognizes
   key pictures, inter headers through refresh flags, reference slots and coded/render sizes, and
   show-existing slot indexes; `parseKeyFrameHeader` remains a key-picture compatibility wrapper.
-  FFmpeg/libvpx profile-zero key, alt-reference and FFmpeg-accepted show-existing fixtures cover
-  these header forms. The parser does not resolve reference sizes, parse compressed headers or
-  reconstruct pixels, and does not add a readable VP9 stream format.
-- Next: resolve parsed reference slots into bounded VP9 frame state, then implement reconstruction
-  through the existing picture/plane and seek contract. Keep unsupported intra-only and compressed
-  header syntax rejected until their parsing and reference behavior are covered. Advertise WebM
-  when pictures decode and retain the existing Opus/Vorbis audio integration.
+  The parser stops at the first selected size reference and reads the render dimensions from
+  the next bit. The bounded packet index separates coded frames without copying payloads, and
+  reference slots resolve geometry and show-existing identity before a caller refreshes them.
+  The libvpx alt-reference fixture matches all 26 coded packet sizes from FFmpeg's superframe
+  splitter and all 24 displayed dimensions from FFprobe. A separate fixture covers show-existing.
+- Next: parse the remaining uncompressed syntax and the compressed header, then use the
+  reference slots for pixel reconstruction through the existing picture/plane and seek contract.
+  Keep unsupported intra-only paths rejected until their parsing and reference behavior are
+  covered. Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,
   malformed input respects decoder limits, audio remains synchronized, and Scope discovers the
   supported format automatically while keeping its separate binary structure viewer.

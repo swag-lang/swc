@@ -534,7 +534,7 @@ SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
             builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
             builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
             builder.placeLabel(header);
-            builder.emitLoadAmcRegMem(value, width, base, index, width == MicroOpBits::B64 ? 8 : 4, 0, width);
+            builder.emitLoadAmcRegMem(value, width, base, index, width == MicroOpBits::B64 ? 8 : 4, 0, MicroOpBits::B64);
             if (shape.valueFirst)
                 builder.emitCmpRegReg(value, acc, width);
             else
@@ -602,7 +602,7 @@ SWC_TEST_BEGIN(LoopUnroll_ClampSelectsBecomePackedMinMax)
     builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
     builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
     builder.placeLabel(header);
-    builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, 0, MicroOpBits::B32);
+    builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, 0, MicroOpBits::B64);
     builder.emitCmpRegReg(value, low, MicroOpBits::B32);
     builder.emitLoadCondRegReg(value, low, MicroCond::Less, MicroOpBits::B32);
     builder.emitCmpRegReg(value, high, MicroOpBits::B32);
@@ -631,6 +631,64 @@ SWC_TEST_BEGIN(LoopUnroll_ClampSelectsBecomePackedMinMax)
 
     if (maxes == 0 || mins == 0)
         return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte loop `c[i] = a[i] + b[i]` over u8 arrays runs in the native 8-bit width. Its lanes
+// are single bytes, so the vector loop uses the packed byte add.
+SWC_TEST_BEGIN(LoopUnroll_ByteLanesBecomePackedByteAdd)
+{
+    constexpr MicroReg out   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg left  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg right = MicroReg::virtualIntReg(3);
+    constexpr MicroReg count = MicroReg::virtualIntReg(4);
+    constexpr MicroReg index = MicroReg::virtualIntReg(5);
+    constexpr MicroReg a     = MicroReg::virtualIntReg(6);
+    constexpr MicroReg b     = MicroReg::virtualIntReg(7);
+
+    MicroBuilder             builder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.vectorize = true;
+    builder.setBackendBuildCfg(config);
+
+    const auto& conv   = CallConv::get(CallConvKind::Swag);
+    const auto  header = builder.createLabel();
+    const auto  exit   = builder.createLabel();
+    builder.emitLoadRegReg(out, conv.intArgRegs[0], MicroOpBits::B64);
+    builder.emitLoadRegReg(left, conv.intArgRegs[1], MicroOpBits::B64);
+    builder.emitLoadRegReg(right, conv.intArgRegs[2], MicroOpBits::B64);
+    builder.emitLoadRegReg(count, conv.intArgRegs[3], MicroOpBits::B64);
+    builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+    builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+    builder.placeLabel(header);
+    builder.emitLoadAmcRegMem(a, MicroOpBits::B8, left, index, 1, 0, MicroOpBits::B64);
+    builder.emitLoadAmcRegMem(b, MicroOpBits::B8, right, index, 1, 0, MicroOpBits::B64);
+    builder.emitOpBinaryRegReg(a, b, MicroOp::Add, MicroOpBits::B8);
+    builder.emitLoadAmcMemReg(out, index, 1, 0, MicroOpBits::B64, a, MicroOpBits::B8);
+    builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+    builder.placeLabel(exit);
+    builder.emitRet();
+
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+    uint32_t adds = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const auto* ops = inst.ops(builder.operands());
+        if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256 && ops[4].microOp == MicroOp::VecAdd8)
+            ++adds;
+    }
+
+    if (adds == 0)
+    {
+        builder.printInstructions();
+        return Result::Error;
+    }
     return Result::Continue;
 }
 SWC_TEST_END()

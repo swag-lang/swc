@@ -138,15 +138,11 @@ func sameRoundTrip(a, b: RoundTripOuter)->bool
 #test
 {
     let source = makeRoundTrip()
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, source)
-    let bytes = buffer.toString()
-
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let decoded = expect decoder.readAll!{RoundTripOuter}(bytes.toSlice())
-    defer Memory.delete(decoded)
-    Swag.require(sameRoundTrip(source, decoded[]))
+    let schema = expect Guid128.parse("4cb44b87-96d2-48dd-9c2c-9dddc72e77bc")
+    let bytes = expect Serialization.TagBin.encodeNamed(&source, RoundTripOuter, schema)
+    var decoded: RoundTripOuter
+    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), &decoded, RoundTripOuter, schema)
+    Swag.require(sameRoundTrip(source, decoded))
 }
 
 enum RoundTripLabel: string
@@ -155,7 +151,6 @@ enum RoundTripLabel: string
     Escaped = "<x>&\" cliché"
 }
 
-#[Serialization.Final]
 struct RoundTripLabelRecord
 {
     label: RoundTripLabel = .Plain
@@ -203,10 +198,6 @@ func(Writer, Reader) checkRoundTripStringEnum(expected: string = "")
     checkRoundTripStringEnum!{Serialization.Write.Xml, Serialization.Read.Xml}(Expected)
 }
 
-#test
-{
-    checkRoundTripStringEnum!{Serialization.Write.TagBin, Serialization.Read.TagBin}()
-}
 
 const RoundTripF32OverflowMidpoint = "340282356779733661637539395458142568448"
 

@@ -5,7 +5,6 @@
 //
 // [[Core.Math.Rectangle]] reports its corners and its size with this type. Use
 // [[Core.Math.Vector2]] for the vector operations a point does not offer.
-#[Serialization.Final]
 struct Point
 {
     public

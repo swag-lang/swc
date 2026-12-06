@@ -23,7 +23,6 @@ impl ITagBinArrayThing for TagBinArrayThing
     mtd impl value()->s32 => .v
 }
 
-#[Serialization.Schema("core.test.tagbin-array-holder")]
 struct TagBinArrayHolder
 {
     things: Array!{ITagBinArrayThing}
@@ -39,7 +38,6 @@ impl ITagBinArrayThing for TagBinUnkeyedThing
     mtd impl value()->s32 => .v
 }
 
-#[Serialization.Schema("core.test.tagbin-unkeyed-holder")]
 struct TagBinUnkeyedHolder
 {
     thing: ITagBinArrayThing
@@ -67,7 +65,6 @@ impl ITagBinArrayThing for TagBinDuplicateThingB
     mtd impl value()->s32 => .v
 }
 
-#[Serialization.Schema("core.test.tagbin-duplicate-holder")]
 struct TagBinDuplicateHolder
 {
     thing: ITagBinArrayThing
@@ -97,14 +94,11 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
 
     defer releaseTagBinArrayHolder(&holder)
 
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, holder)
-    buffer.makeLinear()
-    Swag.require(buffer.toString().contains("core.test.tagbin-array-thing"))
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    let loaded = expect decoder.readAll!{TagBinArrayHolder}(unwrap buffer.toSlice())
-    defer releaseTagBinArrayHolder(loaded)
+    let schema = expect Guid128.parse("4f48263b-0c30-48f9-a554-b703fdefadc9")
+    let bytes = expect Serialization.TagBin.encodeNamed(&holder, TagBinArrayHolder, schema)
+    var loaded: TagBinArrayHolder
+    expect Serialization.TagBin.decodeNamed(bytes.toSlice(), &loaded, TagBinArrayHolder, schema)
+    defer releaseTagBinArrayHolder(&loaded)
 
     Swag.require(loaded.things.count == 3)
     for it, i in loaded.things
@@ -122,13 +116,12 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
     Reflection.registerType(#typeof(TagBinUnkeyedThing))
     var holder = TagBinUnkeyedHolder{thing: cast(ITagBinArrayThing, thing[])}
 
-    var buffer:     ConcatBuffer
-    var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
     var errOutcome: Swag.Error
-    catch encoder.writeAll(&buffer, holder) as errOutcome
+    let schema = expect Guid128.parse("4f48263b-0c30-48f9-a554-b703fdefadc9")
+    discard catch Serialization.TagBin.encodeNamed(&holder, #typeof(holder), schema) as errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
-    Swag.require(Utf8.contains(Errors.message(err), "Serialization.TypeKey"))
+    Swag.require(Utf8.contains(Errors.message(err), "registered type key"))
 }
 
 // A key shared by two concrete types is ambiguous and cannot reach the wire.
@@ -141,10 +134,9 @@ func releaseTagBinArrayHolder(holder: *TagBinArrayHolder)
     Reflection.registerType(#typeof(TagBinDuplicateThingB))
     var holder = TagBinDuplicateHolder{thing: cast(ITagBinArrayThing, thing[])}
 
-    var buffer:     ConcatBuffer
-    var encoder:    Serialization.Encoder!{Serialization.Write.TagBin}
     var errOutcome: Swag.Error
-    catch encoder.writeAll(&buffer, holder) as errOutcome
+    let schema = expect Guid128.parse("4f48263b-0c30-48f9-a554-b703fdefadc9")
+    discard catch Serialization.TagBin.encodeNamed(&holder, #typeof(holder), schema) as errOutcome
     let err = errOutcome.value()
     Swag.require(err != null)
     Swag.require(Utf8.contains(Errors.message(err), "does not resolve to one registered type"))

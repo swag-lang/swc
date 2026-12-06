@@ -1,6 +1,6 @@
 #global public
 #global namespace Serialization
-#global namespace TagBin2
+#global namespace TagBin
 
 using Swag, Core.Errors
 
@@ -343,7 +343,7 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
     if Reflection.isStaticArray(fieldType)
     {
         let arrayType = assume cast(const *Swag.TypeInfoArray, fieldType)
-        if not arrayType.count or arrayType.count > Serialization.TagBin2.MaxItems
+        if not arrayType.count or arrayType.count > Serialization.TagBin.MaxItems
         {
             return false
         }
@@ -376,7 +376,7 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
         let tupleType = assume cast(const *Swag.TypeInfoStruct, fieldType)
         for item in tupleType.fields
         {
-            if tagBin2IsBorrowedString(item.pointedType)
+            if tagBinIsBorrowedString(item.pointedType)
             {
                 return false
             }
@@ -409,7 +409,7 @@ private func fastBuildRecord(type: const *Swag.TypeInfoStruct, record: *FastReco
     g_FastBuilding.add(key)
     defer discard g_FastBuilding.popBack()
 
-    let plan = try Serialization.tagBin2PlanFor(type)
+    let plan = try Serialization.tagBinPlanFor(type)
     if plan.hasISerialize
     {
         return false

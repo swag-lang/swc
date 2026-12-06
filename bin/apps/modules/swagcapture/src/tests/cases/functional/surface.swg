@@ -22,16 +22,14 @@ using Swag, Core
     main.setTheme()
     main.setLanguage()
 
-    var buffer: ConcatBuffer
-    var writer: Encoder!{Write.TagBin}
+    var fields: Value
     var output: Serializer
-    expect output.startWrite(&writer, &buffer)
+    expect output.startNamed(&fields, true)
     expect output.beginSection(.Unordered)
     var writeEvent = SerializeStateEvent{serializer: &output}
     main.IWnd.onSerializeStateEvent(&writeEvent)
     expect output.endSection()
     expect output.end()
-    buffer.makeLinear()
 
     main.hookOnEvent = func|count = &languageChanges|(_, evt)->bool
     {
@@ -43,11 +41,10 @@ using Swag, Core
         return false
     }
 
-    func restore(main: *MainWnd, bytes: const [..] u8)
+    func restore(main: *MainWnd, fields: *Value)
     {
-        var reader: Decoder!{Read.TagBin}
         var input:  Serializer
-        expect input.startRead(&reader, bytes)
+        expect input.startNamed(fields, false)
         expect input.beginSection(.Unordered)
         var event = SerializeStateEvent{serializer: &input}
         main.IWnd.onSerializeStateEvent(&event)
@@ -56,7 +53,7 @@ using Swag, Core
     }
 
     let revision = host.app.dirtyTheme
-    restore(main, unwrap buffer.toSlice())
+    restore(main, &fields)
     Swag.require(host.app.dirtyTheme == revision and languageChanges == 0)
 
     main.editorOptions.theme    = .Light
@@ -65,7 +62,7 @@ using Swag, Core
     main.setLanguage()
     languageChanges = 0
     let changedRevision = host.app.dirtyTheme
-    restore(main, unwrap buffer.toSlice())
+    restore(main, &fields)
     Swag.require(host.app.dirtyTheme == changedRevision + 1 and languageChanges == 1)
     Swag.require(main.appearanceButton.appearanceTheme == .Dark)
     Swag.require(Application.language() == "en")

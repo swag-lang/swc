@@ -1,4 +1,4 @@
-"""Independent, standard-library-only reference implementation of draft TagBin v2."""
+"""Independent, standard-library-only reference implementation of draft TagBin."""
 
 from __future__ import annotations
 
@@ -395,7 +395,7 @@ def encode_value(value: Any) -> bytes:
             if not 1 <= count <= 1_000_000:
                 raise ValueError("opaque packed array count is invalid")
         return _node(value.kind, payload)
-    raise TypeError(f"unsupported TagBin v2 value: {type(value).__name__}")
+    raise TypeError(f"unsupported TagBin value: {type(value).__name__}")
 
 
 class _Decoder:
@@ -682,7 +682,7 @@ def decode_document(data: bytes | bytearray | memoryview, limits: Limits = Limit
         raise FormatError("truncated document header")
     magic, major, minor, flags, root_type, schema_version, payload_size, checksum = HEADER.unpack_from(source)
     if magic != MAGIC:
-        raise FormatError("invalid TagBin v2 magic")
+        raise FormatError("invalid TagBin magic")
     # Major-2 minor versions are additive-only and retain the core wire grammar.
     if major != MAJOR:
         raise FormatError("unsupported TagBin version")

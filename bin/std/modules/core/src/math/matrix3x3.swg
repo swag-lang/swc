@@ -5,7 +5,6 @@
 //
 // `m[row, column]` addresses an element. Matrices transform row vectors, so
 // [[Core.Math.Matrix3x3.multiplied]] applies `A` first and then `B`.
-#[Serialization.Final]
 struct Matrix3x3
 {
     public m: [3, 3] f32     // Matrix elements addressed by row, then column.

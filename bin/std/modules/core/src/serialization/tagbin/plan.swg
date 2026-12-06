@@ -4,7 +4,7 @@
 using Swag, Core.Errors
 
 #[Swag.NoDoc]
-public enum TagBin2PlanWriteKind: u8
+public enum TagBinPlanWriteKind: u8
 {
     Unsupported
     Boolean
@@ -13,29 +13,29 @@ public enum TagBin2PlanWriteKind: u8
     Bytes
 }
 
-// Describes one serialized field in a cached TagBin v2 schema plan.
+// Describes one serialized field in a cached TagBin schema plan.
 #[Swag.NoDoc]
-public struct TagBin2PlanField
+public struct TagBinPlanField
 {
     public
     {
         value:      Swag.TypeValue           // Reflected field metadata used by the direct backend.
         id:         u32                      // Stable nonzero field identifier written on the wire.
         compressed: bool                     // Whether compression is requested by an attribute.
-        writeKind:  TagBin2PlanWriteKind     // A direct scalar/blob encoding supported by the typed writer.
+        writeKind:  TagBinPlanWriteKind     // A direct scalar/blob encoding supported by the typed writer.
     }
 }
 
-// Caches the validated identity and stable field order of a reflected TagBin v2 record.
+// Caches the validated identity and stable field order of a reflected TagBin record.
 #[Swag.NoDoc]
-public struct TagBin2Plan
+public struct TagBinPlan
 {
     public
     {
         structType:          const *Swag.TypeInfoStruct?     // Reflected record schema that produced this plan.
         typeId:              Guid128                         // Stable nonzero UUID for the record.
         version:             u32                             // Schema version written in the document header.
-        fields:              Array!{TagBin2PlanField}        // Serialized fields in ascending ID order.
+        fields:              Array!{TagBinPlanField}        // Serialized fields in ascending ID order.
         idToIndex:           HashTable!{u32, u64}            // Lookup from stable field ID to `fields` index.
         hasUnknownFields:    bool                            // Whether the schema has an unknown-field sidecar.
         unknownFieldsOffset: u64                             // Byte offset of that sidecar in the struct.
@@ -43,12 +43,12 @@ public struct TagBin2Plan
     }
 }
 
-public impl TagBin2Plan
+public impl TagBinPlan
 {
     private mtd build(type: const *Swag.TypeInfoStruct) fail
     {
         .structType    = type
-        .typeId        = try Serialization.validateTagBin2Schema(type)
+        .typeId        = try Serialization.validateTagBinSchema(type)
         .hasISerialize = Reflection.hasInterface(type, Serialization.ISerialize)
         let version = Reflection.attributeValue(type, Serialization.Version, "v")
         if version != null
@@ -73,7 +73,7 @@ public impl TagBin2Plan
 
             let idValue = Reflection.attributeValue(field, Serialization.TagBinFieldId, "value")
             Swag.assert(idValue != null)
-            var planned: TagBin2PlanField
+            var planned: TagBinPlanField
             planned.value      = field
             planned.id         = assume cast(u32, idValue)
             planned.compressed = Reflection.hasAttribute(field, Serialization.Compress) or
@@ -104,13 +104,13 @@ public impl TagBin2Plan
             .fields.add(planned)
         }
 
-        .fields.sort(func(left, right: TagBin2PlanField)->s32 => left.id <=> right.id)
+        .fields.sort(func(left, right: TagBinPlanField)->s32 => left.id <=> right.id)
         .idToIndex.reserve(.fields.count * 2)
         for planned, index in .fields
         {
             if .idToIndex.contains(planned.id)
             {
-                fail SerializationError{"TagBin v2 field IDs must be unique within a struct"}
+                fail SerializationError{"TagBin field IDs must be unique within a struct"}
             }
 
             .idToIndex.add(planned.id, index)
@@ -118,7 +118,7 @@ public impl TagBin2Plan
     }
 
     #[Swag.NoDoc]
-    mtd const fieldById(id: u32)->const *TagBin2PlanField?
+    mtd const fieldById(id: u32)->const *TagBinPlanField?
     {
         let found = .idToIndex.tryFind(id)
         if not found
@@ -132,22 +132,22 @@ public impl TagBin2Plan
 
 private
 {
-    var g_TagBin2Plans:    HashTable!{u64, *TagBin2Plan}
-    var g_TagBin2PlanPool: ArrayPtr!{TagBin2Plan}
-    var g_TagBin2PlanLock: Swag.RWLock
+    var g_TagBinPlans:    HashTable!{u64, *TagBinPlan}
+    var g_TagBinPlanPool: ArrayPtr!{TagBinPlan}
+    var g_TagBinPlanLock: Swag.RWLock
 }
 
 // Looks up an already built plan without constructing or validating one. The direct
 // encoder uses this before ISerialize so a cache miss retains callback-before-validation
 // ordering for custom serializers.
 #[Swag.NoDoc]
-public func tagBin2PlanIfCached(type: const *Swag.TypeInfoStruct)->const *TagBin2Plan?
+public func tagBinPlanIfCached(type: const *Swag.TypeInfoStruct)->const *TagBinPlan?
 {
     let key = cast(u64, type)
     scope
     {
-        Sync.sharedLock(&g_TagBin2PlanLock)
-        let existing = g_TagBin2Plans.tryFind(key)
+        Sync.sharedLock(&g_TagBinPlanLock)
+        let existing = g_TagBinPlans.tryFind(key)
         if existing
         {
             return existing.value
@@ -157,35 +157,35 @@ public func tagBin2PlanIfCached(type: const *Swag.TypeInfoStruct)->const *TagBin
     return null
 }
 
-// Returns the cached validated TagBin v2 field plan for a reflected record.
+// Returns the cached validated TagBin field plan for a reflected record.
 //
 // Plans are shared across callers and remain valid for the process lifetime. Invalid stable
 // type or field IDs fail with [[Core.Errors.SerializationError]].
 #[Swag.NoDoc]
-public func tagBin2PlanFor(type: const *Swag.TypeInfoStruct)->const *TagBin2Plan fail
+public func tagBinPlanFor(type: const *Swag.TypeInfoStruct)->const *TagBinPlan fail
 {
     let key = cast(u64, type)
     scope
     {
-        Sync.sharedLock(&g_TagBin2PlanLock)
-        let existing = g_TagBin2Plans.tryFind(key)
+        Sync.sharedLock(&g_TagBinPlanLock)
+        let existing = g_TagBinPlans.tryFind(key)
         if existing
         {
             return existing.value
         }
     }
 
-    Sync.scopedLock(&g_TagBin2PlanLock)
-    let existing = g_TagBin2Plans.tryFind(key)
+    Sync.scopedLock(&g_TagBinPlanLock)
+    let existing = g_TagBinPlans.tryFind(key)
     if existing
     {
         return existing.value
     }
 
-    var built: TagBin2Plan
+    var built: TagBinPlan
     try built.build(type)
-    let plan = g_TagBin2PlanPool.addNew()
+    let plan = g_TagBinPlanPool.addNew()
     plan[] = #move built
-    g_TagBin2Plans.add(key, plan)
+    g_TagBinPlans.add(key, plan)
     return plan
 }

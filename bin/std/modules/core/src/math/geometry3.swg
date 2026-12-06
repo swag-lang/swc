@@ -3,7 +3,6 @@
 #global public
 
 // A ray with an origin and a direction; points along it are `origin + direction * distance`.
-#[Serialization.Final]
 struct Ray3
 {
     public origin:    Vector3     // Point where the ray begins.
@@ -35,7 +34,6 @@ impl Ray3
 // A plane represented by a unit normal and signed distance from the origin.
 //
 // Points on the plane satisfy `normal.dot(point) == distance`.
-#[Serialization.Final]
 struct Plane3
 {
     public normal:   Vector3     // Unit normal that points toward the positive half-space.
@@ -100,7 +98,6 @@ private func frustumPlane(coefficients: Vector4)->Plane3
 }
 
 // A sphere described by its center and nonnegative radius.
-#[Serialization.Final]
 struct Sphere3
 {
     public center: Vector3     // Center of the sphere.
@@ -159,7 +156,6 @@ impl Sphere3
 }
 
 // An axis-aligned 3D box described by inclusive minimum and maximum corners.
-#[Serialization.Final]
 struct Bounds3
 {
     public min: Vector3     // Inclusive lower corner.
@@ -387,7 +383,6 @@ impl Bounds3
 }
 
 // A view frustum represented by six inward-facing normalized planes.
-#[Serialization.Final]
 struct Frustum3
 {
     public left, right, bottom, top, near, far: Plane3     // Clip boundary planes; their positive side is inside.

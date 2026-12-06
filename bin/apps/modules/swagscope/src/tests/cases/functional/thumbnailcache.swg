@@ -124,12 +124,10 @@ using Core, Pixel, Gui
     let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-no-codec-% (1982).mkv", Guid64.random()))
     discard expect File.writeAllText(source, "not a decodable film")
     defer catch File.delete(source)
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}})
+    let policy = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
     var preview: ExplorerPreview
     preview.path     = source
-    preview.settings = buffer.toString()
+    preview.settings = policy.encode()
     preview.start(&host.surfaceWnd)
     preview.wait()
     host.pump()
@@ -171,10 +169,8 @@ using Core, Pixel, Gui
     let source = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-staged-% (1982).mkv", Guid64.random()))
     discard expect File.writeAllText(source, "fixture")
     defer catch File.delete(source)
-    var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
-    expect encoder.writeAll(&buffer, ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}})
-    let settings = buffer.toString()
+    let policy = ThumbnailSettings{onlineMovies: true, movieDetection: {minimumMinutes: 0}}
+    let settings = policy.encode()
     let key      = expect ThumbnailCache.key(source, settings: settings)
     defer catch File.delete(key)
     var frame = Image.create(24, 18, .RGB8)

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generate or check the rich TagBin2 reference binary from corpus.json.
+"""Generate or check the rich TagBin reference binary from corpus.json.
 
 Generate:
-    python3 tools/serialization-benchmark/generate_tagbin2_rich_fixture.py
+    python3 tools/serialization-benchmark/generate_tagbin_rich_fixture.py
 Check the checked-in bytes without rewriting them:
-    python3 tools/serialization-benchmark/generate_tagbin2_rich_fixture.py --check
+    python3 tools/serialization-benchmark/generate_tagbin_rich_fixture.py --check
 
-This uses the independent draft reference codec under tools/tagbin-v2-reference and only the
+This uses the independent draft reference codec under tools/tagbin-reference and only the
 Python standard library. The explicit IDs below define this benchmark fixture's schema contract.
 """
 
@@ -22,10 +22,10 @@ from typing import Any
 
 
 HERE = Path(__file__).resolve().parent
-REFERENCE = HERE.parent / "tagbin-v2-reference"
+REFERENCE = HERE.parent / "tagbin-reference"
 sys.path.insert(0, str(REFERENCE))
 
-from tagbin_v2 import (  # noqa: E402
+from tagbin import (  # noqa: E402
     Document,
     MapValue,
     Record,
@@ -46,7 +46,7 @@ SCHEMA_VERSION = 1
 
 
 def json_to_value(value: Any) -> Any:
-    """Convert JSON marker values into their native TagBin2 Value equivalents."""
+    """Convert JSON marker values into their native TagBin Value equivalents."""
     if isinstance(value, dict):
         if set(value) == {"$bytes"}:
             return base64.b64decode(value["$bytes"], validate=True)
@@ -135,7 +135,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--corpus", type=Path, default=HERE / "corpus.json")
     parser.add_argument("--expected", type=Path, default=HERE / "corpus.expected.json")
-    parser.add_argument("--output", type=Path, default=HERE / "corpus.tagbin2.bin")
+    parser.add_argument("--output", type=Path, default=HERE / "corpus.tagbin.bin")
     parser.add_argument("--check", action="store_true", help="compare generated canonical bytes with the existing output")
     args = parser.parse_args()
 
@@ -149,7 +149,7 @@ def main() -> int:
     wire = encode_document(build_document(data))
     reopened = decode_document(wire)
     if canonical_json(decoded_to_json(reopened)) != canonical_json(expected):
-        raise SystemExit("TagBin2 reference round trip differs from corpus.expected.json")
+        raise SystemExit("TagBin reference round trip differs from corpus.expected.json")
 
     if args.check:
         if not args.output.is_file():

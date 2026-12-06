@@ -40,5 +40,5 @@ SHA-256 of this fixture revision:
 
 ```text
 7d8d0b441ec6e07733553793f6bd4e2a1dfc3c6ade060184c06761c57b63bc24  video.twohours.mp4
-184559b6ebc49851b97dfe1a68d4cbb675e22fc006c395b0b0e8a555437c6b22  video.twohours.scc
+3435e8e2fac8971c12747022529d29f41d101b162072e03be808d04caaa39067  video.twohours.scc
 ```

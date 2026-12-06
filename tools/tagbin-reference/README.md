@@ -1,9 +1,7 @@
-# TagBin v2 wire reference (draft)
+# TagBin wire reference
 
-This is an independent Python reference for a proposed next TagBin generation. It is not the
-Swag implementation, not a released format, and not compatible with TagBin v1. The wire choices
-are collected in [`SPEC.md`](SPEC.md); several important policy decisions are intentionally still
-open there.
+This independent Python implementation and the Swag codec share the wire major 2 fixtures.
+[SPEC.md](SPEC.md) documents the wire layout and open policy decisions.
 
 ## Run the regression corpus
 
@@ -11,18 +9,17 @@ The implementation uses only Python's standard library:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
-  -s tools/tagbin-v2-reference/tests -v
+  -s tools/tagbin-reference/tests -v
 ```
 
-`golden_vectors.json` carries fixed bytes that an eventual Swag implementation and a second
-language implementation must consume and reproduce. Tests cover every assigned value kind,
+`golden_vectors.json` carries fixed bytes that the Swag and Python implementations must consume and reproduce. Tests cover every assigned value kind,
 canonical integers and maps, future opaque tags, unknown field/extension preservation across an
 edit, CRC-32C, size/depth/node limits, and malformed envelopes and values.
 
 ## Small API example
 
 ```python
-from tagbin_v2 import Document, RecordField, UInt, decode_document, encode_document
+from tagbin import Document, RecordField, UInt, decode_document, encode_document
 
 document = Document(
     bytes.fromhex("000102030405060708090a0b0c0d0e0f"),

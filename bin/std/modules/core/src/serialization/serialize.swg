@@ -7,18 +7,6 @@ using Swag
 #[AttrUsage(AttributeUsage.Struct)]
 attr Version(v: u32)
 
-// Writes a plain-data struct without structural versioning in TagBin.
-// Arrays use a raw copy when the fields have a self-contained byte layout.
-#[AttrUsage(AttributeUsage.Struct)]
-attr Final()
-
-// Defines the stable, human-readable identity of a serialized document.
-//
-// TagBin writes this value in its header and checks it before decoding the root value.
-// Keep it unchanged when the Swag type or its owning module is renamed.
-#[AttrUsage(AttributeUsage.Struct)]
-attr Schema(name: string)
-
 // Defines the stable, human-readable wire name of a field.
 //
 // A field without this attribute uses its source name.
@@ -32,19 +20,19 @@ attr Key(name: string)
 #[AttrUsage(AttributeUsage.Struct)]
 attr TypeKey(name: string)
 
-// Defines the stable UUID identity used by TagBin v2 for a record type.
+// Defines the stable UUID identity used by TagBin for a record type.
 //
 // Keep this value unchanged when the Swag type or module is renamed.
 #[AttrUsage(AttributeUsage.Struct)]
 attr TagBinTypeId(value: string)
 
-// Defines the stable numeric identity used by TagBin v2 for a serialized field.
+// Defines the stable numeric identity used by TagBin for a serialized field.
 //
 // Field IDs are nonzero and unique within their containing struct.
 #[AttrUsage(AttributeUsage.StructVariable)]
 attr TagBinFieldId(value: u32)
 
-// Marks the single sidecar field that retains TagBin v2 fields unknown to this schema.
+// Marks the single sidecar field that retains TagBin fields unknown to this schema.
 //
 // The field type must be Array!{Serialization.UnknownField} and is excluded from the wire schema.
 #[AttrUsage(AttributeUsage.StructVariable)]
@@ -101,8 +89,12 @@ struct Serializer
 
     internal
     {
-        encode: IEncoder?     // Encoder used while writing.
-        decode: IDecoder?     // Decoder used while reading.
+        encode:      IEncoder?     // Encoder used while writing.
+        decode:      IDecoder?     // Decoder used while reading.
+        named:       *Value?       // Borrowed map used by the TagBin migration pilot.
+        namedFailed: bool
+        namedEncode: TagBin.NamedValueEncoder?
+        namedDecode: TagBin.NamedValueDecoder?
     }
 }
 
@@ -119,6 +111,7 @@ impl Serializer
     // Starts writing to `output` through `encoder`.
     mtd startWrite(encoder: IEncoder, output: *ConcatBuffer) fail
     {
+        .named   = null
         .encode  = encoder
         .isWrite = true
         try .encode.start(output)
@@ -127,14 +120,50 @@ impl Serializer
     // Starts reading the borrowed `input` through `decoder`.
     mtd startRead(decoder: IDecoder, input: const [..] u8) fail
     {
+        .named   = null
         .decode  = decoder
         .isWrite = false
         try .decode.start(input)
     }
 
+    // Starts a single named section over a borrowed TagBin map.
+    //
+    // A write replaces `fields` with an empty map. A read leaves absent fields unchanged.
+    // Optional substitution callbacks are borrowed until [[Core.Serialization.Serializer.end]].
+    mtd startNamed(fields: *Value, writing: bool, encode: TagBin.NamedValueEncoder? = null, decode: TagBin.NamedValueDecoder? = null) fail
+    {
+        if writing
+        {
+            fields[] = Value.map()
+        }
+        else if fields.valueKind() != .Map
+        {
+            fail Core.Errors.SerializationError{"named serialization requires a map"}
+        }
+
+        .named       = fields
+        .namedFailed = false
+        .namedEncode = encode
+        .namedDecode = decode
+        .isWrite     = writing
+    }
+
     // Finishes the write or the read.
     mtd end() fail
     {
+        if .named
+        {
+            .named       = null
+            .namedEncode = null
+            .namedDecode = null
+            if .namedFailed
+            {
+                fail Core.Errors.SerializationError{"named serialization could not process every field"}
+            }
+
+            return
+        }
+
         if .isWrite
         {
             try .encode!.end()
@@ -148,6 +177,17 @@ impl Serializer
     // Opens a section of kind `kind`.
     mtd beginSection(kind = SectionKind.Unordered) fail
     {
+        if .named
+        {
+            if kind != .Unordered
+            {
+                .namedFailed = true
+                fail Core.Errors.SerializationError{"named serialization requires an unordered section"}
+            }
+
+            return
+        }
+
         if .isWrite
         {
             try .encode!.beginSection(kind)
@@ -161,6 +201,11 @@ impl Serializer
     // Closes the current section.
     mtd endSection() fail
     {
+        if .named
+        {
+            return
+        }
+
         if .isWrite
         {
             try .encode!.endSection()
@@ -178,6 +223,12 @@ impl Serializer
     #[Swag.Optimize(false)]
     mtd(MT) serialize(name: string, crc: u32, res: *MT) fail
     {
+        if .named
+        {
+            try .serializeNamed(name, #typeof(MT), res)
+            return
+        }
+
         with var value: Swag.TypeValue
         {
             .name        = name

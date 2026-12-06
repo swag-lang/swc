@@ -3,10 +3,10 @@
 
 using Swag, Core.Errors
 
-// Matches tools/tagbin-v2-reference/golden_vectors.json exactly.
+// Matches tools/tagbin-reference/golden_vectors.json exactly.
 #[Serialization.TagBinTypeId("00010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2PythonGolden
+struct TagBinPythonGolden
 {
     #[Serialization.TagBinFieldId(1)]
     count: u64
@@ -15,7 +15,7 @@ struct TagBin2PythonGolden
     text: String
 }
 
-enum TagBin2PackedMode: u8
+enum TagBinPackedMode: u8
 {
     Off
     Fast
@@ -24,13 +24,13 @@ enum TagBin2PackedMode: u8
 
 #[Serialization.TagBinTypeId("10010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2PackedDirect
+struct TagBinPackedDirect
 {
     #[Serialization.TagBinFieldId(1)]
     signed: [3]s32
 
     #[Serialization.TagBinFieldId(2)]
-    modes: [3]TagBin2PackedMode
+    modes: [3]TagBinPackedMode
 
     #[Serialization.TagBinFieldId(3)]
     values: Array!{s32}
@@ -47,15 +47,15 @@ struct TagBin2PackedDirect
 
 #[Serialization.TagBinTypeId("20010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2PackedEnumOnly
+struct TagBinPackedEnumOnly
 {
     #[Serialization.TagBinFieldId(1)]
-    modes: [3]TagBin2PackedMode
+    modes: [3]TagBinPackedMode
 }
 
 #[Serialization.TagBinTypeId("30010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2BulkScores
+struct TagBinBulkScores
 {
     #[Serialization.TagBinFieldId(1)]
     scores: Array!{s32}
@@ -63,13 +63,13 @@ struct TagBin2BulkScores
 
 #[Serialization.TagBinTypeId("31010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2CustomSerialize
+struct TagBinCustomSerialize
 {
     #[Serialization.TagBinFieldId(1)]
     value: s32
 }
 
-impl Serialization.ISerialize for TagBin2CustomSerialize
+impl Serialization.ISerialize for TagBinCustomSerialize
 {
     mtd impl read(_: Serialization.IDecoder)->bool fail                                        => false
     mtd impl write(_: Serialization.IEncoder)->bool fail                                       => false
@@ -80,15 +80,15 @@ impl Serialization.ISerialize for TagBin2CustomSerialize
 
 #[Serialization.TagBinTypeId("32010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2CustomSerializeParent
+struct TagBinCustomSerializeParent
 {
     #[Serialization.TagBinFieldId(1)]
-    child: TagBin2CustomSerialize
+    child: TagBinCustomSerialize
 }
 
 #[Serialization.TagBinTypeId("42010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2NestedInner
+struct TagBinNestedInner
 {
     #[Serialization.TagBinFieldId(1)]
     count: u64
@@ -99,10 +99,10 @@ struct TagBin2NestedInner
 
 #[Serialization.TagBinTypeId("41010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2NestedMiddle
+struct TagBinNestedMiddle
 {
     #[Serialization.TagBinFieldId(1)]
-    inner: TagBin2NestedInner
+    inner: TagBinNestedInner
 
     #[Serialization.TagBinFieldId(2)]
     text: String
@@ -110,10 +110,10 @@ struct TagBin2NestedMiddle
 
 #[Serialization.TagBinTypeId("40010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2NestedGolden
+struct TagBinNestedGolden
 {
     #[Serialization.TagBinFieldId(1)]
-    middle: TagBin2NestedMiddle
+    middle: TagBinNestedMiddle
 
     #[Serialization.TagBinFieldId(2)]
     scores: Array!{s32}
@@ -121,7 +121,7 @@ struct TagBin2NestedGolden
 
 #[Serialization.TagBinTypeId("51010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2ManyFieldsRow
+struct TagBinManyFieldsRow
 {
     #[Serialization.TagBinFieldId(1)]
     id: s64
@@ -141,15 +141,15 @@ struct TagBin2ManyFieldsRow
 
 #[Serialization.TagBinTypeId("50010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2ManyFieldsRoot
+struct TagBinManyFieldsRoot
 {
     #[Serialization.TagBinFieldId(1)]
-    rows: Array!{TagBin2ManyFieldsRow}
+    rows: Array!{TagBinManyFieldsRow}
 }
 
 #[Serialization.TagBinTypeId("52010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2CursorOrder
+struct TagBinCursorOrder
 {
     // Deliberately declare fields out of stable-ID order: the wire ranges and cached
     // reader plan are sorted by ID, while source layout is not.
@@ -165,7 +165,7 @@ struct TagBin2CursorOrder
 
 #[Serialization.TagBinTypeId("53010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2ScalarVarintBounds
+struct TagBinScalarVarintBounds
 {
     #[Serialization.TagBinFieldId(1)]
     signedOneByteLow: s64
@@ -194,7 +194,7 @@ struct TagBin2ScalarVarintBounds
 
 #[Serialization.TagBinTypeId("54010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
-struct TagBin2VarintFramingBounds
+struct TagBinVarintFramingBounds
 {
     #[Serialization.TagBinFieldId(127)]
     valueLengthOneByte: Array!{u8}
@@ -203,20 +203,20 @@ struct TagBin2VarintFramingBounds
     valueLengthTwoBytes: Array!{u8}
 }
 
-func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
+func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
 {
     var stream = ByteStream.openWrite(document)
     stream.setPosition(36)
-    stream.writeLittleEndian(document[].count - Serialization.TagBin2.HeaderSize)
-    stream.writeLittleEndian(Hash.crc32c(document[].toSlice()[Serialization.TagBin2.HeaderSize to]))
+    stream.writeLittleEndian(document[].count - Serialization.TagBin.HeaderSize)
+    stream.writeLittleEndian(Hash.crc32c(document[].toSlice()[Serialization.TagBin.HeaderSize to]))
 }
 
 #test
 {
-    let source = TagBin2CursorOrder{high: 300, low: -10, middle: 20}
-    let bytes  = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2CursorOrder))
-    var decoded: TagBin2CursorOrder
-    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2CursorOrder))
+    let source = TagBinCursorOrder{high: 300, low: -10, middle: 20}
+    let bytes  = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinCursorOrder))
+    var decoded: TagBinCursorOrder
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBinCursorOrder))
     Swag.require(decoded.high == source.high and
                  decoded.low == source.low and
                  decoded.middle == source.middle,
@@ -225,15 +225,15 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
 
 #test
 {
-    let source = TagBin2ScalarVarintBounds{
+    let source = TagBinScalarVarintBounds{
         signedOneByteLow: -64, signedOneByteHigh: 63,
         signedTwoByteLow: 64, signedTwoByteHigh: -8192,
         unsignedOneByteHigh: 127, unsignedTwoByteLow: 128,
         unsignedTwoByteHigh: 0x3FFF, unsignedThreeByteLow: 0x4000}
-    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
-                                                         #typeof(TagBin2ScalarVarintBounds))
-    var decoded: TagBin2ScalarVarintBounds
-    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2ScalarVarintBounds))
+    let bytes = expect Serialization.TagBin.encodeTyped(&source,
+                                                         #typeof(TagBinScalarVarintBounds))
+    var decoded: TagBinScalarVarintBounds
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBinScalarVarintBounds))
     Swag.require(decoded.signedOneByteLow == source.signedOneByteLow and
                  decoded.signedOneByteHigh == source.signedOneByteHigh and
                  decoded.signedTwoByteLow == source.signedTwoByteLow and
@@ -251,13 +251,13 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     var twoBytePayload: Array!{u8}
     oneBytePayload.resize(125)
     twoBytePayload.resize(126)
-    let source = TagBin2VarintFramingBounds{
+    let source = TagBinVarintFramingBounds{
         valueLengthOneByte: oneBytePayload,
         valueLengthTwoBytes: twoBytePayload}
 
-    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
-                                                         #typeof(TagBin2VarintFramingBounds))
-    let bodyStart = Serialization.TagBin2.HeaderSize
+    let bytes = expect Serialization.TagBin.encodeTyped(&source,
+                                                         #typeof(TagBinVarintFramingBounds))
+    let bodyStart = Serialization.TagBin.HeaderSize
     Swag.require(bytes[bodyStart] == 2, "varint framing fixture must contain two fields")
 
     // The first value occupies exactly 127 bytes (kind + count + payload), while the
@@ -272,8 +272,8 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
                  bytes[secondField + 3] == 1,
                  "128-byte field ID and value length must use canonical two-byte varints")
 
-    var decoded: TagBin2VarintFramingBounds
-    expect Serialization.TagBin2.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBin2VarintFramingBounds))
+    var decoded: TagBinVarintFramingBounds
+    expect Serialization.TagBin.decodeTyped(bytes.toSlice(), &decoded, #typeof(TagBinVarintFramingBounds))
     Swag.require(Slice.equals(decoded.valueLengthOneByte.toSlice(), oneBytePayload.toSlice()) and
                  Slice.equals(decoded.valueLengthTwoBytes.toSlice(), twoBytePayload.toSlice()),
                  "one- and two-byte varint framing must round trip")
@@ -287,30 +287,30 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     var twoBytePayload: Array!{u8}
     oneBytePayload.resize(125)
     twoBytePayload.resize(126)
-    let source = TagBin2VarintFramingBounds{
+    let source = TagBinVarintFramingBounds{
         valueLengthOneByte: oneBytePayload,
         valueLengthTwoBytes: twoBytePayload}
-    let bytes = expect Serialization.TagBin2.encodeTyped(&source,
-                                                         #typeof(TagBin2VarintFramingBounds))
-    let secondField = Serialization.TagBin2.HeaderSize + 1 + 1 + 1 + 127
+    let bytes = expect Serialization.TagBin.encodeTyped(&source,
+                                                         #typeof(TagBinVarintFramingBounds))
+    let secondField = Serialization.TagBin.HeaderSize + 1 + 1 + 1 + 127
 
     var noncanonical = bytes
     noncanonical[secondField + 1] = 0
-    updateTagBin2DocumentLengthAndChecksum(&noncanonical)
-    var noncanonicalDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    updateTagBinDocumentLengthAndChecksum(&noncanonical)
+    var noncanonicalDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var noncanonicalError:   Swag.Error
-    discard catch noncanonicalDecoder.readAll!{TagBin2VarintFramingBounds}(noncanonical.toSlice()) as noncanonicalError
+    discard catch noncanonicalDecoder.readAll!{TagBinVarintFramingBounds}(noncanonical.toSlice()) as noncanonicalError
     Swag.require(noncanonicalError.value() is Errors.SerializationError and
-                 Errors.message(noncanonicalError.value()) == "TagBin v2 contains a noncanonical varint")
+                 Errors.message(noncanonicalError.value()) == "TagBin contains a noncanonical varint")
 
     var truncated = bytes
     truncated.count = secondField + 1
-    updateTagBin2DocumentLengthAndChecksum(&truncated)
-    var truncatedDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    updateTagBinDocumentLengthAndChecksum(&truncated)
+    var truncatedDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var truncatedError:   Swag.Error
-    discard catch truncatedDecoder.readAll!{TagBin2VarintFramingBounds}(truncated.toSlice()) as truncatedError
+    discard catch truncatedDecoder.readAll!{TagBinVarintFramingBounds}(truncated.toSlice()) as truncatedError
     Swag.require(truncatedError.value() is Errors.SerializationError and
-                 Errors.message(truncatedError.value()) == "TagBin v2 varint is truncated")
+                 Errors.message(truncatedError.value()) == "TagBin varint is truncated")
 
     var overflow = bytes
     overflow[secondField] = 0x80
@@ -320,12 +320,12 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     }
 
     overflow[secondField + 9] = 0x02
-    updateTagBin2DocumentLengthAndChecksum(&overflow)
-    var overflowDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    updateTagBinDocumentLengthAndChecksum(&overflow)
+    var overflowDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var overflowError:   Swag.Error
-    discard catch overflowDecoder.readAll!{TagBin2VarintFramingBounds}(overflow.toSlice()) as overflowError
+    discard catch overflowDecoder.readAll!{TagBinVarintFramingBounds}(overflow.toSlice()) as overflowError
     Swag.require(overflowError.value() is Errors.SerializationError and
-                 Errors.message(overflowError.value()) == "TagBin v2 varint exceeds u64")
+                 Errors.message(overflowError.value()) == "TagBin varint exceeds u64")
 }
 
 #test
@@ -347,13 +347,13 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
         0x0F]
     var scores: Array!{s32}
     scores.add([-2147483648_s32, -1, 0, 2147483647])
-    let source = TagBin2NestedGolden{
-        middle: TagBin2NestedMiddle{
-            inner: TagBin2NestedInner{count: 300, label: String.from("nested")},
+    let source = TagBinNestedGolden{
+        middle: TagBinNestedMiddle{
+            inner: TagBinNestedInner{count: 300, label: String.from("nested")},
             text: String.from("ok")},
         scores: scores}
 
-    let typed      = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2NestedGolden))
+    let typed      = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinNestedGolden))
     let typedBytes = typed.toSlice()
     if not Slice.equals(typedBytes, Expected)
     {
@@ -391,7 +391,7 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     }
 
     var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect encoder.writeAll(&buffer, source)
     Swag.require(Slice.equals(unwrap buffer.toSlice(), Expected),
                  "nested direct lengths must match the Python golden vector")
@@ -401,30 +401,30 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
 {
     // The static benchmark fixture has 500 nested rows and 2,500 fields. Keep this
     // regression so field and record backpatching stays canonical at workload scale.
-    var rows: Array!{TagBin2ManyFieldsRow}
+    var rows: Array!{TagBinManyFieldsRow}
     for index in 500
     {
         var scores: Array!{s32}
         scores.add([cast(s32, index), -cast(s32, index), 0, 2147483647])
         var payload: Array!{u8}
         payload.add([cast(u8, index % 256), 0x7F, 0x80, 0xFF])
-        var row = TagBin2ManyFieldsRow{
+        var row = TagBinManyFieldsRow{
             id: cast(s64, index), name: String.from("row"), active: index % 2 == 0,
             scores: scores, payload: payload}
         rows.add(#move row)
     }
 
-    let source = TagBin2ManyFieldsRoot{rows: rows}
-    let typed  = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2ManyFieldsRoot))
+    let source = TagBinManyFieldsRoot{rows: rows}
+    let typed  = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinManyFieldsRoot))
     var buffer:  ConcatBuffer
-    var encoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var encoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect encoder.writeAll(&buffer, source)
     let direct = unwrap buffer.toSlice()
     Swag.require(Slice.equals(direct, typed.toSlice()),
                  "500-row typed and direct documents must have identical canonical bytes")
 
-    let generic      = expect Serialization.TagBin2.decode(direct)
-    let genericAgain = expect Serialization.TagBin2.encode(&generic)
+    let generic      = expect Serialization.TagBin.decode(direct)
+    let genericAgain = expect Serialization.TagBin.encode(&generic)
     Swag.require(Slice.equals(genericAgain.toSlice(), direct),
                  "500-row root and nested lengths must survive generic decode/re-encode")
 }
@@ -441,25 +441,25 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
         0x02, 0x01, 0x04, 0x04, 0x02, 0xAC, 0x02, 0x02,
         0x04, 0x07, 0x02, 0x68, 0x69]
 
-    let source  = TagBin2PythonGolden{count: 300, text: String.from("hi")}
-    let encoded = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2PythonGolden))
+    let source  = TagBinPythonGolden{count: 300, text: String.from("hi")}
+    let encoded = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinPythonGolden))
     Swag.require(Slice.equals(encoded.toSlice(), Expected))
 
     var directBuffer:  ConcatBuffer
-    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect directEncoder.writeAll(&directBuffer, source)
     directBuffer.makeLinear()
     let directBytes = unwrap directBuffer.toSlice()
     Swag.require(Slice.equals(directBytes, Expected))
 
-    var decoded: TagBin2PythonGolden
-    expect Serialization.TagBin2.decodeTyped(Expected, &decoded, #typeof(TagBin2PythonGolden))
+    var decoded: TagBinPythonGolden
+    expect Serialization.TagBin.decodeTyped(Expected, &decoded, #typeof(TagBinPythonGolden))
     Swag.require(decoded.count == 300 and decoded.text == "hi")
-    let reencoded = expect Serialization.TagBin2.encodeTyped(&decoded, #typeof(TagBin2PythonGolden))
+    let reencoded = expect Serialization.TagBin.encodeTyped(&decoded, #typeof(TagBinPythonGolden))
     Swag.require(Slice.equals(reencoded.toSlice(), Expected))
 
-    var directDecoded: Serialization.Decoder!{Serialization.Read.TagBin2}
-    let directValue = expect directDecoded.readAll!{TagBin2PythonGolden}(Expected)
+    var directDecoded: Serialization.Decoder!{Serialization.Read.TagBin}
+    let directValue = expect directDecoded.readAll!{TagBinPythonGolden}(Expected)
     defer Memory.delete(directValue)
     Swag.require(directValue.count == 300 and directValue.text == "hi")
 }
@@ -470,7 +470,7 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     values.add([-7_s32, 0, 130])
     var words: Array!{String}
     words.add([String.from("one"), String.from("two"), String.from("café")])
-    let source = TagBin2PackedDirect{
+    let source = TagBinPackedDirect{
         signed: [-2147483648_s32, -1, 2147483647],
         modes: [.Off, .Fast, .Exact],
         values: values,
@@ -478,15 +478,15 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
         runes: ['A', '🦀'],
         bytes: [0_u8, 0x7F, 0x80, 0xFF]}
 
-    let expected = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2PackedDirect))
+    let expected = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinPackedDirect))
     var directBuffer:  ConcatBuffer
-    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect directEncoder.writeAll(&directBuffer, source)
     let expectedBytes = expected.toSlice()
     let directBytes   = unwrap directBuffer.toSlice()
-    Swag.require(expectedBytes[51] == Serialization.TagBin2.PackedArrayKind,
+    Swag.require(expectedBytes[51] == Serialization.TagBin.PackedArrayKind,
                  "typed signed static array was not packed")
-    Swag.require(directBytes[51] == Serialization.TagBin2.PackedArrayKind,
+    Swag.require(directBytes[51] == Serialization.TagBin.PackedArrayKind,
                  "direct signed static array was not packed")
     if not Slice.equals(directBytes, expectedBytes)
     {
@@ -508,28 +508,28 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
         }
         else if firstDifference < 75
         {
-            Swag.require(false, "TagBin2 packed u8 enum parity failed")
+            Swag.require(false, "TagBin packed u8 enum parity failed")
         }
         else if firstDifference < 85
         {
-            Swag.require(false, "TagBin2 packed dynamic signed array parity failed")
+            Swag.require(false, "TagBin packed dynamic signed array parity failed")
         }
         else if firstDifference < 105
         {
-            Swag.require(false, "TagBin2 packed text array parity failed")
+            Swag.require(false, "TagBin packed text array parity failed")
         }
         else if firstDifference < 116
         {
-            Swag.require(false, "TagBin2 packed rune array parity failed")
+            Swag.require(false, "TagBin packed rune array parity failed")
         }
         else
         {
-            Swag.require(false, "TagBin2 packed byte array parity failed")
+            Swag.require(false, "TagBin packed byte array parity failed")
         }
     }
 
-    var directDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
-    let decoded = expect directDecoder.readAll!{TagBin2PackedDirect}(expected.toSlice())
+    var directDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect directDecoder.readAll!{TagBinPackedDirect}(expected.toSlice())
     defer Memory.delete(decoded)
     Swag.require(Slice.equals(decoded.signed, source.signed))
     Swag.require(decoded.modes[0] == .Off and decoded.modes[1] == .Fast and decoded.modes[2] == .Exact)
@@ -559,16 +559,16 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
         scores.add(value)
     }
 
-    let source   = TagBin2BulkScores{scores: scores}
-    let expected = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    let source   = TagBinBulkScores{scores: scores}
+    let expected = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinBulkScores))
 
     var directBuffer:  ConcatBuffer
-    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect directEncoder.writeAll(&directBuffer, source)
     Swag.require(Slice.equals(unwrap directBuffer.toSlice(), expected.toSlice()))
 
-    var directDecoder: Serialization.Decoder!{Serialization.Read.TagBin2}
-    let decoded = expect directDecoder.readAll!{TagBin2BulkScores}(expected.toSlice())
+    var directDecoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect directDecoder.readAll!{TagBinBulkScores}(expected.toSlice())
     defer Memory.delete(decoded)
     Swag.require(decoded.scores.count == 12000)
     Swag.require(decoded.scores[0] == Swag.S32.Min and decoded.scores[11999] == Swag.S32.Max)
@@ -592,9 +592,9 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     stream.setPosition(44)
     stream.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
 
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var error:   Swag.Error
-    discard catch decoder.readAll!{TagBin2BulkScores}(malformed.toSlice()) as error
+    discard catch decoder.readAll!{TagBinBulkScores}(malformed.toSlice()) as error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -602,8 +602,8 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
 {
     var scores: Array!{s32}
     scores.add([-64, 63, 64, -8192, 8192, -8193, 8193])
-    let source  = TagBin2BulkScores{scores: scores}
-    let encoded = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    let source  = TagBinBulkScores{scores: scores}
+    let encoded = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinBulkScores))
     const ExpectedPayload = [
         1_u8, 1, 19, 14, 17, 1, 7,
         0x7F, 0x7E,
@@ -612,19 +612,19 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
         0x80, 0x80, 0x01,
         0x81, 0x80, 0x01,
         0x82, 0x80, 0x01]
-    Swag.require(Slice.equals(encoded.toSlice()[Serialization.TagBin2.HeaderSize to],
+    Swag.require(Slice.equals(encoded.toSlice()[Serialization.TagBin.HeaderSize to],
                               ExpectedPayload),
                  "packed s32 writer must encode one-, two-, and three-byte ZigZag boundaries canonically")
 
     var directBuffer:  ConcatBuffer
-    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect directEncoder.writeAll(&directBuffer, source)
     directBuffer.makeLinear()
     Swag.require(Slice.equals(unwrap directBuffer.toSlice(), encoded.toSlice()),
                  "packed s32 specialized writer must preserve typed/direct bytes")
 
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
-    let decoded = expect decoder.readAll!{TagBin2BulkScores}(encoded.toSlice())
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
+    let decoded = expect decoder.readAll!{TagBinBulkScores}(encoded.toSlice())
     defer Memory.delete(decoded)
     Swag.require(Slice.equals(decoded.scores.toSlice(), scores.toSlice()),
                  "packed s32 width-boundary values must round trip")
@@ -636,16 +636,16 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     // boundary. The bulk reader must reject it without reading into the following bytes.
     var scores: Array!{s32}
     scores.add(42)
-    let source    = TagBin2BulkScores{scores: scores}
-    var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    let source    = TagBinBulkScores{scores: scores}
+    var malformed = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinBulkScores))
     malformed[malformed.count - 1] = 0x80
     var header = ByteStream.openWrite(&malformed)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
 
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var error:   Swag.Error
-    discard catch decoder.readAll!{TagBin2BulkScores}(malformed.toSlice()) as error
+    discard catch decoder.readAll!{TagBinBulkScores}(malformed.toSlice()) as error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
@@ -655,82 +655,82 @@ func updateTagBin2DocumentLengthAndChecksum(document: *Array!{u8})
     // overlong representation after the document checksum has been recomputed.
     var scores: Array!{s32}
     scores.add(64)     // ZigZag value 128 is canonically encoded as 0x80, 0x01.
-    let source    = TagBin2BulkScores{scores: scores}
-    var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2BulkScores))
+    let source    = TagBinBulkScores{scores: scores}
+    var malformed = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinBulkScores))
     Swag.require(malformed[malformed.count - 2] == 0x80 and malformed[malformed.count - 1] == 0x01)
     malformed[malformed.count - 1] = 0
     var header = ByteStream.openWrite(&malformed)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
 
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var error:   Swag.Error
-    discard catch decoder.readAll!{TagBin2BulkScores}(malformed.toSlice()) as error
+    discard catch decoder.readAll!{TagBinBulkScores}(malformed.toSlice()) as error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
 #test
 {
     // Enum<u8> arrays are packed unsigned values; raw Bytes kind 8 is not an alias.
-    let source    = TagBin2PackedEnumOnly{modes: [.Off, .Fast, .Exact]}
-    var malformed = expect Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2PackedEnumOnly))
+    let source    = TagBinPackedEnumOnly{modes: [.Off, .Fast, .Exact]}
+    var malformed = expect Serialization.TagBin.encodeTyped(&source, #typeof(TagBinPackedEnumOnly))
     malformed[51] = 8
     var header = ByteStream.openWrite(&malformed)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
-    var decoder: Serialization.Decoder!{Serialization.Read.TagBin2}
+    var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
     var error:   Swag.Error
-    discard catch decoder.readAll!{TagBin2PackedEnumOnly}(malformed.toSlice()) as error
+    discard catch decoder.readAll!{TagBinPackedEnumOnly}(malformed.toSlice()) as error
     Swag.require(error.value() is Errors.SerializationError)
 }
 
 #test
 {
     // The typed Value fallback must not silently bypass custom serializer behavior.
-    let source = TagBin2CustomSerialize{value: 42}
+    let source = TagBinCustomSerialize{value: 42}
     var error: Swag.Error
-    discard catch Serialization.TagBin2.encodeTyped(&source, #typeof(TagBin2CustomSerialize)) as error
+    discard catch Serialization.TagBin.encodeTyped(&source, #typeof(TagBinCustomSerialize)) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 
     let typeId       = expect Guid128.parse("31010203-0405-0607-0809-0a0b0c0d0e0f")
     let parentTypeId = expect Guid128.parse("32010203-0405-0607-0809-0a0b0c0d0e0f")
     var wire         = expect Serialization.Value.record(typeId, 1)
     expect wire.addField(1, Serialization.Value.fromS64(42))
-    let bytes       = expect Serialization.TagBin2.encode(&wire)
-    var destination = TagBin2CustomSerialize{value: 0}
-    discard catch Serialization.TagBin2.decodeTyped(bytes.toSlice(), &destination, #typeof(TagBin2CustomSerialize)) as error
+    let bytes       = expect Serialization.TagBin.encode(&wire)
+    var destination = TagBinCustomSerialize{value: 0}
+    discard catch Serialization.TagBin.decodeTyped(bytes.toSlice(), &destination, #typeof(TagBinCustomSerialize)) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 
-    let parent = TagBin2CustomSerializeParent{child: source}
-    discard catch Serialization.TagBin2.encodeTyped(&parent, #typeof(TagBin2CustomSerializeParent)) as error
+    let parent = TagBinCustomSerializeParent{child: source}
+    discard catch Serialization.TagBin.encodeTyped(&parent, #typeof(TagBinCustomSerializeParent)) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 
     // The direct writer's plan must classify custom serializers correctly. A serializer
     // returning false still hands the value back to reflected field writing.
     let customItf = Swag.makeInterface(&source, #typeof(source), Serialization.ISerialize)
     Swag.require(customItf != null)
-    let customPlan = expect Serialization.tagBin2PlanFor(#typeof(source))
+    let customPlan = expect Serialization.tagBinPlanFor(#typeof(source))
     Swag.require(customPlan.hasISerialize)
 
     var childWire = expect Serialization.Value.record(typeId, 1)
     expect childWire.addField(1, Serialization.Value.fromS64(42))
     var expectedParent = expect Serialization.Value.record(parentTypeId, 1)
     expect expectedParent.addField(1, childWire)
-    let expectedBytes = expect Serialization.TagBin2.encode(&expectedParent)
+    let expectedBytes = expect Serialization.TagBin.encode(&expectedParent)
 
     var directBuffer:  ConcatBuffer
-    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var directEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect directEncoder.writeAll(&directBuffer, parent)
     var cachedBuffer:  ConcatBuffer
-    var cachedEncoder: Serialization.Encoder!{Serialization.Write.TagBin2}
+    var cachedEncoder: Serialization.Encoder!{Serialization.Write.TagBin}
     expect cachedEncoder.writeAll(&cachedBuffer, parent)
     Swag.require(Slice.equals(directBuffer.toSlice(), expectedBytes.toSlice()))
     Swag.require(Slice.equals(cachedBuffer.toSlice(), expectedBytes.toSlice()))
 
     var parentWire = expect Serialization.Value.record(parentTypeId, 1)
     expect parentWire.addField(1, wire)
-    let parentBytes       = expect Serialization.TagBin2.encode(&parentWire)
-    var parentDestination = TagBin2CustomSerializeParent{child: TagBin2CustomSerialize{value: 0}}
-    discard catch Serialization.TagBin2.decodeTyped(parentBytes.toSlice(), &parentDestination, #typeof(TagBin2CustomSerializeParent)) as error
+    let parentBytes       = expect Serialization.TagBin.encode(&parentWire)
+    var parentDestination = TagBinCustomSerializeParent{child: TagBinCustomSerialize{value: 0}}
+    discard catch Serialization.TagBin.decodeTyped(parentBytes.toSlice(), &parentDestination, #typeof(TagBinCustomSerializeParent)) as error
     Swag.require(error.value() is Errors.UnsupportedFormatError)
 }

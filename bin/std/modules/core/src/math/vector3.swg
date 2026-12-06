@@ -4,7 +4,6 @@
 // Stores a three-dimensional vector of `f32` components.
 //
 // The same type serves as a position and as a direction. Angles are in radians.
-#[Serialization.Final]
 struct Vector3
 {
     public x, y, z: f32     // Components along the X, Y, and Z axes

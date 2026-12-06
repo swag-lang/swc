@@ -339,8 +339,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     let reader  = workspace.activeDocument()
     let content = unwrap reader.currentView
 
-    host.activateOptionRowWhenShown(appStrings().scene_Layout)
-    host.thenActivateOptionRow("Dossier / Fichier")
+    host.activateOptionRowWhenShown(appStrings().scene_ExplorerFile)
     host.clickWnd(workspace.mediaTransport)
     Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == scene)
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
@@ -355,7 +354,8 @@ func scopedAlignmentWave(path: string, delay: u32)
     let explorer = unwrap left.explorer
     completeExplorer(ref host, explorer)
     Swag.require(left.isExploring() and Path.equals(explorer.listing.path, folder))
-    Swag.require(left.sendComputeCommandStateEvent(action).hidden)
+    let explorerSetupState = left.sendComputeCommandStateEvent(action)
+    Swag.require(not explorerSetupState.hidden and explorerSetupState.disabled)
     explorer.setMode(.Names)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 1.5})
     host.surface.surfaceToScreen(ref point)
@@ -373,7 +373,8 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     workspace.closeView(scene.viewInCell(0))
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == left)
-    Swag.require(left.sendComputeCommandStateEvent(action).hidden)
+    let explorerSetup = left.sendComputeCommandStateEvent(action)
+    Swag.require(not explorerSetup.hidden and not explorerSetup.disabled)
 }
 
 // A solo Explorer can become a grid whose content cell follows file activation.
@@ -393,6 +394,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     workspace.primary.openExplorer(folder)
     let explorer = unwrap workspace.primary.explorer
     completeExplorer(ref host, explorer)
+    let explorerSetup = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerFile)
+    Swag.require(workspace.scene() and workspace.tabs.isLocallyVisible() and workspace.tabs.items.count == 1)
+    Swag.require(not explorerSetup.hidden and not explorerSetup.disabled)
     var rows: Lens.Results
     workspace.primary.describeScenes(ref rows, atRest: true)
     Swag.require(rows.sections.count == 2 and
@@ -665,7 +669,8 @@ func clickLinkedExplorerFile(host: *Testing.HeadlessHost, point: Math.Point)
     completeExplorer(ref host, leftExplorer)
     completeExplorer(ref host, middleExplorer)
     Swag.require(Path.equals(leftExplorer.listing.path, folder) and Path.equals(middleExplorer.listing.path, folder))
-    Swag.require(left.sendComputeCommandStateEvent(action).hidden)
+    let explorerSetup = left.sendComputeCommandStateEvent(action)
+    Swag.require(not explorerSetup.hidden and explorerSetup.disabled)
 
     // A folder chosen in the first Explorer is shown by the second one, and no file opens.
     Swag.require(workspace.openLinkedExplorerFolder(left, nested))

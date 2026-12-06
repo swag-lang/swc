@@ -657,6 +657,8 @@ impl LibraryView
     // runs.
     mtd startLoading() fail
     {
+        .markVisibleItems()
+
         var hasPending: bool
         for it in .allItems where not it!.loaded
         {
@@ -681,6 +683,25 @@ impl LibraryView
 
         try .thread.init(func|view = me|(th: *const Thread) { view.loadFiles(th) })
         try .thread.start()
+    }
+
+    // Marks the first viewport before the worker orders its first batch. No paint is guaranteed
+    // between fill() and startLoading(), so relying on onPaint() leaves every new item off-screen.
+    private mtd markVisibleItems()
+    {
+        let clientRect = .paddedClientRect()
+        let {h}        = .getPreviewSize()
+        let columns    = .numImagesPerLine()
+        let pitch      = h + FileTile.captionHeight(me) + LibraryRowGap
+        let viewTop    = .scrollWnd.scrollPosition().y
+        let viewBottom = viewTop + .position.height
+
+        for item, index in .items
+        {
+            let row = index / cast(u64, columns)
+            let y   = clientRect.y + cast(f32, row) * pitch
+            item.visible = y + pitch - LibraryRowGap >= viewTop and y <= viewBottom
+        }
     }
 
     // Opens `item` in the editor and leaves the library: an image as a new capture, a capture

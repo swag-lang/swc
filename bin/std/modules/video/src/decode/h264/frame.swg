@@ -27,7 +27,7 @@ const FrameProgressFailed = -1_s32
 struct ColMotion
 {
     mv:      [2] s16
-    ref:     s8
+    refIdx:  s8
     poc:     s32
     isShort: bool
 }

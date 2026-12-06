@@ -128,12 +128,12 @@ func semaTest002()
     Swag.require(holder == null)
 }
 
-// 'maybe' is an identifier wherever no type follows it.
+// Nullable type expressions also work in ordinary value expressions.
 func semaTest003()
 {
-    let maybe = 4
-    var other = maybe * 2
-    other += maybe
+    let factor = 4
+    var other = factor * 2
+    other += factor
     Swag.require(other == 12)
 
     let maybeName: maybe string = "x"

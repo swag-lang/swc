@@ -115,30 +115,3 @@ func refDerefSum(first, second: *s32)->s32 => deref first + deref second
     addTotal(4)
     Swag.require(other == 5)
 }
-
-func refDerefNameCall(ref: s32)->s32 => ref + 1
-
-#test
-{
-    // Elsewhere the words stay names: a declaration, an index, a member, an operand of 'and'.
-    let ref   = 3
-    let deref = [4, 5, 6]
-    Swag.require(ref == 3)
-    Swag.require(deref[1] == 5)
-    Swag.require(ref > 0 and true)
-    Swag.require(refDerefNameCall(ref: ref) == 4)
-
-    struct Named
-    {
-        ref:   s32
-        deref: s32
-    }
-
-    let named = Named{7, 8}
-    Swag.require(named.ref == 7 and named.deref == 8)
-
-    // The keyword form applies when an operand follows.
-    let word = 12
-    let ptr  = ref word
-    Swag.require(deref ptr == 12)
-}

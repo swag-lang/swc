@@ -151,9 +151,9 @@ token is a value:
 }
 
 /**
-`maybe` is a contextual word: it starts a type only when a type follows it, and stays an
-ordinary identifier everywhere else. The old suffix `*s32?` and the old order `const *T` are
-rejected with a report that names the replacement.
+`maybe` is a reserved keyword. It starts a nullable type and cannot be used as an identifier.
+The old suffix `*s32?` and the old order `const *T` are rejected with a report that names the
+replacement.
 
 '#simd' builds a packed vector whose lanes compute element-wise.
 It accepts 16-byte array shapes and the 32-byte shapes '[8] u32' and

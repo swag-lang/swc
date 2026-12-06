@@ -61,6 +61,41 @@ impl IAllocator for LibraryRejectAllocator
     f.gui.mouseUp(edge)
 }
 
+// The loader knows the initial viewport before it prioritizes previews.
+#test
+{
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+    f.gui.surfaceWnd.view = f.main
+    f.main.libWnd = LibraryWnd.create(f.main)
+    let lib = f.main.libWnd
+    lib.setPosition({0, 0, 520, 420})
+    lib.applyLayout()
+    let view = lib.view
+
+    for index in 100
+    {
+        let item = testAddLibraryItem(view, Format.toString("missing-%.png", index), 1, 1)
+        Memory.delete(item.capture)
+        item.capture = null
+        item.kind    = .Image
+        item.loaded  = false
+        item.visible = false
+    }
+
+    expect view.startLoading()
+    defer view.stopLoading()
+    var visible: u64
+    for item in view.items where item.visible
+    {
+        visible += 1
+    }
+
+    Swag.require(visible > 0 and visible < view.items.count)
+    view.thread.wait()
+}
+
 // Destroying a view joins its loader even when no close command was sent first.
 #test
 {

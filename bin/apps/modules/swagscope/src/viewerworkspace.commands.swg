@@ -257,13 +257,13 @@ impl ViewerWindow
         case SceneCommands.ExplorerFile:
             icon     = .theme().icon(.ExploreFolder, size)
             name     = text.scene_ExplorerFile
-            hidden   = not scene or .isExploring()
+            hidden   = not workspace.canSetLayout()
             disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.ExplorerExplorerFile:
             icon     = .scopeIcon(.ThreeColumns)
             name     = text.scene_ExplorerExplorerFile
-            hidden   = not scene or .isExploring()
+            hidden   = not workspace.canSetLayout()
             disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.Compare:

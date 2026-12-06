@@ -116,7 +116,7 @@ impl IRichEditLexer for RichEditLexerSwag
 
         .addWords(.Keyword, [
             "using", "with", "cast", "assume", "try", "catch", "expect", "unwrap", "fail", "discard",
-            "late", "tls", "global", "ref", "deref", "export", "generated", "location", "link", "version"])
+            "late", "tls", "global", "ref", "deref", "maybe", "export", "generated", "location", "link", "version"])
 
         .addWords(.Declaration, [
             "enum", "struct", "union", "impl", "interface", "func", "mtd", "namespace", "alias", "attr",
@@ -181,7 +181,7 @@ impl IRichEditLexer for RichEditLexerSwag
             "Swag.vecAesInverseMixColumns", "Swag.vecMulAddPairs", "Swag.vecMulAddPairsSat",
             "Swag.vecSumAbsDiff", "Swag.vecMulHigh", "Swag.vecReduceAdd", "Swag.vecReduceMin",
             "Swag.vecReduceMax", "Swag.vecReduceAnd", "Swag.vecReduceOr", "Swag.vecReduceXor",
-            "Swag.vecTruncToS32", "Swag.vecGather", "Swag.vecPermute", "Swag.vecShuffle",
+            "Swag.vecTruncToS32", "Swag.vecMulRoundQ15", "Swag.vecGather", "Swag.vecPermute", "Swag.vecShuffle",
             "Swag.vecShuffle2", "Swag.vecAlign", "Swag.vecSelect", "Swag.vecMask", "Swag.vecAny",
             "Swag.vecAll", "Swag.vecRotateRight"])
 
@@ -475,6 +475,7 @@ private impl RichEditLexerSwag
 
         return name.count and next == '(' and (Latin1.isLetter(name[0]) or name[0] == '_') ? .FunctionCall : .Default
     }
+
 }
 
 private func sourceRune(line: *RichEditLine, index: u64)->rune => index < line.length() ? line.runeAt(index) : 0

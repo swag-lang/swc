@@ -929,11 +929,11 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
         for index in 256 * 256
         {
             let actual = output + index * 4
-            let ref    = expected.pixels.storage() + index * 4
-            Swag.require(actual[0] == ref[first] and
-                         actual[1] == ref[1] and
-                         actual[2] == ref[last] and
-                         actual[3] == ref[3])
+            let expectedPixel = expected.pixels.storage() + index * 4
+            Swag.require(actual[0] == expectedPixel[first] and
+                         actual[1] == expectedPixel[1] and
+                         actual[2] == expectedPixel[last] and
+                         actual[3] == expectedPixel[3])
         }
     }
 }

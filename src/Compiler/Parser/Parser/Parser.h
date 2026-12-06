@@ -358,7 +358,6 @@ private:
     AstNodeRef parseSubTypeNoQualifiers();
     AstNodeRef parseTypeOperand(TokenRef& outConstRef);
     AstNodeRef wrapConstType(AstNodeRef typeRef, TokenRef constRef);
-    bool       isMaybeType(bool inExpression) const;
     bool       isTypeConstructorStart() const;
     TokenRef   lastConsumedRef() const;
     void       reportNullableSuffix(TokenRef startRef, TokenRef questionRef);

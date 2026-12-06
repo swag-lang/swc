@@ -198,14 +198,31 @@ func(Size: u32) readKeyCoefficients(reader: *RangeReader, probabilities: const *
     return Count
 }
 
-private func inverseWalshLine4(source: const [*] s32, step: u32)->[4] s32
+// Every lane holds one independent transform along the four input vectors.
+#[Swag.Inline]
+private func inverseWalshPass4(rows: *[4] Simd.U32x4)
 {
-    let sum        = source[0] + source[step]
-    let difference = source[step * 2] - source[step * 3]
+    let a          = cast #bit(Simd.S32x4, rows[][0])
+    let b          = cast #bit(Simd.S32x4, rows[][1])
+    let c          = cast #bit(Simd.S32x4, rows[][2])
+    let d          = cast #bit(Simd.S32x4, rows[][3])
+    let sum        = a + b
+    let difference = c - d
     let middle     = (sum - difference) >> 1
-    let low        = middle - source[step * 3]
-    let high       = middle - source[step]
-    return [sum - low, low, high, difference + high]
+    let low        = middle - d
+    let high       = middle - b
+    rows[][0] = cast #bit(Simd.U32x4, sum - low)
+    rows[][1] = cast #bit(Simd.U32x4, low)
+    rows[][2] = cast #bit(Simd.U32x4, high)
+    rows[][3] = cast #bit(Simd.U32x4, difference + high)
+}
+
+#[Swag.Inline]
+private func addPrediction4(residual: Simd.U32x4, pixels: const [*] u8)->Simd.S32x4
+{
+    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast(const [*] u32, pixels)[0]))
+    let wide  = Simd.widenLow(Simd.widenLow(bytes))
+    return cast #bit(Simd.S32x4, residual) + cast #bit(Simd.S32x4, wide)
 }
 
 func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32, endOfBlock: u32)
@@ -229,23 +246,22 @@ func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: const [*] s32,
         return
     }
 
-    var rows: [16] s32
-    for row in 4_u32
-    {
-        let line = inverseWalshLine4(coefficients + row * 4, 1)
-        for column in 4_u32
-        {
-            rows[row * 4 + column] = line[column]
-        }
-    }
+    var rows = [cast #bit(Simd.U32x4, Simd.load(coefficients)), cast #bit(Simd.U32x4, Simd.load(coefficients + 4)),
+                cast #bit(Simd.U32x4, Simd.load(coefficients + 8)), cast #bit(Simd.U32x4, Simd.load(coefficients + 12))]
 
-    for column in 4_u32
-    {
-        let line = inverseWalshLine4(rows.buffer + column, 4)
-        for row in 4_u32
-        {
-            let pixel = dst + row * stride + column
-            pixel[0] = cast(u8, clamp(cast(s32, pixel[0]) + line[row], 0, 255))
-        }
-    }
+    // The integer rounding makes the horizontal and vertical pass order significant.
+    Simd.transpose4x4(&rows)
+    inverseWalshPass4(&rows)
+    Simd.transpose4x4(&rows)
+    inverseWalshPass4(&rows)
+
+    let line0 = addPrediction4(rows[0], dst)
+    let line1 = addPrediction4(rows[1], dst + stride)
+    let line2 = addPrediction4(rows[2], dst + stride * 2)
+    let line3 = addPrediction4(rows[3], dst + stride * 3)
+    let packed = cast #bit(Simd.U32x4, Simd.packUnsigned(Simd.packSigned(line0, line1), Simd.packSigned(line2, line3)))
+    cast([*] u32, dst)[0]              = packed[0]
+    cast([*] u32, dst + stride)[0]     = packed[1]
+    cast([*] u32, dst + stride * 2)[0] = packed[2]
+    cast([*] u32, dst + stride * 3)[0] = packed[3]
 }

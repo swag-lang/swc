@@ -1071,6 +1071,13 @@ all 15,107 source samples with MD5 `dc1cb4b959f404a2fef1446ce2410345`.
 The IVF is 15,979 bytes, SHA-256
 `d0abc618c703bb25c663a5f58dea16c0289cf63cb6f90e104ee8ca1e1ccb0d71`.
 
+`vp9-profile0-lossless-640.ivf` uses FFmpeg 7.1.5-0+deb13u1 with libvpx-vp9 and
+`testsrc2=size=640x360:rate=1`. The encode uses one frame, `-pix_fmt yuv420p -lossless 1
+-row-mt 0 -tile-columns 0 -tile-rows 0 -deadline good -g 1 -threads 1`. FFmpeg 9.1
+produces 345,600 visible YUV samples, MD5 `4a00a383b2f92d153fe427660c80baea`.
+The 17,870-byte IVF has SHA-256
+`bf96c96d2d78cc0d166c3b4c0d4fba49438b4ec1cac75d691d861874cd92ece9`.
+
 `vp9-profile0-lossy-tx4.ivf` and `vp9-profile0-lossy-tx4-texture.ivf` are single
 Profile 0 key pictures from the libvpx 1.15.0 software encoder. Both use `VPX_Q`
 with minimum, maximum and CQ quantizers set to 7, one worker, no lag, `cpu-used=0`,

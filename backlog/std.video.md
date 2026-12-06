@@ -738,6 +738,15 @@ ms with a maximum per-sample difference of one level.
   Three lossy libvpx fixtures cover 8 by 8, 32 by 24 and odd 97 by 65 dimensions,
   with 96, 1,152 and 9,539 visible samples matching FFmpeg 9.1. The 25 focused
   native Release tests pass across the 4 by 4, 8 by 8 and lossless cases.
+- Landed: the lossless inverse Walsh-Hadamard transform keeps four independent
+  columns or rows in SIMD lanes and retains horizontal-then-vertical rounding.
+  The sparse and dense exact transform probes save 74.04% and 73.91% CPU in ten
+  brackets. On Release 1186 before the Linux calling-convention change, seven
+  end-to-end brackets change elapsed time by −2.09%, −4.93% and −2.24% on
+  96 by 64, odd 137 by 73 and 640 by 360, with 3.83%, 4.70% and 3.83% A/A drift.
+  The third fixture improves in all seven brackets and takes 1.789 ms per Swag
+  picture versus 1.451 ms for FFmpeg 9.1. All 345,600 visible samples agree on
+  that fixture, and the 26 focused native Release tests pass with the 8 by 8 path.
 - Next: add larger transforms, loop filtering and segmentation, then complete inter-picture
   syntax and use the reference slots through the existing picture/plane and seek contract.
   Keep unsupported intra-only paths rejected until their parsing and reference behavior are covered.

@@ -604,6 +604,18 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "DC1CB4B959F404A2FEF1446CE2410345")
 }
 
+// A single tile spans sixty superblocks and retains exact samples throughout the planes.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-640.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let frame  = expect Vp9.decodeKeyPicture(packet)
+    Swag.require(frame.isValid() and frame.width == 640 and frame.height == 360)
+    let packed = packedVp9Frame(&frame)
+    Swag.require(packed.count == 345600)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "4A00A383B2F92D153FE427660C80BAEA")
+}
+
 // A skipped block using luma TrueMotion and chroma DC uses different defaults for the top-left block.
 #test
 {

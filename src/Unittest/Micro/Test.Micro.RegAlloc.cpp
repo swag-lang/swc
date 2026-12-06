@@ -2532,6 +2532,57 @@ SWC_TEST_BEGIN(RegAlloc_PackedInputsKeepScalarSpillSlots)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(RegAlloc_SixFloatArgsKeepScratchOutsideAbiBank)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    if (conv.floatArgRegs.size() != 6 || !conv.floatPersistentRegs.empty())
+        return Result::Continue;
+
+    MicroBuilder builder(ctx);
+    builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O0});
+    const MicroReg      base      = conv.intPersistentRegs.front();
+    constexpr uint32_t liveCount = 12;
+    for (uint32_t lane = 0; lane < liveCount; ++lane)
+        builder.emitLoadRegMem(MicroReg::virtualFloatReg(lane + 1), base, lane * 8, MicroOpBits::B64);
+
+    // Keep enough values live around the loop and the call to fill the global register pool.
+    const auto loop = builder.createLabel();
+    builder.placeLabel(loop);
+    for (uint32_t lane = 0; lane < liveCount; ++lane)
+        builder.emitLoadMemReg(base, 256 + lane * 8, MicroReg::virtualFloatReg(lane + 1), MicroOpBits::B64);
+    for (uint32_t lane = 0; lane < conv.floatArgRegs.size(); ++lane)
+        builder.emitLoadRegMem(conv.floatArgRegs[lane], base, 128 + lane * 8, MicroOpBits::B64);
+
+    // Stage the third argument while its previous value is live and the other argument lanes are forbidden.
+    const MicroReg     thirdArg = conv.floatArgRegs[2];
+    constexpr MicroReg scratch  = MicroReg::virtualFloatReg(liveCount + 1);
+    for (const MicroReg arg : conv.floatArgRegs)
+    {
+        if (arg != thirdArg)
+            builder.addVirtualRegForbiddenPhysReg(scratch, arg);
+    }
+    builder.emitLoadRegMem(scratch, base, 200, MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 208, thirdArg, MicroOpBits::B64);
+    builder.emitLoadRegReg(thirdArg, scratch, MicroOpBits::B64);
+    builder.emitCallReg(base, CallConvKind::Swag, 0, 0x3f);
+
+    for (uint32_t lane = 0; lane < liveCount; ++lane)
+        builder.emitLoadMemReg(base, 512 + lane * 8, MicroReg::virtualFloatReg(lane + 1), MicroOpBits::B64);
+    builder.emitCmpRegImm(base, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, loop);
+    builder.emitRet();
+
+    MicroRegisterAllocationPass pass;
+    MicroPassManager            passes;
+    passes.addStartPass(pass);
+    MicroPassContext passCtx;
+    passCtx.callConvKind = CallConvKind::Swag;
+    SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+    SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+    return verifyCallConvConformity(builder, conv);
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_FreeFallbackKeepsItsCallBoundary)
 {
     for (const auto callConvKind : testedCallConvs())

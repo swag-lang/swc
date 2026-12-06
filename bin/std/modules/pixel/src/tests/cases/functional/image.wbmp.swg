@@ -94,7 +94,7 @@ using Swag, Core, Core.Errors
             for x in rowBytes
             {
                 let expected = x + 1 == rowBytes and width % 8 != 0 ?
-                               cast(u8, 0xFF << (8 - (width % 8))) : 0xFF_u8
+                               cast(u8, (0xFF << (8 - (width % 8))) & 0xFF) : 0xFF_u8
                 Swag.require(row[x] == expected)
             }
         }

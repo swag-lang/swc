@@ -475,7 +475,7 @@ ms with a maximum per-sample difference of one level.
   20 or 21 of 21 brackets, with 3.94% to 6.10% A/A drift. The synthetic and
   WPP fixtures change by −5.29% and −3.25% whole-picture CPU, within A/A.
   The zero-SAO camera guard also stays within drift. All 335 packed reference
-  pictures agree with FFmpeg 9.1, and 63 focused C5 native tests pass.
+  pictures agree with FFmpeg 9.1, and 63 focused native Release tests pass on the current compiler.
 - Next: measure significance context selection on motion, all-intra and WPP streams.
   Waiting for references on first use increased paired time by 6.9% at four lanes on the 3840×2076 fixture.
 - Measurement: warm and decode forward without seeking back inside a measured window; prove
@@ -961,6 +961,13 @@ ms with a maximum per-sample difference of one level.
   302,676 visible samples against FFmpeg 9.1 and libvpx 1.15.0. On the odd
   four-tile AQ map, each constant-level control differs from the seven-level
   decode by at least 2,252 samples. The current compiler passes 65 native tests.
+- Landed: stationary inter pictures adapt entropy after decoding when parallel
+  entropy mode is disabled. Partition, skip, intra and inter mode, reference,
+  and switchable filter counts accumulate across tiles. Two stock libvpx clips
+  and a directed adaptation sequence match 676,972 visible samples against
+  FFmpeg 9.1 and libvpx 1.15.0. All 5,112 expected probabilities agree,
+  including the context after a truncated refresh, and 67 focused native
+  Release tests pass on the current compiler.
 - Next: retain segmentation across inter pictures, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

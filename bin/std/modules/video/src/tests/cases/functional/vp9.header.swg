@@ -1326,12 +1326,6 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let cb     = key.frame().chromaB.storage()
     let cr     = key.frame().chromaR.storage()
 
-    const NonParallel = [0x86_u8, 0x00, 0x40, 0x92, 0x98, 0x00, 0x40, 0x00, 0x00,
-                         0x02, 0x00, 0x00, 0x7A, 0x37, 0x73, 0x82, 0xC0, 0x00]
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(NonParallel) as outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-
     var packed: Array!{u8}
     packed.add(packedVp9Frame(key.frame()).toSlice())
     for packetIndex in 1_u64 until 4
@@ -1761,4 +1755,88 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packed = packedVp9Frame(&frame)
     Swag.require(frame.width == 511 and frame.height == 191 and packed.count == 146753)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "069C6B93D5CE2E0B8AA64BCC5C18018E")
+}
+
+// Stock libvpx can predict later stationary frames from backward-adapted probabilities.
+#test
+{
+    const Names   = ["vp9-profile0-stationary-nonparallel.ivf", "vp9-profile0-stationary-nonparallel-multitile.ivf"]
+    const Width   = [128_s32, 513]
+    const Height  = [96_s32, 193]
+    const Digests = ["3E450E7E08953612EEE6F85C52660B61", "05E4CABBEF03F4FC4C6E9538D3E7FFFF"]
+
+    for fixture in Names.count
+    {
+        let source = expect File.readAllBytes(videoFixturePath(Names[fixture]))
+        var decoder: Vp9.Decoder
+        var visible: Array!{u8}
+        let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+        let luma   = key.frame().luma.storage()
+        let cb     = key.frame().chromaB.storage()
+        let cr     = key.frame().chromaR.storage()
+        visible.add(packedVp9Frame(key.frame()).toSlice())
+
+        for index in 1_u64 until 4
+        {
+            let packet = expect ivfPacket(source.toSlice(), index)
+            var bits   = Vp9.BitReader{bytes: packet}
+            let header = expect Vp9.readFrameHeader(&bits)
+            let layout = expect Vp9.readInterFrameLayout(&bits, &header, cast(u32, Width[fixture]))
+            Swag.require(layout.tiles.refreshFrameContext and not layout.tiles.frameParallel)
+            Swag.require(layout.tiles.tileColumns == 1 + fixture and layout.tiles.tileRows == 1 + fixture)
+            let picture = unwrap (expect decoder.decodeFrame(packet))
+            Swag.require(picture.info.decodeIndex == index)
+            Swag.require(picture.frame().width == Width[fixture] and picture.frame().height == Height[fixture])
+            Swag.require(picture.frame().luma.storage() == luma and
+                         picture.frame().chromaB.storage() == cb and
+                         picture.frame().chromaR.storage() == cr)
+            visible.add(packedVp9Frame(picture.frame()).toSlice())
+        }
+
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == Digests[fixture])
+    }
+}
+
+// Backward updates begin at the saved context and publish only after the tile succeeds.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-adaptation.ivf"))
+    var decoder: Vp9.Decoder
+    var visible: Array!{u8}
+    let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let luma   = key.frame().luma.storage()
+    visible.add(packedVp9Frame(key.frame()).toSlice())
+
+    for index in 1_u64 until 9
+    {
+        if index == 3
+        {
+            const Rejected = [0x86_u8, 0x3F, 0xC0, 0x92, 0x68, 0x00, 0x00, 0x00, 0x00, 0x90,
+                              0x29, 0xC9, 0xFF, 0xE3, 0x7D, 0xA7, 0xED, 0xFF, 0xA7, 0x7D,
+                              0xEF, 0xFE, 0xAF, 0xE5, 0x00, 0x00, 0x00, 0x00, 0x7F]
+            var outcome: Swag.Error
+            discard catch decoder.decodeFrame(Rejected) as outcome
+            Swag.require(outcome.value() is InvalidFormatError)
+            let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+            Swag.require(retained.info.decodeIndex == 2 and retained.frame().luma.storage() == luma)
+            let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
+            Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
+        }
+
+        let packet = expect ivfPacket(source.toSlice(), index)
+        var bits   = Vp9.BitReader{bytes: packet}
+        let header = expect Vp9.readFrameHeader(&bits)
+        let layout = expect Vp9.readInterFrameLayout(&bits, &header, 24)
+        Swag.require(layout.tiles.frameParallel == (index == 5 or index == 7))
+        Swag.require(layout.tiles.refreshFrameContext == (index != 3 and index != 6 and index != 7))
+        Swag.require(layout.switchableInterpolation == (index != 2))
+
+        let picture = unwrap (expect decoder.decodeFrame(packet))
+        Swag.require(picture.info.decodeIndex == index)
+        Swag.require(picture.frame().luma.storage() == luma)
+        visible.add(packedVp9Frame(picture.frame()).toSlice())
+    }
+
+    Swag.require(visible.count == 7776)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == "F9160D5FFD0E43D84B19D5135FA5D866")
 }

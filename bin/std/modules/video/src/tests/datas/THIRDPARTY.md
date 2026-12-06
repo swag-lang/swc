@@ -1090,8 +1090,6 @@ NEARESTMV blocks using LAST. FFmpeg 9.1 strict and libvpx 1.15.0 agree on all
 73,728 visible YUV samples, raw MD5 `3e450e7e08953612eee6f85c52660b61`.
 The 3,643-byte IVF has SHA-256
 `37ff3c77ba3c9e67e57c9c8ed7cdc2bb9b210cf8a4c3e379bf4de625213a068f`.
-The test also submits the first inter packet from the same encode with
-`-frame-parallel 0`, which requests backward entropy adaptation.
 
 `vp9-profile0-stationary-contexts.ivf` is an independently range-coded 16×8
 conformance clip. The ordinary key refreshes context zero with a skip probability
@@ -1134,6 +1132,30 @@ Tests omit the last tile or declare an empty earlier tile and check that
 the decoder still presents the previously retained surface. A separate
 test changes active color range with a hidden intra picture and checks
 that stationary replay rejects the stale LAST surface.
+
+`vp9-profile0-stationary-nonparallel.ivf` and
+`vp9-profile0-stationary-nonparallel-multitile.ivf` repeat the same
+128×96 and 513×193 sources as the corresponding frame-parallel fixtures
+with `-frame-parallel 0`. Their P frames refresh a context with backward
+entropy adaptation. The four-tile clip aggregates counts at clipped
+right and bottom superblocks, including implied split partition symbols.
+FFmpeg 9.1 strict and libvpx 1.15.0 agree on all 73,728 and 595,468 visible
+samples, raw YUV MD5 `3e450e7e08953612eee6f85c52660b61` and
+`05e4cabbef03f4fc4c6e9538d3e7ffff` respectively. The 3,643-byte and
+11,963-byte IVFs have SHA-256
+`4829cd5431acf1dbca592b7f56f63f6a8ad68837e724295770b3a7fea86f0b57` and
+`058747cd1754963a64458f2c380f5b05c33d484ec6c31775d2714792bfce43e8`.
+
+`vp9-profile0-stationary-adaptation.ivf` reuses the 24×24 libvpx key
+from the switchable fixture with independently coded P packets. These
+pictures exercise forward probability changes followed by backward
+adaptation from the saved context, fixed and switchable interpolation,
+multiple sub-8×8 motion modes, refreshing and nonrefreshing frames, and
+an error-resilient reset. A separate truncated P tries to change the
+entropy context and all eight references. The valid pictures agree
+between both independent decoders on all 7,776 bytes, raw YUV MD5
+`f9160d5ffd0e43d84b19d5135fa5d866`. The 1,034-byte IVF has SHA-256
+`933fcad1de79666911ec7a6c9351892c99a210e03e9cf444e9b273c59687e773`.
 
 `vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
 tile columns and two tile rows. Its source is FFmpeg's

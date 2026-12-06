@@ -1104,6 +1104,26 @@ strict and libvpx 1.15.0, raw MD5 `b8a24b9e33b5b90ed627a72133cb9d74`.
 The 289-byte IVF has SHA-256
 `07214f486304bc7692cdf1820e43c02470fa2589024d1a9ef8e3f65deb04f9bc`.
 
+`vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
+tile columns and two tile rows. Its source is FFmpeg's
+`testsrc2=size=512x194:rate=1` cropped by one luma row. FFmpeg 7.1.5 with
+libvpx-vp9 encodes it with `-lossless 1 -threads 1 -deadline good -cpu-used 2
+-g 1 -tile-columns 1 -tile-rows 1 -aq-mode 0`. FFmpeg 9.1 strict and
+libvpx 1.15.0 agree on all 148,480 visible samples, raw YUV MD5
+`befc6d19f6130a7153cd42ff8c113d19`. The 10,919-byte IVF has SHA-256
+`cfaf1d3d26f926bd54d686b8de75a2ca3565c0a926b7ddada48a19ec12908d9e`.
+
+`vp9-profile0-key-multitile-lossy.ivf` uses a procedural 513×193
+`yuv420p` texture and the same two-column, two-row libvpx layout with
+`-b:v 0 -crf 17` in place of lossless. The encoded loop filter level is
+zero and the test also decodes the key with a level of 24. Both references
+agree on all 148,867 visible samples per picture. Their YUV MD5 values
+are `41f6a5d5324fc9153e18800341361627` and
+`27e5b88d2da213786565d6f9d9ce17bf` respectively. Filtering changes
+8,055 samples, including luma and chroma immediately adjoining both tile
+seams. The 92,417-byte IVF has SHA-256
+`bda32f516aca6a4ce3db428fee4a103c51927e185e8c0ee4d10890e561fa5738`.
+
 `vp9-profile0-four-tiles.ivf` is a synthetic 512×192 Profile 0 key picture from FFmpeg
 7.1.5-0+deb13u1 with libvpx-vp9 and `testsrc2=size=512x192:rate=1`. The encode uses
 `-pix_fmt yuv420p -threads 1 -deadline good -cpu-used 2 -g 1 -crf 34 -b:v 0 -aq-mode 1

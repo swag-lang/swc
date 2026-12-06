@@ -1,4 +1,4 @@
-//! Format: VP9 8-bit 4:2:0 key pictures with transforms through 32x32 in one tile.
+//! Format: VP9 8-bit 4:2:0 key pictures with transforms through 32x32.
 //! Role: Walks the tile partition tree and reconstructs intra predictions and residuals.
 //
 #global namespace Vp9
@@ -27,6 +27,7 @@ private struct KeyTile
     left:             Array!{KeyTileNeighbor}
     aboveHasResidual: [3] Array!{bool}
     leftHasResidual:  [3] Array!{bool}
+    firstColumn:      u32
     columns:          u32
     rows:             u32
 }
@@ -38,6 +39,7 @@ impl KeyTile
         const Scan = [0_u32, 1, 2, 0]
         const Size = 4 * Units
         let chroma    = plane != 0
+        let first     = .firstColumn << cast(u32, not chroma)
         let quantizer = .quantizers[cast(u32, chroma)]
         var above     = .aboveHasResidual[plane].storage() + x
         var left      = .leftHasResidual[plane].storage() + y
@@ -53,7 +55,7 @@ impl KeyTile
                 let availableWidth  = Units == 1 ? 4_u32 : (columns - column) * 4
                 let availableHeight = Units == 1 ? 4_u32 : (rows - row) * 4
                 let aboveRight      = Units == 1 and column + 1 < min(width, columns)
-                predictIntraSquare!{Size}(dst, stride, availableWidth, availableHeight, mode, y + row != 0, x + column != 0, aboveRight)
+                predictIntraSquare!{Size}(dst, stride, availableWidth, availableHeight, mode, y + row != 0, x + column != first, aboveRight)
                 var endOfBlock: u32
                 if not block.skip
                 {
@@ -161,7 +163,7 @@ impl KeyTile
     {
         let above     = .above[column]
         let left      = .left[row]
-        let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != 0,
+        let neighbors = KeyBlockNeighbors{hasAbove: row != 0, hasLeft: column != .firstColumn,
                                           aboveSkip: above.skip, leftSkip: left.skip,
                                           aboveTransform: above.transformSize, leftTransform: left.transformSize,
                                           aboveY: above.mode, leftY: left.mode}
@@ -196,7 +198,29 @@ impl KeyTile
         }
     }
 
-    mtd(Lossless: bool) readPartition(column, row, log2Size: u32) fail
+    mtd(Lossless: bool) readTile(firstColumn, endColumn, firstRow, endRow: u32) fail
+    {
+        .firstColumn = firstColumn * 8
+
+        // Previous tile rows supply above contexts. No residual context crosses a tile column.
+        if firstColumn
+        {
+            for &plane in .leftHasResidual
+            {
+                Memory.clear(plane.storage(), plane.count)
+            }
+        }
+
+        for row in firstRow until endRow
+        {
+            for column in firstColumn until endColumn
+            {
+                try .readPartition!{Lossless}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+            }
+        }
+    }
+
+    private mtd(Lossless: bool) readPartition(column, row, log2Size: u32) fail
     {
         if column >= .columns or row >= .rows
         {
@@ -209,7 +233,7 @@ impl KeyTile
         let partition = try readKeyPartition(&.reader,
                                              log2Size,
                                              aboveSplit: row != 0 and .above[column].span < log2Size,
-                                             leftSplit: column != 0 and .left[row].span < log2Size,
+                                             leftSplit: column != .firstColumn and .left[row].span < log2Size,
                                              hasRight: hasRight,
                                              hasBottom: hasBottom)
         if partition == .Split and half
@@ -244,12 +268,9 @@ func decodeKeyPicture(bytes: const [..] u8)->PlanarFrame fail
 func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, skipUpdates: *[3] u8? = null)->PlanarFrame fail
 {
     let header = layout.header
-    if header.profile != 0 or
-       layout.segmentation.enabled or
-       layout.tileColumns != 1 or
-       layout.tileRows != 1
+    if header.profile != 0 or layout.segmentation.enabled
     {
-        fail UnsupportedFormatError{"VP9 key picture reconstruction needs one 8-bit 4:2:0 tile without segmentation"}
+        fail UnsupportedFormatError{"VP9 key picture reconstruction needs 8-bit 4:2:0 without segmentation"}
     }
 
     if header.width > 4096 or header.height > 4096
@@ -264,7 +285,9 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
 
     let compressedEnd = layout.compressedOffset + layout.compressedSize
     let updates       = try readKeyProbabilityUpdates(bytes[layout.compressedOffset until compressedEnd], layout.quantization.lossless)
-    var tile          = KeyTile{reader: (try startRangeReader(bytes[compressedEnd until bytes.count])),
+    var cursor        = layout.tileCursor()
+    var span          = try cursor.next(bytes)
+    var tile          = KeyTile{reader: (try startRangeReader(bytes[span.offset until span.offset + span.size])),
                                 layout: layout[], updates: updates, coefficientProbs: keyCoefficientProbs(&updates)}
     if not layout.quantization.lossless
     {
@@ -297,17 +320,29 @@ func decodeIntraPicture(bytes: const [..] u8, layout: const *KeyFrameLayout, ski
     tile.frame.studioRange = not header.fullRange
     tile.frame.matrix      = header.colorSpace == 2 ? .Bt709 : (header.colorSpace == 5 ? .Bt2020 : .Bt601)
 
-    for row in (tile.rows + 7) / 8
+    let superblockRows    = (tile.rows + 7) / 8
+    let superblockColumns = (tile.columns + 7) / 8
+    for tileRow in layout.tileRows
     {
-        for column in (tile.columns + 7) / 8
+        let startRow = cast(u32, tileRow) * superblockRows / layout.tileRows
+        let endRow   = cast(u32, tileRow + 1) * superblockRows / layout.tileRows
+        for tileColumn in layout.tileColumns
         {
+            let startColumn = cast(u32, tileColumn) * superblockColumns / layout.tileColumns
+            let endColumn   = cast(u32, tileColumn + 1) * superblockColumns / layout.tileColumns
+            if tileRow or tileColumn
+            {
+                span        = try cursor.next(bytes)
+                tile.reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
+            }
+
             if layout.quantization.lossless
             {
-                try tile.readPartition!{true}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+                try tile.readTile!{true}(startColumn, endColumn, startRow, endRow)
             }
             else
             {
-                try tile.readPartition!{false}(cast(u32, column) * 8, cast(u32, row) * 8, 6)
+                try tile.readTile!{false}(startColumn, endColumn, startRow, endRow)
             }
         }
     }

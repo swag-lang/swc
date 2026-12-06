@@ -1388,3 +1388,56 @@ private func packedVp9Frame(frame: const *PlanarFrame)->Array!{u8}
     let packed = packedVp9Frame(&frame)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "3CBE3AF4B988BE4F5934AD3267A7A368")
 }
+
+// Reconstruct two columns and rows, including above prediction across the tile-row seam.
+#test
+{
+    const Names   = ["vp9-profile0-key-multitile-lossless.ivf", "vp9-profile0-key-multitile-lossy.ivf"]
+    const Width   = [512_s32, 513]
+    const Digests = ["BEFC6D19F6130A7153CD42FF8C113D19", "41F6A5D5324FC9153E18800341361627", "27E5B88D2DA213786565D6F9D9CE17BF"]
+    for index in Names.count
+    {
+        let bytes = expect File.readAllBytes(videoFixturePath(Names[index]))
+        var packet: Array!{u8}
+        packet.add(expect ivfPacket(bytes.toSlice(), 0))
+        let layout = expect Vp9.parseKeyFrameLayout(packet.toSlice())
+        Swag.require(layout.tileColumns == 2 and layout.tileRows == 2 and not layout.segmentation.enabled)
+        let frame  = expect Vp9.decodeKeyPicture(packet.toSlice())
+        let packed = packedVp9Frame(&frame)
+        Swag.require(frame.width == Width[index] and frame.height == 193)
+        Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Digests[index])
+
+        if index
+        {
+            packet[9] = (packet[9] & 0x81) | (24 << 1)
+            let filtered = expect Vp9.decodeKeyPicture(packet.toSlice())
+            let visible  = packedVp9Frame(&filtered)
+            Swag.require(Hash.Md5.toString(Hash.Md5.compute(visible.toSlice())) == Digests[2])
+        }
+    }
+}
+
+// A missing final tile leaves the previously displayed picture available.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-key-multitile-lossless.ivf"))
+    let packet = expect ivfPacket(source.toSlice(), 0)
+    let layout = expect Vp9.parseKeyFrameLayout(packet)
+    var cursor = layout.tileCursor()
+    for 3
+    {
+        discard expect cursor.next(packet)
+    }
+
+    let last     = expect cursor.next(packet)
+    let key      = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    var decoder: Vp9.Decoder
+    let original = unwrap (expect decoder.decodeFrame(expect ivfPacket(key.toSlice(), 0)))
+    let storage  = original.frame().luma.storage()
+    var outcome: Swag.Error
+    discard catch decoder.decodeFrame(packet[until last.offset]) as outcome
+    Swag.require(outcome.value() is InvalidFormatError)
+    let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
+    Swag.require(retained.info.decodeIndex == 0 and retained.frame().width == 96)
+    Swag.require(retained.frame().luma.storage() == storage)
+}

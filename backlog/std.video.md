@@ -895,6 +895,12 @@ ms with a maximum per-sample difference of one level.
   The 97 by 97 control changes 6,726 visible samples when filtering is enabled.
   Both fixtures and nine libvpx encodes match FFmpeg 9.1 and libvpx 1.15.0.
   The current native Release build passes 49 focused tests and 13 full-plane oracles.
+- Landed: Profile 0 keys decode multiple tiles with separate arithmetic readers.
+  Above contexts carry between tile rows and left contexts restart at tile columns.
+  Lossless, lossy and filtered four-tile pictures match all 446,214 visible samples
+  against FFmpeg 9.1 and libvpx 1.15.0. Filtering changes 8,055 samples, including
+  pixels along both tile seams. All 55 focused native tests pass. A missing last
+  tile preserves the previously decoded reference surface.
 - Next: add segmentation, then
   complete inter-picture syntax and use the reference slots through the existing picture/plane
   and seek contract.

@@ -168,16 +168,6 @@ impl ZLib
     // as [[Core.Compress.ZLib.decompress]].
     mtd decompressInto(output: [..] u8, buffer: const [..] u8)->u64 fail
     {
-        if buffer.count and
-           output.count and
-           buffer.buffer < output.buffer + output.count and
-           output.buffer < buffer.buffer + buffer.count
-        {
-            fail BadParameterError{}
-
-            // The output limit prevents this temporary header from reallocating the slice.
-        }
-
         var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
         defer result.buffer = null
         try .decompress(&result, buffer, maxOutputSize: output.count)
@@ -191,10 +181,9 @@ impl ZLib
     // can reallocate the destination, invalidating borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: const [..] u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
-        if buffer.count and
-           result.buffer and
-           buffer.buffer >= result.buffer and
-           buffer.buffer < result.buffer + result.capacity
+        if buffer.count and result.buffer and result.capacity and
+           buffer.buffer < result.buffer + result.capacity and
+           result.buffer < buffer.buffer + buffer.count
         {
             fail BadParameterError{}
         }

@@ -458,3 +458,87 @@ func ivfPacket(bytes: const [..] u8, packetIndex: u64)->const [..] u8 fail
     discard catch cursor.next([0_u8, 0, 1]) as outcome
     Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
 }
+
+// Find the first leaf of a tile. Its top and left probability contexts start empty.
+func firstKeyBlock(packet: const [..] u8, path: const [..] Vp9.Partition)->Vp9.KeyBlockModes
+{
+    let layout  = expect Vp9.parseKeyFrameLayout(packet)
+    let updates = expect Vp9.readKeyProbabilityUpdates(packet[layout.compressedOffset until layout.compressedOffset + layout.compressedSize],
+                                                       layout.quantization.lossless)
+    var cursor     = layout.tileCursor()
+    let tile       = expect cursor.next(packet)
+    var reader     = expect Vp9.startRangeReader(packet[tile.offset until tile.offset + tile.size])
+    let tileWidth  = ((layout.header.width + 63) / 64) / layout.tileColumns * 64
+    let tileHeight = ((layout.header.height + 63) / 64) / layout.tileRows * 64
+    let columns    = (Math.min(tileWidth, layout.header.width) + 7) / 8
+    let rows       = (Math.min(tileHeight, layout.header.height) + 7) / 8
+    var size       = 6_u32
+    for expected in path
+    {
+        let half      = 1_u32 << (size - 1)
+        let partition = expect Vp9.readKeyPartition(&reader,
+                                                    size,
+                                                    aboveSplit: false,
+                                                    leftSplit: false,
+                                                    hasRight: columns * 8 > half,
+                                                    hasBottom: rows * 8 > half)
+        Swag.require(partition == expected)
+        if partition == .Split and size > 3
+        {
+            size -= 1
+            continue
+        }
+
+        let width  = size - cast(u32, partition == .Vertical or partition == .Split)
+        let height = size - cast(u32, partition == .Horizontal or partition == .Split)
+        var neighbors: Vp9.KeyBlockNeighbors
+        return expect Vp9.readKeyBlockModes(&reader, width, height, &layout, &updates, &neighbors)
+    }
+
+    Swag.require(false, "partition path must reach a leaf")
+    return {}
+}
+
+// Read a whole skipped DC block and reconstruct its visible YUV planes like FFmpeg.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-8x8.ivf"))
+    let block = firstKeyBlock(expect ivfPacket(bytes.toSlice(), 0), [Vp9.Partition.Split, .Split, .Split, .None])
+    Swag.require(block.skip and block.segment == 0 and block.transformSize == 0 and block.uvMode == .Dc)
+    Swag.require(block.yModes == [[Vp9.IntraMode.Dc, .Dc], [.Dc, .Dc]])
+
+    var packed: [96] u8
+    let edges = bytes.toSlice()[until 0]
+    Vp9.predictIntraDc8(packed.buffer, 8, 8, 8, edges, edges)
+    Vp9.predictIntraDc8(packed.buffer + 64, 4, 4, 4, edges, edges)
+    Vp9.predictIntraDc8(packed.buffer + 80, 4, 4, 4, edges, edges)
+    Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed)) == "817DBF600CACED6F1556C6690595F08F")
+}
+
+// The first textured block exercises key true-motion and the lossy segmented sub-8x8 mode contexts.
+#test
+{
+    let lossless = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
+    let block    = firstKeyBlock(expect ivfPacket(lossless.toSlice(), 0), [Vp9.Partition.Split, .Split, .Split, .None])
+    Swag.require(not block.skip and block.segment == 0 and block.transformSize == 0 and block.uvMode == .Dc)
+    Swag.require(block.yModes == [[Vp9.IntraMode.TrueMotion, .TrueMotion], [.TrueMotion, .TrueMotion]])
+
+    let lossy = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
+    let split = firstKeyBlock(expect ivfPacket(lossy.toSlice(), 0), [Vp9.Partition.Split, .Split, .Split, .Split])
+    Swag.require(not split.skip and split.segment == 4 and split.transformSize == 0 and split.uvMode == .Dc)
+    Swag.require(split.yModes == [[Vp9.IntraMode.Dc, .Horizontal], [.Vertical, .Vertical]])
+}
+
+// DC prediction rounds the mean of the available edge samples and respects the destination stride.
+#test
+{
+    var pixels: [24] u8
+    const Above = [31_u8, 34, 35, 36]
+    const Left  = [18_u8, 20, 19, 21]
+    Vp9.predictIntraDc8(pixels.buffer, 6, 4, 4, Above, Left)
+    for row in 4_u64
+    {
+        Swag.require(pixels[row * 6 until row * 6 + 4] == [27_u8, 27, 27, 27])
+        Swag.require(pixels[row * 6 + 4] == 0 and pixels[row * 6 + 5] == 0)
+    }
+}

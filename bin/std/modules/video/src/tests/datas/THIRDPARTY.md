@@ -1050,8 +1050,14 @@ a 161-byte compressed header and two rows of two tiles. A strict FFmpeg decode y
 MD5 `5e2c805fe22660b3c3d54df792c4f2a2`. The IVF is 5,982 bytes, SHA-256
 `31dbc13e248f8daa7cff643c83311da13d44a6cd68cecb77f412db3d7eecf49d`.
 
-These fixtures exercise VP9 headers, probability updates and partition bounds. The
-show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
+`vp9-profile0-neutral-8x8.ivf` is a synthetic 8×8 `yuv420p` picture with every sample
+set to 128. FFmpeg 7.1.5-0+deb13u1 with libvpx-vp9 encodes it using `-lossless 1
+-deadline best -g 1 -threads 1`. The key picture's single skipped DC block reconstructs
+all 96 samples with FFmpeg YUV MD5 `817dbf600caced6f1556c6690595f08f`. The IVF is
+66 bytes, SHA-256 `1e77e0e4758f47f271d13c15c0a28be2e780bf095a3e2d6174842ac98660d55c`.
+
+These fixtures exercise VP9 headers, probability updates, partition bounds and key block
+modes. The show-existing fixture is a valid FFmpeg-accepted stream assembled from one libvpx packet
 and a synthetic VP9 header. The generated fixtures and their source use the repository licence.
 
 `ffmpeg-h264-aac-5.1.mkv`, `ffmpeg-h264-ac3-5.1.mkv`, and

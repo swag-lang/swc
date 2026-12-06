@@ -654,8 +654,12 @@ ms with a maximum per-sample difference of one level.
   exercises segmentation and a 2 by 2 tile grid. FFmpeg header traces and an independent
   bit-at-a-time range-reader replay agree on the partition layout and probability tokens.
   The 14 focused native Release tests pass, including the existing profile 0 through 3 fixtures.
-- Next: walk tile partitions and reconstruct key pictures, then complete inter-picture syntax
-  and use the reference slots through the existing picture/plane and seek contract. Keep
+- Evidence: key-picture block syntax reads partition, segmentation, skip, transform size and
+  intra modes with neighbor contexts. A skipped 8 by 8 key block reconstructs all 96 packed
+  YUV samples exactly against FFmpeg. Lossless true-motion and lossy sub-8 by 8 mode traces
+  exercise two more layouts. The 17 focused native Release tests pass.
+- Next: traverse complete tiles and apply residuals to reconstruct key pictures, then complete
+  inter-picture syntax and use the reference slots through the existing picture/plane and seek contract. Keep
   unsupported intra-only paths rejected until their parsing and reference behavior are covered.
   Advertise WebM when pictures decode and retain the existing Opus/Vorbis integration.
 - Done when: redistributable VP9 fixtures decode and seek with reference plane comparisons,

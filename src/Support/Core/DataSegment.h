@@ -51,6 +51,15 @@ struct DataSegmentAllocation
     DataSegmentAllocationKind kind   = DataSegmentAllocationKind::Constant;
 };
 
+// What an allocation describes, for an allocation another artifact can emit too: 'key' is the
+// same wherever the same thing is described, and the copy with the highest 'rank' is the most
+// complete one. A zero key means the allocation has no such identity.
+struct DataSegmentAllocationIdentity
+{
+    uint64_t key  = 0;
+    uint32_t rank = 0;
+};
+
 struct DataSegmentRef
 {
     uint32_t shardIndex = INVALID_REF;
@@ -119,6 +128,11 @@ public:
 
     Ref  findRef(const void* ptr) const noexcept;
     bool findAllocation(DataSegmentAllocation& outAllocation, uint32_t offset) const noexcept;
+
+    // Identities live beside the allocations: they are set once the described content is known,
+    // after lookups may already have cached the allocation itself.
+    void                          setAllocationIdentity(uint32_t offset, DataSegmentAllocationIdentity identity);
+    DataSegmentAllocationIdentity allocationIdentity(uint32_t offset) const;
     // True when the allocation holds a string that addString interned: its owners can never
     // rely on a distinct address for equal content.
     bool isInternedString(const DataSegmentAllocation& allocation) const;
@@ -276,6 +290,8 @@ private:
     mutable uint32_t                          relocationsIndexedCount_ = 0;
 
     std::vector<DataSegmentAllocation> allocations_;
+
+    std::unordered_map<uint32_t, DataSegmentAllocationIdentity> allocationIdentities_;
 
     std::atomic<Ref> firstLargeBlockOffset_{INVALID_REF};
     bool             proximityStorage_ = false;

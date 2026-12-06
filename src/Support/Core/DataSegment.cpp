@@ -154,6 +154,19 @@ bool DataSegment::findAllocation(DataSegmentAllocation& outAllocation, const uin
     return true;
 }
 
+void DataSegment::setAllocationIdentity(const uint32_t offset, const DataSegmentAllocationIdentity identity)
+{
+    const std::unique_lock lock(allocationsMutex_);
+    allocationIdentities_.insert_or_assign(offset, identity);
+}
+
+DataSegmentAllocationIdentity DataSegment::allocationIdentity(const uint32_t offset) const
+{
+    const std::shared_lock lock(allocationsMutex_);
+    const auto             found = allocationIdentities_.find(offset);
+    return found == allocationIdentities_.end() ? DataSegmentAllocationIdentity{} : found->second;
+}
+
 bool DataSegment::isInternedString(const DataSegmentAllocation& allocation) const
 {
     if (!allocation.size || allocation.align != alignof(std::byte))

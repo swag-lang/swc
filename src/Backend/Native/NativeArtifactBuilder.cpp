@@ -854,14 +854,16 @@ Result NativeArtifactBuilder::partitionObjects() const
     if (!maxJobs)
         maxJobs = 1;
 
-    const uint32_t numJobs = std::max<uint32_t>(1, static_cast<uint32_t>(functionCount ? std::min<size_t>(functionCount, maxJobs) : 1));
-    // Static dependencies already expose their read-only allocations separately.
-    // Give the executable the same granularity so its type graph can share them.
+    // Static dependencies already expose their functions and read-only allocations separately.
+    // Give the executable the same granularity so its own copies of an imported declaration,
+    // and the type graph that names them, can share the copies of its dependencies.
     const CompilerInstance& compiler   = builder_->compiler();
-    const bool              splitRData = compiler.cmdLine().targetOs == Runtime::TargetOs::Linux &&
-                            compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
+    const bool              splitRData = compiler.buildCfg().backendKind == Runtime::BuildCfgBackendKind::Executable &&
                             !compiler.buildCfg().backend.debugInfo && compiler.hasImportedStaticLinkInputs();
-    const auto objectCount = numJobs + (splitRData ? static_cast<uint32_t>(builder_->rdataAllocations.size()) : 0);
+    // Object 0 keeps the writable data and the startup code, which leaves it out of folding.
+    const size_t   jobLimit    = splitRData ? functionCount + 1 : std::min<size_t>(functionCount, maxJobs);
+    const uint32_t numJobs     = std::max<uint32_t>(1, static_cast<uint32_t>(jobLimit));
+    const auto     objectCount = numJobs + (splitRData ? static_cast<uint32_t>(builder_->rdataAllocations.size()) : 0);
     builder_->objectDescriptions.resize(objectCount);
 
     NativeArtifactPaths paths;
@@ -902,7 +904,7 @@ Result NativeArtifactBuilder::partitionObjects() const
         if (info.cacheHit)
             continue;
 
-        const uint32_t objIndex = static_cast<uint32_t>(functionIndex++ % numJobs);
+        const uint32_t objIndex = splitRData ? static_cast<uint32_t>(++functionIndex) : static_cast<uint32_t>(functionIndex++ % numJobs);
         info.jobIndex           = objIndex;
         builder_->objectDescriptions[objIndex].functions.push_back(&info);
     }
@@ -979,7 +981,7 @@ Result NativeArtifactBuilder::partitionArchiveObjects() const
     for (uint32_t allocationIndex = 0; allocationIndex < allocations.size(); ++allocationIndex)
     {
         NativeRDataAllocationMapEntry& allocation = allocations[allocationIndex];
-        allocation.symbolName                     = nativeScopedRDataAllocationSymbol(scopeHash, allocation.emittedOffset, allocation.kind);
+        allocation.symbolName                     = nativeScopedRDataAllocationSymbol(scopeHash, allocation.emittedOffset, allocation.kind, allocation.identity);
 
         if (allocationIndex % batchSize == 0)
         {
@@ -993,7 +995,7 @@ Result NativeArtifactBuilder::partitionArchiveObjects() const
     for (auto& mappings : builder_->rdataAllocationMap)
     {
         for (NativeRDataAllocationMapEntry& mapping : mappings)
-            mapping.symbolName = nativeScopedRDataAllocationSymbol(scopeHash, mapping.emittedOffset, mapping.kind);
+            mapping.symbolName = nativeScopedRDataAllocationSymbol(scopeHash, mapping.emittedOffset, mapping.kind, mapping.identity);
     }
 
     SWC_ASSERT(objIndex == numObjects);

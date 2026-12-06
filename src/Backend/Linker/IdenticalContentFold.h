@@ -1,4 +1,5 @@
 #pragma once
+#include "Backend/Native/NativeNames.h"
 #include "Support/Math/Hash.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -167,6 +168,69 @@ void foldCyclicContentGraph(const size_t count, Name name, Hash hash, Equal equa
     for (size_t index = 0; index < members.size(); ++index)
         if (classes[index] != index)
             fold(members[index].candidate, members[classes[index]].candidate);
+}
+
+// Every artifact that reflects a type emits its own descriptor of it, from its own view of the
+// type, so the copies are not identical and content folding keeps them all. A linked image
+// needs one: the copy with the highest rank stands for the others, and the first input wins a
+// tie. 'name(index)' is the symbol of a candidate; only descriptor names take part.
+template<typename Name, typename Fold>
+bool unifyTypeDescriptors(const size_t count, Name name, Fold fold)
+{
+    struct Best
+    {
+        size_t   index = 0;
+        uint32_t rank  = 0;
+    };
+    std::unordered_map<std::string_view, Best> best;
+    std::vector<std::string_view>              types(count);
+    for (size_t index = 0; index < count; ++index)
+    {
+        uint32_t rank = 0;
+        if (!typeDescriptorIdentity(types[index], rank, name(index)))
+            continue;
+        const auto [found, inserted] = best.try_emplace(types[index], Best{index, rank});
+        if (!inserted && rank > found->second.rank)
+            found->second = {index, rank};
+    }
+
+    bool unified = false;
+    for (size_t index = 0; index < count; ++index)
+    {
+        if (types[index].empty())
+            continue;
+        const size_t survivor = best.find(types[index])->second.index;
+        if (survivor == index)
+            continue;
+        fold(index, survivor);
+        unified = true;
+    }
+    return unified;
+}
+
+// An archive member is pulled for a reference that folding or descriptor unification may since
+// have redirected. Marks the units 'roots' still reach; 'targets(unit, visit)' visits every unit
+// the given one refers to.
+template<typename Targets>
+std::vector<bool> reachContent(const size_t count, const std::vector<size_t>& roots, Targets targets)
+{
+    std::vector<bool>   reached(count);
+    std::vector<size_t> pending;
+    const auto          reach = [&](const size_t unit) {
+        if (reached[unit])
+            return;
+        reached[unit] = true;
+        pending.push_back(unit);
+    };
+    for (const size_t root : roots)
+        reach(root);
+    while (!pending.empty())
+    {
+        const size_t unit = pending.back();
+        pending.pop_back();
+        targets(unit, reach);
+    }
+    return reached;
 }
 
 SWC_END_NAMESPACE();

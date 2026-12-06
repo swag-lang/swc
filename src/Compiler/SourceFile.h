@@ -44,6 +44,13 @@ public:
 
     const fs::path& path() const { return path_; }
 
+    // Where the file was published. An imported API file is read from a snapshot staged for the
+    // importing build, so its own path differs between importers: everything a file contributes to
+    // an emitted image names this path, which every importer of the module shares.
+    const fs::path& publishedPath() const { return publishedPath_.empty() ? path_ : publishedPath_; }
+    void            setPublishedPath(fs::path path) { publishedPath_ = std::move(path); }
+    const Utf8&     publishedPathString() const;
+
     const Utf8& pathString() const;
     const Utf8& genericPathString() const;
     Utf8        name() const { return path_.filename().string().c_str(); }
@@ -100,11 +107,15 @@ private:
 
     FileRef   fileRef_ = FileRef::invalid();
     fs::path  path_;
+    fs::path  publishedPath_;
     FileFlags flags_ = FileFlagsE::Zero;
     Utf8      apiModuleName_;
 
     mutable std::once_flag pathStringOnce_;
     mutable Utf8           pathString_;
+
+    mutable std::once_flag publishedPathStringOnce_;
+    mutable Utf8           publishedPathString_;
 
     mutable std::once_flag genericPathStringOnce_;
     mutable Utf8           genericPathString_;

@@ -160,18 +160,70 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.017 — Reduce reflection metadata and absolute-pointer relocations in native images
+### compiler.codegen.017 — Share one reflection descriptor per type across statically linked modules
 
-- Evidence: a Release Swag Capture image contains 132,370 distinct base-relocation sites;
-  110,541 are attributed to runtime reflection metadata. Live type descriptors retain their
-  complete reflection closure even where runtime code only needs identity or dispatch.
-- Next: trace reflection demand from retained code through constants and imported functions.
-  Discard undemanded metadata edges before extracting their allocation and callback closures,
-  then attribute the remaining roots before considering graph interning or a runtime ABI change.
-- Done when: only demanded reflection metadata survives across module and executable boundaries,
-  substantially reducing metadata and relocation size while preserving type identity, reflection,
-  serialization, dynamic dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
-  Measure compiler CPU time and memory as well as image size.
+- Evidence: every module compiles its own descriptor for each type it reflects, and the final link
+  only merges the copies whose whole closure is byte-identical. A Release Swag Capture on Linux
+  keeps 5,493 live descriptors for 3,535 distinct types, in 2.3 MB of type metadata out of a
+  23.2 MB image (about 116,000 pointer slots, the base-relocation sites of the Windows image).
+  Importers of one module now agree with each other: a body compiled from a published API file
+  carries the published path in its location constants and in its declaration key, whichever
+  staged snapshot it was read from, and both linkers fold constants and functions to a fixed
+  point. A partition refinement over the link inputs of that image bounds what is left:
+  - 1,248 metadata allocations (169 KB) and 114 functions are equal but sit on a cycle that
+    crosses a function (a descriptor names a lifecycle function, which names a descriptor).
+    `foldCyclicContentGraph` only refines classes inside type metadata, and the iterative fold
+    cannot enter a cycle.
+  - Every module links its own copy of the runtime, with its own globals, so a function that
+    calls it differs from the same function in another module. Treating module globals as shared
+    would merge 2,016 more functions (368 KB) but only 50 more metadata allocations.
+  - The defining module compiles the real source and an importer the published API file, so their
+    location constants differ in file and line. Making them equal frees almost nothing on its
+    own.
+  - About 1,500 other duplicate descriptors differ in content. An importer does not see private
+    fields or every `impl`, so `fields`, `interfaces` and anonymous-tuple `crc` values diverge,
+    and every descriptor that reaches such a type differs with it.
+- Evidence: both linkers keep one descriptor per type among the content units of an executable.
+  The compiler names the type in the descriptor symbol: a 64-bit key over what the runtime compares
+  (kind, flags, size, stable hash, full name) and a rank that puts the declaring module first, then
+  the copy listing the most interfaces, fields and methods. The grouping and the reachability walk
+  that leaves out what nothing reaches any more are format-independent
+  (`unifyTypeDescriptors`, `reachContent`); each linker only maps its own objects onto them.
+  Release Linux Swag Capture: 23,182,432 bytes without the grouping, 22,016,448 with it (5.0%),
+  5,505 descriptors for 3,583 types among its inputs. Workspace, native, dynamic-library, core,
+  gui and pixel suites behave as before. The PE path is covered by linker unit tests only; no
+  Windows image has been measured.
+- Evidence: a content unit is an object holding one function or one read-only allocation: an
+  archive member, or one of the executable's own. An executable that links static dependencies
+  without debug information is partitioned that way on both targets. The ELF linker reads the
+  objects back from its link directory; the PE linker builds them in memory, lowers only the
+  startup code and the writable data into the image, and merges the rest after the reduction. The
+  executable's own objects are never left out for being unreached. Unit tests cover the PE path;
+  a Windows target cannot be compiled from Linux, so no Windows image has been linked or measured,
+  and neither has the cost of building and reading one object per function at link time.
+- Evidence: a Windows relink of an unchanged executable against changed static dependencies
+  reuses one whole-module object, so its own content is not split and that image is larger than a
+  full link's.
+- Evidence: a cyclic fold over classes that mix functions and type metadata is not worth its
+  code once descriptors are unified. A trial in the ELF linker, where an address-observed function
+  only joins another artifact's copies of its declaration, folds 140 constants (12 KB) and 33
+  functions (14 KB) in Release Swag Capture before the unification and nothing after it:
+  22,028,776 to 22,008,192 bytes (0.09%). The 169 KB the partition refinement attributed to such
+  cycles were copies of one type, which the unification now merges.
+- Evidence: pruning by type is not available soundly. Fields connect the type graph into one
+  component: treating descriptors rooted only by an interface table as identity-only frees 37 of
+  2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
+  metadata, struct payloads 0.59 MB, pointer descriptors 0.15 MB, sealed identities 0.13 MB.
+- Decisions: which copy stands for the others. The declaring module's copy wins, then the richest
+  one; neither is a proof that it lists everything another copy does, for instance when an importer
+  implements an interface for a type it does not define. A union of the copies would be.
+- Next: link and run Release Swag Capture on Windows, and measure image size and link time
+  against the previous compiler. Compare the 64-bit key against the earlier byte-read grouping,
+  which freed 185 KB more on the same image, to see which copies the key keeps apart.
+- Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
+  with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
+  loading and native/JIT behavior preserved. Measure link time and memory as well as image size.
+- Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
 ### compiler.codegen.018 — Measure the runtime-symbol opt-out on Windows executables
 
@@ -261,3 +313,22 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
   disproves the compiler bug and this entry is removed.
 
+### compiler.codegen.030 — Decide a compact layout for reflection descriptors
+
+- Evidence: in a Release Swag Capture, `TypeValue` (64 bytes) arrays hold 1.10 MB and
+  `TypeInfoStruct` (232 bytes) payloads 0.59 MB. A `TypeValue` spends 16 bytes on an `attributes`
+  slice that is empty for all but 135 arrays in the image, 4 on a `crc` no runtime code reads and
+  4 on padding. Each descriptor also owns a 24-byte sealed identity object and three relocations.
+  Self-relative 32-bit references would roughly halve the metadata and remove its base
+  relocations, at one extra add per access, but a descriptor copied by value would no longer be
+  valid, user-built descriptors need another representation, and every reader of `string`, slice
+  and pointer members in `bin/` changes.
+- Decisions: whether descriptors stay plain Swag structs with absolute pointers. If they do, which
+  members move out of the hot records (attributes to a side table keyed by member, `crc` and
+  padding dropped from `TypeValue`) and whether the sealed identity can become a self pointer.
+- Next: prototype the absolute-pointer variant first (32-byte `TypeValue`, side table for
+  attributes, identity as self pointer) and measure it on Swag Capture before considering a
+  relative encoding, which needs a language-level relative reference to stay readable.
+- Done when: the chosen layout is implemented in the compiler, the runtime and `bin/`, with image
+  size, relocation count and reflection-heavy workloads (serialization, property grid) measured.
+- Related: compiler.codegen.017.

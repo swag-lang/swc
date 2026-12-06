@@ -59,14 +59,15 @@ impl KeyTile
 
     private mtd readPlane!{Lossless: bool, Units: u32}(data: [*] u8, stride, plane, x, y, columns, rows, width: u32, block: *const KeyBlockModes) fail
     {
-        const Scan = [0_u32, 1, 2, 0]
-        const Size = 4 * Units
+        const Scan      = [0_u32, 1, 2, 0]
+        const Size      = 4 * Units
+        const SizeIndex = Units == 1 ? 0_u32 : (Units == 2 ? 1_u32 : (Units == 4 ? 2_u32 : 3_u32))
         let chroma    = plane != 0
         let first     = .firstColumn << cast(u32, not chroma)
         let quantizer = .picture.quantizers[block.segment, cast(u32, chroma)]
         var above     = .aboveHasResidual[plane].storage() + x
         var left      = .leftHasResidual[plane].storage() + y
-        let probs     = ref .picture.coefficientProbs
+        let probs     = ref .picture.coefficientProbs.values[SizeIndex]
         let start     = data + cast(u64, y * 4) * stride + x * 4
         for yBlock in (rows + Units - 1) / Units
         {
@@ -101,8 +102,8 @@ impl KeyTile
 
                     let context   = cast(u32, aboveHasResidual) + cast(u32, leftHasResidual)
                     let transform = (Lossless or Units == 8) ? IntraTransform.DctDct : keyTransformType(mode, chroma)
-                    let scan = Scan[cast(u32, transform)]
-                    endOfBlock = try readKeyCoefficients!{Size}(ref .reader, probs, chroma, scan, context, coefficients.buffer)
+                    let scan      = Scan[cast(u32, transform)]
+                    endOfBlock = try readTransformCoefficients!{Size}(ref .reader, probs, chroma, scan, context, coefficients.buffer)
                     if endOfBlock
                     {
                         if Lossless
@@ -200,7 +201,9 @@ impl KeyTile
 
         let chromaMaxTransform = cast(u32, max(0, cast(s32, min(log2Width, log2Height)) - 3))
         let chromaTransform    = min(block.transformSize, chromaMaxTransform)
-        if not Lossless and picture.loopMasks.luma.columns and (not SegmentFilter or picture.filterLevels[block.segment])
+        if not Lossless and
+           picture.loopMasks.luma.columns and
+           (not SegmentFilter or picture.filterLevels[block.segment])
         {
             let segment = SegmentFilter ? cast(u32, block.segment) << LoopSegmentShift : 0_u32
             picture.loopMasks.luma.recordBlock!{SegmentFilter}(column * 2, row * 2, columns * 2, rows * 2, block.transformSize | segment, false)
@@ -251,6 +254,7 @@ impl KeyTile
         while column < layout.tileColumns
         {
             let columnRange = tileSuperblockRange(column, layout.tileColumns, superblockColumns)
+
             // Above samples and entropy contexts carry through the rows of this column.
             for row in layout.tileRows
             {
@@ -259,6 +263,7 @@ impl KeyTile
                 .reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
                 try .decodeTile(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
             }
+
             column += workers
         }
     }
@@ -336,18 +341,19 @@ private func readParallelKeyTiles(bytes: [..] const u8, cursor: *TileCursor, fir
     }
 
     let tileBytes = cast(u64, workers) * #sizeof(KeyTile)
-    let tiles = cast([*] KeyTile, Memory.alloc(tileBytes, alignment: #alignof(KeyTile)))
+    let tiles     = cast([*] KeyTile, Memory.alloc(tileBytes, alignment: #alignof(KeyTile)))
     for worker in workers
     {
         tiles[worker] = #nodrop KeyTile{picture: picture, reader: RangeReader{bytes: bytes}}
         tiles[worker].prepare()
     }
+
     defer Memory.delete!{KeyTile}(tiles, workers)
 
     // Each job owns a disjoint, superblock-aligned band of plane/output-mask columns
     // and its own reader and contexts. Frame/mask allocations stay fixed until the join.
     let tileSpans: [..] const TileSpan = spans.toSlice()
-    var jobs: Swag.TaskGroup
+    var jobs:      Swag.TaskGroup
     defer jobs.wait()
     for worker in 1_u32 until workers
     {
@@ -368,7 +374,7 @@ func decodeKeyPicture(bytes: [..] const u8)->PlanarFrame fail
     return try decodeIntraPicture(bytes, ref layout)
 }
 
-func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, skipUpdates: maybe *[3] u8 = null)->PlanarFrame fail
+func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, skipUpdates: maybe *[3] u8 = null, interCoefficients: maybe *InterCoefficientModel4 = null)->PlanarFrame fail
 {
     let header = layout.header
     if header.profile != 0
@@ -376,7 +382,7 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
         fail UnsupportedFormatError{"VP9 key picture reconstruction needs 8-bit 4:2:0"}
     }
 
-    let segmentation = ref layout.segmentation
+    let segmentation  = ref layout.segmentation
     var segmentFilter = false
     if segmentation.enabled
     {
@@ -417,14 +423,13 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
         coefficientProbs: keyCoefficientProbs(ref updates),
         columns: (header.width + 7) / 8,
         rows: (header.height + 7) / 8,
-        segmentFilter: segmentFilter and layout.loopFilter.level != 0,
-    }
+        segmentFilter: segmentFilter and layout.loopFilter.level != 0}
     if not layout.quantization.lossless
     {
         for segment in segmentation.enabled ? 8_u32 : 1_u32
         {
             var quantization = layout.quantization
-            let feature = segmentation.features[segment, 0]
+            let feature      = segmentation.features[segment, 0]
             if feature.enabled
             {
                 let base = segmentation.absolute ? 0_s32 : cast(s32, quantization.baseIndex)
@@ -477,6 +482,7 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
                     span        = try cursor.next(bytes)
                     tile.reader = try startRangeReader(bytes[span.offset until span.offset + span.size])
                 }
+
                 try tile.decodeTile(columnRange.first, columnRange.end, rowRange.first, rowRange.end)
             }
         }
@@ -484,16 +490,21 @@ func decodeIntraPicture(bytes: [..] const u8, layout: *const KeyFrameLayout, ski
 
     if picture.segmentFilter
     {
-        filterSegmentedKeyPicture(ref picture.frame, picture.columns, picture.rows, layout.loopFilter.sharpness, ref picture.filterLevels, ref picture.loopMasks)
+        filterSegmentedKeyPicture(ref picture.frame, picture.columns, picture.rows, layout.loopFilter.sharpness, ref picture.filterLevels, ref picture.loopMasks, workers)
     }
     else if layout.loopFilter.level
     {
-        filterKeyPicture(ref picture.frame, picture.columns, picture.rows, ref layout.loopFilter, updates.transformMode ? ref picture.loopMasks : null)
+        filterKeyPicture(ref picture.frame, picture.columns, picture.rows, ref layout.loopFilter, updates.transformMode ? ref picture.loopMasks : null, workers)
     }
 
     if skipUpdates
     {
         deref skipUpdates = updates.skip
+    }
+
+    if interCoefficients
+    {
+        interCoefficients.applyUpdates(ref updates)
     }
 
     picture.frame.width  = cast(s32, header.width)

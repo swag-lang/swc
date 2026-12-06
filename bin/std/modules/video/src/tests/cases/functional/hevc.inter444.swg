@@ -128,7 +128,7 @@ func verifyNative(picture: *Hevc.Frame, expected: [..] const u8, bytesPerSample:
     picture.outputNeeded = false
 }
 
-func checkNativeFixture(stem: string, bytesPerSample: u64)
+func checkNativeFixture(stem: string, bytesPerSample: u64, frameCount = FrameCount)
 {
     let bytes     = expect File.readAllBytes(videoFixturePath(Format.toString("%.hevc", stem).toString()))
     let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
@@ -158,8 +158,9 @@ func checkNativeFixture(stem: string, bytesPerSample: u64)
     }
 
     let last = unwrap expect decoder.finishPicture()
-    verifyNative(last, reference.toSlice(), bytesPerSample, first + cast(u64, last.poc))
-    Swag.require(count + 1 == FrameCount)
+    let lastRank = last.isIrap ? count : first + cast(u64, last.poc)
+    verifyNative(last, reference.toSlice(), bytesPerSample, lastRank)
+    Swag.require(count + 1 == frameCount)
 }
 
 #test
@@ -167,6 +168,35 @@ func checkNativeFixture(stem: string, bytesPerSample: u64)
     checkNativeFixture("ffmpeg-hevc-main444-8", 1)
     checkNativeFixture("ffmpeg-hevc-main444-10", 2)
     checkNativeFixture("ffmpeg-hevc-main444-12", 2)
+}
+
+// The coded 8x8 transform-skip blocks use the full-size 4:4:4 planes at 12 bits.
+func checkTransformSkipFixture(stem: string, bytesPerSample: u64, sampleShift: u32)
+{
+    const Width          = 64_u32
+    const Height         = 64_u32
+    const SkipFrameCount = 2_u64
+
+    let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", stem).toString()))
+    Swag.require(reference.count == SkipFrameCount * cast(u64, Width) * Height * 3 * bytesPerSample)
+    checkNativeFixture(stem, bytesPerSample, SkipFrameCount)
+    for extension in ["hevc", "mp4"]
+    {
+        let path   = videoFixturePath(Format.toString("%.%", stem, extension).toString())
+        var reader = expect Reader.open(path)
+        Swag.require(reader.hasPlanarFrames() and reader.frameCount() == SkipFrameCount)
+        var frame: PlanarFrame
+        for rank in [0_u64, 1, 0, 1]
+        {
+            expect reader.decodeFramePlanesInto(ref frame, rank)
+            verifyPlanar(ref frame, reference.toSlice(), Width, Height, bytesPerSample, rank, sampleShift)
+        }
+    }
+}
+
+#test
+{
+    checkTransformSkipFixture("hm-hevc-main444-12-transform-skip8", 2, 4)
 }
 
 // The fractional vector requires a full-size chroma window outside the padding.

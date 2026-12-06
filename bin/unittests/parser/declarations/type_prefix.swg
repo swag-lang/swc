@@ -35,11 +35,11 @@ var Both2: maybe [..] const maybe *Point
 var Both3: [3, 2] const s32
 var Both4: [?] const s32 = [1, 2, 3]
 
-// 'maybe' is an ordinary identifier where no type follows it.
+// 'maybe' is reserved and only names the nullable type prefix.
 func identifierMaybe()
 {
-    let maybe  = 1
-    let other  = maybe + 1
+    let value  = 1
+    let other  = value + 1
     var maybe2: maybe string
     Swag.require(other == 2)
 }

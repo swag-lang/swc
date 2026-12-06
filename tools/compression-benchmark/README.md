@@ -1,7 +1,7 @@
 # Compression benchmark
 
-This Swag CLI measures the Snappy and LZ4 encoder presets, Zlib, every Zstandard compression
-level, and their allocating and caller-buffer decoders without adding any native codec to Swag. Native
+This Swag CLI measures Snappy, LZ4 blocks and frames, Zlib, every Zstandard compression level,
+and their allocating and caller-buffer decoders without adding any native codec to Swag. Native
 implementations used for comparison are external benchmark references only.
 
 Build it from the repository root with the compiler from the active Swag checkout:
@@ -18,6 +18,8 @@ file. Use `decode` for a caller-provided output buffer and `decode-owned` for al
 tools/.output/compression-benchmark_*/compression-benchmark encode snappy-fastest input.bin packed.bin 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode snappy-fastest packed.bin decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned lz4-fast packed.lz4 decoded.bin 1048576 100
+tools/.output/compression-benchmark_*/compression-benchmark encode lz4-frame input.bin packed.lz4f 0 100
+tools/.output/compression-benchmark_*/compression-benchmark decode-owned lz4-frame packed.lz4f decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark encode lz4-fastest input.bin packed.lz4 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned lz4-fastest packed.lz4 decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned zstd-fast packed.zst decoded.bin 1048576 100
@@ -29,6 +31,8 @@ tools/.output/compression-benchmark_*/compression-benchmark decode zstd-fast pac
 tools/.output/compression-benchmark_*/compression-benchmark encode zlib input.bin packed.zlib 0 100
 tools/.output/compression-benchmark_*/compression-benchmark decode zlib packed.zlib decoded.bin 1048576 100
 tools/.output/compression-benchmark_*/compression-benchmark decode-owned zlib packed.zlib decoded.bin 1048576 100
+tools/.output/compression-benchmark_*/compression-benchmark encode zlib-fixed input.bin packed-fixed.zlib 0 100
+tools/.output/compression-benchmark_*/compression-benchmark encode zlib-store input.bin packed-store.zlib 0 1
 ```
 
 The `encode` size argument is ignored. The decode size must be the exact decoded byte count.
@@ -42,4 +46,7 @@ reports. External libraries appear only as comparison references in the [LZ4 dec
 [Zstandard compression reference](reports/2026-12-05-zstd-native-compression.md), [Zlib decode](reports/2026-12-05-zlib-decode-comparison.md), and
 [Zstandard owned-output reserve](reports/2026-12-05-zstd-owned-decode-reserve.md) reports; they are not Swag dependencies.
 Recent Swag-only algorithm optimizations are measured in the [Zstandard sequence fast paths](reports/2026-12-06-zstd-sequence-fast-paths.md) report.
+The [Zstandard FSE sequence lookahead](reports/2026-12-06-zstd-fse-lookahead.md) report measures overlapping FSE table lookups with sequence output copies.
 The shared [hybrid SIMD match-length scan](reports/2026-12-06-lzmatch-hybrid.md) is measured across LZ4, Snappy, and Zstandard.
+The [LZ4 Frame owned-output reserve](reports/2026-12-06-lz4frame-owned-reserve.md) report measures the bounded preallocation path.
+The [Snappy literal direct write](reports/2026-12-06-snappy-literal-direct-write.md) report measures reduced per-literal append overhead.

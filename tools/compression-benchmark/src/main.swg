@@ -20,6 +20,8 @@ func encode(input: [..] const u8, preset: string)->Array!{u8}
         return expect Lz4.compressFastest(input)
     case "lz4-compact":
         return expect Lz4.compressCompact(input)
+    case "lz4-frame":
+        return expect Lz4Frame.compress(input)
     case "zstd-fast":
         return Zstd.compress(input, .Fast)
     case "zstd-balanced":
@@ -31,6 +33,12 @@ func encode(input: [..] const u8, preset: string)->Array!{u8}
     case "zlib":
         var codec: ZLib
         return expect codec.compress(input)
+    case "zlib-fixed":
+        var codec: ZLib
+        return expect codec.compress(input, .Default, .Fixed)
+    case "zlib-store":
+        var codec: ZLib
+        return expect codec.compress(input, .NoCompression)
     default:
         Swag.require(false)
     }
@@ -46,9 +54,11 @@ func decode(input: [..] const u8, output: [..] u8, preset: string)
         Swag.require(expect Snappy.decompressInto(output, input) == output.count)
     case "lz4", "lz4-fast", "lz4-fastest", "lz4-compact":
         expect Lz4.decompressInto(output, input)
+    case "lz4-frame":
+        Swag.require(expect Lz4Frame.decompressInto(output, input) == output.count)
     case "zstd-fast", "zstd-balanced", "zstd-compact", "zstd-best":
         Swag.require(expect Zstd.decompressInto(output, input) == output.count)
-    case "zlib":
+    case "zlib", "zlib-fixed", "zlib-store":
         var codec: ZLib
         Swag.require(expect codec.decompressInto(output, input) == output.count)
     default:
@@ -64,9 +74,11 @@ func decodeOwned(input: [..] const u8, preset: string, size: u64)->Array!{u8}
         return expect Snappy.decompress(input)
     case "lz4", "lz4-fast", "lz4-fastest", "lz4-compact":
         return expect Lz4.decompress(input, size)
+    case "lz4-frame":
+        return expect Lz4Frame.decompress(input, maxOutputSize: size)
     case "zstd-fast", "zstd-balanced", "zstd-compact", "zstd-best":
         return expect Zstd.decompress(input, Swag.U64.Max)
-    case "zlib":
+    case "zlib", "zlib-fixed", "zlib-store":
         var codec: ZLib
         return expect codec.decompress(input, maxOutputSize: Swag.U64.Max)
     default:

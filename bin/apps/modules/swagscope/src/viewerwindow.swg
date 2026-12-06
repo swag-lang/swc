@@ -2107,6 +2107,10 @@ impl ViewerWindow
     {
         // Own the path before retiring the viewer whose currentFile may have supplied it.
         let source = String.from(path)
+        if .workspace?.primary == me
+        {
+            .workspace?.adoptPrimary(source)
+        }
         .workspace?.fillVacancy(me, source)
         if .isWorkspaceActive()
         {

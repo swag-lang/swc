@@ -213,15 +213,15 @@ func predictAngularHorizontalPacked(main: [*] const u16, destination: [*] u16, s
         var x = 0_u32
         while x < size
         {
-            let ref = main + y
-            let c0  = angularColumn(ref, x, angle)
-            let c1  = angularColumn(ref, x + 1, angle)
-            let c2  = angularColumn(ref, x + 2, angle)
-            let c3  = angularColumn(ref, x + 3, angle)
-            let c4  = angularColumn(ref, x + 4, angle)
-            let c5  = angularColumn(ref, x + 5, angle)
-            let c6  = angularColumn(ref, x + 6, angle)
-            let c7  = angularColumn(ref, x + 7, angle)
+            let referenceSamples = main + y
+            let c0              = angularColumn(referenceSamples, x, angle)
+            let c1              = angularColumn(referenceSamples, x + 1, angle)
+            let c2              = angularColumn(referenceSamples, x + 2, angle)
+            let c3              = angularColumn(referenceSamples, x + 3, angle)
+            let c4              = angularColumn(referenceSamples, x + 4, angle)
+            let c5              = angularColumn(referenceSamples, x + 5, angle)
+            let c6              = angularColumn(referenceSamples, x + 6, angle)
+            let c7              = angularColumn(referenceSamples, x + 7, angle)
             let a0  = Simd.interleaveLow(c0, c1)
             let a1  = Simd.interleaveLow(c2, c3)
             let a2  = Simd.interleaveLow(c4, c5)

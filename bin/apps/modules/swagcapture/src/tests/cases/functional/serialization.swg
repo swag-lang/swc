@@ -228,12 +228,22 @@ using Swag, Core
     var libraryItem: LibraryItem
     libraryItem.kind        = .Capture
     libraryItem.fi.fullName = path
+    libraryItem.visible     = true
     libraryView.loadOne(ref libraryItem)
     Swag.require(libraryItem.loaded)
     Swag.require(libraryItem.capture != null)
-    Swag.require(not libraryItem.capture.preview.isValid())
+    Swag.require(libraryItem.capture.preview.isValid())
     Swag.require(not libraryItem.capture.previewBytes.isEmpty())
     Swag.require(libraryItem.haar.size != 0)
+
+    var offscreenItem: LibraryItem
+    offscreenItem.kind        = .Capture
+    offscreenItem.fi.fullName = path
+    libraryView.loadOne(ref offscreenItem)
+    Swag.require(offscreenItem.loaded)
+    Swag.require(offscreenItem.capture != null)
+    Swag.require(not offscreenItem.capture.preview.isValid())
+    Swag.require(not offscreenItem.capture.previewBytes.isEmpty())
 }
 
 // Preview metadata came from several legacy migrations. Invalid text or paths are

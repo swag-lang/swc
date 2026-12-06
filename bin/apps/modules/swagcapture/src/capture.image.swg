@@ -31,7 +31,7 @@ impl Capture
     }
 
     // Decodes the retained SCC thumbnail on demand. Full loads already carry
-    // pixels, while library-only SCC loads keep the much smaller PNG bytes between paints.
+    // pixels, while off-screen library cells keep the much smaller PNG bytes between paints.
     mtd materializePreview() fail
     {
         if .preview.isValid() or .previewBytes.isEmpty()

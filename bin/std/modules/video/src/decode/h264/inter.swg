@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns motion compensation, interpolation, and weighted prediction.
 //
 
@@ -58,23 +58,31 @@ private func tap6Center16(inner, outer, edges: Simd.S16x8)->Simd.S16x8
     return ((partial >> 2) + inner) >> 6
 }
 
-// Sixteen six-tap half-samples in one pass: rows spaced by `stride` widen to
-// 16-bit lanes, filter, and narrow back through the saturating pack. With a
-// stride of one this is the horizontal filter, reading the same bytes the
-// scalar loop touches.
+// Eight overlapping outputs from adjacent unsigned pixel pairs. PMADDUBSW
+// cannot saturate: each outside pair lies in [-1275, 255] and the middle
+// pair in [0, 10200]. Their rounded sum is still a signed word.
 #[Swag.Inline]
-private func tap6Row16(line: [*] const u8, stride: u64)->Simd.U8x16
+private func tap6Byte8(pixels: Simd.U8x16)->Simd.S16x8
 {
-    let r0 = Simd.load(line)
-    let r1 = Simd.load(line + stride)
-    let r2 = Simd.load(line + 2 * stride)
-    let r3 = Simd.load(line + 3 * stride)
-    let r4 = Simd.load(line + 4 * stride)
-    let r5 = Simd.load(line + 5 * stride)
+    const First  = cast(Simd.U8x16, [0_u8, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8])
+    const Middle = cast(Simd.U8x16, [2_u8, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10])
+    const Last   = cast(Simd.U8x16, [4_u8, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12])
+    const FrontWeights = cast(Simd.S8x16, [1_s8, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5])
+    const RearWeights  = cast(Simd.S8x16, [-5_s8, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1, -5, 1])
 
-    let lo = tap6Half16(Simd.widenLow(r2) + Simd.widenLow(r3), Simd.widenLow(r1) + Simd.widenLow(r4), Simd.widenLow(r0) + Simd.widenLow(r5))
-    let hi = tap6Half16(Simd.widenHigh(r2) + Simd.widenHigh(r3), Simd.widenHigh(r1) + Simd.widenHigh(r4), Simd.widenHigh(r0) + Simd.widenHigh(r5))
-    return Simd.packUnsigned(lo, hi)
+    let front = Simd.mulAddPairs(Simd.shuffle(pixels, First), FrontWeights)
+    let inner = Simd.mulAddPairs(Simd.shuffle(pixels, Middle), Simd.splat(20_s8))
+    let rear  = Simd.mulAddPairs(Simd.shuffle(pixels, Last), RearWeights)
+    return (front + inner + rear + 16) >> 5
+}
+
+// Sixteen horizontal outputs read exactly the twenty-one bytes their taps use.
+#[Swag.Inline]
+private func tap6Row16(line: [*] const u8)->Simd.U8x16
+{
+    let first = Simd.load(line)
+    let last  = Simd.load(line + 5)
+    return Simd.packUnsigned(tap6Byte8(first), tap6Byte8(Simd.align(last, last, 3)))
 }
 
 // Eight six-tap half-samples in the low lanes: one sixteen-byte load per tap
@@ -115,7 +123,7 @@ private func halfHorizontal(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride:
     {
         for row in cast(u64, height)
         {
-            Simd.store(dst + row * dstStride, tap6Row16(src + row * srcStride - 2, 1))
+            Simd.store(dst + row * dstStride, tap6Row16(src + row * srcStride - 2))
         }
 
         return
@@ -158,7 +166,7 @@ private func halfHorizontalAvg(dst: [*] u8, dstStride: u64, src: [*] u8, srcStri
     {
         for row in cast(u64, height)
         {
-            let half  = tap6Row16(src + row * srcStride - 2, 1)
+            let half  = tap6Row16(src + row * srcStride - 2)
             let other = Simd.load(anchor + row * anchorStride)
             Simd.store(dst + row * dstStride, Simd.average(half, other))
         }

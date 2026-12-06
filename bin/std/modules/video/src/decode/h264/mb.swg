@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and transform bypass outside High 4:4:4 Predictive 4:2:0.
+//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -767,7 +767,7 @@ impl Slice
                 {
                     let colIndex = .colBlockIndex(mb, (q & 1) * 3, (q >> 1) * 3)
                     let motion   = col.colMotion(.colMbIndex(mb), colIndex)
-                    if motion.ref == 0 and motion.isShort
+                    if motion.refIdx == 0 and motion.isShort
                     {
                         let cx = cast(s32, motion.mv[0])
                         let cy = cast(s32, motion.mv[1])
@@ -840,7 +840,7 @@ impl Slice
                 {
                     let colIndex = .colBlockIndex(mb, colX, colY)
                     let motion   = col.colMotion(.colMbIndex(mb), colIndex)
-                    if motion.ref == 0 and motion.isShort
+                    if motion.refIdx == 0 and motion.isShort
                     {
                         let cx = cast(s32, motion.mv[0])
                         let cy = cast(s32, motion.mv[1])
@@ -928,7 +928,7 @@ impl Slice
                 var refL0    = 0_s32
                 var longTerm = false
                 var poc0     = .refs[0, 0].poc
-                if motion.ref < 0
+                if motion.refIdx < 0
                 {
                     colMvX = 0
                     colMvY = 0
@@ -2361,7 +2361,7 @@ impl Slice
         if intra or mb.jobCount == 1
         {
             let job       = ref mb.firstJob
-            var ref:   s8 = -1
+            var referenceIndex: s8 = -1
             var mvX:   s16
             var mvY:   s16
             var poc:   s32
@@ -2369,19 +2369,19 @@ impl Slice
             if not intra
             {
                 let list = job.refIdx[0] >= 0 ? 0_u64 : 1_u64
-                ref = job.refIdx[list]
+                referenceIndex = job.refIdx[list]
                 mvX = job.mv[list, 0]
                 mvY = job.mv[list, 1]
-                if ref >= 0
+                if referenceIndex >= 0
                 {
-                    poc   = .refs[list, cast(u64, ref)].poc
-                    short = .refs[list, cast(u64, ref)].isLong ? 0 : 1
+                    poc   = .refs[list, cast(u64, referenceIndex)].poc
+                    short = .refs[list, cast(u64, referenceIndex)].isLong ? 0 : 1
                 }
             }
 
             // One motion for the whole macroblock: every row of the four arrays is the same
             // word or vector, so a row goes out in one store each.
-            let refWord   = cast(u32, cast #bit(u8, ref)) * 0x01010101
+            let refWord   = cast(u32, cast #bit(u8, referenceIndex)) * 0x01010101
             let shortWord = cast(u32, short) * 0x01010101
             let mvRow     = Simd.splat(cast(u32, cast #bit (u16, mvX)) | (cast(u32, cast #bit (u16, mvY)) << 16))
             let pocRow    = Simd.splat(poc)
@@ -2423,12 +2423,12 @@ impl Slice
                     entry = ref motions1[index]
                 }
 
-                let ref = entry.refIdx
-                colRef[index] = ref
+                let referenceIndex = entry.refIdx
+                colRef[index] = referenceIndex
                 colMv[index]  = cast(u32, cast #bit (u16, entry.mvX)) | (cast(u32, cast #bit (u16, entry.mvY)) << 16)
-                if ref >= 0
+                if referenceIndex >= 0
                 {
-                    let picture = ref .refs[list, cast(u64, ref)]
+                    let picture = ref .refs[list, cast(u64, referenceIndex)]
                     colPoc[index]   = picture.poc
                     colShort[index] = picture.isLong ? 0 : 1
                 }
@@ -2448,8 +2448,8 @@ impl Slice
     {
         let dec   = unwrap .dec
         let job   = ref mb.firstJob
-        let ref   = job.refIdx[0]
-        let poc   = ref >= 0 ? .refs[0, cast(u64, ref)].poc : 0
+        let referenceIndex = job.refIdx[0]
+        let poc   = referenceIndex >= 0 ? .refs[0, cast(u64, referenceIndex)].poc : 0
         let gw    = dec.sps!.mbWidth * 4
         let zeros = Simd.splat(0_u8)
         let coded = dec.codedLuma.storage() + cast(u64, (mb.mbY * 4 * gw + mb.mbX * 4))
@@ -2461,7 +2461,7 @@ impl Slice
         // The lanes the deblocking filter compares for every block of this macroblock: each
         // list's vector and its reference identity in the high byte of the third lane.
         let ref1  = job.refIdx[1]
-        let id0   = ref >= 0 ? .refs[0, cast(u64, ref)].identity : NoReferenceIdentity
+        let id0   = referenceIndex >= 0 ? .refs[0, cast(u64, referenceIndex)].identity : NoReferenceIdentity
         let id1   = ref1 >= 0 ? .refs[1, cast(u64, ref1)].identity : NoReferenceIdentity
         let mbIdx = cast(u64, (mb.mbY * dec.sps.mbWidth + mb.mbX))
 
@@ -2481,9 +2481,9 @@ impl Slice
         frame.colUniform[compactIndex]      = 1
         frame.colMbMv[compactIndex * 2]     = job.mv[0, 0]
         frame.colMbMv[compactIndex * 2 + 1] = job.mv[0, 1]
-        frame.colMbRef[compactIndex]        = ref
+        frame.colMbRef[compactIndex]        = referenceIndex
         frame.colMbPoc[compactIndex]        = poc
-        frame.colMbShort[compactIndex]      = ref >= 0 and not .refs[0, cast(u64, ref)].isLong ? 1 : 0
+        frame.colMbShort[compactIndex]      = referenceIndex >= 0 and not .refs[0, cast(u64, referenceIndex)].isLong ? 1 : 0
     }
 
     // Parses every residual block of the macroblock with CAVLC coding, section 7.3.5.3.

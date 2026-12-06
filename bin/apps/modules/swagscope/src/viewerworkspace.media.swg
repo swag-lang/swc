@@ -672,23 +672,19 @@ impl ViewerWorkspace
         let workspace = me
         let size      = themeRowIconSize(.themeMetrics())
         let scene     = .scene()
-        let layout    = scene?.visibleLayout() orelse SceneLayout.Single
-        page.addLink(text.scene_Layout,
-                     sceneLayoutTitle(layout),
-                     func|workspace, text|(layouts)
-                     {
-                         let current  = workspace.scene()
-                         let selected = current?.visibleLayout() orelse SceneLayout.Single
-                         for layout in SceneCommands.LayoutValues where not current or current.supportsLayout(layout)
-                         {
-                             layouts.addChoice(sceneLayoutTitle(layout), selected == layout, func|workspace, layout|() { workspace.setLayout(layout) }, disabled: workspace.focusOnGrid and layout == .Single, icon: workspace.activeDocument().sceneLayoutGlyph(layout))
-                         }
+        let selected = scene?.visibleLayout() orelse SceneLayout.Single
+        for choice in SceneCommands.LayoutValues where not scene or scene.supportsLayout(choice)
+        {
+            page.addChoice(sceneLayoutTitle(choice),
+                           selected == choice,
+                           func|workspace, choice|() { workspace.setLayout(choice) },
+                           disabled: workspace.focusOnGrid and choice == .Single,
+                           icon: workspace.activeDocument().sceneLayoutGlyph(choice))
+        }
 
-                         layouts.addHeading(text.scene_ExplorerSetups)
-                         layouts.addCommand(SceneCommands.ExplorerFile, workspace.activeDocument())
-                         layouts.addCommand(SceneCommands.ExplorerExplorerFile, workspace.activeDocument())
-                     },
-                     icon: .activeDocument().sceneLayoutGlyph(layout))
+        page.addHeading(text.scene_ExplorerSetups)
+        page.addCommand(SceneCommands.ExplorerFile, workspace.activeDocument())
+        page.addCommand(SceneCommands.ExplorerExplorerFile, workspace.activeDocument())
         if scene and scene.views.count > 1
         {
             page.addAction(scene.maximized ? text.scene_RestoreLayout : text.scene_Maximize,

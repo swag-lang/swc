@@ -231,6 +231,55 @@ on MP4 or FFmpeg 7.1.5 on raw Annex B.
 | `ffmpeg-h264-bypass-cabac.mp4` | 6,977 | `92b56f4d378208eabcccdd794cb59adfee1db51a0d0194ba505c07be5ae6f261` |
 | `ffmpeg-h264-bypass-cavlc.h264` | 7,104 | `322a8e876f0fb273e6fd8bbb4d3c62e380b8aaaa077895cc682c5e04fcd30d5f` |
 
+### H.264 transform bypass with other chroma layouts
+
+FFmpeg 7.1.5 with libx264 encodes eight progressive pictures per layout. Monochrome
+and 4:4:4 are 53 × 37. The 4:2:2 sequence is 54 × 37. The generator writes one
+byte per sample, plane by plane within each picture, in Y, Cb and Cr order.
+
+For successive pictures use `phase = [0, 0, 1, 3, 5, 5, 7, 9]`. On each plane's
+grid set `column = x + phase` and use `(column // 16 + y // 16 + plane) % 4`
+to select `value` from the following expressions.
+
+- `2 * column`
+- `3 * y`
+- `13 * (column // 4) + 17 * (y // 5) + phase`
+- `8 * (column // 8) - 5 * (y // 4)`
+
+Store `16 + (value + 108 + plane * 29) % 220`. Number Y, Cb and Cr from zero.
+Apply the formula only to Y for monochrome. The 4:2:2 chroma planes are 27 × 37.
+
+For each layout use `gray` for 400, `yuv422p` for 422 and `yuv444p` for 444.
+Encode the Annex B fixture with `cabac=1` and the MP4 fixture with `cabac=0`.
+The commands use the corresponding `size`, `format`, `cabac` and output `stem`.
+
+```sh
+ffmpeg -v error -f rawvideo -pix_fmt "$format" -s "$size" -r 25 -i source.yuv \
+  -c:v libx264 -profile:v high444 -preset medium -qp 0 -pix_fmt "$format" -threads:v 1 \
+  -x264-params "cabac=$cabac:keyint=4:min-keyint=4:scenecut=0:bframes=0:8x8dct=1" \
+  -fflags +bitexact -f h264 "$stem.h264"
+ffmpeg -v error -f h264 -framerate 25 -i "$stem.h264" -c:v copy -movflags +faststart "$stem.mp4"
+```
+
+The synthetic source and encoded fixtures use the repository license. Native
+FFmpeg 9.1 reproduces the source bytes in both containers. The source-plane
+SHA-256 digests are listed here in layout order.
+
+| Layout | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Monochrome | 15,688 | `9b3f1e5b8847a503019167616c7e6d84fdf3c644d65a60fbfd33b042dcac17bf` |
+| 4:2:2 | 31,968 | `f1f8041cab1f0ee220d4622915a928e3fdd60842580c514dc240335a49751f43` |
+| 4:4:4 | 47,064 | `4ef01c0a3b4bbd8b7f0b49afffc92127f3f5fb76c4be35c8ff45580d6b04e309` |
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-h264-bypass-400-cabac.h264` | 2,768 | `df33f99637083c7685d7e25b0bf0abd144d8f585f396111f51f10e9401399520` |
+| `ffmpeg-h264-bypass-400-cavlc.mp4` | 4,334 | `7f0a7df7332e79dd75aad911cea5f40a438edc5dc73e3797dc09f63bbb15e276` |
+| `ffmpeg-h264-bypass-422-cabac.h264` | 8,926 | `f41561f28cb3a052ac7468fca6f768e7984397f2dd5d83946ed2840372ff3cd3` |
+| `ffmpeg-h264-bypass-422-cavlc.mp4` | 12,231 | `f01e95e67e736a7dceb72e27d7332317fe171af96bcd364e9b1b0cfb9486e1cb` |
+| `ffmpeg-h264-bypass-444-cabac.h264` | 8,595 | `93da9389559e9c4592d6933b4ecb2236923591b6cb809295beba09d7b054f262` |
+| `ffmpeg-h264-bypass-444-cavlc.mp4` | 11,721 | `57fbdf7ef9758615ddf7b169e62ca947277123ae4924aa682a438f93ffa2f102` |
+
 
 The fixture and reference use the same license as this repository.
 
@@ -1181,6 +1230,27 @@ The first repeat signals a nonskip block whose transforms all have
 zero EOB. Both reference decoders agree on all 4,320 visible samples,
 raw YUV MD5 `019eb2488a118327e511f2d29d0d954a`. The 849-byte IVF has
 SHA-256 `3d2a368d7a66082a5f088a422f4939a9df94e7b113740b866160ebd8ddcf0bb0`.
+
+`vp9-profile0-lossless-inter-ordinary.ivf` encodes the same 128×96
+edited and repeated pictures as the resilient separate-plane fixture. The
+encoder uses `-error-resilient 0 -frame-parallel 1` with the other settings
+above. All four P pictures use ordinary frame-parallel context refresh
+with a two-zero-byte compressed header. Each edited picture has four
+nonempty 4×4 transforms across the three planes. FFmpeg 9.1 strict and
+libvpx 1.15.0 software agree on the 92,160 source samples with raw YUV MD5
+`1b8cef3fa93ff357a56c630101e605e5`. The 3,722-byte IVF has SHA-256
+`492cfdf1511c0e5ef819472a6b2ad541c9cd069eadc4152880b048569a4213f3`.
+
+`vp9-profile0-lossless-inter-contexts.ivf` updates the inter coefficient
+probabilities in the 24×24 libvpx key from the switchable fixture, keeping
+the original key tile. Its independently authored inter pictures exercise
+parallel refresh, local forward updates, backward adaptation of an all-skip
+picture, lossy all-skip forward updates for the 4×4 model, and resilient
+reset. Two included negative test packets derive from the same syntax.
+FFmpeg 9.1 strict and libvpx 1.15.0 software agree on 10,368 visible
+samples, raw YUV MD5 `e2a45aa15833eea6802644481a423ca4`. The 1,115-byte
+IVF has SHA-256
+`88ae0e67ac262da024b5e022680a5b60443069624e97d3f7a7957812171f6d2c`.
 
 `vp9-profile0-lossless-inter-crop.ivf` uses the same stock encoder
 settings on a 129×97 crop of `testsrc2=size=130x98:rate=1`. Its first P
@@ -2150,6 +2220,30 @@ ffmpeg9 -threads 1 -i ffmpeg-hevc-main12.mp4 -map 0:v:0 -fps_mode passthrough \
 | `ffmpeg-hevc-main12.mp4` | 12,384 | `6cff4644ec42b7a5ff3d6aa74c54b6f7b3d2bd91fe6f33a355f89d602e838bd2` |
 | `ffmpeg-hevc-main12.yuv` | 221,184 | `430763964b9c2febe61f0e2a91623711363c01a4e1aa8911bfc4a53cc00262cc` |
 
+### H.265 Main 12 with scaled sample-adaptive offsets
+
+The scaled fixtures are derived from the twelve-picture Main 12 sequence above.
+Its PPS has transform skip disabled. Set the PPS extension-present and range
+extension flags, leave the other extension flags, cross-component prediction,
+and chroma QP offset list clear, and set the log2 SAO offset scales to 2 for
+luma and 1 for chroma. Preserve the RBSP trailing bit and escape the resulting
+PPS as an ordinary NAL unit.
+
+The Annex B copy replaces the PPS before its slices. The MP4 copy replaces that
+same PPS in the existing hvcC decoder configuration and adjusts the enclosing
+box lengths. Its media data precedes the movie box, so coded pictures, chunk
+offsets and presentation timestamps are shared with the original MP4.
+
+FFmpeg 9.1 decodes all twelve pictures in both containers to identical native
+YUV420p12le. The scaled output differs from the original in 52,000 luma, 2,186
+Cb and 1,257 Cr samples. The original source license applies to these derivatives.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-main12-sao-scale.hevc` | 11,373 | `8efccb15b2f78dcbf8db85f0ce048b28d15c1d0647363db07e723d6d0ec3d14e` |
+| `ffmpeg-hevc-main12-sao-scale.mp4` | 12,386 | `40853498d925825c4ef8343a7ec7713656ede8eb65356a0a1d23a148f1775fdc` |
+| `ffmpeg-hevc-main12-sao-scale.yuv` | 221,184 | `7173fc990623f3591bde49048e427ff51973c2a1a64c1bcbb692aea98d7d89d6` |
+
 ## Identity-matrix HEIF color planes
 
 The source clips have one 40x32 frame. FFmpeg 7.1.5 and libx265 encoded
@@ -2216,6 +2310,36 @@ done
 | `ffmpeg-hevc-main444-12.yuv` | 421794 | `e10343fae6e77e0ace6e7cbf42d53c18970676e28ffe60f6276e96e094e783f1` |
 
 These fixtures use the same license as this repository.
+
+### HEVC 12-bit 4:4:4 with 8×8 transform skip
+
+The synthetic clip has two 64×64 `yuv444p12le` pictures. Each 8×8 block
+contains a positive impulse of 1280 and a negative one of 640 around
+`800 + 384 * component + 32 * frame`. For block coordinates `(bx, by)`, the
+positive impulse sits at `((5*bx + 3*by + 7*component + 3*frame) % 8,
+(3*bx + 5*by + 5*component + 7*frame) % 8)`. The negative impulse is offset
+by `(3, 5)` modulo 8.
+
+[HM 16.8](https://github.com/listenlink/HM/tree/382e0a040c7f0189670c4aad9716d45db977b319)
+encodes the source with the high-bit-depth build, `encoder_intra_main_rext.cfg`,
+profile `main_444_12`, Main tier level 3.1, two frames at 24 fps and QP 16.
+The input, internal and output depths are 12 bits. The maximum partition
+depth is 3 and both transform-size logarithms are 3. Transform skip is
+enabled with `TransformSkipFast=0` and `TransformSkipLog2MaxSize=3`.
+Implicit and explicit residual DPCM, residual rotation, single significance
+map context, Golomb–Rice parameter adaptation, high-precision prediction
+weighting, cross-component prediction and extended precision are disabled.
+The VUI signals full-range BT.709.
+
+HM's decoder reports 126 signaled 8×8 transform skips per plane. FFmpeg
+7.1.5 remuxes the Annex B stream to an `hvc1` MP4 at 24 fps. FFmpeg 9.1
+decodes both containers to identical native sample planes and agrees
+byte for byte with the HM reconstruction. The files are licensed under
+the same terms as the repository.
+
+- `hm-hevc-main444-12-transform-skip8.hevc`, 2,332 bytes, SHA-256 `115b1138819cc24b566ac0a4a59b733152d863ed5af611540aa19705047a19dc`.
+- `hm-hevc-main444-12-transform-skip8.mp4`, 3,263 bytes, SHA-256 `a20d8772ec77628e5d4b6f54f469bab2778f5e1caa7b5c2844d7862b0ae2a9ba`.
+- `hm-hevc-main444-12-transform-skip8.yuv`, 49,152 bytes, SHA-256 `665fff9e6574cd3ca3d177011268461b9486ce6c758c5e0173ca2807c8dcc1b2`.
 
 ## HEVC Main12 stills in HEIF
 

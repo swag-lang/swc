@@ -328,7 +328,9 @@ const CoefficientParetoProbs: [255, 8] u8 = [
     [255, 246, 247, 255, 239, 255, 253, 255]]
 
 // VP9 4x4 coefficient defaults for a block predicted from a reference frame.
-const InterCoefficientDefaults4: [2, 6, 6, 3] u8 = [
+alias CoefficientProbabilities = [2, 6, 6, 3] u8
+
+const InterCoefficientDefaults4: CoefficientProbabilities = [
     [[[191, 107, 226], [124, 117, 204], [25, 99, 155], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
      [[29, 148, 210], [37, 126, 194], [8, 93, 157], [2, 68, 118], [1, 39, 69], [1, 17, 33]],
      [[41, 151, 213], [27, 123, 193], [3, 82, 144], [1, 58, 105], [1, 32, 60], [1, 13, 26]],

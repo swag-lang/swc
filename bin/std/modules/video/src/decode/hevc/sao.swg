@@ -107,6 +107,7 @@ impl Decoder
         }
 
         var parameters: SaoParameters
+        let pps = unwrap .activePps
         let maximumOffset = (1_u32 << (Math.min(sps.bitDepthLuma, 10_u32) - 5)) - 1
 
         for component in 3_u32
@@ -136,6 +137,7 @@ impl Decoder
                 continue
             }
 
+            let scale = component == 0 ? pps.log2SaoOffsetScaleLuma : pps.log2SaoOffsetScaleChroma
             var magnitude: [4] u32
             for entry in 4_u32
             {
@@ -145,7 +147,7 @@ impl Decoder
                     value += 1
                 }
 
-                magnitude[entry] = value
+                magnitude[entry] = value << scale
             }
 
             if kind == 1
@@ -205,6 +207,7 @@ impl Decoder
         let frame      = unwrap .current
         let columns    = cast(u64, sps.widthInCtbs)
         let components = frame.chromaWidth ? 3_u32 : 1_u32
+        var active     = 0_u32
         for component in components
         {
             // A plane without offsets already holds its final samples.
@@ -225,9 +228,40 @@ impl Decoder
             scratch.resize(plane.count)
             Core.swap(scratch, plane)
 
-            for ry in sps.heightInCtbs
+            active |= 1_u32 << component
+        }
+
+        if not active
+        {
+            return
+        }
+
+        const MinParallelSaoPixels = 1280_u64 * 720
+        let rows = cast(u64, sps.heightInCtbs)
+        if rows > 1 and cast(u64, sps.width) * sps.height >= MinParallelSaoPixels and Swag.workerCount() > 1
+        {
+            // Every task reads the immutable deblocked samples, including across this row split.
+            let middle  = rows / 2
+            let decoder = me
+            var jobs: Swag.TaskGroup
+            jobs.spawn(func|decoder, active, middle, columns|()
             {
-                let row = .sao.storage() + cast(u64, ry) * columns
+                decoder.applySaoRows(active, 0, middle, columns)
+            })
+            .applySaoRows(active, middle, rows, columns)
+            return
+        }
+
+        .applySaoRows(active, 0, rows, columns)
+    }
+
+    private mtd applySaoRows(active: u32, firstRow, endRow, columns: u64)
+    {
+        for component in 3_u32 where active & (1_u32 << component)
+        {
+            for ry in firstRow until endRow
+            {
+                let row = .sao.storage() + ry * columns
                 var rx  = 0_u64
                 while rx < columns
                 {

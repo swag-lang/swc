@@ -739,7 +739,13 @@ impl Pps
             {
                 if .transformSkipEnabled
                 {
-                    .log2MaxTransformSkipSize = reader.ue() + 2
+                    let log2MaxTransformSkipSizeMinus2 = reader.ue()
+                    if log2MaxTransformSkipSizeMinus2 > sps.maxTbLog2Size - 2
+                    {
+                        fail InvalidFormatError{"HEVC transform skip size exceeds the sequence transform size"}
+                    }
+
+                    .log2MaxTransformSkipSize = log2MaxTransformSkipSizeMinus2 + 2
                 }
 
                 .crossComponentPrediction  = reader.bit() != 0
@@ -774,9 +780,20 @@ impl Pps
                 fail UnsupportedFormatError{"HEVC cross-component prediction and per-unit chroma offsets are not supported"}
             }
 
-            if sps.bitDepthLuma == 12 and (.log2MaxTransformSkipSize > 2 or .log2SaoOffsetScaleLuma or .log2SaoOffsetScaleChroma)
+            if sps.bitDepthLuma == 12
             {
-                fail UnsupportedFormatError{"HEVC 12-bit video requires unscaled SAO offsets and 4x4 transform skip"}
+                let maximumSkipLog2Size = sps.chromaArrayType == 3 ? 3_u32 : 2_u32
+                if .log2MaxTransformSkipSize > maximumSkipLog2Size
+                {
+                    fail UnsupportedFormatError{"HEVC 12-bit transform skip supports up to 8x8 for 4:4:4 and 4x4 for other layouts"}
+                }
+            }
+
+            // The decoder requires matching luma and chroma bit depths.
+            let maximumSaoScale = Math.max(sps.bitDepthLuma, 10_u32) - 10
+            if .log2SaoOffsetScaleLuma > maximumSaoScale or .log2SaoOffsetScaleChroma > maximumSaoScale
+            {
+                fail InvalidFormatError{"HEVC sample adaptive offset scale exceeds its depth limit"}
             }
         }
 

@@ -101,6 +101,7 @@ public:
     ~NodePayload();
 
     bool            hasResolvedCallArguments(AstNodeRef nodeRef) const;
+    bool            hasResolvedCallArguments(AstNodeRef nodeRef, const AstNode& node) const;
     StoredView      viewStored(const TaskContext& ctx, AstNodeRef nodeRef) const;
     ResolvedSymbols resolveSymbols(AstNodeRef nodeRef) const;
     AstNodeRef      resolvedNodeRef(AstNodeRef nodeRef) const { return getSubstituteRef(nodeRef); }

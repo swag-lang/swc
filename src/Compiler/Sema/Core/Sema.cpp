@@ -599,26 +599,6 @@ void Sema::popEscapeBranch(bool mergeEntryState)
     escapeBranchStack_.pop_back();
 }
 
-ConstantManager& Sema::cstMgr()
-{
-    return compiler().cstMgr();
-}
-
-const ConstantManager& Sema::cstMgr() const
-{
-    return compiler().cstMgr();
-}
-
-TypeManager& Sema::typeMgr()
-{
-    return compiler().typeMgr();
-}
-
-const TypeManager& Sema::typeMgr() const
-{
-    return compiler().typeMgr();
-}
-
 TypeGen& Sema::typeGen()
 {
     return compiler().typeGen();
@@ -731,11 +711,6 @@ bool Sema::usesOwningNodePayloadContext(SourceViewRef srcViewRef) const
     return payloadContext != nullptr && payloadContext == nodePayloadContext_;
 }
 
-Ast& Sema::ast()
-{
-    return nodePayloadContext_->ast();
-}
-
 Utf8 Sema::fileName() const
 {
     return ast().srcView().file()->pathString();
@@ -825,11 +800,6 @@ void Sema::restartCurrentNode(AstNodeRef nodeRef)
     }
 
     visit_.restartCurrentNode(nodeRef);
-}
-
-const Ast& Sema::ast() const
-{
-    return nodePayloadContext_->ast();
 }
 
 SemaNodeView Sema::view(AstNodeRef nodeRef)

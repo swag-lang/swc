@@ -245,12 +245,21 @@ private impl RepeatOffsets
     }
 }
 
+private struct AdaptiveTables
+{
+    literal: AdaptiveEncodeTable!{36}
+    offset:  AdaptiveEncodeTable!{29}
+    match:   AdaptiveEncodeTable!{53}
+}
+
 private struct BlockEncoder
 {
     literals:  Array!{u8}
     sequences: Array!{Sequence}
     codes:     Array!{u32}
     encoded:   Array!{u8}
+    // Reuse transition tables across blocks; the states reachable by each block are rewritten.
+    adaptive:  Array!{AdaptiveTables}
     huffman:   HuffmanEncoder
     repeats:   RepeatOffsets
 }
@@ -419,14 +428,17 @@ private impl BlockEncoder
         let mode  = .encoded.count
         .encoded.add(0)
 
-        var literalTable: AdaptiveEncodeTable!{36}
-        var offsetTable:  AdaptiveEncodeTable!{29}
-        var matchTable:   AdaptiveEncodeTable!{53}
-        let literal = writeAdaptiveTable!{36}(&.encoded, &literalTable, literalFrequencies, count)
-        let offset  = writeAdaptiveTable!{29}(&.encoded, &offsetTable, offsetFrequencies, count)
-        let match   = writeAdaptiveTable!{53}(&.encoded, &matchTable, matchFrequencies, count)
+        if not .adaptive.count
+        {
+            discard .adaptive.emplaceAddress(1)
+        }
+
+        let tables = .adaptive.storage()
+        let literal = writeAdaptiveTable!{36}(&.encoded, &tables[0].literal, literalFrequencies, count)
+        let offset  = writeAdaptiveTable!{29}(&.encoded, &tables[0].offset, offsetFrequencies, count)
+        let match   = writeAdaptiveTable!{53}(&.encoded, &tables[0].match, matchFrequencies, count)
         .encoded[mode] = (literal << 6) | (offset << 4) | (match << 2)
-        .writeSequenceBits!{true}(.codes.toSlice(), &literalTable, &offsetTable, &matchTable)
+        .writeSequenceBits!{true}(.codes.toSlice(), &tables[0].literal, &tables[0].offset, &tables[0].match)
     }
 
     // Specialization keeps the predefined tables constant in the default path.

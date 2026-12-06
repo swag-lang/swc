@@ -34,6 +34,8 @@ struct MicroOptimizerBudgetStats
     uint64_t    peakWork     = 0;
     uint64_t    minLimit     = UINT64_MAX;
     uint64_t    maxLimit     = 0;
+    // The first functions whose run was cut short, so a premature stop can be examined.
+    std::vector<std::string> stoppedSubjects;
 };
 
 struct MicroOptimizerFunctionStats
@@ -45,13 +47,18 @@ struct MicroOptimizerFunctionStats
     MicroOptimizerPassStats& pass(std::string_view name);
     // A stop means this check refused work (or a changing sweep exhausted its
     // cap), not merely that a counter equalled a limit before converging.
-    void observeBudget(std::string_view name, uint64_t work, uint64_t limit, bool stopped);
+    void observeBudget(std::string_view name, uint64_t work, uint64_t limit, bool stopped, std::string_view subject = {});
 };
+
+inline constexpr size_t K_MICRO_STOPPED_SUBJECTS = 8;
 
 class MicroOptimizerStats
 {
 public:
     void merge(const MicroOptimizerFunctionStats& function);
+    // A module compiler instance profiles its own functions; the workspace instance that
+    // reports at the end of the command folds them in.
+    void merge(const MicroOptimizerStats& other);
     void print(const TaskContext& ctx) const;
 
     // Snapshot after merging, for deterministic tests and command reporting.

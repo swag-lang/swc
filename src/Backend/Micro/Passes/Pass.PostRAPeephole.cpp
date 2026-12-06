@@ -1627,8 +1627,7 @@ namespace
     // A forward must-analysis over the instruction graph: a whole-register
     // clear makes its register known zero, and any other definition, a call's
     // clobbers included, forgets it. An integer clear also writes the flags,
-    // so it goes only where nothing reads them; one per run, because a second
-    // proof could have relied on the first clear's flag write.
+    // so it goes only where nothing reads them. Every clear goes in one run.
     bool eraseClearsOfKnownZero(MicroPassContext& context)
     {
         if (!context.builder)
@@ -1735,8 +1734,11 @@ namespace
             }
         }
 
-        bool changed          = false;
-        bool erasedIntegerOne = false;
+        // Every proof reads the instructions as they are now, and an erased write that no reader
+        // observes cannot change what another reader sees, so all of them go in one run: erasing
+        // one per run made a function with many such clears settle one per sweep and ran into the
+        // sweep cap. The erasures wait until every proof is done, since the graph still names them.
+        SmallVector<MicroInstrRef> erasures;
         for (uint32_t index = 0; index < count; ++index)
         {
             const MicroInstr* inst = storage.ptr(refs[index]);
@@ -1748,17 +1750,14 @@ namespace
             const uint64_t bit = MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg);
             if (!bit || !(in[index] & bit))
                 continue;
-            if (!ops[0].reg.isFloat())
-            {
-                if (erasedIntegerOne || !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(cfg, storage, operands, index))
-                    continue;
-                erasedIntegerOne = true;
-            }
-            storage.erase(refs[index]);
-            changed = true;
+            if (!ops[0].reg.isFloat() && !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(cfg, storage, operands, index))
+                continue;
+            erasures.push_back(refs[index]);
         }
 
-        return changed;
+        for (const MicroInstrRef ref : erasures)
+            storage.erase(ref);
+        return !erasures.empty();
     }
 
     // A zero rebuilt in every iteration of a loop that leaves its register

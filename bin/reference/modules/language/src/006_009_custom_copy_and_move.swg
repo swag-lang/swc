@@ -256,9 +256,11 @@ A named function can avoid that extra copy by declaring the parameter with '#fwd
 compiler emits two overloads, a copy variant (the parameter behaves like a plain value) and a
 move variant (the parameter behaves like '#move'). Inside the body, '#fwd' forwards the
 parameter with the mode of the selected variant. Calls without '#move' then pick the dedicated
-copy variant, with no temporary. With several '#fwd' parameters, a mixed call picks whichever
-variant matches best; the '#move' arguments are honored either way — through the move
-variant's parameter, or through a by-value move into the copy variant's parameter.
+copy variant, with no temporary. A temporary nobody else owns, a struct literal or the result of
+a call returning by value, picks the move variant instead: it is handed over without a copy.
+With several '#fwd' parameters, a mixed call picks whichever variant matches best; the '#move'
+arguments are honored either way — through the move variant's parameter, or through a
+by-value move into the copy variant's parameter.
 
 If the type is not copyable (marked with '#[Swag.NoCopy]'), the copy paths are
 automatically discarded at overload resolution: only a '#move' call is accepted.
@@ -284,6 +286,44 @@ automatically discarded at overload resolution: only a '#move' call is accepted.
     assign(&b, #move a)
     Swag.require(b.x == 3 and b.y == 4 and b.z == 5)           // +2 via 'opPostMove'.
     Swag.require(a.x == 666 and a.y == 666 and a.z == 666)     // 'a' reset to defaults after move.
+}
+
+var g_forwardCopies: s32
+
+struct Forwarded
+{
+    value: s32
+}
+
+impl Forwarded
+{
+    mtd opPostCopy()
+    {
+        g_forwardCopies += 1
+    }
+}
+
+#test
+{
+    // A temporary passed to a '#fwd' parameter is moved, never copied.
+    func keep(store: *Forwarded, value: #fwd Forwarded)
+    {
+        store[] = #fwd value
+    }
+
+    func make(value: s32)->Forwarded => {value: value}
+
+    var stored: Forwarded
+    keep(&stored, Forwarded{1})     // A struct literal: no copy.
+    keep(&stored, {2})              // An untyped literal takes the parameter type: no copy.
+    keep(&stored, make(3))          // A call result: no copy.
+    Swag.require(stored.value == 3)
+    Swag.require(g_forwardCopies == 0)
+
+    var named = Forwarded{4}
+    keep(&stored, named)     // A named value picks the copy variant.
+    Swag.require(g_forwardCopies == 1)
+    Swag.require(named.value == 4)
 }
 
 #test

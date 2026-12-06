@@ -34,7 +34,7 @@ enum ViewerIcons
     Odp          // OpenDocument presentation reading canvas.
     Notebook     // Jupyter notebook cell reader.
 
-    // Scope-specific layout and listing commands.
+    // Scope-specific document, layout and listing commands.
     SingleView
     GridThree
     GridFour
@@ -46,6 +46,7 @@ enum ViewerIcons
     Details
     Captions
     ThreeColumns
+    DocumentOutline
 }
 
 const ViewerIconValues: [25] ViewerIcons = [

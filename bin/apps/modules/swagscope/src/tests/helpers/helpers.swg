@@ -292,6 +292,15 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
 
     Swag.require(steps < 4_096)
     expireViewerLoadingLinger(window)
+    for 64 where window.readingState.restoring and (window.outgoingView or window.readingCover.isLocallyVisible())
+    {
+        Swag.drainWork()
+        host.pump()
+        host.fireTimers()
+        discard host.render(&host.surfaceWnd)
+    }
+
+    Swag.require(not window.readingCover.isLocallyVisible())
 }
 
 // Pauses a film on one decoded picture so load speed cannot choose the photographed frame.

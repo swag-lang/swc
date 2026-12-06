@@ -39,6 +39,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: const [..] string, width
         explorer.setMode(mode)
         window.applyLayout()
         Swag.require(explorer.modeMenu.isVisible() and explorer.modeMenu.text() == names[index])
+        Swag.require(explorer.modeMenu.icon == window.explorerModeIcon(mode))
     }
 
     // The button opens the options of the page: view, order, kinds and search stand on it.

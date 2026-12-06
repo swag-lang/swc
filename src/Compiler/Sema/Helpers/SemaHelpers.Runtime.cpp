@@ -397,7 +397,7 @@ Result SemaHelpers::materializeMovedValue(Sema& sema, SemaNodeView& view)
     AstNodeRef sourceRef = view.nodeRef();
     while (sema.node(sourceRef).is(AstNodeId::ParenExpr))
         sourceRef = sema.node(sourceRef).cast<AstParenExpr>().nodeExprRef;
-    if (sema.node(sourceRef).isNot(AstNodeId::UnaryExpr) || sema.token(sema.node(sourceRef).codeRef()).id != TokenId::ModifierMove)
+    if (sema.node(sourceRef).isNot(AstNodeId::UnaryExpr) || !isMoveTransferToken(sema.token(sema.node(sourceRef).codeRef()).id))
         return SemaCheck::noMoveRefType(sema, view.typeRef(), sema.node(sourceRef).codeRef());
 
     const TypeRef valueTypeRef = view.type()->payloadTypeRef();

@@ -893,7 +893,7 @@ namespace
             AstNodeRef sourceRef = nodeInitView.nodeRef();
             while (sema.node(sourceRef).is(AstNodeId::ParenExpr))
                 sourceRef = sema.node(sourceRef).cast<AstParenExpr>().nodeExprRef;
-            if (sema.node(sourceRef).is(AstNodeId::UnaryExpr) && sema.token(sema.node(sourceRef).codeRef()).id == TokenId::ModifierMove)
+            if (sema.node(sourceRef).is(AstNodeId::UnaryExpr) && isMoveTransferToken(sema.token(sema.node(sourceRef).codeRef()).id))
                 SWC_RESULT(SemaHelpers::materializeMovedValue(sema, nodeInitView));
         }
 

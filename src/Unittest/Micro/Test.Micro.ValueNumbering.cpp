@@ -65,6 +65,38 @@ SWC_TEST_BEGIN(ValueNumbering_DedupIdenticalCompute)
 }
 SWC_TEST_END()
 
+// The address of one element of an array of wide structs, `&[index*4]` before its base is
+// added, is built once per straight line; across a call the index is rebuilt instead of kept.
+SWC_TEST_BEGIN(ValueNumbering_SharesAnIndexProductWithoutBaseUntilACall)
+{
+    for (const uint32_t mode : {0u, 1u})
+    {
+        const MicroReg vIndex  = MicroReg::virtualIntReg(10);
+        const MicroReg vFirst  = MicroReg::virtualIntReg(11);
+        const MicroReg vSecond = MicroReg::virtualIntReg(12);
+        MicroBuilder   builder(ctx);
+
+        builder.emitLoadRegMem(vIndex, MicroReg::intReg(1), 0, MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(vFirst, MicroOpBits::B64, MicroReg::noBase(), vIndex, 4, 0, MicroOpBits::B64);
+        builder.emitLoadMemReg(MicroReg::intReg(1), 8, vFirst, MicroOpBits::B64);
+        if (mode == 1)
+            builder.emitCallReg(MicroReg::intReg(3), CallConvKind::Swag, 0, 0);
+        builder.emitLoadAddressAmcRegMem(vSecond, MicroOpBits::B64, MicroReg::noBase(), vIndex, 4, 0, MicroOpBits::B64);
+        const MicroInstrRef repeated = builder.instructions().lastInstructionRef();
+        builder.emitLoadMemReg(MicroReg::intReg(1), 16, vSecond, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runValueNumberingPass(builder));
+
+        const bool shared = mode == 0;
+        if (builder.instructions().ptr(repeated)->op != (shared ? MicroInstrOpcode::LoadRegReg : MicroInstrOpcode::LoadAddrAmcRegMem))
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(ValueNumbering_DistinctShaMessageWordsAreNotUnified)
 {
     constexpr MicroReg seedA  = MicroReg::virtualFloatReg(1);
